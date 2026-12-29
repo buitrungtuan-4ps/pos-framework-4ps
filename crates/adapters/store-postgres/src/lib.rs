@@ -120,7 +120,9 @@ pub use custom_values::{
 pub use devices::{DeviceProposalRow, PostgresDeviceProposals};
 pub use einvoice_correction_requests::{CorrectionRequestRow, PostgresCorrectionRequests};
 pub use einvoice_held_voids::{HeldVoidRow, PostgresHeldVoids};
-pub use einvoice_submissions::{PostgresEInvoiceSubmissions, RecordOutcome, SubmissionRow};
+pub use einvoice_submissions::{
+    OverdueStore, PostgresEInvoiceSubmissions, RecordOutcome, SubmissionRow,
+};
 pub use einvoice_symbols::{EInvoiceSymbolRow, PostgresEInvoiceSymbols, SYMBOL_LIST_LIMIT};
 pub use event_archive::{
     ArchiveMonth, ArchiveRunRow, MonthTable, PartitionEnsured, PartitionState, RetentionPolicyRow,

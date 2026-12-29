@@ -528,6 +528,22 @@ fn a_malformed_webhook_allow_list_refuses_the_boot() {
     assert!(error.contains("webhook_allowed_hosts"), "{error}");
 }
 
+/// ADR-0241 amendment 4: `[einvoice]` submits eight invoices of a connection at once unless set, and
+/// refuses a value out of its range at boot.
+#[test]
+fn the_einvoice_table_has_a_default_and_a_range() {
+    assert_eq!(valid().einvoice.submissions_at_once, 8);
+    let toml = format!("{MINIMAL_TOML}[einvoice]\nsubmissions_at_once = 2\n");
+    let set = CloudConfig::from_toml(&toml).expect("parses");
+    assert_eq!(set.einvoice.submissions_at_once, 2);
+    for wrong in [0, 65] {
+        let mut config = valid();
+        config.einvoice.submissions_at_once = wrong;
+        let error = config.validate().expect_err("out of range is refused");
+        assert!(error.contains("einvoice.submissions_at_once"), "{error}");
+    }
+}
+
 /// ADR-0305 decisions 3 and 4: `[projector]` defaults to eight stores at a time and seven kept
 /// business days, takes either from the table, and refuses a value out of its range at boot.
 #[test]

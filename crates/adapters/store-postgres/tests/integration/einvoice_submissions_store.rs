@@ -8,7 +8,7 @@ use super::{TENANT_A, TENANT_B, block_on, prepared};
 use pos_ports::event_store::LogPosition;
 use pos_proto::Ulid;
 use pos_proto::ids::EventId;
-use store_postgres::{HeldVoidRow, RecordOutcome, SubmissionRow};
+use store_postgres::{HeldVoidRow, OverdueStore, RecordOutcome, SubmissionRow};
 
 const STORE: &str = "01J0000000000000000000STR1";
 
@@ -267,6 +267,74 @@ fn a_number_another_invoice_holds_is_said_and_not_recorded() {
             assert_eq!(submissions.record(row).await.expect("record"), expected);
         }
         assert_eq!(submissions.get(TENANT_A, "I2").await.expect("get"), None);
+    });
+}
+
+/// The overdue read counts every late invoice of the tenant by store, those past their deadline apart, and
+/// leaves out what is submitted or not yet near.
+#[test]
+fn the_late_invoices_are_counted_by_store_and_date() {
+    block_on(async {
+        let (store, _admin) = prepared().await.expect("prepare the database");
+        let submissions = store.einvoice_submissions();
+        let of = |invoice: &str, store_id: &str, issued_on: &str, state: &str| SubmissionRow {
+            store_id: store_id.to_owned(),
+            issued_on: issued_on.to_owned(),
+            state: state.to_owned(),
+            ..row(invoice, 10)
+        };
+        let other = "01J0000000000000000000STR2";
+        for late in [
+            of("I1", STORE, "2026-11-23", "REJECTED"),
+            of("I2", STORE, "2026-11-24", "RETRYING"),
+            of("I3", STORE, "2026-11-25", "PENDING"),
+            of("I4", STORE, "2026-11-20", "SUBMITTED"),
+            of("I5", other, "2026-11-24", "PENDING"),
+        ] {
+            submissions.record(&late).await.expect("record");
+        }
+        let read = submissions
+            .overdue(TENANT_A, "2026-11-24", "2026-11-23")
+            .await
+            .expect("overdue");
+        let store = |store_id: &str, near, past, earliest: &str| OverdueStore {
+            store_id: store_id.to_owned(),
+            near,
+            past,
+            earliest_issued_on: earliest.to_owned(),
+        };
+        assert_eq!(
+            read,
+            [
+                store(STORE, 2, 1, "2026-11-23"),
+                store(other, 1, 0, "2026-11-24")
+            ]
+        );
+    });
+}
+
+/// A correction is due only once the invoice it corrects is settled one way or the other.
+#[test]
+fn a_correction_is_not_due_while_its_invoice_is_open() {
+    block_on(async {
+        let (store, _admin) = prepared().await.expect("prepare the database");
+        let submissions = store.einvoice_submissions();
+        let mut original = row("I1", 10);
+        let correction = SubmissionRow {
+            corrects_invoice_number: Some(original.invoice_number.clone()),
+            kind: "ADJUSTMENT".to_owned(),
+            ..row("I2", 5)
+        };
+        for row in [&original, &correction] {
+            submissions.record(row).await.expect("record");
+        }
+        assert_eq!(
+            submissions.due(20, 10).await.expect("due"),
+            [original.clone()]
+        );
+        original.state = "SUBMITTED".to_owned();
+        submissions.settle(&original).await.expect("settle");
+        assert_eq!(submissions.due(20, 10).await.expect("due"), [correction]);
     });
 }
 

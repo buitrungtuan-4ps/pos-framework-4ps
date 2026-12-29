@@ -57,6 +57,19 @@ pub struct SubmissionRow {
     pub updated_at_ms: i64,
 }
 
+/// One store's invoices that are not with the provider and are near or past their deadline.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OverdueStore {
+    /// The store.
+    pub store_id: String,
+    /// Invoices near or past their deadline.
+    pub near: i64,
+    /// Of those, the ones past it.
+    pub past: i64,
+    /// The oldest one's date, `YYYY-MM-DD`.
+    pub earliest_issued_on: String,
+}
+
 /// What recording a submission found.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RecordOutcome {
@@ -210,7 +223,9 @@ impl PostgresEInvoiceSubmissions {
         })
     }
 
-    /// Up to `limit` submissions across the fleet that are due at `now_ms`, oldest first.
+    /// Up to `limit` submissions across the fleet that are due at `now_ms`, oldest first. A correction is
+    /// not due while the invoice it corrects is still open: the provider would be asked to correct one it
+    /// does not have.
     ///
     /// # Errors
     ///
@@ -220,8 +235,12 @@ impl PostgresEInvoiceSubmissions {
         let rows = connection
             .query(
                 &format!(
-                    "SELECT {COLUMNS} FROM einvoice_submissions \
+                    "SELECT {COLUMNS} FROM einvoice_submissions AS due \
                      WHERE state IN ('PENDING', 'RETRYING') AND next_attempt_ms <= $1 \
+                     AND NOT EXISTS (SELECT 1 FROM einvoice_submissions AS corrected \
+                         WHERE corrected.tenant_id = due.tenant_id \
+                         AND corrected.invoice_number = due.corrects_invoice_number \
+                         AND corrected.state IN ('PENDING', 'RETRYING')) \
                      ORDER BY next_attempt_ms, invoice_id LIMIT $2"
                 ),
                 &[&now_ms, &limit],
@@ -396,6 +415,42 @@ impl PostgresEInvoiceSubmissions {
             .await
             .map_err(unavailable)?;
         Ok(row.as_ref().map(from_row))
+    }
+}
+
+impl PostgresEInvoiceSubmissions {
+    /// The tenant's stores with an invoice that is not submitted and is dated `near` or before, by store,
+    /// counting those dated `past` or before apart. Dates are `YYYY-MM-DD`, which sort as text.
+    ///
+    /// # Errors
+    ///
+    /// [`PortError::unavailable`] if the database cannot be reached.
+    pub async fn overdue(
+        &self,
+        tenant_id: &str,
+        near: &str,
+        past: &str,
+    ) -> Result<Vec<OverdueStore>, PortError> {
+        let connection = self.pool.get().await.map_err(pool_unavailable)?;
+        let rows = connection
+            .query(
+                "SELECT store_id, count(*), count(*) FILTER (WHERE issued_on <= $3), \
+                 min(issued_on) FROM einvoice_submissions \
+                 WHERE tenant_id = $1 AND state <> 'SUBMITTED' AND issued_on <= $2 \
+                 GROUP BY store_id ORDER BY store_id",
+                &[&tenant_id, &near, &past],
+            )
+            .await
+            .map_err(unavailable)?;
+        Ok(rows
+            .iter()
+            .map(|row| OverdueStore {
+                store_id: row.get(0),
+                near: row.get(1),
+                past: row.get(2),
+                earliest_issued_on: row.get(3),
+            })
+            .collect())
     }
 }
 

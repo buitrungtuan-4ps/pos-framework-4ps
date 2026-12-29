@@ -7,37 +7,33 @@
 //! Each tick reads every active store's log after the cursor it keeps, records each
 //! `fiscal.invoice.issued` once as `PENDING`, corrects the invoice of each `billing.bill.voided` bill
 //! that has one ([`super::corrections`], ADR-0245) and queues each correction request for HQ
-//! ([`super::requests`], ADR-0250), then submits a bounded page of due invoices through
+//! ([`super::requests`], ADR-0250), then submits the due invoices ([`super::due`]) through
 //! the provider with #1350's retry rule ([`super::submitter`]): a failure that may pass is retried
 //! with a doubling wait, a refusal stops. Nothing personal is kept: the buyer is a subject id.
 
 use core::future::Future;
-use core::num::NonZeroU32;
+use core::num::{NonZeroU32, NonZeroUsize};
 use core::pin::Pin;
 use core::time::Duration;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
 use pos_ports::event_store::{EventStore, LogPosition};
-use pos_ports::fiscalization::{
-    CorrectionKind, Fiscalization, InvoiceCorrection, InvoiceNumber, InvoiceRequest,
-};
+use pos_ports::fiscalization::Fiscalization;
 use pos_proto::determinism::ClockSource;
-use pos_proto::einvoice::{EInvoiceKind, VendorCode, VendorNumber};
+use pos_proto::einvoice::EInvoiceKind;
 use pos_proto::envelope::{EventEnvelope, RawPayload};
 use pos_proto::events::{
     BillingBillVoided, EventType, FiscalCorrectionRequested, FiscalInvoiceIssued,
 };
-use pos_proto::ids::{BillId, EventId, StoreId, TenantId};
-use pos_proto::money::{CurrencyCode, Money};
+use pos_proto::ids::{EventId, StoreId, TenantId};
 use pos_proto::time::{CalendarDate, Timestamp};
 use pos_proto::ulid::Ulid;
 use pos_proto::wire_enum::{Open, WireEnum as _};
-use store_postgres::{RecordOutcome, SubmissionRow};
+use store_postgres::{OverdueStore, RecordOutcome, SubmissionRow};
 
 use super::corrections::{Corrector, apply_held_void, correct_voided_bill};
-use super::submitter::{retry_wait_seconds, retryable};
-use super::vendor_numbers::VendorNumbers;
+use super::due::{SubmitReport, submit_due};
 use crate::dashboard::projector::StoreCatalog;
 use crate::health::{EINVOICE_SUBMITTER, TaskHealthStore, tick_detail};
 
@@ -45,8 +41,6 @@ use crate::health::{EINVOICE_SUBMITTER, TaskHealthStore, tick_detail};
 pub const PAGE: u32 = 500;
 /// Pages one tick reads from one store, so a store far behind cannot starve the rest.
 pub const PAGES_PER_TICK: u32 = 20;
-/// Invoices one tick submits.
-pub const SUBMIT_PER_TICK: i64 = 200;
 /// Invoices one list read returns.
 pub const LIST_LIMIT: i64 = 1_000;
 /// How often the loop ticks.
@@ -95,9 +89,17 @@ pub trait SubmissionStore: Send + Sync + core::fmt::Debug {
         store: StoreId,
         bill_id: String,
     ) -> FeedFuture<'_, Option<SubmissionRow>>;
+    /// The tenant's stores with an unsubmitted invoice dated `near` or before, by store, counting those
+    /// dated `past` or before apart. Dates are `YYYY-MM-DD`.
+    fn overdue(
+        &self,
+        tenant: TenantId,
+        near: String,
+        past: String,
+    ) -> FeedFuture<'_, Vec<OverdueStore>>;
 }
 
-fn text<E: core::fmt::Display>(error: E) -> FeedError {
+pub(super) fn text<E: core::fmt::Display>(error: E) -> FeedError {
     error.to_string()
 }
 
@@ -190,6 +192,19 @@ impl SubmissionStore for store_postgres::PostgresEInvoiceSubmissions {
                 .map_err(text)
         })
     }
+
+    fn overdue(
+        &self,
+        tenant: TenantId,
+        near: String,
+        past: String,
+    ) -> FeedFuture<'_, Vec<OverdueStore>> {
+        Box::pin(async move {
+            Self::overdue(self, &tenant.to_string(), &near, &past)
+                .await
+                .map_err(text)
+        })
+    }
 }
 
 /// The in-memory rows, by tenant and invoice id.
@@ -258,6 +273,14 @@ impl SubmissionStore for InMemorySubmissions {
             let mut due: Vec<SubmissionRow> = rows
                 .values()
                 .filter(|row| is_open(&row.state) && row.next_attempt_ms <= now_ms)
+                .filter(|row| {
+                    !rows.values().any(|corrected| {
+                        corrected.tenant_id == row.tenant_id
+                            && Some(&corrected.invoice_number)
+                                == row.corrects_invoice_number.as_ref()
+                            && is_open(&corrected.state)
+                    })
+                })
                 .cloned()
                 .collect();
             due.sort_by(|a, b| {
@@ -361,6 +384,37 @@ impl SubmissionStore for InMemorySubmissions {
         });
         Box::pin(async move { found })
     }
+
+    fn overdue(
+        &self,
+        tenant: TenantId,
+        near: String,
+        past: String,
+    ) -> FeedFuture<'_, Vec<OverdueStore>> {
+        let tenant = tenant.to_string();
+        let found = self.rows().map(|rows| {
+            let mut stores: BTreeMap<String, OverdueStore> = BTreeMap::new();
+            for row in rows.values().filter(|row| {
+                row.tenant_id == tenant && row.state != STATE_SUBMITTED && row.issued_on <= near
+            }) {
+                let store = stores
+                    .entry(row.store_id.clone())
+                    .or_insert_with(|| OverdueStore {
+                        store_id: row.store_id.clone(),
+                        near: 0,
+                        past: 0,
+                        earliest_issued_on: row.issued_on.clone(),
+                    });
+                store.near += 1;
+                store.past += i64::from(row.issued_on <= past);
+                if row.issued_on < store.earliest_issued_on {
+                    store.earliest_issued_on.clone_from(&row.issued_on);
+                }
+            }
+            stores.into_values().collect()
+        });
+        Box::pin(async move { found })
+    }
 }
 
 /// Waiting for its first attempt.
@@ -380,14 +434,6 @@ fn is_open(state: &str) -> bool {
 #[must_use]
 pub fn date_text(date: CalendarDate) -> String {
     format!("{:04}-{:02}-{:02}", date.year(), date.month(), date.day())
-}
-
-fn parse_date(text: &str) -> Option<CalendarDate> {
-    let mut parts = text.split('-');
-    let year = parts.next()?.parse().ok()?;
-    let month = parts.next()?.parse().ok()?;
-    let day = parts.next()?.parse().ok()?;
-    CalendarDate::from_ymd(year, month, day).ok()
 }
 
 /// The row a `fiscal.invoice.issued` records, `PENDING` and due at once.
@@ -593,139 +639,6 @@ impl Feed<'_> {
     }
 }
 
-/// The request a stored submission makes: the store's own number, no lines and no buyer. The
-/// cloud holds neither until a vendor's field set is chosen (ADR-0225 R11, to be confirmed).
-fn request_of(row: &SubmissionRow) -> Option<InvoiceRequest> {
-    let bill = row.bill_id.parse::<Ulid>().ok().map(BillId::new)?;
-    let store = row.store_id.parse::<Ulid>().ok().map(StoreId::new)?;
-    let currency = CurrencyCode::parse(&row.currency).ok()?;
-    let correction = row
-        .corrects_invoice_number
-        .as_ref()
-        .map(|corrected| InvoiceCorrection {
-            kind: if row.kind == "REPLACEMENT" {
-                CorrectionKind::Replacement
-            } else {
-                CorrectionKind::Adjustment
-            },
-            corrects: InvoiceNumber::new(corrected.as_str()),
-        });
-    Some(InvoiceRequest {
-        bill_id: bill,
-        store_id: store,
-        issued_on: parse_date(&row.issued_on)?,
-        buyer: None,
-        lines: Vec::new(),
-        total: Money::new(currency, row.total_minor),
-        // A pending invoice is submitted with no number, so the provider takes its own (ADR-0251).
-        issued_number: (!super::vendor_numbers::is_pending(&row.invoice_number))
-            .then(|| InvoiceNumber::new(row.invoice_number.as_str())),
-        correction,
-    })
-}
-
-/// What one pass did.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct SubmitReport {
-    /// Accepted.
-    pub submitted: u32,
-    /// Refused.
-    pub rejected: u32,
-    /// Failed for now.
-    pub retrying: u32,
-    /// Answered by the provider, and the answer could not be written; asked again later.
-    pub unwritten: u32,
-    /// Stores whose log could not be read this pass.
-    pub stores_failed: u32,
-}
-
-/// Submits every due invoice once, at most [`SUBMIT_PER_TICK`], and writes each outcome. An invoice whose
-/// outcome cannot be written waits like one the provider did not answer, so it never holds up the rest.
-///
-/// # Errors
-///
-/// The due invoices could not be read.
-pub async fn submit_due<F: Fiscalization>(
-    submissions: &dyn SubmissionStore,
-    numbers: &dyn VendorNumbers,
-    provider: &F,
-    now_ms: i64,
-) -> Result<SubmitReport, FeedError> {
-    let mut report = SubmitReport::default();
-    for row in submissions.due(now_ms, SUBMIT_PER_TICK).await? {
-        let count = match submit_one(submissions, numbers, provider, row.clone(), now_ms).await {
-            Ok(STATE_SUBMITTED) => &mut report.submitted,
-            Ok(STATE_REJECTED) => &mut report.rejected,
-            Ok(_) => &mut report.retrying,
-            Err(error) => {
-                tracing::warn!(%error, invoice_id = %row.invoice_id, "an e-invoice's outcome could not be written; it is asked again later");
-                let invoice_id = row.invoice_id.clone();
-                if let Err(error) = submissions.settle(waiting(row, now_ms)).await {
-                    tracing::warn!(%error, %invoice_id, "an e-invoice could not be made to wait");
-                }
-                &mut report.unwritten
-            }
-        };
-        *count = count.saturating_add(1);
-    }
-    Ok(report)
-}
-
-/// `row` after one more failure that may pass: due again after [`retry_wait_seconds`].
-fn waiting(mut row: SubmissionRow, now_ms: i64) -> SubmissionRow {
-    row.failed_attempts = row.failed_attempts.saturating_add(1);
-    let wait = retry_wait_seconds(u32::try_from(row.failed_attempts).unwrap_or(0));
-    STATE_RETRYING.clone_into(&mut row.state);
-    row.next_attempt_ms = now_ms.saturating_add(wait.saturating_mul(1_000));
-    row.updated_at_ms = now_ms;
-    row
-}
-
-/// Submits one invoice and writes its outcome, answering the state it is now in.
-async fn submit_one<F: Fiscalization>(
-    submissions: &dyn SubmissionStore,
-    numbers: &dyn VendorNumbers,
-    provider: &F,
-    mut row: SubmissionRow,
-    now_ms: i64,
-) -> Result<&'static str, FeedError> {
-    row.updated_at_ms = now_ms;
-    let Some(request) = request_of(&row) else {
-        STATE_REJECTED.clone_into(&mut row.state);
-        row.refusal = Some("the stored invoice could not be read back".to_owned());
-        submissions.settle(row).await?;
-        return Ok(STATE_REJECTED);
-    };
-    let pending = request.issued_number.is_none();
-    let answered = if pending {
-        super::vendor_numbers::number(provider, &request).await
-    } else {
-        provider.issue(&request).await
-    };
-    let state = match answered {
-        Ok(issued) => {
-            if pending {
-                learn_number(numbers, &mut row, &issued).await?;
-            }
-            STATE_SUBMITTED.clone_into(&mut row.state);
-            row.authority_reference = issued.authority_reference.map(String::from);
-            STATE_SUBMITTED
-        }
-        Err(error) if retryable(error.status()) => {
-            row = waiting(row, now_ms);
-            STATE_RETRYING
-        }
-        Err(error) => {
-            row.failed_attempts = row.failed_attempts.saturating_add(1);
-            STATE_REJECTED.clone_into(&mut row.state);
-            row.refusal = Some(error.to_string());
-            STATE_REJECTED
-        }
-    };
-    submissions.settle(row).await?;
-    Ok(state)
-}
-
 /// One pass: feeds every active store, then submits what is due. A store that fails is logged, counted
 /// and skipped.
 ///
@@ -737,7 +650,7 @@ pub async fn pass<E, K, F>(
     catalog: &K,
     submissions: &dyn SubmissionStore,
     corrector: &Corrector,
-    provider: &F,
+    (provider, at_once): (&F, NonZeroUsize),
     now_ms: i64,
 ) -> Result<SubmitReport, FeedError>
 where
@@ -754,52 +667,21 @@ where
             tracing::warn!(%error, store = %store, "the e-invoice feed could not read a store this pass");
         }
     }
-    let report = submit_due(submissions, corrector.numbers.as_ref(), provider, now_ms).await?;
+    let numbers = corrector.numbers.as_ref();
+    let report = submit_due(submissions, numbers, provider, now_ms, at_once).await?;
     Ok(SubmitReport {
         stores_failed,
         ..report
     })
 }
 
-/// Writes the number the vendor gave a pending invoice on the store's node and onto its row. Written
-/// to the node first: a publish that fails leaves the row pending, and the next pass asks again,
-/// which the provider answers with the same number (one bill, one number).
-async fn learn_number(
-    numbers: &dyn VendorNumbers,
-    row: &mut SubmissionRow,
-    issued: &pos_ports::fiscalization::IssuedInvoice,
-) -> Result<(), FeedError> {
-    let tenant = row
-        .tenant_id
-        .parse::<Ulid>()
-        .map(TenantId::new)
-        .map_err(text)?;
-    let store = row
-        .store_id
-        .parse::<Ulid>()
-        .map(StoreId::new)
-        .map_err(text)?;
-    let bill_id = row.bill_id.parse::<Ulid>().map(BillId::new).map_err(text)?;
-    let entry = VendorNumber {
-        bill_id,
-        invoice_number: VendorCode::new(issued.invoice_number.as_str()),
-        authority_reference: issued.authority_reference.as_deref().map(VendorCode::new),
-    };
-    numbers.write(tenant, store, entry).await?;
-    issued
-        .invoice_number
-        .as_str()
-        .clone_into(&mut row.invoice_number);
-    Ok(())
-}
-
-/// Runs [`pass`] every [`INTERVAL`] until `shutdown`, recording each pass as the task's health.
+/// Runs [`pass`] every [`INTERVAL`] until `shutdown`, `at_once` invoices of a connection at a time, recording each pass as the task's health.
 pub async fn run<E, K, F, Th, C>(
     events: E,
     catalog: K,
     submissions: Arc<dyn SubmissionStore>,
     corrector: Corrector,
-    provider: F,
+    (provider, at_once): (F, NonZeroUsize),
     (task_health, clock): (Th, C),
     shutdown: impl Future<Output = ()>,
 ) where
@@ -817,7 +699,7 @@ pub async fn run<E, K, F, Th, C>(
             &catalog,
             submissions.as_ref(),
             &corrector,
-            &provider,
+            (&provider, at_once),
             now_ms,
         )
         .await;

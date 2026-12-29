@@ -15,10 +15,12 @@ use serde::Deserialize;
 use crate::webhook::sign::SigningSecret;
 
 mod alert_email;
+mod einvoice;
 mod guest_qr;
 mod job_lease;
 mod projector;
 pub use alert_email::{AlertEmail, SmtpTls};
+pub use einvoice::EInvoiceConfig;
 pub use guest_qr::{GuestQrConfig, TableLimit};
 pub use job_lease::JobLeaseConfig;
 pub use projector::ProjectorConfig;
@@ -255,6 +257,10 @@ pub struct CloudConfig {
     /// `[projector]`: how many stores a pass projects at once, and how long kept bills last.
     #[serde(default)]
     pub projector: ProjectorConfig,
+
+    /// `[einvoice]`: how many invoices of a connection are submitted at once.
+    #[serde(default)]
+    pub einvoice: EInvoiceConfig,
     /// How long a super-admin session cookie stays valid, in seconds — the **absolute cap** a session
     /// can never live past ([ADR-0034](../../../docs/adr/0034-super-admin-auth.md),
     /// [ADR-0067](../../../docs/adr/0067-multi-admin-console-rbac.md) slice 4).
@@ -712,6 +718,7 @@ impl CloudConfig {
         self.job_lease.validate()?;
         self.guest_qr.validate()?;
         self.projector.validate()?;
+        self.einvoice.validate()?;
         self.event_archive.validate()?;
         self.validate_alert_webhook()?;
         self.webhook_allowed_hosts()?;
