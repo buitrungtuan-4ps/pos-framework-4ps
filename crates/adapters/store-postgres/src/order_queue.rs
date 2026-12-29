@@ -520,6 +520,62 @@ impl PostgresOrderQueue {
     }
 }
 
+/// One store's vendor and partner orders that expired, and the refusals no vendor took.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ExpiredOrdersRow {
+    /// The tenant.
+    pub tenant_id: String,
+    /// The store.
+    pub store_id: String,
+    /// How many expired.
+    pub expired: i64,
+    /// How many refusals, of an expiry or by the store server, their vendor was never told of.
+    pub untold: i64,
+}
+
+impl PostgresOrderQueue {
+    /// The stores with a vendor's or partner's order that expired at or after `since_ms`, or a refusal
+    /// recorded since then whose vendor is still not told `tried_secs` later (ADR-0377 decision 8), by tenant
+    /// and store. A guest's order is not counted: the guest was told on the spot.
+    ///
+    /// # Errors
+    ///
+    /// [`PortError::unavailable`] if the database cannot be reached.
+    pub async fn expired_since(
+        &self,
+        since_ms: i64,
+        tried_secs: i64,
+    ) -> Result<Vec<ExpiredOrdersRow>, PortError> {
+        const EXPIRED_THEN: &str = "outcome ->> 'status' = 'expired' \
+             AND expires_at >= to_timestamp($1::bigint::double precision / 1000.0)";
+        const UNTOLD: &str = "refusal_due_at >= to_timestamp($1::bigint::double precision / 1000.0) \
+             AND refusal_due_at <= now() - $2::bigint * interval '1 second'";
+        let connection = self.pool.get().await.map_err(pool_unavailable)?;
+        let rows = connection
+            .query(
+                &format!(
+                    "SELECT tenant_id, store_id, count(*) FILTER (WHERE {EXPIRED_THEN}), \
+                            count(*) FILTER (WHERE {UNTOLD}) \
+                     FROM order_queue \
+                     WHERE (({EXPIRED_THEN}) OR ({UNTOLD})) AND sales_channel <> $3 \
+                     GROUP BY tenant_id, store_id ORDER BY tenant_id, store_id"
+                ),
+                &[&since_ms, &tried_secs, &SalesChannel::Qr.as_wire()],
+            )
+            .await
+            .map_err(unavailable)?;
+        Ok(rows
+            .iter()
+            .map(|row| ExpiredOrdersRow {
+                tenant_id: row.get(0),
+                store_id: row.get(1),
+                expired: row.get(2),
+                untold: row.get(3),
+            })
+            .collect())
+    }
+}
+
 /// The store→tenant directory over a shared pool. Built by
 /// [`PostgresStore::store_directory`](crate::PostgresStore::store_directory).
 #[derive(Clone, Debug)]

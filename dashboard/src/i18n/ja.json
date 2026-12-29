@@ -3632,6 +3632,7 @@
   "alerts.kind.einvoiceOverdue": "期限が近いか過ぎた電子インボイス",
   "alerts.kind.eventsArrivedLate": "イベントの到着順の乱れ",
   "alerts.kind.ordersUnserved": "対応されなかった注文",
+  "alerts.kind.ordersExpired": "店舗の未接続中に期限切れになった注文",
   "einvoices.listTitle": "インボイス",
   "einvoices.listEmpty": "この店舗からPOS Cloudに届いた電子インボイスはまだありません。",
   "einvoices.colNumber": "番号",

@@ -1257,6 +1257,7 @@ CREATE TABLE order_queue (
     CONSTRAINT order_queue_pkey PRIMARY KEY (tenant_id, store_id, sales_channel, external_reference)
 );
 CREATE INDEX order_queue_by_store_order ON order_queue USING btree (tenant_id, store_id, ((outcome ->> 'order_id'::text))) WHERE (status = 'reported'::text);
+CREATE INDEX order_queue_expired ON order_queue USING btree (expires_at) WHERE ((outcome ->> 'status'::text) = 'expired'::text);
 CREATE INDEX order_queue_overdue ON order_queue USING btree (expires_at) WHERE ((status = 'pending'::text) AND (handed_at IS NULL));
 CREATE INDEX order_queue_refusals_due ON order_queue USING btree (refusal_due_at) WHERE (refusal_due_at IS NOT NULL);
 CREATE INDEX order_queue_pending ON order_queue USING btree (tenant_id, store_id, status, created_at);

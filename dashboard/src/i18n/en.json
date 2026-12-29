@@ -3632,6 +3632,7 @@
   "alerts.kind.einvoiceOverdue": "E-invoice near or past its deadline",
   "alerts.kind.eventsArrivedLate": "Events arrived out of order",
   "alerts.kind.ordersUnserved": "Orders never served",
+  "alerts.kind.ordersExpired": "Orders expired while the store was away",
   "einvoices.listTitle": "Invoices",
   "einvoices.listEmpty": "No e-invoice has reached POS Cloud from this store yet.",
   "einvoices.colNumber": "Number",

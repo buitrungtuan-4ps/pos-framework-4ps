@@ -239,6 +239,33 @@ fn every_refusal_of_a_vendors_order_is_due_until_it_is_told() {
             .await
             .expect("age");
         assert_eq!(due().await, [], "past the ten minutes nobody tries again");
+
+        // What HQ is told: the three that expired, the partner's among them, and the two never told.
+        let now: i64 = admin
+            .query_one("SELECT (extract(epoch FROM now()) * 1000)::bigint", &[])
+            .await
+            .expect("the time")
+            .get(0);
+        let counts = async |since: i64| {
+            let rows = queue.expired_since(since, 600).await.expect("counts");
+            let count = |row: &store_postgres::ExpiredOrdersRow| (row.expired, row.untold);
+            rows.iter().map(count).collect::<Vec<_>>()
+        };
+        assert_eq!(counts(now - 3_600_000).await, [(3, 2)]);
+        assert_eq!(
+            counts(now + 60_000).await,
+            [],
+            "a day later nothing is left to say"
+        );
+        let guest = send(&queue, "guest", "QUEUED00000000000000000009", Some(60)).await;
+        assert_eq!(guest.status, "pending");
+        age(&admin, "guest").await;
+        assert!(expired(&standing(&queue, "guest").await));
+        assert_eq!(
+            counts(now - 3_600_000).await,
+            [(3, 2)],
+            "a guest's is not counted"
+        );
     });
 }
 
