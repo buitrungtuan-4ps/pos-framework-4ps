@@ -6,7 +6,7 @@
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
-use pos_cloud_api::console::{mint_ulid, require_permission};
+use pos_cloud_api::console::{audit_action, mint_ulid, require_permission};
 use pos_cloud_api::response::{api_error_with_details, parse_ulid_fields, service_unavailable};
 use pos_proto::ErrorStatus;
 use pos_proto::determinism::ClockSource;
@@ -18,7 +18,8 @@ use crate::auth::admin::AdminStore;
 use crate::auth::console_rbac::ConsolePermission;
 use crate::http::{CloudApp, FieldRefusal, Json, not_found, random_hex_32};
 use crate::webhook::{
-    PersistedWebhook, SigningSecret, WebhookEndpointId, WebhookEndpointStore, WebhookSummary, vet,
+    PersistedWebhook, SigningSecret, WebhookEndpointId, WebhookEndpointStore, WebhookSummary,
+    host_of, vet,
 };
 
 // --- Webhook endpoint administration (`/admin/webhooks`) ----------------------------------------
@@ -37,6 +38,10 @@ pub(in crate::http) struct RegisterWebhookRequest {
     /// catalogue (roadmap-v3 B6.2). Absent or empty: every event, as before the field existed.
     #[serde(default)]
     event_types: Vec<String>,
+    /// Whether the endpoint is first sent every event of the store the cloud still holds. Absent or
+    /// `false`: it is sent only what arrives after it is registered.
+    #[serde(default)]
+    include_past_events: bool,
 }
 
 /// The most event types one registration may name, before duplicates are dropped: more than the
@@ -102,11 +107,13 @@ pub(in crate::http) struct WebhookTenantQuery {
     request_body(
         content = RegisterWebhookRequest, description = "`tenant_id`, `store_id`, the store whose events the endpoint is sent, and \
                        `url`: `https`, carrying no credentials, and resolving only to public \
-                       addresses (ADR-0032). The URL is checked before anything is stored",
+                       addresses (ADR-0032). The URL is checked before anything is stored. The \
+                       endpoint is sent what arrives from now on; `include_past_events` sends it \
+                       every event of the store the cloud still holds first",
         content_type = "application/json",
     ),
     responses(
-        (status = 201, body = RegisterWebhookResponse, description = "Registered. The body carries the endpoint's `id`, the \
+        (status = 201, body = RegisterWebhookResponse, description = "Registered, and audited. The body carries the endpoint's `id`, the \
                                       normalised `url` that was stored, and the `signing_secret` \
                                       every delivery is signed with. The secret is returned exactly \
                                       once"),
@@ -142,7 +149,7 @@ where
     T: Clone + Send + Sync + 'static,
     W: WebhookEndpointStore + Clone + Send + Sync + 'static,
 {
-    if let Err(denied) = require_permission(
+    let context = match require_permission(
         &app.admin,
         &app.clock,
         &headers,
@@ -150,8 +157,9 @@ where
     )
     .await
     {
-        return denied;
-    }
+        Ok(context) => context,
+        Err(denied) => return denied,
+    };
     let (tenant_id, store_id) = match parse_ulid_fields([
         ("tenant_id", &request.tenant_id),
         ("store_id", &request.store_id),
@@ -169,6 +177,20 @@ where
         Err(refusal) => return refusal,
     };
 
+    // The history is sent only when it is asked for; otherwise delivery starts after the last event
+    // the log holds now.
+    let cursor = if request.include_past_events {
+        None
+    } else {
+        match app.webhooks.end_of_log(store_id).await {
+            Ok(end) => end,
+            Err(error) => {
+                tracing::error!(%error, "reading where the store's log ends failed");
+                return service_unavailable("webhook");
+            }
+        }
+    };
+
     let now_ms = app.clock.now().as_milliseconds_since_epoch();
     let (Some(id), Some(secret)) = (mint_webhook_id(now_ms), random_hex_32()) else {
         tracing::error!("could not read OS entropy to mint a webhook endpoint");
@@ -180,7 +202,7 @@ where
         store_id,
         url: vetted.url.clone(),
         secret: SigningSecret::new(secret.clone()),
-        cursor: None,
+        cursor,
         disabled: false,
         event_types,
     };
@@ -188,6 +210,23 @@ where
         tracing::error!(%error, "persisting a new webhook endpoint failed");
         return service_unavailable("webhook");
     }
+    audit_action(
+        &app.audit,
+        &app.clock,
+        &context,
+        Some(tenant_id),
+        "webhook.register",
+        "webhook",
+        &id.to_string(),
+        None,
+        Some(serde_json::json!({
+            "store_id": store_id.to_string(),
+            "host": host_of(&endpoint.url),
+            "event_types": endpoint.event_types,
+            "include_past_events": request.include_past_events,
+        })),
+    )
+    .await;
     (
         StatusCode::CREATED,
         Json(RegisterWebhookResponse {
@@ -209,8 +248,9 @@ where
     ),
     responses(
         (status = 200, body = [WebhookSummary], description = "The tenant's endpoints, as an array: each with `id`, \
-                                      `store_id`, `url`, `cursor` (the last event delivered, absent \
-                                      before the first) and `disabled`. Never the signing secret"),
+                                      `store_id`, `url`, `cursor` (the last event passed: delivered, or \
+                                      already in the log when the endpoint was registered; absent \
+                                      when there is none) and `disabled`. Never the signing secret"),
         (status = 400, description = "tenant_id is absent or not a ULID", body = crate::openapi_admin::ErrorResponse),
         (status = 401, description = "No session", body = crate::openapi_admin::ErrorResponse),
         (status = 403, description = "The role lacks console.data.read", body = crate::openapi_admin::ErrorResponse),
@@ -289,7 +329,7 @@ where
     T: Clone + Send + Sync + 'static,
     W: WebhookEndpointStore + Clone + Send + Sync + 'static,
 {
-    if let Err(denied) = require_permission(
+    let context = match require_permission(
         &app.admin,
         &app.clock,
         &headers,
@@ -297,14 +337,35 @@ where
     )
     .await
     {
-        return denied;
-    }
+        Ok(context) => context,
+        Err(denied) => return denied,
+    };
     let (tenant_id, id) = match parse_ulid_fields([("tenant_id", &query.tenant_id), ("id", &id)]) {
         Ok([tenant_id, id]) => (TenantId::new(tenant_id), WebhookEndpointId::new(id)),
         Err(refusal) => return refusal,
     };
+    let endpoint = match endpoint_of(&app.webhooks, tenant_id, id).await {
+        Ok(endpoint) => endpoint,
+        Err(refusal) => return refusal,
+    };
     match app.webhooks.delete(tenant_id, id).await {
-        Ok(_removed) => StatusCode::NO_CONTENT.into_response(),
+        Ok(removed) => {
+            if removed {
+                audit_action(
+                    &app.audit,
+                    &app.clock,
+                    &context,
+                    Some(tenant_id),
+                    "webhook.delete",
+                    "webhook",
+                    &id.to_string(),
+                    endpoint.as_ref().map(audited),
+                    None,
+                )
+                .await;
+            }
+            StatusCode::NO_CONTENT.into_response()
+        }
         Err(error) => {
             tracing::error!(%error, "deleting a webhook endpoint failed");
             service_unavailable("webhook")
@@ -357,7 +418,7 @@ where
     T: Clone + Send + Sync + 'static,
     W: WebhookEndpointStore + Clone + Send + Sync + 'static,
 {
-    if let Err(denied) = require_permission(
+    let context = match require_permission(
         &app.admin,
         &app.clock,
         &headers,
@@ -365,8 +426,9 @@ where
     )
     .await
     {
-        return denied;
-    }
+        Ok(context) => context,
+        Err(denied) => return denied,
+    };
     let (tenant_id, endpoint_id) =
         match parse_ulid_fields([("tenant_id", &query.tenant_id), ("id", &id)]) {
             Ok([tenant_id, endpoint_id]) => (
@@ -377,27 +439,61 @@ where
         };
     // Confirm the endpoint is this tenant's before clearing its flag: `set_disabled` is not itself
     // tenant-scoped, so the scope is enforced here against the tenant's own listing.
-    match app.webhooks.list_for_tenant(tenant_id).await {
-        Ok(summaries) => {
-            if !summaries
-                .iter()
-                .any(|summary| summary.id == endpoint_id.to_string())
-            {
-                return not_found("webhook endpoint for this tenant");
-            }
-        }
-        Err(error) => {
-            tracing::error!(%error, "listing webhook endpoints failed");
-            return service_unavailable("webhook");
-        }
-    }
+    let endpoint = match endpoint_of(&app.webhooks, tenant_id, endpoint_id).await {
+        Ok(Some(endpoint)) => endpoint,
+        Ok(None) => return not_found("webhook endpoint for this tenant"),
+        Err(refusal) => return refusal,
+    };
     match app.webhooks.set_disabled(endpoint_id, false).await {
-        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Ok(()) => {
+            // Enabling an enabled endpoint changes nothing, so it leaves no entry.
+            if endpoint.disabled {
+                audit_action(
+                    &app.audit,
+                    &app.clock,
+                    &context,
+                    Some(tenant_id),
+                    "webhook.enable",
+                    "webhook",
+                    &endpoint_id.to_string(),
+                    None,
+                    Some(audited(&endpoint)),
+                )
+                .await;
+            }
+            StatusCode::NO_CONTENT.into_response()
+        }
         Err(error) => {
             tracing::error!(%error, "re-enabling a webhook endpoint failed");
             service_unavailable("webhook")
         }
     }
+}
+
+/// The tenant's endpoint `id` as its listing shows it, or `None` when the tenant has none.
+async fn endpoint_of<W: WebhookEndpointStore>(
+    webhooks: &W,
+    tenant_id: TenantId,
+    id: WebhookEndpointId,
+) -> Result<Option<WebhookSummary>, Response> {
+    let id = id.to_string();
+    match webhooks.list_for_tenant(tenant_id).await {
+        Ok(summaries) => Ok(summaries.into_iter().find(|summary| summary.id == id)),
+        Err(error) => {
+            tracing::error!(%error, "listing webhook endpoints failed");
+            Err(service_unavailable("webhook"))
+        }
+    }
+}
+
+/// What the audit trail says of an endpoint: the host and never the URL, whose path or query may
+/// carry the receiver's own token.
+fn audited(endpoint: &WebhookSummary) -> serde_json::Value {
+    serde_json::json!({
+        "store_id": endpoint.store_id,
+        "host": host_of(&endpoint.url),
+        "event_types": endpoint.event_types,
+    })
 }
 
 /// Mints a webhook endpoint id from `now_ms`, or `None` if the OS entropy source is unavailable.

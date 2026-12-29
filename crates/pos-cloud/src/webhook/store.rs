@@ -63,7 +63,8 @@ pub struct PersistedWebhook {
     pub url: String,
     /// The per-endpoint HMAC signing secret the cloud signs deliveries with.
     pub secret: SigningSecret,
-    /// Where the last event it delivered stands in the log, or `None` if it has delivered nothing.
+    /// Where the last event it passed stands in the log: the last delivered, or the last the log held
+    /// when it was registered. `None` starts from the first event.
     pub cursor: Option<LogPosition>,
     /// Whether the endpoint has been auto-disabled (a day of continuous failure) and awaits a human.
     pub disabled: bool,
@@ -82,7 +83,8 @@ pub struct WebhookSummary {
     pub store_id: String,
     /// The destination URL.
     pub url: String,
-    /// The id of the last event delivered (a ULID string), or `null` if nothing has been delivered.
+    /// The id of the last event passed (a ULID string): the last delivered, or the last the log held
+    /// when the endpoint was registered. `null` starts from the first event.
     #[schema(required = true)]
     pub cursor: Option<String>,
     /// Whether the endpoint is auto-disabled.
@@ -109,6 +111,17 @@ pub trait WebhookEndpointStore {
         &self,
         endpoint: &PersistedWebhook,
     ) -> impl Future<Output = Result<(), WebhookStoreError>> + Send;
+
+    /// Where the last event of `store_id`'s log stands now, or `None` while the log is empty: where an
+    /// endpoint that is not sent the past starts after.
+    ///
+    /// # Errors
+    ///
+    /// [`WebhookStoreError`] if the store could not be read.
+    fn end_of_log(
+        &self,
+        store_id: StoreId,
+    ) -> impl Future<Output = Result<Option<LogPosition>, WebhookStoreError>> + Send;
 
     /// Lists a tenant's endpoints as metadata only — never a secret.
     ///

@@ -5,7 +5,10 @@
 //! tenant-scoped listing, and the delivery task's fleet-wide enabled load.
 
 use super::{block_on, prepared};
+use pos_contract_tests::fixtures;
 use pos_ports::event_store::LogPosition;
+use pos_ports::{EventStore, Transactional, TxContext};
+use pos_proto::StoreId;
 use pos_proto::ids::EventId;
 use pos_proto::ulid::Ulid;
 use store_postgres::PostgresWebhooks;
@@ -29,6 +32,7 @@ async fn seed(hooks: &PostgresWebhooks) {
             "https://a.example/hook1",
             "secret-a1",
             &[],
+            None,
         )
         .await
         .expect("register A's first endpoint");
@@ -40,6 +44,7 @@ async fn seed(hooks: &PostgresWebhooks) {
             "https://a.example/hook2",
             "secret-a2",
             &[],
+            None,
         )
         .await
         .expect("register A's second endpoint");
@@ -54,6 +59,7 @@ async fn seed(hooks: &PostgresWebhooks) {
                 "billing.payment.captured".to_owned(),
                 "sales.order.opened".to_owned(),
             ],
+            None,
         )
         .await
         .expect("register B's endpoint");
@@ -204,5 +210,68 @@ fn disable_suppresses_and_delete_is_tenant_scoped() {
             1,
             "one of A's two endpoints remains"
         );
+    });
+}
+
+/// Where a store's log ends is the last event that arrived, whatever its id and whatever another
+/// store's log holds; an endpoint registered there is loaded there, and is sent only what follows.
+#[test]
+fn an_endpoint_registered_at_the_end_of_the_log_reads_only_what_follows() {
+    block_on(async {
+        let (store, _admin) = prepared().await.expect("prepare the database");
+        let hooks = store.webhooks();
+        let here = StoreId::new(Ulid::from_u128(0x9061));
+        let elsewhere = StoreId::new(Ulid::from_u128(0x9062));
+        assert_eq!(
+            hooks.last_event(&here.to_string()).await.expect("empty"),
+            None
+        );
+        let past = [7, 9, 8].map(|seed| fixtures::activation(here, seed));
+        let mut tx = store.begin().await.expect("begin");
+        store.append(&mut tx, &past).await.expect("append");
+        store
+            .append(&mut tx, &[fixtures::activation(elsewhere, 30)])
+            .await
+            .expect("append elsewhere");
+        tx.commit().await.expect("commit");
+
+        let end = hooks
+            .last_event(&here.to_string())
+            .await
+            .expect("read the end")
+            .expect("an event");
+        assert_eq!(end.event_id, past[2].event_id);
+        hooks
+            .create(
+                HOOK_A1,
+                TENANT_A,
+                &here.to_string(),
+                "https://a.example/hook1",
+                "secret-a1",
+                &[],
+                Some(end),
+            )
+            .await
+            .expect("register at the end");
+        let loaded = hooks.fetch_enabled().await.expect("load");
+        assert_eq!(loaded[0].cursor, Some(end));
+
+        let next = fixtures::activation(here, 1);
+        let mut tx = store.begin().await.expect("begin");
+        store
+            .append(&mut tx, core::slice::from_ref(&next))
+            .await
+            .expect("append the next");
+        tx.commit().await.expect("commit");
+        let page = store
+            .read_committed(
+                here,
+                loaded[0].cursor,
+                core::num::NonZeroU32::new(10).expect("ten"),
+            )
+            .await
+            .expect("read on");
+        let sent: Vec<_> = page.iter().map(|event| event.envelope.event_id).collect();
+        assert_eq!(sent, [next.event_id]);
     });
 }

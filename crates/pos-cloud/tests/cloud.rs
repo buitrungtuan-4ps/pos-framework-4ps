@@ -1620,12 +1620,21 @@ impl ConfigTreeStore for FakeConfigTrees {
 #[derive(Clone, Default)]
 struct FakeWebhooks {
     rows: Arc<Mutex<Vec<PersistedWebhook>>>,
+    /// Where the store's log ends; `None` is an empty log.
+    log_end: Arc<Mutex<Option<LogPosition>>>,
 }
 
 impl WebhookEndpointStore for FakeWebhooks {
     async fn insert(&self, endpoint: &PersistedWebhook) -> Result<(), WebhookStoreError> {
         self.rows.lock().expect("lock").push(endpoint.clone());
         Ok(())
+    }
+
+    async fn end_of_log(
+        &self,
+        _store_id: StoreId,
+    ) -> Result<Option<LogPosition>, WebhookStoreError> {
+        Ok(*self.log_end.lock().expect("lock"))
     }
 
     async fn list_for_tenant(
