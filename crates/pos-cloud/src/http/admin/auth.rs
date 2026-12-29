@@ -146,7 +146,7 @@ where
     S: Clone + Send + Sync + 'static,
     R: Clone + Send + Sync + 'static,
     K: Clone + Send + Sync + 'static,
-    C: Clone + Send + Sync + 'static,
+    C: ClockSource + Clone + Send + Sync + 'static,
     A: AdminStore + Clone + Send + Sync + 'static,
     T: Clone + Send + Sync + 'static,
     W: Clone + Send + Sync + 'static,
