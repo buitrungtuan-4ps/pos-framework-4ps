@@ -28,12 +28,14 @@ export function writtenNote(written: WrittenSetting | undefined): string | undef
   return Number.isFinite(at) ? t("settings.setOn", { when: formatInstant(at) }) : undefined;
 }
 
-// Settings written only through their own route, never in the Settings form, each with the
-// sentence that says where: `permissions.enforced`, moved and paused per store in its readiness
-// panel (ADR-0272 decision 2). The cloud refuses them on `PUT /admin/settings` too.
+// Settings written in a place of their own, never in the Settings form, each with the sentence that says
+// where: `permissions.enforced`, moved and paused per store in its readiness panel (ADR-0272 decision 2),
+// which the cloud refuses on `PUT /admin/settings` too; and `people.archived_kept_days`, set on People
+// beside the count of whom it would affect (ADR-0362 decision 3).
 
 const OWN_ROUTE: Readonly<Record<string, MessageKey>> = {
   "permissions.enforced": "readiness.writtenThere",
+  "people.archived_kept_days": "people.kept.writtenThere",
 };
 
 /** The sentence saying where `settingKey` is written, or `undefined` for a setting written here. */

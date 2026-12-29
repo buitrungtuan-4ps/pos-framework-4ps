@@ -9,7 +9,8 @@ use pos_proto::error::ErrorStatus;
 use store_postgres::EmployeeOrder;
 
 use super::{TENANT_A, block_on, prepared};
-use store_postgres::RowUpdate;
+use store_postgres::{PostgresStore, RowUpdate, StaffErasure};
+use tokio_postgres::Client;
 
 /// Employees insert and read back tenant-scoped and newest-first; the code is unique within a
 /// tenant but free across tenants; `has_pin` reflects `set_pin` without ever exposing the hash on
@@ -589,6 +590,146 @@ fn the_paged_roster_query_is_served_by_the_index_and_not_by_a_sort() {
         assert!(
             !plan.contains("Sort Key"),
             "an index that carries the order needs no sort step; plan was:\n{plan}"
+        );
+    });
+}
+
+/// The people of the two tests below, nobody real, each with the audit entry of their creation, and those with
+/// a number archived that many days ago.
+async fn people_who_left(store: &PostgresStore, admin: &Client) {
+    let people = store.people();
+    for (id, tenant, code, name, days) in [
+        ("LONG", "tenant-a", "S01", "Fake Long", Some(31)),
+        ("RECENT", "tenant-a", "S02", "Fake Recent", Some(29)),
+        ("WORKS", "tenant-a", "S03", "Fake Works", None),
+        ("OTHER", "tenant-b", "S01", "Fake Other", Some(400)),
+    ] {
+        let at = people.insert(id, tenant, code, name).await.expect("insert");
+        let entry = format!(r#"{{"id":"{id}","code":"{code}","status":"active"}}"#);
+        admin
+            .execute(
+                "INSERT INTO audit_log (id, tenant_id, actor_admin_id, actor_email, actor_role, \
+                 action, entity_type, entity_id, after, at) VALUES ($1, $2, 'adm', 'a@example.test', \
+                 'owner', 'employee.create', 'employee', $1, $3::text::jsonb, 0)",
+                &[&id, &tenant, &entry],
+            )
+            .await
+            .expect("an entry");
+        let Some(days) = days else { continue };
+        let archived = people.set(tenant, id, name, "archived", &at).await;
+        assert!(
+            matches!(archived, Ok(RowUpdate::Updated(_))),
+            "{archived:?}"
+        );
+        admin
+            .execute(
+                "UPDATE employees SET archived_at = now() - make_interval(days => $2) WHERE id = $1",
+                &[&id, &days],
+            )
+            .await
+            .expect("backdate");
+    }
+}
+
+/// Each person as id, name, code, whether masked, and the code and the status their audit entry holds.
+async fn kept_of_each(admin: &Client) -> Vec<(String, String, String, bool, String, String)> {
+    admin
+        .query(
+            "SELECT e.id, e.name, e.code, e.masked_at IS NOT NULL, a.after ->> 'code', a.after ->> 'status' \
+               FROM employees e JOIN audit_log a ON a.entity_id = e.id ORDER BY e.id",
+            &[],
+        )
+        .await
+        .expect("rows")
+        .iter()
+        .map(|r| (r.get(0), r.get(1), r.get(2), r.get(3), r.get(4), r.get(5)))
+        .collect()
+}
+
+/// A row of [`kept_of_each`], whose audit entry holds the same code.
+fn row(
+    id: &str,
+    name: &str,
+    code: &str,
+    masked: bool,
+) -> (String, String, String, bool, String, String) {
+    let text = str::to_owned;
+    (
+        text(id),
+        text(name),
+        text(code),
+        masked,
+        text(code),
+        text("active"),
+    )
+}
+
+/// ADR-0362 decision 3: a person archived for longer than the period has their name and code replaced by
+/// their id, in their record and in the audit entries about them, once; nobody else is touched, nobody's id
+/// moves, and a masked person is never written again.
+#[test]
+fn somebody_archived_past_the_period_is_masked_once_with_the_audit_entries_about_them() {
+    block_on(async {
+        let (store, admin) = prepared().await.expect("prepare the database");
+        people_who_left(&store, &admin).await;
+        let people = store.people();
+
+        for (counted, masked) in [(1, 1), (0, 0)] {
+            let count = people.count_leavers("tenant-a", 30).await.expect("count");
+            assert_eq!(count, counted);
+            let done = people.mask_leavers("tenant-a", 30).await.expect("mask");
+            assert_eq!(done, masked);
+        }
+        assert_eq!(
+            kept_of_each(&admin).await,
+            [
+                row("LONG", "LONG", "LONG", true),
+                row("OTHER", "Fake Other", "S01", false),
+                row("RECENT", "Fake Recent", "S02", false),
+                row("WORKS", "Fake Works", "S03", false),
+            ]
+        );
+
+        // A name put back on the id would say again who it is.
+        let masked = people.fetch_one("tenant-a", "LONG").await.expect("read");
+        let masked = masked.expect("a row");
+        assert!(masked.masked);
+        let back = people
+            .set("tenant-a", "LONG", "Fake Long", "active", &masked.version)
+            .await
+            .expect("answers");
+        assert_eq!(back, RowUpdate::VersionMismatch);
+        people
+            .insert("NEW", "tenant-a", "S01", "Fake New")
+            .await
+            .expect("the code is free again");
+    });
+}
+
+/// ADR-0362 decision 4: one person at once, within their own tenant, and only once they have left.
+#[test]
+fn one_archived_person_is_masked_at_once_and_an_active_one_is_not() {
+    block_on(async {
+        let (store, admin) = prepared().await.expect("prepare the database");
+        people_who_left(&store, &admin).await;
+        let people = store.people();
+        for (id, found) in [
+            ("OTHER", StaffErasure::Unknown),
+            ("WORKS", StaffErasure::StillActive),
+            ("RECENT", StaffErasure::Masked),
+            ("RECENT", StaffErasure::AlreadyMasked),
+        ] {
+            let answer = people.erase_leaver("tenant-a", id).await.expect("answers");
+            assert_eq!(answer, found);
+        }
+        assert_eq!(
+            kept_of_each(&admin).await,
+            [
+                row("LONG", "Fake Long", "S01", false),
+                row("OTHER", "Fake Other", "S01", false),
+                row("RECENT", "RECENT", "RECENT", true),
+                row("WORKS", "Fake Works", "S03", false),
+            ]
         );
     });
 }

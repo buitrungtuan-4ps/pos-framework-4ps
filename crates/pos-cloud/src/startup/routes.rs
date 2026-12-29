@@ -417,6 +417,11 @@ fn people_routes(deps: &RouteDeps<'_>) -> Router {
         // permissions, what each role held there does not grant, beside what the store runs for
         // `permissions.enforced`. It reads the people store and resolves the setting the way the
         // settings routes do; it writes nothing.
+        .merge(http::leavers_router(
+            Arc::new(store.people()),
+            store.admin(),
+            SystemClock,
+        ))
         .merge(http::permissions_readiness_router(
             store.people(),
             store.settings(),
@@ -719,7 +724,11 @@ fn catalog_publish_routes(deps: &RouteDeps<'_>) -> Router {
         // subject store, owner-only and audited — the Data Protection contact's deliberate instrument.
         .merge(http::subjects_router(
             store.subjects(),
-            (store.custom_values(), store.config_trees()),
+            (
+                store.custom_values(),
+                store.config_trees(),
+                Arc::new(store.people()),
+            ),
             store.admin(),
             SystemClock,
             Arc::clone(audit),

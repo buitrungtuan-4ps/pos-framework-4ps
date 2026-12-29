@@ -17,6 +17,7 @@
 use deadpool_postgres::Pool;
 
 use pos_ports::{PortError, PortName};
+use pos_proto::{SalesChannel, WireEnum as _};
 
 use crate::store::{pool_unavailable, unavailable};
 
@@ -54,6 +55,9 @@ const EXPIRED_OUTCOME: &str = r#"{"outcome":"rejected","status":"expired","messa
 /// writer tests these same facts under the row's lock, so a row is handed over or expired, never both.
 const OVERDUE: &str = "status = 'pending' AND handed_at IS NULL AND expires_at < now()";
 
+/// What every refusal of a vendor's order also writes: that its vendor is yet to be told (ADR-0377 decision 4).
+const TELL_VENDOR: &str = "refusal_due_at = CASE WHEN vendor_id IS NOT NULL THEN now() END";
+
 /// The order-queue store over a shared pool. Built by
 /// [`PostgresStore::order_queue`](crate::PostgresStore::order_queue).
 #[derive(Clone, Debug)]
@@ -71,8 +75,8 @@ impl PostgresOrderQueue {
     /// seen before. The pre-existing row wins; the incoming offer is discarded.
     ///
     /// An order with `expires_after_secs` is refused as [`EXPIRED`] once that long has passed and no pull
-    /// has handed it to the store; `None` waits for ever. The same offer sent again opens an expired row
-    /// afresh, since the store never saw it.
+    /// has handed it to the store; `None` waits for ever. A guest's offer sent again opens an expired row
+    /// afresh, since the store never saw it; for a vendor or a partner expired is final (ADR-0377 decision 6).
     ///
     /// The `$6::text::jsonb` cast pins the bound payload's inference to `text` before jsonb, the same
     /// reason the config-tree and rollup tables cast their bound documents.
@@ -102,14 +106,15 @@ impl PostgresOrderQueue {
             .execute(
                 "INSERT INTO order_queue \
                  (tenant_id, store_id, sales_channel, external_reference, queued_id, payload, \
-                  expires_at) \
+                  expires_at, vendor_id) \
                  VALUES ($1, $2, $3, $4, $5, $6::text::jsonb, \
-                         now() + $7::bigint * interval '1 second') \
+                         now() + $7::bigint * interval '1 second', $6::text::jsonb ->> 'vendor_id') \
                  ON CONFLICT (tenant_id, store_id, sales_channel, external_reference) \
                  DO UPDATE SET status = 'pending', outcome = NULL, created_at = now(), \
                      payload = EXCLUDED.payload, expires_at = EXCLUDED.expires_at \
                  WHERE order_queue.status = 'reported' AND order_queue.handed_at IS NULL \
-                 AND order_queue.outcome ->> 'status' = 'expired'",
+                 AND order_queue.outcome ->> 'status' = 'expired' \
+                 AND order_queue.sales_channel = $8",
                 &[
                     &tenant_id,
                     &store_id,
@@ -118,6 +123,7 @@ impl PostgresOrderQueue {
                     &queued_id,
                     &payload_json,
                     &expires_after,
+                    &SalesChannel::Qr.as_wire(),
                 ],
             )
             .await
@@ -173,7 +179,7 @@ impl PostgresOrderQueue {
                 .execute(
                     &format!(
                         "UPDATE order_queue SET status = 'reported', outcome = $3::text::jsonb, \
-                         payload = '{{}}'::jsonb \
+                         payload = '{{}}'::jsonb, {TELL_VENDOR} \
                          WHERE tenant_id = $1 AND queued_id = $2 AND {OVERDUE}"
                     ),
                     &[&tenant_id, &queued_id, &EXPIRED_OUTCOME],
@@ -218,7 +224,7 @@ impl PostgresOrderQueue {
             .execute(
                 &format!(
                     "UPDATE order_queue SET status = 'reported', outcome = $3::text::jsonb, \
-                         payload = '{{}}'::jsonb \
+                         payload = '{{}}'::jsonb, {TELL_VENDOR} \
                      WHERE tenant_id = $1 AND store_id = $2 AND {OVERDUE}"
                 ),
                 &[&tenant_id, &store_id, &EXPIRED_OUTCOME],
@@ -254,6 +260,31 @@ impl PostgresOrderQueue {
         Ok(orders)
     }
 
+    /// Expires up to `limit` overdue orders, across tenants and longest overdue first, and says how many: the
+    /// ones nobody reads or pulls while their store is away (ADR-0377 decision 3). A row a pull or a read holds
+    /// at this moment is left to it.
+    ///
+    /// # Errors
+    ///
+    /// [`PortError::unavailable`] if the database cannot be reached.
+    pub async fn expire_overdue(&self, limit: i64) -> Result<u64, PortError> {
+        let connection = self.pool.get().await.map_err(pool_unavailable)?;
+        connection
+            .execute(
+                &format!(
+                    "WITH overdue AS ( \
+                         SELECT tenant_id AS of_tenant, queued_id AS of_order FROM order_queue \
+                         WHERE {OVERDUE} ORDER BY expires_at LIMIT $1 FOR UPDATE SKIP LOCKED \
+                     ) UPDATE order_queue SET status = 'reported', outcome = $2::text::jsonb, \
+                         payload = '{{}}'::jsonb, {TELL_VENDOR} \
+                     FROM overdue WHERE tenant_id = of_tenant AND queued_id = of_order"
+                ),
+                &[&limit, &EXPIRED_OUTCOME],
+            )
+            .await
+            .map_err(unavailable)
+    }
+
     /// The reference `store_id` accepted as `order_id` on `sales_channel`, from the outcome it
     /// reported, or `None` when it reported no such order.
     ///
@@ -285,7 +316,7 @@ impl PostgresOrderQueue {
     /// `false`. The order's content goes with it: nothing reads it again (ADR-0367 decision 1).
     ///
     /// A store that answers [`EXPIRED`] holds no such order, so the row reads as one never handed over and
-    /// the guest may send it again.
+    /// a guest may send it again. A refusal of a vendor's order marks its vendor as yet to be told.
     ///
     /// The `$4::text::jsonb` cast pins the bound outcome's inference to `text` before jsonb, the same
     /// reason the config-tree and rollup tables cast their bound documents.
@@ -308,13 +339,92 @@ impl PostgresOrderQueue {
                 "UPDATE order_queue SET status = 'reported', outcome = $4::text::jsonb, \
                      payload = '{}'::jsonb, \
                      handed_at = CASE WHEN $4::text::jsonb ->> 'status' = 'expired' \
-                                      THEN NULL ELSE handed_at END \
+                                      THEN NULL ELSE handed_at END, \
+                     refusal_due_at = CASE WHEN vendor_id IS NOT NULL \
+                                           AND $4::text::jsonb ->> 'outcome' = 'rejected' THEN now() END \
                  WHERE tenant_id = $1 AND store_id = $2 AND queued_id = $3 AND status = 'pending'",
                 &[&tenant_id, &store_id, &queued_id, &outcome_json],
             )
             .await
             .map_err(unavailable)?;
         Ok(updated > 0)
+    }
+}
+
+/// A refusal a delivery vendor has yet to be told.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RefusalDueRow {
+    /// The tenant.
+    pub tenant_id: String,
+    /// The store.
+    pub store_id: String,
+    /// The vendor, the tenant's delivery connection.
+    pub vendor_id: String,
+    /// The order's reference, as the store would hold it. A sender chose it: never logged.
+    pub external_reference: String,
+    /// The cloud's handle for the queued order.
+    pub queued_id: String,
+    /// Whether the order expired, rather than being refused by the store server.
+    pub expired: bool,
+    /// How long ago the refusal was recorded, in seconds.
+    pub age_secs: i64,
+}
+
+impl PostgresOrderQueue {
+    /// Up to `limit` refusals recorded in the last `within_secs` that their vendor has yet to be told, across
+    /// tenants and oldest first.
+    ///
+    /// # Errors
+    ///
+    /// [`PortError::unavailable`] if the database cannot be reached.
+    pub async fn refusals_due(
+        &self,
+        within_secs: i64,
+        limit: i64,
+    ) -> Result<Vec<RefusalDueRow>, PortError> {
+        let connection = self.pool.get().await.map_err(pool_unavailable)?;
+        let rows = connection
+            .query(
+                "SELECT tenant_id, store_id, vendor_id, external_reference, queued_id, \
+                        (outcome ->> 'status' = 'expired') IS TRUE, \
+                        floor(extract(epoch FROM now() - refusal_due_at))::bigint \
+                 FROM order_queue \
+                 WHERE refusal_due_at > now() - $1::bigint * interval '1 second' \
+                 AND vendor_id IS NOT NULL ORDER BY refusal_due_at LIMIT $2",
+                &[&within_secs, &limit],
+            )
+            .await
+            .map_err(unavailable)?;
+        Ok(rows
+            .iter()
+            .map(|row| RefusalDueRow {
+                tenant_id: row.get(0),
+                store_id: row.get(1),
+                vendor_id: row.get(2),
+                external_reference: row.get(3),
+                queued_id: row.get(4),
+                expired: row.get(5),
+                age_secs: row.get(6),
+            })
+            .collect())
+    }
+
+    /// Notes that the vendor of a refused order has been told. Twice is once.
+    ///
+    /// # Errors
+    ///
+    /// [`PortError::unavailable`] if the database cannot be reached.
+    pub async fn refusal_told(&self, tenant_id: &str, queued_id: &str) -> Result<(), PortError> {
+        let connection = self.pool.get().await.map_err(pool_unavailable)?;
+        connection
+            .execute(
+                "UPDATE order_queue SET refusal_due_at = NULL \
+                 WHERE tenant_id = $1 AND queued_id = $2 AND refusal_due_at IS NOT NULL",
+                &[&tenant_id, &queued_id],
+            )
+            .await
+            .map_err(unavailable)?;
+        Ok(())
     }
 }
 
@@ -405,6 +515,62 @@ impl PostgresOrderQueue {
                 store_id: row.get(1),
                 orders: row.get(2),
                 last_ms: row.get(3),
+            })
+            .collect())
+    }
+}
+
+/// One store's vendor and partner orders that expired, and the refusals no vendor took.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ExpiredOrdersRow {
+    /// The tenant.
+    pub tenant_id: String,
+    /// The store.
+    pub store_id: String,
+    /// How many expired.
+    pub expired: i64,
+    /// How many refusals, of an expiry or by the store server, their vendor was never told of.
+    pub untold: i64,
+}
+
+impl PostgresOrderQueue {
+    /// The stores with a vendor's or partner's order that expired at or after `since_ms`, or a refusal
+    /// recorded since then whose vendor is still not told `tried_secs` later (ADR-0377 decision 8), by tenant
+    /// and store. A guest's order is not counted: the guest was told on the spot.
+    ///
+    /// # Errors
+    ///
+    /// [`PortError::unavailable`] if the database cannot be reached.
+    pub async fn expired_since(
+        &self,
+        since_ms: i64,
+        tried_secs: i64,
+    ) -> Result<Vec<ExpiredOrdersRow>, PortError> {
+        const EXPIRED_THEN: &str = "outcome ->> 'status' = 'expired' \
+             AND expires_at >= to_timestamp($1::bigint::double precision / 1000.0)";
+        const UNTOLD: &str = "refusal_due_at >= to_timestamp($1::bigint::double precision / 1000.0) \
+             AND refusal_due_at <= now() - $2::bigint * interval '1 second'";
+        let connection = self.pool.get().await.map_err(pool_unavailable)?;
+        let rows = connection
+            .query(
+                &format!(
+                    "SELECT tenant_id, store_id, count(*) FILTER (WHERE {EXPIRED_THEN}), \
+                            count(*) FILTER (WHERE {UNTOLD}) \
+                     FROM order_queue \
+                     WHERE (({EXPIRED_THEN}) OR ({UNTOLD})) AND sales_channel <> $3 \
+                     GROUP BY tenant_id, store_id ORDER BY tenant_id, store_id"
+                ),
+                &[&since_ms, &tried_secs, &SalesChannel::Qr.as_wire()],
+            )
+            .await
+            .map_err(unavailable)?;
+        Ok(rows
+            .iter()
+            .map(|row| ExpiredOrdersRow {
+                tenant_id: row.get(0),
+                store_id: row.get(1),
+                expired: row.get(2),
+                untold: row.get(3),
             })
             .collect())
     }

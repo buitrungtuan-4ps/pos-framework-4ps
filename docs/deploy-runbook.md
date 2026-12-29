@@ -197,6 +197,8 @@ curl -X POST https://<your DOMAIN>/admin/setup \
   `submissions_at_once` under `[einvoice]` in `secrets/cloud.toml` (default 8, from 1 to 64) sets how
   many invoices of one e-invoice connection are with the provider at the same time. Lower it when the
   provider limits how fast it may be asked. At 300 ms an answer, 8 at once is about 26 invoices a second.
+- **How long a person who has left keeps their name** is not in `cloud.toml`: each tenant sets
+  `people.archived_kept_days` in the console, and the daily `people_retention` sweep masks past it (ADR-0362).
 - **How long operational records are kept** ([ADR-0282](adr/0282-alerts-can-be-emailed-and-operational-records-are-kept-for-a-configured-time.md)).
   `operational_retention_days` in `secrets/cloud.toml` (default 90, from 7 to 3650): a daily sweep
   deletes alerts resolved earlier than that and console sessions that expired earlier than that,
@@ -204,7 +206,9 @@ curl -X POST https://<your DOMAIN>/admin/setup \
   (`qr_order_progress`, ids and times only) unchanged for as long (ADR-0317), and queued orders
   ([ADR-0367](adr/0367-a-queued-orders-content-is-dropped-once-the-store-has-answered.md)). An order's content is
   dropped as soon as its store answers. One still waiting after the window goes too, and raises the
-  `orders_unserved` alert for its store. Container logs are capped by `LOG_MAX_SIZE`
+  `orders_unserved` alert for its store. A delivery vendor's or partner's order expires long before that
+  ([ADR-0377](adr/0377-a-vendor-or-partner-order-the-store-was-not-handed-expires.md)); the `orders_expired`
+  alert counts them by store, with the refusals no vendor took. Container logs are capped by `LOG_MAX_SIZE`
   (default `10m`) and `LOG_MAX_FILES` (default `3`) in the deployment's `.env`. The audit trail is
   not swept: its retention is the ISMS owner's decision.
 - **How long events stay in PostgreSQL, and their archive** ([ADR-0308](adr/0308-events-stay-hot-for-a-configured-time-then-a-month-is-archived.md)).

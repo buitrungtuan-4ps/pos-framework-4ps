@@ -29,6 +29,7 @@
 #![doc(test(attr(deny(warnings))))]
 
 pub mod actions;
+pub mod archived_people;
 pub mod backup;
 pub mod billing;
 pub mod campaign;
@@ -60,6 +61,7 @@ pub mod menu;
 pub mod menu_screen;
 pub mod money;
 pub mod order_channels;
+pub mod order_relay;
 pub mod origins;
 pub mod package;
 pub mod people;

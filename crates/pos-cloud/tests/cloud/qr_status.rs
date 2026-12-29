@@ -357,16 +357,19 @@ async fn an_expired_order_tells_the_guest_the_store_is_away() {
     assert_eq!(body["ended"], true);
 }
 
-/// ADR-0348 decision 2: a guest's order is queued with an expiry, the store's or the default, and a
-/// marketplace's with none.
+/// ADR-0348 decision 2 and ADR-0377 decision 1: an order is queued with an expiry, the store's or the
+/// default, and a guest's has its own setting.
 #[tokio::test(start_paused = true)]
-async fn only_a_guests_order_is_queued_with_an_expiry() {
+async fn an_order_is_queued_with_the_expiry_of_its_channel() {
     use pos_ports::OrderIn as _;
     use pos_proto::ClockSource as _;
 
     let trees = |secs: u32| {
         let trees = FakeConfigTrees::default();
-        let document = serde_json::json!({ "qr": { "queued_order_expiry_secs": secs } });
+        let document = serde_json::json!({
+            "qr": { "queued_order_expiry_secs": secs },
+            "order_relay": { "queued_order_expiry_secs": secs + 1 },
+        });
         seed_versions(&trees, tenant(), order_store(), &[(NOW_MS, document)]);
         trees
     };
@@ -374,7 +377,8 @@ async fn only_a_guests_order_is_queued_with_an_expiry() {
         (SalesChannel::Qr, 9, Some(60)),
         (SalesChannel::Qr, 300, Some(300)),
         (SalesChannel::Qr, 0, None),
-        (SalesChannel::Delivery, 300, None),
+        (SalesChannel::Delivery, 300, Some(301)),
+        (SalesChannel::Delivery, 9, Some(600)),
     ] {
         let queue = FakeOrderQueue::new();
         let relay = OrderRelay::new(

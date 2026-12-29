@@ -38,7 +38,7 @@ use pos_providers::{Family, FieldKind, ProviderDescriptor, SettingField};
 use serde::Deserialize;
 use sha2::Sha256;
 
-use super::answer::{AnswerCall, AnswerKind, DeliveryAnswer};
+use super::answer::{AnswerCall, AnswerKind, DeliveryAnswer, RejectReason};
 use super::{OrderConnector, VendorLine, VendorOrder, VendorRecipient};
 use crate::archive::hex_bytes;
 
@@ -282,7 +282,7 @@ fn demo_answer(reference: &str, answer: &DeliveryAnswer, secret: &str) -> Option
         "order_ref": reference,
         "answer": word,
         "prep_minutes": answer.prep_minutes,
-        "reason": answer.reason_code_id,
+        "reason": answer.reason.as_ref().map(RejectReason::code),
     }))
     .ok()?;
     let signature = sign(&body, secret)?;

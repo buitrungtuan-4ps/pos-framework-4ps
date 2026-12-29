@@ -78,7 +78,7 @@ pub fn count(hits: &[Hit]) -> Counts {
 }
 
 /// Every file under `dir`, repository-relative.
-fn walk(root: &Path, dir: &Path, out: &mut Vec<String>) -> Result<(), Error> {
+pub(super) fn walk(root: &Path, dir: &Path, out: &mut Vec<String>) -> Result<(), Error> {
     for entry in std::fs::read_dir(dir)? {
         let path = entry?.path();
         if path.is_dir() {

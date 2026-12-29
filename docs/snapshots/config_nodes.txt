@@ -78,6 +78,9 @@ menu_screen	permission=console.config.publish
 order_channels
 order_channels	origin=authored
 order_channels	permission=console.config.publish
+order_relay
+order_relay	origin=authored
+order_relay	permission=console.config.publish
 origins
 origins	origin=authored
 origins	permission=console.config.publish
@@ -87,6 +90,9 @@ package	permission=console.packages.manage
 pay_first_enabled
 pay_first_enabled	origin=authored
 pay_first_enabled	permission=console.config.publish
+people
+people	origin=authored
+people	permission=console.config.publish
 permissions
 permissions	origin=compiled
 permissions	permission=console.people.manage

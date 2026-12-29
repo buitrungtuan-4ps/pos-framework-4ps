@@ -32,12 +32,21 @@ pub const ARCHIVE_RETENTION: &str = "archive_retention";
 /// The canonical name of the operational-records retention sweep
 /// ([ADR-0282](../../../docs/adr/0282-alerts-can-be-emailed-and-operational-records-are-kept-for-a-configured-time.md)).
 pub const OPERATIONAL_RETENTION: &str = "operational_retention";
+/// The canonical name of the sweep that masks people archived for longer than their tenant's period
+/// ([ADR-0362](../../../docs/adr/0362-what-is-kept-of-a-person-who-has-left.md)).
+pub const PEOPLE_RETENTION: &str = "people_retention";
 /// The canonical name of the event partition and archive job
 /// ([ADR-0308](../../../docs/adr/0308-events-stay-hot-for-a-configured-time-then-a-month-is-archived.md)).
 pub const EVENT_ARCHIVE: &str = "event_archive";
 /// The canonical name of the e-invoice submitter
 /// ([ADR-0241](../../../docs/adr/0241-the-cloud-submits-each-issued-invoice-from-the-log-and-keeps-its-state.md)).
 pub const EINVOICE_SUBMITTER: &str = "einvoice_submitter";
+
+/// The canonical name of the job that expires queued orders
+/// ([ADR-0377](../../../docs/adr/0377-a-vendor-or-partner-order-the-store-was-not-handed-expires.md)).
+pub const ORDER_EXPIRY: &str = "order_expiry";
+/// The canonical name of the loop beside it that tells vendors of refused orders (ADR-0377 decision 4).
+pub const ORDER_REFUSALS: &str = "order_refusals";
 
 /// Builds a tick's self-describing detail. Every loop records at least `ok` (did this tick's work
 /// succeed) and `interval_secs` (its configured cadence, which the reader compares `now − last_tick`
