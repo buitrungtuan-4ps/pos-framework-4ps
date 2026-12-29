@@ -31,9 +31,13 @@
 // to reason about, and a second answer to "what is on screen" beside the one the ETag rail already
 // gives (ADR-0094).
 
-import { createEffect, createSignal, onCleanup, type Accessor } from "solid-js";
+import { createEffect, createSignal, onCleanup, untrack, type Accessor } from "solid-js";
+import { createStore, reconcile } from "solid-js/store";
 
+import { t } from "../i18n";
+import { tick } from "./clock";
 import { apiMessage } from "./errors";
+import { formatInstant } from "./format";
 import { storeId, tenantId } from "../state/session";
 import { type Scope, onScopedContext } from "./scoped";
 
@@ -43,10 +47,18 @@ export type ResourceState<T> =
   | { readonly state: "ready"; readonly value: T }
   | { readonly state: "failed"; readonly message: string };
 
+/** A re-read that failed over a value already on screen: why, and when that value was read. */
+export type NotRefreshed = { readonly message: string; readonly readAtMs: number };
+
 export type AdminResource<T> = {
   /** The current state. A screen renders a skeleton, the value, or the message. */
   readonly state: Accessor<ResourceState<T>>;
-  /** The value when there is one, `null` while loading or after a refusal. */
+  /**
+   * The last re-read's refusal, while the value on screen is from the read before it. One dropped
+   * poll must not empty the list somebody is watching during an incident.
+   */
+  readonly notRefreshed: Accessor<NotRefreshed | null>;
+  /** The value when there is one, `null` while loading or when the first read was refused. */
   readonly value: Accessor<T | null>;
   /** True while a read is in flight, including a re-read over a value already on screen. */
   readonly loading: Accessor<boolean>;
@@ -71,6 +83,12 @@ export type ResourceOptions = {
   readonly revalidateOnFocus?: boolean;
   /** Re-read on this interval, in milliseconds. For a screen watching something that moves. */
   readonly intervalMs?: number;
+  /**
+   * The field that names a row, for a list that is read again while somebody uses it. A re-read then
+   * changes the rows that changed instead of replacing them all, so the focus stays on its button
+   * and an open row menu stays open.
+   */
+  readonly rowKey?: string;
   /** How old a read must be before a focus revalidates it. Default 30 s. */
   readonly staleAfterMs?: number;
 };
@@ -83,11 +101,16 @@ const DEFAULT_STALE_AFTER_MS = 30_000;
  * A screen cannot narrow `state()` inline: `<Show when={r.state().state === "failed" && r.state()}>`
  * hands the child the union, not the `failed` arm, so every call site would repeat the same
  * re-check to get at `.message`. One function does the narrowing once, and `""` is falsy, so
- * `<Show when={failureOf(r)}>` renders the banner only when there is something to say.
+ * `<Show when={failureOf(r)}>` renders the banner only when there is something to say. A re-read
+ * that failed over a value still on screen says so, and when that value was read.
  */
 export function failureOf<T>(resource: AdminResource<T>): string {
   const current = resource.state();
-  return current.state === "failed" ? current.message : "";
+  if (current.state === "failed") {
+    return current.message;
+  }
+  const old = resource.notRefreshed();
+  return old === null ? "" : t("common.notRefreshed", { when: formatInstant(old.readAtMs), reason: old.message });
 }
 
 /**
@@ -107,11 +130,17 @@ export function createAdminResource<T>(
 ): AdminResource<T> {
   const [state, setState] = createSignal<ResourceState<T>>({ state: "loading" });
   const [loading, setLoading] = createSignal(false);
+  const [notRefreshed, setNotRefreshed] = createSignal<NotRefreshed | null>(null);
+  // The rows of a list with a `rowKey` live in a store, which a re-read updates in place.
+  const [rows, setRows] = createStore<{ value: T | null }>({ value: null });
+  const { rowKey } = options;
   // The context the last read ran with, so `refetch` can repeat it without the caller passing it
   // back. `null` until the first read: refetching before one is a no-op rather than a read with an
   // empty tenant id, which is the refusal the context gate exists to prevent.
   let context: { tenant: string; store: string } | null = null;
   let lastReadAt = 0;
+  // When the value on screen was read, which a failed re-read does not move.
+  let valueAt = 0;
   // Only the newest read may write the state. Without this, a slow first read landing after a fast
   // second one puts the previous store's rows on screen — the defect that makes switching stores
   // twice quickly show the wrong shop's data.
@@ -125,16 +154,27 @@ export function createAdminResource<T>(
     try {
       const value = await read(tenant, store);
       if (mine === generation) {
-        setState({ state: "ready", value });
-        lastReadAt = Date.now();
+        if (rowKey !== undefined) {
+          setRows("value", reconcile(value, { key: rowKey }) as never);
+        }
+        if (rowKey === undefined || untrack(state).state !== "ready") {
+          setState({ state: "ready", value: rowKey === undefined ? value : (rows.value as T) });
+        }
+        setNotRefreshed(null);
+        lastReadAt = valueAt = Date.now();
       }
     } catch (caught) {
       if (mine === generation) {
-        setState({ state: "failed", message: apiMessage(caught) });
+        if (untrack(state).state === "ready") {
+          setNotRefreshed({ message: apiMessage(caught), readAtMs: valueAt });
+        } else {
+          setState({ state: "failed", message: apiMessage(caught) });
+        }
         lastReadAt = Date.now();
       }
     } finally {
       if (mine === generation) {
+        tick();
         setLoading(false);
       }
     }
@@ -157,6 +197,7 @@ export function createAdminResource<T>(
         generation += 1;
         context = null;
         setLoading(false);
+        setNotRefreshed(null);
         setState({ state: "loading" });
       }
       shown = now;
@@ -188,6 +229,7 @@ export function createAdminResource<T>(
 
   return {
     state,
+    notRefreshed,
     value: () => {
       const current = state();
       return current.state === "ready" ? current.value : null;

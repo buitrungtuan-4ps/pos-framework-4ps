@@ -662,6 +662,7 @@
   "channels.vendorsTitle": "Đối tác sàn giao dịch",
   "common.actions": "Thao tác",
   "common.loading": "Đang tải…",
+  "common.notRefreshed": "Không làm mới được. Đây là nội dung đọc lúc {when}. {reason}",
   "common.saving": "Đang lưu…",
   "common.technicalDetails": "Chi tiết kỹ thuật",
   "common.unknown": "Không rõ",

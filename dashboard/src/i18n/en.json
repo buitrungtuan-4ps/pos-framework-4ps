@@ -662,6 +662,7 @@
   "channels.vendorsTitle": "Marketplace vendors",
   "common.actions": "Actions",
   "common.loading": "Loading…",
+  "common.notRefreshed": "Could not refresh. This is what was read at {when}. {reason}",
   "common.saving": "Saving…",
   "common.technicalDetails": "Technical details",
   "common.unknown": "Unknown",
