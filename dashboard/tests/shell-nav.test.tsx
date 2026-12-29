@@ -285,7 +285,7 @@ describe("the breadcrumb", () => {
   });
 
   it("marks the last item in the breadcrumb with aria-current='page'", async () => {
-    mountShell("/t/" + TENANT + "/config");
+    mountShell("/t/" + TENANT + "/settings/advanced");
     await waitFor(() => expect(whoami).toHaveBeenCalled());
     const nav = screen.getByLabelText("Breadcrumb");
     const currentPageItem = nav.querySelector("[aria-current='page']");
@@ -302,7 +302,7 @@ describe("the breadcrumb", () => {
   });
 
   it("names the Settings area before a settings screen it lists (step 4.9)", async () => {
-    mountShell("/t/" + TENANT + "/config");
+    mountShell("/t/" + TENANT + "/settings/advanced");
     await waitFor(() => expect(whoami).toHaveBeenCalled());
     expect(crumbs()).toEqual(["Bốn Phương Foods", "Bến Thành", "Settings", "Configuration"]);
   });
