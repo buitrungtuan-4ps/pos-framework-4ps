@@ -6,7 +6,7 @@
 // stores that is most of what the console asks the cloud for.
 //
 // Kept for a minute at most, so a store another admin adds appears without a reload, and dropped at
-// once by whoever writes a store here (`forgetStores`). Not for the Stores screen's own table: a row
+// once by whoever writes a store here (`forgetStores`) and by the session's end. Not for the Stores screen's own table: a row
 // that is about to be edited has to carry its newest version.
 
 import type { Store } from "../api/schemas";

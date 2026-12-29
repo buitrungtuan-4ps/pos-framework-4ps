@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { Store } from "../src/api/schemas";
 import { chainStores, forgetStores } from "../src/lib/registry";
+import { setAuthed } from "../src/state/session";
 
 const listStores = vi.fn<(tenant: string) => Promise<Store[]>>();
 const api = { listStores };
@@ -51,5 +52,11 @@ describe("the chain's stores", () => {
     listStores.mockRejectedValueOnce(new Error("offline"));
     await expect(chainStores(api, "a")).rejects.toThrow("offline");
     await expect(chainStores(api, "a")).resolves.toBeTruthy();
+  });
+
+  it("go with the session, so the next person's are asked for", async () => {
+    const first = await chainStores(api, "a");
+    setAuthed(false);
+    expect(await chainStores(api, "a")).not.toBe(first);
   });
 });
