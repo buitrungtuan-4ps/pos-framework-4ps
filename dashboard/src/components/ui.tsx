@@ -253,12 +253,15 @@ export function SelectField(props: {
   placeholder?: string;
   hint?: string;
   disabled?: boolean;
+  /** The step gate's handle, when a declared flow picks here; forwarded as {@link MoneyField}'s is. */
+  "data-step"?: string;
 }) {
   const hintId = createUniqueId();
   return (
     <label class="block">
       <span class="mb-1 block text-sm font-medium text-ink">{props.label}</span>
       <select
+        data-step={props["data-step"]}
         class="min-h-touch w-full rounded-token border border-line bg-surface-raised px-3 text-base text-ink disabled:cursor-not-allowed disabled:opacity-50"
         value={props.value}
         disabled={props.disabled}
