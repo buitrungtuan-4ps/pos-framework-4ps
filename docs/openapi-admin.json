@@ -28821,6 +28821,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "store_id",
+            "in": "query",
+            "description": "A store of the tenant to erase the subject at as well, whether or not anything names it there (ADR-0359): what a till typed stays on its store and is named by no event",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -28865,7 +28874,7 @@
             }
           },
           "404": {
-            "description": "The tenant has no subject with that id, and no store's events name it",
+            "description": "The tenant has no subject with that id, no store's events name it and no store was named; or the tenant has no such store",
             "content": {
               "application/json": {
                 "schema": {
@@ -43231,13 +43240,23 @@
       },
       "SubjectStoreView": {
         "type": "object",
-        "description": "One store whose events name a subject.",
+        "description": "One store whose events name a subject, or that was asked by name to erase it.",
         "required": [
           "store_id",
           "masked",
-          "erasure_pending"
+          "erasure_pending",
+          "named"
         ],
         "properties": {
+          "answer": {
+            "type": "string",
+            "description": "What the store answered the last request: `SUBJECT_ERASURE_MASKED`,\n`SUBJECT_ERASURE_NOTHING_HELD` or `SUBJECT_ERASURE_REFUSED_INVOICE_BUYER`. Absent while it has\nnot answered, or where it confirmed without saying which."
+          },
+          "answered_at_ms": {
+            "type": "integer",
+            "format": "int64",
+            "description": "When it answered. Absent while it has not."
+          },
           "erasure_pending": {
             "type": "boolean",
             "description": "Whether the store's `erasures` node asks it to, and it has not confirmed yet."
@@ -43245,6 +43264,10 @@
           "masked": {
             "type": "boolean",
             "description": "Whether the store has confirmed masking the subject (`data.subject.masked`)."
+          },
+          "named": {
+            "type": "boolean",
+            "description": "Whether anything but a request names the subject at this store. `false` for a store that was\nonly asked, which is not known to hold it."
           },
           "store_id": {
             "type": "string"

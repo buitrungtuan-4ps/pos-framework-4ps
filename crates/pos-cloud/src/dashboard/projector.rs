@@ -199,7 +199,7 @@ where
             Ok(pass) => {
                 report.stores = report.stores.saturating_add(1);
                 report.folded = report.folded.saturating_add(pass.read);
-                if pass.masked {
+                if pass.answered {
                     values.prune(tenant, store_id).await;
                 }
             }

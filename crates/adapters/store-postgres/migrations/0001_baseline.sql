@@ -645,14 +645,18 @@ ALTER TABLE config_trees ENABLE ROW LEVEL SECURITY;
 CREATE POLICY config_trees_tenant_isolation ON config_trees USING ((tenant_id = current_setting('app.tenant_id'::text, true)));
 GRANT SELECT,INSERT,UPDATE ON TABLE config_trees TO app_tenant;
 
--- One row per store holding a personal custom value's subject, and when it confirmed masking.
--- ADR-0206. Ids only.
+-- One row per store and subject: a store whose events name the subject (named), or one the Data
+-- Protection contact asked to erase it (not named), with the store's latest answer and when it came. An
+-- answer_time with no answer is a store that did not say what it did. ADR-0206, ADR-0359. Ids only.
 CREATE TABLE custom_subjects (
     tenant_id text NOT NULL,
     store_id text NOT NULL,
     subject_id text NOT NULL,
     first_time timestamp with time zone NOT NULL,
     masked_time timestamp with time zone,
+    named boolean DEFAULT true NOT NULL,
+    answer text,
+    answer_time timestamp with time zone,
     CONSTRAINT custom_subjects_pkey PRIMARY KEY (tenant_id, store_id, subject_id)
 );
 CREATE INDEX custom_subjects_by_subject ON custom_subjects USING btree (tenant_id, subject_id);
