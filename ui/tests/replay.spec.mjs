@@ -8584,37 +8584,68 @@ test("a drawer open past its business day is flagged, and a change of model wait
   }
 });
 
+// The example shares its drawers, so the two shift reads are rewritten to say the store assigns them
+// and that this till's drawer is another person's.
+async function anotherPersonsDrawers(page) {
+  const another = (shift) =>
+    shift === null ? null : { ...shift, assigned_employee_id: "01ANOTHERPERS0NAAAAAAAAAAA" };
+  await page.route("**/api/shifts/current", async (route) => {
+    const response = await fetchWhole(route);
+    await route.fulfill({ response, json: another(await response.json()) });
+  });
+  await page.route("**/api/shifts", async (route) => {
+    if (route.request().method() !== "GET") {
+      await route.fallback();
+      return;
+    }
+    const response = await fetchWhole(route);
+    const read = await response.json();
+    await route.fulfill({
+      response,
+      json: {
+        ...read,
+        drawer_access: "DRAWER_ACCESS_ASSIGNED",
+        drawers: read.drawers.map((drawer) => ({ ...drawer, shift: another(drawer.shift) })),
+      },
+    });
+  });
+}
+
+// The counter takes money into the same drawer the table does, and asked nobody: on another person's
+// drawer the edge refused every payment there, and no field took the approver it asks for.
+test("the counter asks for the approver on another person's drawer, and the payment carries it", async ({ page }) => {
+  const edge = await startEdge("drawers");
+  try {
+    await anotherPersonsDrawers(page);
+    await pair(page, edge);
+    await signIn(page, edge);
+    await bindTill(page, "Counter till");
+    await page.locator('[data-step="openShift"]').click();
+    await expect(page.locator('[data-outcome="shift-open"]')).toBeVisible();
+    await navigateTo(page, "/");
+    await aWalkInToCharge(page);
+    await page.locator('[data-step="charge"]').first().click();
+    await expect(page.locator('[data-drawer-owner="other"]')).toBeVisible();
+    await page.locator("#override-approver-code").fill(edge.staffCode);
+    await page.locator("#override-approver-pin").fill(edge.staffPin);
+    const sent = page.waitForRequest((request) => /\/api\/bills\/[^/]+\/settle$/.test(request.url()));
+    await page.locator('[data-step="payExact"]').click();
+    expect((await sent).postDataJSON()).toMatchObject({ approver_code: edge.staffCode, approver_pin: edge.staffPin });
+    await expect(page.locator('[data-outcome="settled"]')).toBeVisible();
+  } finally {
+    await edge.stop();
+  }
+});
+
 // Where a store assigns drawers (ADR-0167 decision 9), the till says whose a drawer is by id alone,
 // asks for the override approver on another person's, and asks whom another till's drawer is for by
-// staff code. The example shares its drawers, so the two shift reads are rewritten to say the store
-// assigns them and that the counter's drawer is another person's.
+// staff code.
 test("an assigned drawer says whose it is and asks for the override on another person's", async ({
   page,
 }) => {
   const edge = await startEdge("drawers");
   try {
-    const another = (shift) =>
-      shift === null ? null : { ...shift, assigned_employee_id: "01ANOTHERPERS0NAAAAAAAAAAA" };
-    await page.route("**/api/shifts/current", async (route) => {
-      const response = await fetchWhole(route);
-      await route.fulfill({ response, json: another(await response.json()) });
-    });
-    await page.route("**/api/shifts", async (route) => {
-      if (route.request().method() !== "GET") {
-        await route.fallback();
-        return;
-      }
-      const response = await fetchWhole(route);
-      const read = await response.json();
-      await route.fulfill({
-        response,
-        json: {
-          ...read,
-          drawer_access: "DRAWER_ACCESS_ASSIGNED",
-          drawers: read.drawers.map((drawer) => ({ ...drawer, shift: another(drawer.shift) })),
-        },
-      });
-    });
+    await anotherPersonsDrawers(page);
     await pair(page, edge);
     await signIn(page, edge);
     await bindTill(page, "Counter till");

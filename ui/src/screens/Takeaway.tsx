@@ -10,6 +10,7 @@ import { RefusalPanel } from "../components/RefusalPanel";
 import { ReadFailed } from "../components/StoreData";
 import { PageHeader } from "../components/ui";
 import { BillReductions } from "../components/BillReductions";
+import { DrawerOwner } from "../components/DrawerOwner";
 import { CashKeys } from "../components/CashKeys";
 import { TipKeys } from "../components/TipKeys";
 import { VendorBadge } from "../components/VendorBadge";
@@ -274,6 +275,8 @@ function CounterPad(props: {
                 drawn, since a lone "No tip" would offer nothing. */}
             <TipKeys ways={null} tip={tip()} keys={pad.tipKeys()} currency={currency()} setTip={pad.setTip} />
 
+            {/* Another person's drawer takes an approver, which the settle carries (ADR-0167 decision 9). */}
+            <DrawerOwner own approver />
             <Show when={tenderAccepted("PAYMENT_METHOD_CASH")}>
             <h2 class="mt-6 mb-2 text-sm font-semibold text-ink-muted">{t("pay.cash")}</h2>
             {/* The table pay screen's own cash keys: Exact takes the sale plus any tip in one
