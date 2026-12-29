@@ -32,6 +32,7 @@ A citation is `ADR-NNNN`, or a link to `adr/NNNN-…`, in a tracked file under `
 - [ADR-0363](../adr/0363-events-reach-the-cloud-over-https-only-and-a-cell-runs-no-bus.md) Events reach the cloud over HTTPS only, and a cell runs no bus
 - [ADR-0378](../adr/0378-the-console-click-gate-counts-menu-headings-and-row-menus.md) The console's click gate counts menu headings and row menus
 - [ADR-0379](../adr/0379-a-guests-network-address-has-a-budget-held-only-in-memory.md) A guest's network address has a budget beside the table's, and is held only in memory
+- [ADR-0382](../adr/0382-pending-changes-for-a-whole-scope-are-checked-and-applied-by-one-job-in-the-cloud.md) Pending changes for a whole scope are checked and applied by one job in the cloud
 
 ## Citations of ADRs that do not exist
 

@@ -374,5 +374,6 @@ A record's status says where its decision stands. **Proposed**: it waits on a de
 | [0377](0377-a-vendor-or-partner-order-the-store-was-not-handed-expires.md) | A vendor's or partner's order the store was not handed expires, and its sender is told | Accepted |
 | [0378](0378-the-console-click-gate-counts-menu-headings-and-row-menus.md) | The console's click gate counts menu headings and row menus, and its ceilings are restated once to the true count | Accepted 2026-12-29 (design review, delegated by the owner) |
 | [0379](0379-a-guests-network-address-has-a-budget-held-only-in-memory.md) | A guest's network address has a budget beside the table's, and is held only in memory | Proposed |
+| [0382](0382-pending-changes-for-a-whole-scope-are-checked-and-applied-by-one-job-in-the-cloud.md) | Pending changes for a whole scope are checked and applied by one job in the cloud: a release that means "now" and compiles at each store, with progress, a stop and a report by reason | Proposed |
 
 **When a new ADR is required:** changing a port or wire protocol, adding a third-party dependency or infrastructure component, changing a security or data-retention boundary, or reversing any record above.
