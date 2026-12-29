@@ -6407,7 +6407,7 @@ test("the counter's Take cash sends one settle for a double tap, and says it is 
 // did not respond." over a payment the edge had taken, and gave every tender back to be tapped again.
 // It asks again under the same key, which the edge takes once (ADR-0354).
 test("a counter settle whose answer is lost is taken once, and shows its receipt and change", async ({ page }) => {
-  const edge = await startEdge();
+  const edge = await startEdge("tender-keys");
   try {
     await pair(page, edge);
     await signIn(page, edge);
