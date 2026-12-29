@@ -25,7 +25,7 @@ function StepCard(props: { step: FlowStep; picked: boolean; refused: boolean; on
   return (
     <button
       type="button"
-      class={`flex w-48 flex-col gap-0.5 rounded-token border p-2 text-left text-sm ${
+      class={`flex w-48 flex-col gap-0.5 rounded-token border p-2 text-start text-sm ${
         props.picked ? "border-primary bg-surface-raised" : "border-line"
       } ${props.refused ? "border-danger" : ""}`}
       aria-pressed={props.picked}

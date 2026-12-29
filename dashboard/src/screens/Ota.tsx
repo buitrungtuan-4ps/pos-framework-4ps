@@ -330,7 +330,7 @@ export function Ota() {
   const currentRow = (label: string, value: string) => (
     <div class="flex justify-between gap-4 border-b border-line py-2 text-sm last:border-0">
       <span class="text-ink-muted">{label}</span>
-      <span class="text-right text-ink">{value}</span>
+      <span class="text-end text-ink">{value}</span>
     </div>
   );
 

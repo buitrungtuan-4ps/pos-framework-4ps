@@ -42,12 +42,12 @@ function RevenueByDay(props: { revenue: readonly DailyRevenue[]; window: () => {
         >
           <BarChart data={revenue().map((day) => day.net)} label={t("reports.revenueChart")} />
           <div class="mt-3 overflow-x-auto">
-            <table class="w-full text-left text-sm">
+            <table class="w-full text-start text-sm">
               <thead>
                 <tr class="border-b border-line text-ink-muted">
-                  <th class="py-2 pr-4 font-medium">{t("reports.date")}</th>
-                  <th class="py-2 pr-4 font-medium">{t("reports.bills")}</th>
-                  <th class="py-2 pr-4 font-medium">{t("reports.tax")}</th>
+                  <th class="py-2 pe-4 font-medium">{t("reports.date")}</th>
+                  <th class="py-2 pe-4 font-medium">{t("reports.bills")}</th>
+                  <th class="py-2 pe-4 font-medium">{t("reports.tax")}</th>
                   <th class="py-2 font-medium">{t("reports.net")}</th>
                 </tr>
               </thead>
@@ -55,9 +55,9 @@ function RevenueByDay(props: { revenue: readonly DailyRevenue[]; window: () => {
                 <For each={revenue()}>
                   {(day) => (
                     <tr class="border-b border-line text-ink">
-                      <td class="py-2 pr-4 font-mono">{day.business_date}</td>
-                      <td class="py-2 pr-4">{formatCount(day.bills)}</td>
-                      <td class="py-2 pr-4">{money(day.tax, day.currency_code)}</td>
+                      <td class="py-2 pe-4 font-mono">{day.business_date}</td>
+                      <td class="py-2 pe-4">{formatCount(day.bills)}</td>
+                      <td class="py-2 pe-4">{money(day.tax, day.currency_code)}</td>
                       <td class="py-2 font-medium">{money(day.net, day.currency_code)}</td>
                     </tr>
                   )}
@@ -114,11 +114,11 @@ function TaxByComponent(props: { revenue: readonly DailyRevenue[]; window: () =>
           }
         >
           <div class="overflow-x-auto">
-            <table class="w-full text-left text-sm">
+            <table class="w-full text-start text-sm">
               <thead>
                 <tr class="border-b border-line text-ink-muted">
-                  <th class="py-2 pr-4 font-medium">{t("reports.taxComponent")}</th>
-                  <th class="py-2 pr-4 font-medium">{t("reports.taxComponentRate")}</th>
+                  <th class="py-2 pe-4 font-medium">{t("reports.taxComponent")}</th>
+                  <th class="py-2 pe-4 font-medium">{t("reports.taxComponentRate")}</th>
                   <th class="py-2 font-medium">{t("reports.tax")}</th>
                 </tr>
               </thead>
@@ -126,8 +126,8 @@ function TaxByComponent(props: { revenue: readonly DailyRevenue[]; window: () =>
                 <For each={taxComponentTotals()}>
                   {(part) => (
                     <tr class="border-b border-line text-ink">
-                      <td class="py-2 pr-4 font-mono">{part.component_name}</td>
-                      <td class="py-2 pr-4">
+                      <td class="py-2 pe-4 font-mono">{part.component_name}</td>
+                      <td class="py-2 pe-4">
                         {t("reports.taxComponentPercent", {
                           rate: percentText({
                             numerator: part.rate_basis_points,
@@ -192,13 +192,13 @@ function FeesByCode(props: { revenue: readonly DailyRevenue[]; window: () => { f
           fallback={<p class="text-sm text-ink-muted">{t("reports.feesEmpty")}</p>}
         >
           <div class="overflow-x-auto">
-            <table class="w-full text-left text-sm">
+            <table class="w-full text-start text-sm">
               <thead>
                 <tr class="border-b border-line text-ink-muted">
-                  <th class="py-2 pr-4 font-medium">{t("reports.feeName")}</th>
-                  <th class="py-2 pr-4 font-medium">{t("reports.feeCode")}</th>
-                  <th class="py-2 pr-4 font-medium">{t("reports.bills")}</th>
-                  <th class="py-2 pr-4 font-medium">{t("reports.feeAmount")}</th>
+                  <th class="py-2 pe-4 font-medium">{t("reports.feeName")}</th>
+                  <th class="py-2 pe-4 font-medium">{t("reports.feeCode")}</th>
+                  <th class="py-2 pe-4 font-medium">{t("reports.bills")}</th>
+                  <th class="py-2 pe-4 font-medium">{t("reports.feeAmount")}</th>
                   <th class="py-2 font-medium">{t("reports.tax")}</th>
                 </tr>
               </thead>
@@ -206,10 +206,10 @@ function FeesByCode(props: { revenue: readonly DailyRevenue[]; window: () => { f
                 <For each={feeTotals()}>
                   {(fee) => (
                     <tr class="border-b border-line text-ink">
-                      <td class="py-2 pr-4">{fee.name}</td>
-                      <td class="py-2 pr-4 font-mono">{fee.code}</td>
-                      <td class="py-2 pr-4">{formatCount(fee.bills)}</td>
-                      <td class="py-2 pr-4 font-medium">
+                      <td class="py-2 pe-4">{fee.name}</td>
+                      <td class="py-2 pe-4 font-mono">{fee.code}</td>
+                      <td class="py-2 pe-4">{formatCount(fee.bills)}</td>
+                      <td class="py-2 pe-4 font-medium">
                         {money(fee.amount, revenueCurrency())}
                       </td>
                       <td class="py-2">{money(fee.tax, revenueCurrency())}</td>
