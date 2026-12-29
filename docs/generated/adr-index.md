@@ -33,7 +33,6 @@ A citation is `ADR-NNNN`, or a link to `adr/NNNN-…`, in a tracked file under `
 - [ADR-0352](../adr/0352-what-is-published-starts-at-launch-and-code-for-earlier-data-is-removed.md) What is published starts at launch, and code for earlier data is removed
 - [ADR-0354](../adr/0354-a-money-or-create-request-carries-a-key-and-is-carried-out-once.md) A money or create request carries a key, and is carried out once
 - [ADR-0355](../adr/0355-a-bill-keeps-the-terms-it-opened-with.md) A bill keeps the terms it opened with, and a setting says whether its rates may be taken again
-- [ADR-0356](../adr/0356-what-the-store-has-answered-is-on-its-disk.md) What the store has answered is on its disk
 
 ## Citations of ADRs that do not exist
 
