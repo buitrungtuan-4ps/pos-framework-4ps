@@ -5,7 +5,7 @@
 //!
 //! Five kinds of route:
 //!
-//!  * `/health` — liveness.
+//!  * `/health` — liveness; `/ready` — whether the database answers.
 //!  * `/internal/*` — the ingest re-push target and the reconciliation diff the fleet uses
 //!    (`docs/roadmap.md` P7): `/internal/ingest` (the primary production path is the NATS cursor
 //!    feed) and `/internal/reconcile` ([ADR-0040](../../../docs/adr/0040-reconciliation.md), an edge
@@ -220,7 +220,7 @@ pub use fleet::fleet_router;
 pub use floor::{floor_publish_router, floor_router, table_qr_router, table_qr_router_seeing};
 pub(crate) use grid_sync::__path_serve_store_grid;
 pub use grid_sync::store_grid_router;
-pub use health::health_router;
+pub use health::{health_router, ready_router};
 pub(crate) use integrations::{
     __path_admin_create_connection, __path_admin_delete_connection, __path_admin_get_connection,
     __path_admin_list_connections, __path_admin_list_providers, __path_admin_publish_integrations,

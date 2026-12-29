@@ -73,3 +73,22 @@ answers `200` with the row recorded: no second row, number or audit entry. The s
 answers `409` (`ALREADY_EXISTS` on `correction_id`). Without the field the cloud mints the id as before, and
 a repeat is a second correction. Numbering is unchanged. An id lives as long as the console's form: a
 correction asked again from a reopened form is a new one.
+
+## Amendment 3, 2026-12-29: one invoice never stops the ones after it
+
+Two invoices of a tenant should never carry one number. If a store issues one that does, decision 1's feed
+keeps it as `REJECTED` under `TAKEN/<number>/<invoice id>`, which is no number, and reads on. The provider
+never gets it, the overdue alert of decision 4 counts it, and neither HQ nor a void corrects it: a correction
+names a number, and that number is the other invoice's. A void of an invoice refused before its vendor
+numbered it is likewise left to HQ. An outcome that cannot be written makes that invoice wait under decision
+2's retry rule, so the pass goes on with the next.
+
+## Amendment 4, 2026-12-29: a pass submits until nothing is due
+
+Decision 2 submitted a bounded page a pass, one invoice after another: about 190,000 a day at 300 ms an
+answer, where a large fleet issues 500,000. A pass now reads a page of 200, submits it, and reads the next
+until nothing is due or five minutes are spent. `[einvoice] submissions_at_once` in `cloud.toml` (8, from 1
+to 64) invoices of one connection are with the provider together, a setting because each provider limits how
+fast it may be asked. Corrections go in turn, and one is due only once the invoice it corrects is no longer
+waiting. The overdue alert of decision 4 counts the unsubmitted invoices by date in the database, where it
+read the newest 1,000 and could miss the oldest.

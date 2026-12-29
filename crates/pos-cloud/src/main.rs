@@ -50,7 +50,8 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     }
     let config = startup::load_config()?;
     let (cell, directory_reload) = startup::cell_directory(&config)?;
-    let (store, wakes) = startup::open_store(&config).await?;
+    let (stores, wakes) = startup::open_store(&config).await?;
+    let store = stores.requests;
     let cloud = startup::cloud(&store);
     // The console audit recorder (ADR-0069): every `/admin` write route records who changed what to
     // the append-only `audit_log`, best-effort after the mutation. One recorder, shared as an
@@ -66,7 +67,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         artifacts: artifacts.as_ref(),
         keys: startup::keys::keys(&config, &store)?,
     };
-    let loops = startup::loops::Loops::spawn(&config, &cloud, &store, inputs).await?;
+    let loops = startup::loops::Loops::spawn(&config, &cloud, &stores.jobs, inputs).await?;
 
     let listener = tokio::net::TcpListener::bind(config.bind).await?;
     tracing::info!(bind = %config.bind, "pos_cloud listening");
