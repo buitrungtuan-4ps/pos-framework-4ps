@@ -380,6 +380,17 @@ impl Printers {
         self.renderer.is_some()
     }
 
+    /// Whether a line saying `text` prints on any printer: plain ASCII, or text this box has a font
+    /// for.
+    #[must_use]
+    pub fn draws(&self, text: &str) -> bool {
+        text.is_ascii()
+            || self
+                .renderer
+                .as_ref()
+                .is_some_and(|renderer| renderer.library().missing(text).is_empty())
+    }
+
     /// The size a rasterised line is drawn at now, and where it comes from: the store's
     /// `printing.font_size_dots` when its configuration sets one within the bounds, else this box's
     /// own, else the size the fonts were loaded at, 24 (ADR-0160 decision 6).

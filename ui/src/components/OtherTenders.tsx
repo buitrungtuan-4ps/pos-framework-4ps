@@ -13,7 +13,7 @@ export function OtherTenders(props: {
   readonly card: CardTerminal;
   /** No figure from the edge yet. */
   readonly waiting: boolean;
-  /** The tender of the payment act that is out, or null. */
+  /** The tender of the payment act that is out, or null; empty where the screen does not say which. */
   readonly busy: string | null;
   readonly payCard: () => void;
   readonly payQr: () => void;
@@ -28,6 +28,7 @@ export function OtherTenders(props: {
           type="button"
           class="min-h-touch rounded-token border border-line bg-surface disabled:opacity-50"
           disabled={props.waiting || props.busy !== null || props.card.busy()}
+          aria-busy={props.busy !== null || props.card.busy()}
           data-step="payCard"
           onClick={() => props.payCard()}
         >
@@ -42,6 +43,7 @@ export function OtherTenders(props: {
           type="button"
           class="min-h-touch rounded-token border border-line bg-surface disabled:opacity-50"
           disabled={props.waiting || props.busy !== null}
+          aria-busy={props.busy !== null}
           data-step="payQr"
           onClick={() => props.payQr()}
         >

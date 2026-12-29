@@ -24,10 +24,9 @@
 //!
 //! The guest page's catalogues (`guest/i18n/`) are held to the same rules but the console's settings
 //! words: one per supported language and no other, every key `en.json` has and no other, no retired
-//! name, the terms register. Its list of languages, `LANGUAGES` in `guest/ui.js`, must be the
-//! register, and the cloud must compile in and serve a catalogue for each
-//! (`crates/pos-cloud/src/qr_http/page.rs`), so a language is added in the register and caught
-//! everywhere it is missing (UI standard proposal v2, step 5.2).
+//! name, the terms register. Its one list of languages, `LANGUAGES` in
+//! `crates/pos-cloud/src/qr_http/page.rs`, which compiles in and serves a catalogue for each and
+//! tells the page of them, must be the register.
 //!
 //! A language a country module declares as its default (`default_language` in `countries/*`) that
 //! the register does not list is reported, not failed: *declared by a country, not yet
@@ -48,10 +47,9 @@ pub const REGISTER: &str = "packages/shared/i18n/languages.json";
 /// The front ends, each with a catalogue directory.
 const FRONT_ENDS: [&str; 2] = ["ui", "dashboard"];
 
-/// The guest page: its name for the terms register, its catalogues, the module that lists its
-/// languages, and the cloud file that serves its catalogues.
+/// The guest page: its name for the terms register, its catalogues, and the cloud file that lists
+/// its languages and serves them.
 const GUEST: (&str, &str) = ("guest", "guest/i18n");
-const GUEST_INDEX: &str = "guest/ui.js";
 const GUEST_SERVED: &str = "crates/pos-cloud/src/qr_http/page.rs";
 
 /// The settings register snapshot, which names every setting the console labels.
@@ -111,10 +109,10 @@ pub fn drafted_in_index(index: &str) -> Option<Vec<String>> {
     list_after(index, "export const AI_DRAFTED")
 }
 
-/// The languages in `LANGUAGES` in the guest page's `ui.js`, in order.
+/// The languages in `LANGUAGES`, in the cloud file that serves the guest page, in order.
 #[must_use]
 pub fn guest_languages(module: &str) -> Option<Vec<String>> {
-    list_after(module, "export const LANGUAGES")
+    list_after(module, "static LANGUAGES")
 }
 
 /// The quoted items of the array literal assigned after `marker`.
@@ -224,7 +222,7 @@ pub fn guest_findings(
     declared: Option<&[String]>,
     supported: &[String],
 ) -> Vec<Finding> {
-    let declared = (declared, GUEST_INDEX, "LANGUAGES");
+    let declared = (declared, GUEST_SERVED, "LANGUAGES");
     catalogue_findings(GUEST.1, shipped, declared, supported, None)
 }
 
@@ -340,8 +338,8 @@ fn guest_catalogues(root: &Path) -> Result<Vec<(String, Texts)>, Error> {
     Ok(shipped)
 }
 
-/// The guest page's findings: its catalogues against the register, its `LANGUAGES`, the names and
-/// terms in each, and a catalogue the cloud does not serve.
+/// The guest page's findings: its catalogues and its `LANGUAGES` against the register, and the
+/// names and terms in each.
 fn guest(
     root: &Path,
     terms: &super::i18n_terms::Register,
@@ -357,28 +355,9 @@ fn guest(
         ));
         keys.push((language, entries.into_iter().map(|(key, _)| key).collect()));
     }
-    let declared = guest_languages(&std::fs::read_to_string(root.join(GUEST_INDEX))?);
+    let declared = guest_languages(&std::fs::read_to_string(root.join(GUEST_SERVED))?);
     findings.extend(guest_findings(&keys, declared.as_deref(), supported));
-    let served = std::fs::read_to_string(root.join(GUEST_SERVED))?;
-    findings.extend(unserved(&served, supported));
     Ok(findings)
-}
-
-/// A supported language whose guest catalogue the cloud does not compile in.
-#[must_use]
-pub fn unserved(served: &str, supported: &[String]) -> Vec<Finding> {
-    supported
-        .iter()
-        .filter(|language| !served.contains(&format!("guest/i18n/{language}.json")))
-        .map(|language| {
-            Finding::new(
-                GUEST_SERVED,
-                RULE,
-                format!("does not serve guest/i18n/{language}.json, which the register supports"),
-            )
-            .with_hint("compile it in beside the other catalogues and route it under /qr/i18n/")
-        })
-        .collect()
 }
 
 /// Up to five keys, for a finding.
@@ -489,7 +468,7 @@ pub fn run(_args: &[String]) -> Result<Vec<Finding>, Error> {
 mod tests {
     use super::{
         Catalogue, country_languages, front_end_findings, guest_findings, guest_languages, locales,
-        settings_keys, unserved,
+        settings_keys,
     };
 
     fn keys(list: &[&str]) -> Catalogue {
@@ -625,7 +604,7 @@ mod tests {
     #[test]
     fn the_guest_page_is_held_to_the_register() {
         let supported = languages(&["en", "vi", "ja"]);
-        let module = "export const LANGUAGES = [\"en\", \"vi\", \"ja\"];\n";
+        let module = "static LANGUAGES: LazyLock<Vec<Language>> = LazyLock::new(|| languages![\"en\", \"vi\", \"ja\"]);\n";
         assert_eq!(guest_languages(module), Some(supported.clone()));
         let shipped = vec![
             ("en".to_owned(), keys(&["guest.a", "guest.b"])),
@@ -634,28 +613,20 @@ mod tests {
         ];
         let findings = guest_findings(&shipped, Some(&supported), &supported);
         assert!(findings.is_empty(), "{findings:?}");
-        let served = "guest/i18n/en.json guest/i18n/vi.json guest/i18n/ja.json";
-        assert!(unserved(served, &supported).is_empty());
 
         let declared = languages(&["en", "vi"]);
         let partial = vec![
             ("en".to_owned(), keys(&["guest.a", "guest.b"])),
             ("vi".to_owned(), keys(&["guest.a"])),
         ];
-        let mut messages: Vec<String> = guest_findings(&partial, Some(&declared), &supported)
+        let messages: Vec<String> = guest_findings(&partial, Some(&declared), &supported)
             .into_iter()
             .map(|finding| format!("{} {}", finding.file, finding.message))
             .collect();
-        messages.extend(
-            unserved("guest/i18n/en.json guest/i18n/vi.json", &supported)
-                .into_iter()
-                .map(|finding| finding.message),
-        );
         for expected in [
             "guest/i18n has no catalogue for `ja`",
             "guest/i18n/vi.json lacks 1 key(s) en.json has: guest.b",
-            "guest/ui.js `LANGUAGES` is",
-            "does not serve guest/i18n/ja.json",
+            "crates/pos-cloud/src/qr_http/page.rs `LANGUAGES` is",
         ] {
             assert!(
                 messages.iter().any(|message| message.contains(expected)),

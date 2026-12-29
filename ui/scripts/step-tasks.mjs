@@ -426,7 +426,7 @@ export const TASKS = [
     budget: 3,
     steps: [
       { route: "/counter", action: "charge" },
-      { route: "/counter", action: "payCard" },
+      { route: "/counter", part: "components/OtherTenders.tsx", action: "payCard" },
     ],
     outcome: { route: "/counter", mark: "settled" },
   },
@@ -436,7 +436,7 @@ export const TASKS = [
     note: "The counter's twin of the table's QR settle.",
     steps: [
       { route: "/counter", action: "charge" },
-      { route: "/counter", action: "payQr" },
+      { route: "/counter", part: "components/OtherTenders.tsx", action: "payQr" },
     ],
     outcome: { route: "/counter", mark: "settled" },
   },
