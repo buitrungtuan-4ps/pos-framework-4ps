@@ -56,6 +56,10 @@ pub enum SecretName {
     /// ([ADR-0281](../../../docs/adr/0281-the-store-lan-speaks-https-under-the-deployments-own-ca.md)
     /// decision 2). Made on this machine and never sent anywhere; only its public key travels.
     StoreLanKey,
+    /// The key a store server hashes its devices' requests under
+    /// ([ADR-0354](../../../docs/adr/0354-a-money-or-create-request-carries-a-key-and-is-carried-out-once.md)
+    /// decision 4). Made on this machine and never sent anywhere.
+    RequestKeySecret,
 }
 
 impl SecretName {
@@ -71,6 +75,7 @@ impl SecretName {
         Self::VendorApiKey,
         Self::SyncKey,
         Self::StoreLanKey,
+        Self::RequestKeySecret,
     ];
 
     /// The `snake_case` name under which the secret is stored.
@@ -83,6 +88,7 @@ impl SecretName {
             Self::VendorApiKey => "vendor_api_key",
             Self::SyncKey => "sync_key",
             Self::StoreLanKey => "store_lan_key",
+            Self::RequestKeySecret => "request_key_secret",
         }
     }
 }
@@ -257,7 +263,7 @@ mod tests {
     fn every_secret_name_is_enumerable_so_revocation_can_wipe_them_all() {
         // The revocation path in ADR-0003 needs a list, not a guess about what a machine
         // might be holding.
-        assert_eq!(SecretName::ALL.len(), 6);
+        assert_eq!(SecretName::ALL.len(), 7);
         let mut labels: Vec<&str> = SecretName::ALL.iter().map(|name| name.as_label()).collect();
         let count = labels.len();
         labels.sort_unstable();

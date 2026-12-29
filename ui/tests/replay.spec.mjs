@@ -4835,7 +4835,7 @@ test("a split made by mistake is put back together", async ({ page }) => {
 
 // ADR-0204 for a split: a split the edge committed but whose answer never reached the till is not
 // rolled back. The till reads the table's bills again and puts the part it split off on screen.
-test("a split whose answer is lost is checked, not rolled back, and shows the part", async ({ page }) => {
+test("a split whose answer is lost is sent again under its key, and splits once", async ({ page }) => {
   const edge = await startEdge();
   try {
     await pair(page, edge);
@@ -4844,16 +4844,14 @@ test("a split whose answer is lost is checked, not rolled back, and shows the pa
     await addByName(page, "salad");
     await addByName(page, "iced");
     await sendThenTakePayment(page);
-    await page.route("**/api/bills/*/split", async (route) => {
-      await route.fetch();
-      await route.abort("connectionreset");
-    });
+    const sent = await loseAnswer(page, "**/api/bills/*/split");
     await page.locator('[data-step="splitByItem"]').click();
     await page.locator('[data-step="pickLine"]', { hasText: "Iced tea" }).click();
     await page.locator('[data-step="splitOff"]').click();
     await expect(page.locator('[data-outcome="split-pending"]')).toContainText("Checking with the store server");
     await expect(page.locator('[data-outcome="bill-part"]')).toHaveText("For: 1 × Iced tea");
     await expect(page.locator('[data-outcome="money-refused"]')).toHaveCount(0);
+    await expectSentAgain(sent);
     // The answer lost on purpose is fetched from the edge first: wait for it before the edge stops.
     await page.unrouteAll({ behavior: "wait" });
   } finally {
@@ -4862,7 +4860,7 @@ test("a split whose answer is lost is checked, not rolled back, and shows the pa
 });
 
 // ADR-0204 for a split that never reached the edge: found not made, and only then rolled back.
-test("a split that never reached the store server is found not made, and the bill is as it was", async ({
+test("a split that never reached the store server is sent again, and splits", async ({
   page,
 }) => {
   const edge = await startEdge();
@@ -4873,15 +4871,13 @@ test("a split that never reached the store server is found not made, and the bil
     await addByName(page, "salad");
     await addByName(page, "iced");
     await sendThenTakePayment(page);
-    await page.route("**/api/bills/*/split", (route) => route.abort("connectionreset"));
+    const sent = await loseAnswer(page, "**/api/bills/*/split", { reaches: false });
     await page.locator('[data-step="splitByItem"]').click();
     await page.locator('[data-step="pickLine"]', { hasText: "Iced tea" }).click();
     await page.locator('[data-step="splitOff"]').click();
     await expect(page.locator('[data-outcome="split-pending"]')).toBeVisible();
-    await expect(page.locator('[data-outcome="money-refused"]')).toContainText("The bill was not split");
-    await page.locator('[data-step="dismissRefusal"]').click();
-    await expect(page.locator('[data-outcome="bill-part"]')).toHaveCount(0);
-    await expectAmountDue(page, "VND 141,350");
+    await expect(page.locator('[data-outcome="bill-part"]')).toHaveText("For: 1 × Iced tea");
+    await expectSentAgain(sent);
   } finally {
     await edge.stop();
   }
@@ -4955,21 +4951,19 @@ test("the focus goes to what a payment left, and to a refusal and back", async (
 
 // ADR-0204 for a merge: committed with its answer lost, the till finds the absorbed bill merged and
 // shows the bill whole again.
-test("a merge whose answer is lost is checked, and the bill is whole again", async ({ page }) => {
+test("a merge whose answer is lost is sent again under its key, and the bill is whole again", async ({ page }) => {
   const edge = await startEdge();
   try {
     await pair(page, edge);
     await signIn(page, edge);
     await aTableWithTheDrinkSplitOff(page);
-    await page.route("**/api/bills/*/merge", async (route) => {
-      await route.fetch();
-      await route.abort("connectionreset");
-    });
+    const sent = await loseAnswer(page, "**/api/bills/*/merge");
     await page.getByRole("button", { name: "Put the 2 bills back together" }).click();
     await expect(page.locator('[data-outcome="merge-pending"]')).toBeVisible();
     await expectAmountDue(page, "VND 141,350");
     await expect(page.locator('[data-outcome="bill-part"]')).toHaveCount(0);
     await expect(page.locator('[data-outcome="money-refused"]')).toHaveCount(0);
+    await expectSentAgain(sent);
     // The answer lost on purpose is fetched from the edge first: wait for it before the edge stops.
     await page.unrouteAll({ behavior: "wait" });
   } finally {
@@ -8186,7 +8180,7 @@ test("a close beyond the store's limit shows the variance and closes with the re
 // and the drawer shows started; a batch close whose answer is lost is found made because none of its
 // shifts is listed any more, and its figures, which only the close's answer gives, are left to the
 // shift's report rather than worked out here.
-test("a start and a batch close from the list whose answers are lost are checked, not sent again", async ({
+test("a start and a batch close from the list whose answers are lost are sent again and done once", async ({
   page,
 }) => {
   const edge = await startEdge("drawers");
@@ -8197,23 +8191,16 @@ test("a start and a batch close from the list whose answers are lost are checked
     await page.locator('[data-step="openShift"]').click();
     await expect(page.locator('[data-outcome="shift-open"]')).toBeVisible();
     const starts = startsSent(page);
-    const lose = async (route) => {
-      if (route.request().method() !== "POST") {
-        await route.fallback();
-        return;
-      }
-      await route.fetch();
-      await route.abort("connectionreset");
-    };
-    await page.route("**/api/shifts", lose);
+    const sent = await loseAnswer(page, "**/api/shifts");
     await drawerRow(page, "Bar till").click();
     await approve(page, edge);
     await page.locator('[data-step="startDrawers"]').click();
     await expect(page.locator('[data-outcome="open-pending"]')).toContainText("Checking with the store server");
     await expect(page.locator('[data-outcome="drawers-started"]')).toHaveText("Started: Bar till.");
     await expect(drawerRow(page, "Bar till")).toContainText("Open");
-    expect(starts).toHaveLength(1);
-    await page.unroute("**/api/shifts", lose);
+    await expectSentAgain(sent);
+    expect(starts[1]).toEqual(starts[0]);
+    await page.unroute("**/api/shifts");
 
     await pickShiftCard(page, "showCount");
     await page.locator("#count").fill("500000");
@@ -8225,20 +8212,14 @@ test("a start and a batch close from the list whose answers are lost are checked
     await page.locator('[data-step="countDrawer"]').click();
     await expect(page.locator('[data-outcome="drawer-counted"]')).toBeVisible();
 
-    let closes = 0;
-    await page.route("**/api/shifts:batch_close", async (route) => {
-      closes += 1;
-      await route.fetch();
-      await route.abort("connectionreset");
-    });
+    const closes = await loseAnswer(page, "**/api/shifts:batch_close");
     await drawerRow(page, "Counter till").click();
     await drawerRow(page, "Bar till").click();
     await approve(page, edge);
     await page.locator('[data-step="closeDrawers"]').click();
     await expect(page.locator('[data-outcome="close-pending"]')).toBeVisible();
-    await expect(page.locator('[data-outcome="drawers-closed-unread"]')).toContainText("read it on the shift's report");
     await expect(drawerRow(page, "Bar till")).toContainText("Closed");
-    await expect.poll(() => closes).toBe(1);
+    await expectSentAgain(closes);
     // The answer lost on purpose is fetched from the edge first: wait for it before the edge stops.
     await page.unrouteAll({ behavior: "wait" });
   } finally {
@@ -8247,7 +8228,7 @@ test("a start and a batch close from the list whose answers are lost are checked
 });
 
 // ADR-0204: a count from the list that never reached the edge is found not made, and says so.
-test("a count from the list that never reached the store server is found not made", async ({ page }) => {
+test("a count from the list that never reached the store server is sent again, and counts", async ({ page }) => {
   const edge = await startEdge("drawers");
   try {
     await pair(page, edge);
@@ -8257,14 +8238,15 @@ test("a count from the list that never reached the store server is found not mad
     await approve(page, edge);
     await page.locator('[data-step="startDrawers"]').click();
     await expect(page.locator('[data-outcome="drawers-started"]')).toHaveText("Started: Bar till.");
-    await page.route("**/api/shifts/*/count", (route) => route.abort("connectionreset"));
+    const sent = await loseAnswer(page, "**/api/shifts/*/count", { reaches: false });
     await drawerRow(page, "Bar till").click();
     await page.locator("#drawer-count").fill("200000");
     await approve(page, edge);
     await page.locator('[data-step="countDrawer"]').click();
     await expect(page.locator('[data-outcome="count-pending"]')).toBeVisible();
-    await expect(page.locator('[data-outcome="money-refused"]')).toContainText("The count was not recorded");
-    await expect(drawerRow(page, "Bar till")).not.toContainText("Counted");
+    await expect(page.locator('[data-outcome="drawer-counted"]')).toBeVisible();
+    await expect(drawerRow(page, "Bar till")).toContainText("Counted");
+    await expectSentAgain(sent);
   } finally {
     await edge.stop();
   }
@@ -8274,45 +8256,27 @@ test("a count from the list that never reached the store server is found not mad
 // the incoming cashier is shown the count the edge recorded (90,000₫ for one typed as 100,000₫, as
 // when another device's count reached it first), never the one typed; the incoming opening whose
 // answer is lost is found made as the shift that took the outgoing one over.
-test("a handover whose answers are lost goes on with the edge's count, never re-sent", async ({ page }) => {
+test("a handover whose answers are lost goes on with the edge's count, each act done once", async ({ page }) => {
   const edge = await startEdge();
   try {
     await pair(page, edge);
     await signIn(page, edge);
     await openShift(page);
-    let sent = 0;
-    await page.route("**/api/shifts/*/count", async (route) => {
-      sent += 1;
-      const body = { ...route.request().postDataJSON(), counted_minor: 90000 };
-      await route.fetch({ postData: JSON.stringify(body) });
-      await route.abort("connectionreset");
-    });
+    const change = (body) => ({ ...body, counted_minor: 90000 });
+    const counts = await loseAnswer(page, "**/api/shifts/*/count", { change });
+    const closes = await loseAnswer(page, "**/api/shifts/*/close");
     await pickShiftCard(page, "showHandover");
     await page.locator('[data-step="beginHandover"]').click();
     await page.locator("#handover-out").fill("100000");
     await page.locator('[data-step="handOut"]').click();
     await expect(page.locator('[data-outcome="close-pending"]')).toBeVisible();
-    // The count's answer was lost, so the close was never sent: the re-read finds the shift counted.
-    await expect(page.locator('[data-outcome="money-refused"]')).toContainText("The shift was not closed");
-    await page.locator('[data-step="dismissRefusal"]').click();
-    await page.route("**/api/shifts/*/close", async (route) => {
-      await route.fetch();
-      await route.abort("connectionreset");
-    });
-    await page.locator('[data-step="handOut"]').click();
     await expect(page.locator('[data-outcome="handover-closed"]')).toContainText("VND 90,000");
-    await expect.poll(() => sent).toBe(1);
+    // The count's answer lost, then the close's: each round sends the count again under its key.
+    await expectSentAgain(closes);
+    expect(counts).toHaveLength(3);
+    expect(new Set(counts).size).toBe(1);
 
-    let opens = 0;
-    await page.route("**/api/shifts", async (route) => {
-      if (route.request().method() !== "POST") {
-        await route.fallback();
-        return;
-      }
-      opens += 1;
-      await route.fetch();
-      await route.abort("connectionreset");
-    });
+    const opens = await loseAnswer(page, "**/api/shifts");
     await page.locator("#handover-incoming-code").fill(edge.staffCode);
     await page.locator("#handover-incoming-pin").fill(edge.staffPin);
     await page.locator('[data-step="handoverSignIn"]').click();
@@ -8320,7 +8284,7 @@ test("a handover whose answers are lost goes on with the edge's count, never re-
     await page.locator('[data-step="handIn"]').click();
     await expect(page.locator('[data-outcome="open-pending"]')).toBeVisible();
     await expect(page.locator('[data-outcome="handover-done"]')).toContainText("VND 0");
-    await expect.poll(() => opens).toBe(1);
+    await expectSentAgain(opens);
     // The answer lost on purpose is fetched from the edge first: wait for it before the edge stops.
     await page.unrouteAll({ behavior: "wait" });
   } finally {
@@ -9928,9 +9892,9 @@ test("a refused settle rolls back to the pad with the refusal, which must be dis
   }
 });
 
-// ADR-0204: a settle the edge committed but whose answer never reached the till is not rolled
-// back. The till checks with the store server and shows the bill settled.
-test("a settle whose answer is lost is checked, not rolled back, and shows settled", async ({ page }) => {
+// ADR-0354: a settle the edge committed but whose answer never reached the till is not rolled
+// back. The till sends it again with its key, and the edge gives the first answer: its own receipt number.
+test("a settle whose answer is lost is sent again under its key, and settles once", async ({ page }) => {
   const edge = await startEdge();
   try {
     await pair(page, edge);
@@ -9938,18 +9902,12 @@ test("a settle whose answer is lost is checked, not rolled back, and shows settl
     await seatTable(page);
     await addItem(page);
     await sendThenTakePayment(page);
-    await page.route("**/api/bills/*/settle", async (route) => {
-      if (route.request().method() !== "POST") {
-        await route.continue();
-        return;
-      }
-      await route.fetch();
-      await route.abort("connectionreset");
-    });
+    const sent = await loseAnswer(page, "**/api/bills/*/settle");
     await page.locator('[data-step="payExact"]').click();
     await expect(page.locator('[data-outcome="settle-pending"]')).toContainText("Checking with the store server");
     await expect(page.locator('[data-outcome="settled"]')).toBeVisible();
     await expect(page.locator('[data-outcome="money-refused"]')).toHaveCount(0);
+    await expectSentAgain(sent);
     // The answer lost on purpose is fetched from the edge first: wait for it before the edge stops.
     await page.unrouteAll({ behavior: "wait" });
   } finally {
@@ -9957,31 +9915,24 @@ test("a settle whose answer is lost is checked, not rolled back, and shows settl
   }
 });
 
-// ADR-0204 for the drawer's own shift: a count whose answer is lost is read again, and the till
-// shows the count the edge recorded, never the one it typed. The edge here records 90,000₫ for a
-// count typed as 100,000₫, as when another device's count reached it first. The close's answer is
-// lost too, and the closed card shows the figures the close's event brought: the edge's.
+// ADR-0354 for the drawer's own shift: the till shows the count the edge's answer names, never the one
+// it typed. The edge here records 90,000₫ for a count typed as 100,000₫. The close's answer is lost
+// too, and the closed card shows the edge's figures.
 test("a count and a close whose answers are lost show the edge's count, not the till's", async ({ page }) => {
   const edge = await startEdge();
   try {
     await pair(page, edge);
     await signIn(page, edge);
     await openShift(page);
-    await page.route("**/api/shifts/*/count", async (route) => {
-      const body = { ...route.request().postDataJSON(), counted_minor: 90000 };
-      await route.fetch({ postData: JSON.stringify(body) });
-      await route.abort("connectionreset");
-    });
+    const change = (body) => ({ ...body, counted_minor: 90000 });
+    await loseAnswer(page, "**/api/shifts/*/count", { change });
     await pickShiftCard(page, "showCount");
     await page.locator("#count").fill("100000");
     await page.locator('[data-step="countShift"]').click();
     await expect(page.locator('[data-outcome="count-pending"]')).toContainText("Checking with the store server");
     await expect(page.locator('[data-outcome="shift-counted"]')).toBeVisible();
 
-    await page.route("**/api/shifts/*/close", async (route) => {
-      await route.fetch();
-      await route.abort("connectionreset");
-    });
+    await loseAnswer(page, "**/api/shifts/*/close");
     await page.locator('[data-step="closeShift"]').click();
     const closed = page.locator('[data-outcome="shift-closed"]');
     await expect(closed).toContainText("Counted VND 90,000");
@@ -9995,8 +9946,8 @@ test("a count and a close whose answers are lost show the edge's count, not the 
   }
 });
 
-// ADR-0204: a close that never reached the edge is found not made, and the shift stays counted.
-test("a close that never reached the store server is found not made, and the shift stays counted", async ({
+// ADR-0354: a close that never reached the edge is sent again, and only then closes the shift.
+test("a close that never reached the store server is sent again, and closes", async ({
   page,
 }) => {
   const edge = await startEdge();
@@ -10008,13 +9959,11 @@ test("a close that never reached the store server is found not made, and the shi
     await page.locator("#count").fill("100000");
     await page.locator('[data-step="countShift"]').click();
     await expect(page.locator('[data-outcome="shift-counted"]')).toBeVisible();
-    await page.route("**/api/shifts/*/close", (route) => route.abort("connectionreset"));
+    const sent = await loseAnswer(page, "**/api/shifts/*/close", { reaches: false });
     await page.locator('[data-step="closeShift"]').click();
     await expect(page.locator('[data-outcome="close-pending"]')).toBeVisible();
-    await expect(page.locator('[data-outcome="money-refused"]')).toContainText("The shift was not closed");
-    await page.locator('[data-step="dismissRefusal"]').click();
-    await expect(page.locator('[data-outcome="shift-counted"]')).toBeVisible();
-    await expect(page.locator('[data-outcome="shift-closed"]')).toHaveCount(0);
+    await expect(page.locator('[data-outcome="shift-closed"]')).toBeVisible();
+    await expectSentAgain(sent);
   } finally {
     await edge.stop();
   }
@@ -10111,18 +10060,14 @@ test("a count the store server refuses as not adding up says why and stays open"
   }
 });
 
-// ADR-0204 for cash out of the drawer: a paid out whose answer is lost is read again, and counts as
-// made because the shift's paid-out total grew by its amount since just before it was sent.
-test("a paid out whose answer is lost is checked by the shift's total, and shows recorded", async ({ page }) => {
+// ADR-0354: a paid out whose answer is lost is sent again, and the shift counts it once.
+test("a paid out whose answer is lost is sent again under its key, and recorded once", async ({ page }) => {
   const edge = await startEdge();
   try {
     await pair(page, edge);
     await signIn(page, edge);
     await openShift(page);
-    await page.route("**/api/shifts/*/paid-out", async (route) => {
-      await route.fetch();
-      await route.abort("connectionreset");
-    });
+    const sent = await loseAnswer(page, "**/api/shifts/*/paid-out");
     await page.locator("#movement-amount").fill("20000");
     await page.locator('[data-step="askPaidOut"]').click();
     await page.locator('[data-step="movementReason"]').first().click();
@@ -10130,6 +10075,7 @@ test("a paid out whose answer is lost is checked by the shift's total, and shows
     await expect(page.locator('[data-outcome="cash-moved"]')).toHaveText("Paid out VND 20,000.");
     await expect(page.locator('[data-outcome="cash-totals"]')).toContainText("VND 20,000");
     await expect(page.locator('[data-outcome="money-refused"]')).toHaveCount(0);
+    await expectSentAgain(sent);
     // The answer lost on purpose is fetched from the edge first: wait for it before the edge stops.
     await page.unrouteAll({ behavior: "wait" });
   } finally {
@@ -10137,9 +10083,8 @@ test("a paid out whose answer is lost is checked by the shift's total, and shows
   }
 });
 
-// ADR-0204: a drop to the safe that never reached the edge is found not made, and the pile stays as
-// it was typed for the cashier to send again or cancel.
-test("a drop that never reached the store server is found not made, and the pile stays typed", async ({
+// ADR-0354: a drop to the safe that never reached the edge is sent again.
+test("a drop that never reached the store server is sent again, and recorded once", async ({
   page,
 }) => {
   const edge = await startEdge();
@@ -10147,44 +10092,34 @@ test("a drop that never reached the store server is found not made, and the pile
     await pair(page, edge);
     await signIn(page, edge);
     await openShift(page);
-    await page.route("**/api/shifts/*/safe-drop", (route) => route.abort("connectionreset"));
+    const sent = await loseAnswer(page, "**/api/shifts/*/safe-drop", { reaches: false });
     await page.getByRole("button", { name: "Drop to safe" }).click();
     await page.locator("#drop-amount").fill("50000");
     await page.locator('[data-step="dropToSafe"]').click();
     await expect(page.locator('[data-outcome="safe-drop-pending"]')).toBeVisible();
-    await expect(page.locator('[data-outcome="money-refused"]')).toContainText("The cash was not recorded");
-    await page.locator('[data-step="dismissRefusal"]').click();
-    await expect(page.locator("#drop-amount")).toHaveValue("50000");
-    await expect(page.locator('[data-outcome="cash-dropped"]')).toHaveCount(0);
+    await expect(page.locator('[data-outcome="cash-dropped"]')).toHaveText("Dropped to safe VND 50,000");
+    await expectSentAgain(sent);
   } finally {
     await edge.stop();
   }
 });
 
-// ADR-0204 decision 5: the drawer opened without a sale changes nothing a read can show. With no
-// answer it is neither rolled back nor sent again: the till says it is unconfirmed, and the cashier,
-// who can see the drawer, dismisses it.
-test("a drawer opening with no answer is said unconfirmed, never sent again", async ({ page }) => {
+// ADR-0354: the drawer opened without a sale changes nothing a read can show, so with no answer the till
+// sends it again under its key, and the edge opens it once.
+test("a drawer opening whose answer is lost is sent again under its key, and opens once", async ({ page }) => {
   const edge = await startEdge();
   try {
     await pair(page, edge);
     await signIn(page, edge);
     await openShift(page);
-    let opens = 0;
-    await page.route("**/api/drawer/open", async (route) => {
-      opens += 1;
-      await route.abort("connectionreset");
-    });
+    const sent = await loseAnswer(page, "**/api/drawer/open");
     await page.locator('[data-step="askOpenDrawer"]').click();
     await page.locator("#no-sale-approver-code").fill(edge.staffCode);
     await page.locator("#no-sale-approver-pin").fill(edge.staffPin);
     await page.locator('[data-step="drawerReason"]').first().click();
-    await expect(page.locator('[data-outcome="money-refused"]')).toContainText(
-      "The drawer opening is not confirmed: check the drawer before opening it again.",
-    );
-    await page.locator('[data-step="dismissRefusal"]').click();
-    await expect.poll(() => opens).toBe(1);
-    await expect(page.locator('[data-outcome="drawer-opened"]')).toHaveCount(0);
+    await expect(page.locator('[data-outcome="drawer-opened"]')).toBeVisible();
+    await expect(page.locator('[data-outcome="money-refused"]')).toHaveCount(0);
+    await expectSentAgain(sent);
   } finally {
     await edge.stop();
   }
@@ -10283,8 +10218,46 @@ test("a manager asks HQ to correct a paid bill whose invoice was issued, and not
   }
 });
 
-// ADR-0204: a settle that never reached the edge is found not taken, and only then rolled back.
-test("a settle that never reached the store server is found not taken, and the pad comes back", async ({
+/** Has the edge refuse the first POST on `pattern` as it does a bill whose tax rates have changed. */
+async function changeRatesOnce(page, pattern) {
+  let refused = false;
+  await page.route(pattern, async (route) => {
+    if (refused || route.request().method() !== "POST") {
+      await route.fallback();
+      return;
+    }
+    refused = true;
+    await route.fulfill({ status: 409, headers: { "pos-error-reason": "BILL_RATES_CHANGED" }, body: "the tax rates have changed" });
+  });
+}
+
+// ADR-0355 decision 6: a rate that changed since the bill opened is taken with one tap, and only then is
+// the bill paid. The refusal is substituted; taking the rates and paying are the real edge's.
+test("a bill whose tax rates changed takes the new ones, then its payment", async ({ page }) => {
+  const edge = await startEdge();
+  try {
+    await pair(page, edge);
+    await signIn(page, edge);
+    await seatTable(page);
+    await addItem(page);
+    await sendThenTakePayment(page);
+    await changeRatesOnce(page, "**/api/bills/*/settle");
+    await page.locator('[data-step="payExact"]').click();
+    const prompt = page.locator('[data-outcome="rates-changed"]');
+    await expect(prompt).toContainText("show the guest the new total");
+    const retaxed = page.waitForResponse((response) => response.url().endsWith("/retax"));
+    await page.locator('[data-step="retaxBill"]').click();
+    expect((await retaxed).status()).toBe(200);
+    await expect(prompt).toHaveCount(0);
+    await page.locator('[data-step="payExact"]').click();
+    await expect(page.locator('[data-outcome="settled"]')).toBeVisible();
+  } finally {
+    await edge.stop();
+  }
+});
+
+// ADR-0354: a settle that never reached the edge is sent again: the payment is taken once.
+test("a settle that never reached the store server is sent again, and settles once", async ({
   page,
 }) => {
   const edge = await startEdge();
@@ -10294,13 +10267,11 @@ test("a settle that never reached the store server is found not taken, and the p
     await seatTable(page);
     await addItem(page);
     await sendThenTakePayment(page);
-    await page.route("**/api/bills/*/settle", (route) =>
-      route.request().method() === "POST" ? route.abort("connectionreset") : route.continue(),
-    );
+    const sent = await loseAnswer(page, "**/api/bills/*/settle", { reaches: false });
     await page.locator('[data-step="payExact"]').click();
     await expect(page.locator('[data-outcome="settle-pending"]')).toBeVisible();
-    await expect(page.locator('[data-outcome="money-refused"]')).toContainText("The payment was not taken");
-    await expect(page.locator('[data-outcome="settled"]')).toHaveCount(0);
+    await expect(page.locator('[data-outcome="settled"]')).toBeVisible();
+    await expectSentAgain(sent);
   } finally {
     await edge.stop();
   }
@@ -10356,7 +10327,7 @@ test("cash into a counted drawer is refused before sending, and the edge refuses
       const due = check.total_due;
       const response = await fetch(`/api/bills/${id}/settle`, {
         method: "POST",
-        headers,
+        headers: { ...headers, "idempotency-key": crypto.randomUUID() },
         body: JSON.stringify({
           payments: [{ method: "PAYMENT_METHOD_CASH", tendered: due, applied_to_bill: due }],
         }),
@@ -10371,16 +10342,37 @@ test("cash into a counted drawer is refused before sending, and the edge refuses
   }
 });
 
-/** Lets `pattern`'s POST reach the edge, then drops its answer: committed there, unheard here. */
-async function loseAnswer(page, pattern) {
+/**
+ * Loses the first answer to a POST on `pattern`: after the edge did it, or with `reaches: false` before the
+ * edge heard of it. `change` rewrites the body that goes. Answers the key of each send.
+ */
+async function loseAnswer(page, pattern, { reaches = true, change = (body) => body } = {}) {
+  const keys = [];
   await page.route(pattern, async (route) => {
     if (route.request().method() !== "POST") {
-      await route.continue();
+      await route.fallback();
       return;
     }
-    await route.fetch();
+    keys.push(route.request().headers()["idempotency-key"]);
+    const body = route.request().postDataJSON();
+    const sent = body === null ? {} : { postData: JSON.stringify(change(body)) };
+    if (keys.length > 1) {
+      await route.continue(sent);
+      return;
+    }
+    if (reaches) {
+      await route.fetch(sent);
+    }
     await route.abort("connectionreset");
   });
+  return keys;
+}
+
+/** The act went out once more, under the key it first had (ADR-0354). */
+async function expectSentAgain(keys) {
+  await expect.poll(() => keys.length).toBe(2);
+  expect(keys[0]).toMatch(/^[0-9a-f]{32}/);
+  expect(keys[1]).toBe(keys[0]);
 }
 
 /** Opens the pay screen's void panel with the manager's badge and PIN typed. */
@@ -10415,9 +10407,8 @@ test("a refused void keeps the panel and its refusal must be dismissed", async (
   }
 });
 
-// ADR-0204 for a bill's void: committed at the edge with its answer lost, it is checked and shown
-// voided, never rolled back to an open bill.
-test("a void whose answer is lost is checked, and shows the bill voided", async ({ page }) => {
+// ADR-0354: a bill's void committed at the edge with its answer lost is never rolled back to an open bill.
+test("a void whose answer is lost is sent again under its key, and voids once", async ({ page }) => {
   const edge = await startEdge();
   try {
     await pair(page, edge);
@@ -10425,20 +10416,20 @@ test("a void whose answer is lost is checked, and shows the bill voided", async 
     await seatTable(page);
     await addItem(page);
     await sendThenTakePayment(page);
-    await loseAnswer(page, "**/api/bills/*/void");
+    const sent = await loseAnswer(page, "**/api/bills/*/void");
     await openVoidPanel(page, edge);
     await page.locator('[data-step="voidBillReason"]').first().click();
     await expect(page.locator('[data-outcome="void-pending"]')).toBeVisible();
     await expect(page.locator('[data-outcome="bill-voided"]')).toBeVisible();
     await expect(page.locator('[data-outcome="money-refused"]')).toHaveCount(0);
+    await expectSentAgain(sent);
   } finally {
     await edge.stop();
   }
 });
 
-// ADR-0204 for a paid bill's void: found voided by reading the day's bills again, it says so and
-// names no sum to hand back, since the edge's figures never arrived.
-test("a paid bill's void whose answer is lost is found voided, with no made-up figures", async ({ page }) => {
+// ADR-0354: a paid bill's void whose answer is lost is sent again, and says what to hand back.
+test("a paid bill's void whose answer is lost shows the edge's own figures", async ({ page }) => {
   const edge = await startEdge();
   try {
     await pair(page, edge);
@@ -10446,14 +10437,14 @@ test("a paid bill's void whose answer is lost is found voided, with no made-up f
     await aSettledTable(page);
     await navigateTo(page, "/today");
     await page.locator('[data-step="chooseBill"]').click();
-    await loseAnswer(page, "**/api/bills/*/void_settled");
+    const sent = await loseAnswer(page, "**/api/bills/*/void_settled");
     await page.locator('[data-step="askVoidPaidBill"]').click();
     await page.locator("#void-paid-bill-approver-code").fill(edge.staffCode);
     await page.locator("#void-paid-bill-approver-pin").fill(edge.staffPin);
     await page.locator('[data-step="voidPaidBillReason"]').first().click();
     const outcome = page.locator('[data-outcome="paid-bill-voided"]');
-    await expect(outcome).toContainText("could not be read on this till");
-    await expect(outcome).not.toContainText("in cash");
+    await expect(outcome).toContainText("in cash");
+    await expectSentAgain(sent);
   } finally {
     await edge.stop();
   }
@@ -10479,6 +10470,7 @@ async function postAsTill(page, path, body) {
         headers: {
           authorization: `Bearer ${localStorage.getItem("pos-edge.device-token")}`,
           "content-type": "application/json",
+          "idempotency-key": crypto.randomUUID(),
         },
         body: JSON.stringify(payload),
       });
@@ -10541,9 +10533,8 @@ test("a discount larger than the bill is refused before sending, and the edge re
   }
 });
 
-// ADR-0204 for a discount: committed at the edge with its answer lost, it is found by reading the
-// bill again and shown, never rolled back.
-test("a discount whose answer is lost is checked, and shows on the bill", async ({ page }) => {
+// ADR-0354: a discount committed at the edge with its answer lost is shown, never rolled back.
+test("a discount whose answer is lost is sent again under its key, and given once", async ({ page }) => {
   const edge = await startEdge();
   try {
     await pair(page, edge);
@@ -10552,12 +10543,13 @@ test("a discount whose answer is lost is checked, and shows on the bill", async 
     await addItem(page);
     await addItem(page);
     await sendThenTakePayment(page);
-    await loseAnswer(page, "**/api/bills/*/discount");
+    const sent = await loseAnswer(page, "**/api/bills/*/discount");
     await openDiscount(page, edge, 10_000);
     await page.locator('[data-step="discountReason"]').first().click();
     await expect(page.locator('[data-outcome="discount-pending"]')).toBeVisible();
     await expect(page.locator('[data-outcome="bill-discounted"]')).toBeVisible();
     await expect(page.locator('[data-outcome="money-refused"]')).toHaveCount(0);
+    await expectSentAgain(sent);
   } finally {
     await edge.stop();
   }

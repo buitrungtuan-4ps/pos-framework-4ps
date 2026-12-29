@@ -68,7 +68,7 @@ fmt → clippy -D warnings → unit tests (core: no database, no network)
     → cargo-deny (licences, advisories, duplicates)
     → gitleaks (no secrets)
     → dependency rule test: pos-core / pos-ports allowlist only
-    → naming linter: OpenAPI + SQL migrations + event and permission registries
+    → neutrality: no vendor, country or currency named in the core (xtask vendor-neutral-core)
     → snapshots: public API, event schema, permission catalogue
     → UI build
 ```

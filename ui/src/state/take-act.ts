@@ -10,6 +10,7 @@ import { PRECHECKED, WRITES_PENDING } from "../package/prechecks";
 import { ownOverride } from "./drawer-access";
 import { writesPending } from "./edge-write";
 import { type MoneyAct, type Recheck, useMoneyAct } from "./money-act";
+import { notingRates } from "./retax";
 import { state } from "./store";
 
 const CHECKED = PRECHECKED["billing.payment.take"] ?? [];
@@ -77,7 +78,7 @@ export function useTakeAct(onTaken: (answer: TakePaymentResponse) => void): Take
     return act.run(
       billId,
       () => takeRefusal(share.payment, share.remaining, printed),
-      () => api.takePayment(billId, { payment: share.payment, split_ways: share.ways, ...ownOverride() }),
+      () => notingRates(billId, api.takePayment(billId, { payment: share.payment, split_ways: share.ways, ...ownOverride() })),
     );
   };
   return { ...act, take };

@@ -11,19 +11,12 @@ import { createSignal, type JSX } from "solid-js";
 import { api } from "../../api/client";
 import type { DeviceProposalSummary } from "../../api/schemas";
 import { type Column, FormPanel } from "../../components/kit";
-import { toast } from "../../components/Toast";
 import { Button, SelectField } from "../../components/ui";
 import { t } from "../../i18n";
-import { useEntityCrud } from "../../lib/entity-crud";
+import { formField } from "../../lib/edit-form";
 import { DEVICE_CLASSES } from "../../lib/screen-tree";
-import { tenantId } from "../../state/session";
 import { deviceName } from "../packages/screens/names";
-
-/** What the Terminals card needs from the screen: its conditional write, and its re-read. */
-export interface TerminalClassHost {
-  readonly conditional: <T>(write: () => Promise<T>) => Promise<T>;
-  readonly reload: () => Promise<void>;
-}
+import { createDeviceForm, type Device, type DeviceList } from "./device-form";
 
 /** A till's class, the screen's where nobody said. */
 export function deviceClassLabel(token: string | null): string {
@@ -31,24 +24,16 @@ export function deviceClassLabel(token: string | null): string {
 }
 
 /** The column, the row's action and the form for a till's device class. */
-export function createTerminalClass(host: TerminalClassHost) {
-  const draft = useEntityCrud<DeviceProposalSummary>();
+export function createTerminalClass(list: DeviceList) {
   const [choice, setChoice] = createSignal("");
-  const save = () => {
-    const terminal = draft.subject();
-    if (!terminal) {
-      return;
-    }
-    const chosen = choice() === "" ? null : choice();
-    void draft
-      .run(() => host.conditional(() => api.setTerminalDeviceClass(tenantId(), terminal.id, chosen, terminal.version)))
-      .then((saved) => {
-        if (saved) {
-          toast.ok(t("devices.deviceClassSaved"));
-          void host.reload();
-        }
-      });
-  };
+  const form = createDeviceForm(list, [
+    formField<Device, string>("devices.deviceClass", choice, setChoice, (row) => row.device_class ?? "", (token) => deviceClassLabel(token || null)),
+  ]);
+  const save = () =>
+    void form.save(
+      (tenant, terminal) => api.setTerminalDeviceClass(tenant, terminal.id, choice() || null, terminal.version),
+      () => t("devices.deviceClassSaved"),
+    );
   const column: Column<DeviceProposalSummary> = {
     key: "deviceClass",
     header: t("devices.deviceClass"),
@@ -59,17 +44,14 @@ export function createTerminalClass(host: TerminalClassHost) {
   const action = (row: DeviceProposalSummary): JSX.Element => (
     <Button
       variant="secondary"
-      onClick={() => {
-        setChoice(row.device_class ?? "");
-        draft.edit(row);
-      }}
+      onClick={() => form.open(row)}
     >
       {t("devices.chooseDeviceClass")}
     </Button>
   );
   const Panel = (): JSX.Element => (
     <FormPanel
-      crud={draft}
+      crud={form.crud}
       createTitle={t("devices.deviceClassTitle")}
       editTitle={t("devices.deviceClassTitle")}
       submitLabel={t("action.save")}
