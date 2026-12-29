@@ -802,6 +802,8 @@
   "tabs.subtitle_labels": "Every open tab, by its number. A guest who wants no name on the tab gets a number only.",
   "tabs.title": "Tabs",
   "today.copies": "{count, plural, one {# copy} other {# copies}}",
+  "today.find": "Find a bill by its receipt number",
+  "today.find_none": "No bill in the list has a number with {number} in it.",
   "today.hand_back_cash": "Hand back {amount} in cash.",
   "today.no_recent_bills": "No bill has been paid today yet.",
   "today.no_shift": "none open",

@@ -36,7 +36,6 @@ mod config_tree_versions;
 mod config_trees;
 mod connections;
 mod custom_values;
-mod data_migrations;
 mod devices;
 mod einvoice_correction_requests;
 mod einvoice_held_voids;
@@ -118,7 +117,6 @@ pub use connections::{ConnectionRow, PostgresConnections};
 pub use custom_values::{
     CustomValueWrite, PostgresCustomValues, SUBJECT_HOLDERS_MAX, SummaryScope,
 };
-pub use data_migrations::PostgresDataMigrations;
 pub use devices::{DeviceProposalRow, PostgresDeviceProposals};
 pub use einvoice_correction_requests::{CorrectionRequestRow, PostgresCorrectionRequests};
 pub use einvoice_held_voids::{HeldVoidRow, PostgresHeldVoids};
@@ -144,7 +142,10 @@ pub use late_events::LateEventsRow;
 pub use liveness_store_lan::StoreLanDeviceRow;
 pub use liveness_wake::ConfigWakeRow;
 pub use media::{MediaAssetRow, PostgresMedia};
-pub use order_queue::{OrderQueueRow, PendingOrderRow, PostgresOrderQueue, PostgresStoreDirectory};
+pub use order_queue::{
+    EXPIRED as ORDER_EXPIRED, OrderQueueRow, PendingOrderRow, PostgresOrderQueue,
+    PostgresStoreDirectory,
+};
 pub use ota::{PostgresArtifacts, ReleaseArtifactRow};
 pub use packages::PostgresPackages;
 pub use people::{

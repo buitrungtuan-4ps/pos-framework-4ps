@@ -5,14 +5,8 @@
 //! ([ADR-0160](../../../docs/adr/0160-everything-a-store-runs-differently-is-published-configuration.md)
 //! decision 5).
 //!
-//! Three things used to decide whether a store took a guest's QR order, and they could disagree:
-//!
-//! 1. the capability flag `qr_ordering_enabled`, which nothing read;
-//! 2. `qr.enabled` on the `qr` node, which only the cloud's guest intake read, and which counted as
-//!    on when it was absent;
-//! 3. the QR channel in a published `channels` list, without which the edge refused the order.
-//!
-//! The flag is the switch now ([`SWITCH`]). The cloud's guest intake (`pos_cloud::qr_http`) reads it,
+//! The capability flag `qr_ordering_enabled` is the switch ([`SWITCH`]), and two more things follow it:
+//! `qr.enabled` on the `qr` node, and the QR channel in a published `channels` list. The cloud's guest intake (`pos_cloud::qr_http`) reads it,
 //! and the edge refuses a QR order where it is published off, with `qr.enabled` off beside it,
 //! which tells it from the flag as it stood before the switch; where a store's configuration does
 //! not carry the switch, the edge decides by the channel list, as before. The other two follow the
@@ -31,25 +25,6 @@
 //! [`align`] does both for a write to the Store layer, inside the write's conditional-write retry,
 //! so it composes on what the tree holds at that moment.
 //!
-//! # A rollback to a version from before the switch
-//!
-//! Such a version carries the flag as it was while it did nothing. Restored as it is, it would
-//! switch QR ordering by a value nobody chose, so a rollback settles it ([`settle`]): it is given
-//! the switch it ran. The version's id says when it was published, and the switch's one-time
-//! setting records when it began ([`OneSwitch::since`], [`predates`]). A version published since is
-//! restored as it is.
-//!
-//! # The switch every store had already
-//!
-//! An absent flag reads as off, while an absent `qr.enabled` read as on. So a store taking QR orders
-//! may carry no flag at all, or a `false` that the console's capability form wrote while the flag
-//! did nothing. [`run_once`] sets each store's switch from what the store did
-//! ([`taken_before_the_switch`]), by publishing a new configuration version its edge pulls, never by
-//! writing the tree's rows. What a store did is read from the version it runs, which is what its
-//! edge holds and what the guest intake read. A store whose three already agree ([`aligned`]) runs
-//! as it did and is left alone. The setting runs once, behind the [`MIGRATION`] marker in
-//! `data_migrations`, before the cloud serves, and a second run changes nothing.
-//!
 //! Nothing here is personal data: switches, channel tokens and store ids.
 
 use serde_json::{Map, Value};
@@ -57,26 +32,17 @@ use serde_json::{Map, Value};
 use pos_core::capability::{Capability, CapabilityContext};
 use pos_proto::SalesChannel;
 use pos_proto::channels::PublishedChannels;
-use pos_proto::determinism::ClockSource;
-use pos_proto::ids::{ConfigVersionId, StoreId, TenantId};
 use pos_proto::qr::PublishedQr;
-use pos_proto::time::Timestamp;
 use pos_proto::wire_enum::WireEnum;
 
 use crate::config_tree::merge::merge_layers;
-use crate::config_tree::{ConfigLevel, ConfigTreeState, ConfigTreeStore};
-use crate::data_migrations::{DataMigrationError, DataMigrations};
-use crate::registry::{RegistryStore, RegistryStoreError};
+use crate::config_tree::{ConfigLevel, ConfigTreeState};
 
 /// The switch: the capability flag a store's document carries it under.
 pub const SWITCH: &str = Capability::QrOrdering.meta().key;
 
-/// The name the switch's one-time setting is recorded under in `data_migrations`.
-pub const MIGRATION: &str = "qr_ordering_one_switch";
-
-/// The node whose `enabled` field follows the switch.
 const QR_NODE: &str = "qr";
-/// The field of the `qr` node the cloud's guest intake read before the switch.
+/// The field of the `qr` node that follows the switch.
 const QR_ENABLED: &str = "enabled";
 /// The node whose QR channel follows the switch.
 const CHANNELS_NODE: &str = "channels";
@@ -97,7 +63,7 @@ pub fn switch_of(document: &Value) -> bool {
         .enabled(Capability::QrOrdering)
 }
 
-/// Whether `qr.enabled` reads as on, the way the cloud's guest intake read it before the switch: on
+/// Whether `qr.enabled` reads as on, as every reader of the node takes it: on
 /// unless it is `false`, so an absent or unreadable value is on.
 fn qr_enabled_reads_on(document: &Value) -> bool {
     enabled_named_by(document.get(QR_NODE)) != Some(false)
@@ -129,43 +95,6 @@ fn listed(node: &Value) -> Option<Vec<String>> {
 /// either restricts no channel.
 fn channel_list(document: &Value) -> Option<Vec<String>> {
     document.get(CHANNELS_NODE).and_then(listed)
-}
-
-/// Whether a store took a guest's QR order before the switch, as the code decided it then: the
-/// cloud's guest intake unless `qr.enabled` was `false`, and the edge unless a published `channels`
-/// list left the QR channel out. An absent or unreadable list restricted nothing.
-#[must_use]
-pub fn taken_before_the_switch(document: &Value) -> bool {
-    let intake = qr_enabled_reads_on(document);
-    let edge =
-        channel_list(document).is_none_or(|list| list.iter().any(|token| token == qr_channel()));
-    intake && edge
-}
-
-/// Whether a document's switch, `qr.enabled` and channel list agree: `qr.enabled` reads as the
-/// switch does, and a published list holds the QR channel as [`compose_channels`] leaves it for the
-/// switch.
-///
-/// A version from before the switch that agrees ran as it runs under the switch: the guest intake
-/// read `qr.enabled`, which says what the switch says, and the edge reads the same list. That
-/// covers a dead flag left on beside an empty list, where the guest intake took the order and the
-/// edge refused it, as both do now. Every write of the switch, the `qr` node or the list leaves a
-/// version that agrees ([`align`]).
-#[must_use]
-pub fn aligned(document: &Value) -> bool {
-    let on = switch_of(document);
-    qr_enabled_reads_on(document) == on
-        && channel_list(document).is_none_or(|list| compose_channels(&list, on) == list)
-}
-
-/// The switch a document runs under: its own where it agrees with `qr.enabled` and the channel
-/// list ([`aligned`]), and otherwise what the store did before the switch.
-fn settled_switch(document: &Value) -> bool {
-    if aligned(document) {
-        switch_of(document)
-    } else {
-        taken_before_the_switch(document)
-    }
 }
 
 /// A published channel list with its QR channel following the switch at `on`, without changing
@@ -207,12 +136,6 @@ fn store_layer_object(before: Option<&ConfigTreeState>, node: &str) -> Map<Strin
 fn effective_of(state: &ConfigTreeState) -> Value {
     let [tenant, brand, store, device] = &state.layers;
     merge_layers(&[tenant, brand, store, device])
-}
-
-/// The document of the version a store runs: what its edge holds, and what the guest intake reads.
-/// `None` before the first publish, when nothing has reached the edge.
-fn running(state: &ConfigTreeState) -> Option<&Value> {
-    state.history.last().map(|version| &version.effective)
 }
 
 /// The nodes a write to a store's Store layer sets once the switch, `qr.enabled` and the QR
@@ -297,233 +220,10 @@ pub fn align(
     nodes
 }
 
-/// Settles a whole document from before the switch ([`predates`]) — a version a rollback restores —
-/// whose switch, `qr.enabled` and channel list do not agree ([`aligned`]). Its switch is set to what
-/// the store then did ([`taken_before_the_switch`]), and the two follow it. A document that agrees
-/// ran as it would under the switch, and is left as it is.
-///
-/// Only for a version from before the switch: one published since says what it says, and a store
-/// that never set its switch and never published `qr.enabled` reads, to this, as one taking QR
-/// orders.
-pub fn settle(document: &mut Value) {
-    if aligned(document) {
-        return;
-    }
-    let on = taken_before_the_switch(document);
-    let reads_on = qr_enabled_reads_on(document);
-    let list = channel_list(document);
-    let Value::Object(map) = document else {
-        return;
-    };
-    map.insert(SWITCH.to_owned(), Value::Bool(on));
-    if reads_on != on {
-        let qr = map
-            .entry(QR_NODE.to_owned())
-            .or_insert_with(|| Value::Object(Map::new()));
-        if !qr.is_object() {
-            *qr = Value::Object(Map::new());
-        }
-        if let Value::Object(qr) = qr {
-            qr.insert(QR_ENABLED.to_owned(), Value::Bool(on));
-        }
-    }
-    if let Some(list) = list {
-        let composed = compose_channels(&list, on);
-        if composed != list
-            && let Some(Value::Object(channels)) = map.get_mut(CHANNELS_NODE)
-        {
-            channels.insert(CHANNELS_ENABLED.to_owned(), list_value(composed));
-        }
-    }
-}
-
-/// What a run of the switch's one-time setting did.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct MigrationReport {
-    /// Stores whose switch was published, with what follows it.
-    pub published: usize,
-    /// Stores whose switch, `qr.enabled` and channel list already agreed ([`aligned`]).
-    pub unchanged: usize,
-    /// Stores with no published configuration. Nothing has reached their edge, and their first
-    /// publish starts them with the switch off, as a new store starts.
-    pub unconfigured: usize,
-    /// Stores whose configuration could not be read or whose publish was refused, by tenant and
-    /// store, each logged as it failed. Their switch is not set: an operator sets it in the
-    /// console.
-    pub failed: Vec<(TenantId, StoreId)>,
-}
-
-/// Why the one-time setting could not run.
-#[derive(Debug, thiserror::Error)]
-pub enum MigrationError {
-    /// The registry, which lists the stores, could not be read.
-    #[error(transparent)]
-    Registry(#[from] RegistryStoreError),
-    /// The record of data changes could not be read or written.
-    #[error(transparent)]
-    Record(#[from] DataMigrationError),
-}
-
-/// When QR ordering got one switch, and what this boot did about it.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct OneSwitch {
-    /// When the switch's one-time setting began: a configuration version published before then is
-    /// from before the switch, and a rollback to it is settled ([`settle`], [`predates`]).
-    pub since: Timestamp,
-    /// What this run did, or `None` when an earlier boot had made the change.
-    pub report: Option<MigrationReport>,
-}
-
-/// Whether a configuration version was published before QR ordering had one switch, by the time
-/// its id was minted at. `None` is a cloud with no record of the change, as one built without its
-/// database is, which treats every version as published since.
-#[must_use]
-pub fn predates(version_id: ConfigVersionId, since: Option<Timestamp>) -> bool {
-    since.is_some_and(|since| {
-        i64::try_from(version_id.as_ulid().timestamp_ms())
-            .is_ok_and(|minted| minted < since.as_milliseconds_since_epoch())
-    })
-}
-
-/// Sets every store's switch from what the store did before the switch, once.
-///
-/// Returns when the change was made, with no report when [`MIGRATION`] is already recorded.
-/// Otherwise every store of every tenant, archived ones included, is looked at, and a store whose
-/// switch, `qr.enabled` and channel list do not agree ([`aligned`]) is published a new
-/// configuration version: the switch it ran ([`taken_before_the_switch`]), and what [`align`] adds
-/// to make the other two follow it. A store that agrees is left alone, so a second run publishes
-/// nothing.
-///
-/// The run is recorded once every store has been looked at, including when some failed. Run again,
-/// it would read a store published to since as one from before the switch: a new store sets
-/// neither its switch nor `qr.enabled`, which before the switch was a store taking QR orders. So it
-/// runs once, at boot, before the cloud serves, and a store that failed is left to an operator,
-/// whom the log names it to.
-///
-/// # Errors
-///
-/// [`MigrationError`] if the registry or the record of data changes cannot be read, or the record
-/// cannot be written. The registry is read whole before any store is published to. A store whose
-/// configuration cannot be read or published is reported in [`MigrationReport::failed`] instead,
-/// so one bad store does not stop the others.
-pub async fn run_once<R, Cfg, M, C>(
-    registry: &R,
-    config_trees: &Cfg,
-    record: &M,
-    clock: &C,
-) -> Result<OneSwitch, MigrationError>
-where
-    R: RegistryStore,
-    Cfg: ConfigTreeStore,
-    M: DataMigrations,
-    C: ClockSource,
-{
-    if let Some(since) = record.recorded_time(MIGRATION).await? {
-        return Ok(OneSwitch {
-            since,
-            report: None,
-        });
-    }
-    let since = clock.now();
-    let mut stores: Vec<(TenantId, StoreId)> = Vec::new();
-    for tenant in registry.list_tenants().await? {
-        let tenant_id = tenant.record.tenant_id;
-        for store in registry.list_stores(tenant_id).await? {
-            stores.push((tenant_id, store.record.store_id));
-        }
-    }
-    let mut report = MigrationReport::default();
-    for (tenant_id, store_id) in stores {
-        match settle_store(config_trees, clock, tenant_id, store_id).await {
-            Ok(StoreOutcome::Published) => report.published += 1,
-            Ok(StoreOutcome::Unchanged) => report.unchanged += 1,
-            Ok(StoreOutcome::Unconfigured) => report.unconfigured += 1,
-            Err(()) => report.failed.push((tenant_id, store_id)),
-        }
-    }
-    record.record(MIGRATION, since).await?;
-    Ok(OneSwitch {
-        since,
-        report: Some(report),
-    })
-}
-
-/// What setting one store's switch did.
-enum StoreOutcome {
-    Published,
-    Unchanged,
-    Unconfigured,
-}
-
-/// Sets one store's switch from what it did, unless its three agree already. A failure is logged
-/// here, by id, and reported as `Err(())` for the run to count.
-#[expect(
-    clippy::result_large_err,
-    reason = "the composing closure's Err is the axum Response every node publish's closure \
-              carries, and this closure never takes the Err branch"
-)]
-async fn settle_store<Cfg, C>(
-    config_trees: &Cfg,
-    clock: &C,
-    tenant_id: TenantId,
-    store_id: StoreId,
-) -> Result<StoreOutcome, ()>
-where
-    Cfg: ConfigTreeStore,
-    C: ClockSource,
-{
-    let loaded = config_trees
-        .load(tenant_id, store_id)
-        .await
-        .map_err(|error| {
-            tracing::error!(
-                %tenant_id,
-                %store_id,
-                %error,
-                "could not read a store's configuration to set its QR ordering switch; set the \
-                 switch in Channels & payments"
-            );
-        })?;
-    let Some(document) = loaded.as_ref().and_then(|loaded| running(&loaded.record)) else {
-        return Ok(StoreOutcome::Unconfigured);
-    };
-    if aligned(document) {
-        return Ok(StoreOutcome::Unchanged);
-    }
-    // Read again inside the publish's retry, from the version the store runs at that moment.
-    crate::publish::publish_config_nodes_with(
-        config_trees,
-        clock,
-        tenant_id,
-        store_id,
-        ConfigLevel::Store,
-        |state| {
-            let on = state.and_then(running).is_some_and(settled_switch);
-            Ok(vec![(SWITCH.to_owned(), Value::Bool(on))])
-        },
-    )
-    .await
-    .map(|_version| StoreOutcome::Published)
-    .map_err(|refusal| {
-        tracing::error!(
-            %tenant_id,
-            %store_id,
-            status = %refusal.status(),
-            "could not publish a store's QR ordering switch; set the switch in Channels & payments"
-        );
-    })
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{
-        SWITCH, align, aligned, compose_channels, predates, settle, switch_of,
-        taken_before_the_switch,
-    };
+    use super::{SWITCH, align, compose_channels, switch_of};
     use crate::config_tree::ConfigTreeState;
-    use pos_proto::ids::ConfigVersionId;
-    use pos_proto::time::Timestamp;
-    use pos_proto::ulid::Ulid;
     use serde_json::{Value, json};
 
     fn tokens(list: &[&str]) -> Vec<String> {
@@ -551,87 +251,6 @@ mod tests {
         assert!(!switch_of(&json!({})));
         assert!(!switch_of(&json!({ "qr_ordering_enabled": false })));
         assert!(switch_of(&json!({ "qr_ordering_enabled": true })));
-    }
-
-    #[test]
-    fn what_a_store_did_is_the_guest_intake_and_the_edge_together() {
-        // Nothing published: the intake read `qr.enabled` as on, and no list restricted the edge.
-        assert!(taken_before_the_switch(&json!({})));
-        assert!(taken_before_the_switch(
-            &json!({ "qr": { "enabled": true } })
-        ));
-        // The intake refused it.
-        assert!(!taken_before_the_switch(
-            &json!({ "qr": { "enabled": false } })
-        ));
-        // The edge refused it: a published list without the QR channel, or an empty one.
-        assert!(!taken_before_the_switch(
-            &json!({ "channels": { "enabled": ["SALES_CHANNEL_DINE_IN"] } })
-        ));
-        assert!(!taken_before_the_switch(
-            &json!({ "channels": { "enabled": [] } })
-        ));
-        assert!(taken_before_the_switch(
-            &json!({ "channels": { "enabled": ["SALES_CHANNEL_DINE_IN", "SALES_CHANNEL_QR"] } })
-        ));
-        // A list the edge cannot read restricted nothing, and neither did an unreadable `enabled`.
-        assert!(taken_before_the_switch(
-            &json!({ "channels": { "enabled": [1] } })
-        ));
-        assert!(taken_before_the_switch(
-            &json!({ "qr": { "enabled": "no" } })
-        ));
-        // The dead flag decided nothing.
-        assert!(taken_before_the_switch(
-            &json!({ "qr_ordering_enabled": false })
-        ));
-    }
-
-    #[test]
-    fn a_document_agrees_when_qr_enabled_reads_as_the_switch_and_the_list_holds_qr_as_it_should() {
-        // Off, said three ways that agree.
-        assert!(aligned(&json!({ "qr": { "enabled": false } })));
-        assert!(aligned(&json!({
-            "qr_ordering_enabled": false,
-            "qr": { "enabled": false },
-            "channels": { "enabled": ["SALES_CHANNEL_DINE_IN"] },
-        })));
-        // On, with no list, or with QR in it.
-        assert!(aligned(&json!({ "qr_ordering_enabled": true })));
-        assert!(aligned(&json!({
-            "qr_ordering_enabled": true,
-            "channels": { "enabled": ["SALES_CHANNEL_QR"] },
-        })));
-        // An empty list stays empty whatever the switch says, so it agrees with either.
-        assert!(aligned(
-            &json!({ "qr_ordering_enabled": true, "channels": { "enabled": [] } })
-        ));
-
-        // The switch unset reads off, while `qr.enabled` unset reads on.
-        assert!(!aligned(&json!({})));
-        // The QR channel missing from the list of a store that has the switch on.
-        assert!(!aligned(&json!({
-            "qr_ordering_enabled": true,
-            "channels": { "enabled": ["SALES_CHANNEL_DINE_IN"] },
-        })));
-        // Still listed beside another channel while the switch is off.
-        assert!(!aligned(&json!({
-            "qr": { "enabled": false },
-            "channels": { "enabled": ["SALES_CHANNEL_DINE_IN", "SALES_CHANNEL_QR"] },
-        })));
-    }
-
-    #[test]
-    fn a_version_predates_the_switch_by_the_instant_its_id_was_minted_at() {
-        let at = |ms: u64| ConfigVersionId::new(Ulid::from_parts(ms, 1));
-        let since = Timestamp::from_milliseconds_since_epoch(10_000).ok();
-        assert!(predates(at(9_999), since));
-        assert!(!predates(at(10_000), since), "minted as the change began");
-        assert!(!predates(at(10_001), since));
-        assert!(
-            !predates(at(1), None),
-            "a cloud with no record of the change restores every version as it is"
-        );
     }
 
     #[test]
@@ -746,52 +365,5 @@ mod tests {
         assert_eq!(node(&nodes, SWITCH), None);
         // `qr.enabled` reads as on while the switch is off, so it is set to follow.
         assert_eq!(node(&nodes, "qr"), Some(&json!({ "enabled": false })));
-    }
-
-    #[test]
-    fn a_restored_version_from_before_the_switch_gets_the_switch_it_ran() {
-        // The capability form wrote `false` into the flag while nothing read it; the store took
-        // QR orders, by `qr.enabled` and an unrestricted channel list.
-        let mut document = json!({ "qr_ordering_enabled": false, "qr": { "per_table_limit": 3 } });
-        settle(&mut document);
-        assert_eq!(
-            document,
-            json!({ "qr_ordering_enabled": true, "qr": { "per_table_limit": 3 } })
-        );
-
-        // A store whose guest page was off, and whose list still named QR beside dine-in.
-        let mut document = json!({
-            "qr": { "enabled": false },
-            "channels": { "enabled": ["SALES_CHANNEL_QR", "SALES_CHANNEL_DINE_IN"] },
-        });
-        settle(&mut document);
-        assert_eq!(
-            document,
-            json!({
-                "qr_ordering_enabled": false,
-                "qr": { "enabled": false },
-                "channels": { "enabled": ["SALES_CHANNEL_DINE_IN"] },
-            })
-        );
-
-        // A dead flag left on beside an empty list agrees: the intake took the order and the edge
-        // refused it, as both do under the switch. It is restored as it was.
-        let refused_by_the_edge = json!({
-            "qr_ordering_enabled": true,
-            "channels": { "enabled": [] },
-        });
-        let mut document = refused_by_the_edge.clone();
-        settle(&mut document);
-        assert_eq!(document, refused_by_the_edge);
-
-        // A version published since the switch already agrees, and is restored as it was.
-        let agreed = json!({
-            "qr_ordering_enabled": false,
-            "qr": { "enabled": false },
-            "channels": { "enabled": ["SALES_CHANNEL_DINE_IN"] },
-        });
-        let mut document = agreed.clone();
-        settle(&mut document);
-        assert_eq!(document, agreed);
     }
 }

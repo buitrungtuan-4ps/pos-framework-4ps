@@ -396,36 +396,22 @@ impl<V: ConfigValidator> ConfigTree<V> {
         version_id: ConfigVersionId,
         new_version_id: ConfigVersionId,
     ) -> Option<ConfigVersionId> {
-        self.restore_with(version_id, new_version_id, |_document| {})
-    }
-
-    /// [`restore`](Self::restore), with the restored document passed through `settle` first.
-    ///
-    /// For a document whose meaning has moved since it was published: QR ordering's switch, for
-    /// one, is a flag that decided nothing before ADR-0160 decision 5, so a version from then is
-    /// restored with the switch it ran (`crate::qr_ordering::settle`) rather than the flag's old
-    /// value. `settle` is trusted as the restore is: it must leave a document that validates.
-    pub fn restore_with(
-        &mut self,
-        version_id: ConfigVersionId,
-        new_version_id: ConfigVersionId,
-        settle: impl FnOnce(&mut Value),
-    ) -> Option<ConfigVersionId> {
         let restored = self
             .history
             .iter()
             .find(|version| version.id == version_id)?;
         let effective = restored.effective.clone();
-        Some(self.restore_document(effective, new_version_id, settle))
+        Some(self.restore_document(effective, new_version_id, |_document| {}))
     }
 
-    /// [`restore_with`](Self::restore_with) for a version read from the store's history rather
+    /// [`restore`](Self::restore) for a version read from the store's history rather
     /// than from the versions this tree was loaded with
     /// ([ADR-0306](../../../../docs/adr/0306-config-history-lives-in-its-own-table-and-an-up-to-date-poll-reads-only-the-head.md)
     /// decision 5): a load carries only the newest versions, and a rollback may reach any version
     /// the store still keeps
-    /// ([`ConfigTreeStore::version`](super::ConfigTreeStore::version)). Trusted as `restore_with`
-    /// trusts its version: it was validated when first published.
+    /// ([`ConfigTreeStore::version`](super::ConfigTreeStore::version)). Trusted as `restore`
+    /// trusts its version: it was validated when first published. `settle` changes the document before
+    /// it is appended, and must leave one that validates.
     pub fn restore_version(
         &mut self,
         restored: &PublishedVersion,

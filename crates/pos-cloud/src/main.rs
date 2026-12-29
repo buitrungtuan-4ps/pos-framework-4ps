@@ -50,14 +50,14 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     }
     let config = startup::load_config()?;
     let (cell, directory_reload) = startup::cell_directory(&config)?;
-    let (store, one_switch, wakes) = startup::open_store(&config).await?;
+    let (store, wakes) = startup::open_store(&config).await?;
     let cloud = startup::cloud(&store);
     // The console audit recorder (ADR-0069): every `/admin` write route records who changed what to
     // the append-only `audit_log`, best-effort after the mutation. One recorder, shared as an
     // `Arc<dyn AuditRecorder>` across the CloudApp router and the registry sub-router, so a handler
     // can emit without threading an `AuditStore` generic through the already-large router types.
     let audit: Arc<dyn AuditRecorder> = Arc::new(AuditSink::new(store.audit()));
-    let app = startup::cloud_app(&cloud, &store, &config, &audit, &one_switch);
+    let app = startup::cloud_app(&cloud, &store, &config, &audit);
 
     let artifacts = startup::artifact_store(&config);
     let inputs = startup::loops::LoopInputs {
