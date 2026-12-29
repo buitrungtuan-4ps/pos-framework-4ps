@@ -1,6 +1,7 @@
 import { Show, createEffect, createSignal, on, onCleanup, onMount } from "solid-js";
 import { useLocation } from "@solidjs/router";
 
+import { Button } from "../../../packages/ui-kit/src/Button";
 import { ApiError, api, type SignInResult } from "../api/client";
 import { CodePad } from "./CodePad";
 import { t } from "../i18n";
@@ -278,15 +279,15 @@ export function IdleLock() {
 
             <Notice message={error()} class="mt-3" />
 
-            <button
+            <Button
               id="lock-submit"
-              type="button"
-              class="mt-4 min-h-touch w-full rounded-token bg-primary font-semibold text-primary-ink disabled:opacity-50"
+              kind="primary"
+              class="mt-4 w-full"
               disabled={busy() || code().trim().length === 0 || pin().length === 0}
               onClick={() => void unlock()}
             >
               {t("lock.unlock")}
-            </button>
+            </Button>
             <button
               id="lock-someone-else"
               type="button"

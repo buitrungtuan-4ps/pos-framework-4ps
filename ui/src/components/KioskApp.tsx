@@ -8,6 +8,7 @@
 
 import { Match, Show, Switch, createEffect, createSignal, on, onCleanup, onMount } from "solid-js";
 
+import { Button } from "../../../packages/ui-kit/src/Button";
 import { ApiError, api, cardAnswerWaitIs, type SessionState } from "../api/client";
 import { adoptStoreLanguage, t } from "../i18n";
 import { Dialog } from "../kit/Sheet";
@@ -76,9 +77,9 @@ function StillThere(props: { onKeep: () => void }) {
       onCancel={props.onKeep}
       data-outcome="kiosk-still-there"
       footer={
-        <button type="button" class="min-h-touch w-full rounded-token bg-primary font-semibold text-primary-ink" data-step="kioskKeep" onClick={() => props.onKeep()}>
+        <Button kind="primary" class="w-full" data-step="kioskKeep" onClick={() => props.onKeep()}>
           {t("kiosk.keep_ordering")}
-        </button>
+        </Button>
       }
     >
       <p>{t("kiosk.still_there_detail", { count: STILL_THERE_SECONDS })}</p>

@@ -135,13 +135,12 @@ export function DeviceMenuPanel() {
             {t("language.ai_draft_short")}
           </span>
         </Show>
-        <button
-          type="button"
-          class={control}
+        <Button
+          class="shrink-0"
           onClick={cycleTheme}
         >
           {t(dark() ? "status.theme_light" : "status.theme_dark")}
-        </button>
+        </Button>
         <TextScaleButton />
       </section>
     </Show>

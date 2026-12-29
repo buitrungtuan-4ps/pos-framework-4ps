@@ -9,6 +9,7 @@
 
 import { type Accessor, Show, createEffect, createSignal, on, onCleanup } from "solid-js";
 
+import { Button } from "../../../packages/ui-kit/src/Button";
 import { ApiError, api } from "../api/client";
 import type { ApproverRequest, CardResponse } from "../api/schemas";
 import { t } from "../i18n";
@@ -235,20 +236,18 @@ function ConfirmApprover(props: { readonly card: CardTerminal }) {
         codeLabel={t("card.approver_code")}
         pinLabel={t("card.approver_pin")}
       />
-      <button
-        type="button"
-        class="mt-2 min-h-touch w-full rounded-token bg-primary font-semibold text-primary-ink disabled:opacity-50"
+      <Button
+        kind="primary"
+        class="mt-2 w-full"
         disabled={props.card.busy() || code() === "" || pin() === ""}
         data-step="cardConfirmApproved"
         onClick={() => props.card.confirmWith(code(), pin())}
       >
         {t("card.confirm_approved")}
-      </button>
+      </Button>
     </div>
   );
 }
-
-const EXIT = "min-h-touch rounded-token border border-line bg-surface disabled:opacity-50";
 
 /** The parked card's three exits, and what the last card came to. */
 export function CardParked(props: { readonly card: CardTerminal }) {
@@ -263,22 +262,23 @@ export function CardParked(props: { readonly card: CardTerminal }) {
         <div class="rounded-token border-2 border-awaiting bg-surface p-3" role="alert" data-outcome="card-unknown">
           <p class="font-semibold">{t("card.unknown")}</p>
           <div class="mt-2 flex flex-col gap-2">
-            <button type="button" class={EXIT} disabled={props.card.busy()} data-step="cardLookUp" onClick={() => props.card.resolve("LOOK_UP")}>
+            <Button disabled={props.card.busy()} data-step="cardLookUp" onClick={() => props.card.resolve("LOOK_UP")}>
               {t("card.look_up")}
-            </button>
-            <button type="button" class={EXIT} disabled={props.card.busy()} data-step="cardConfirm" onClick={() => props.card.resolve("CONFIRM")}>
+            </Button>
+            {/* Not the kit's: in Japanese the label takes two lines on a phone. */}
+            <button type="button" class="min-h-touch rounded-token border border-line bg-surface disabled:opacity-50" disabled={props.card.busy()} data-step="cardConfirm" onClick={() => props.card.resolve("CONFIRM")}>
               {t("card.confirm")}
             </button>
-            <button type="button" class={EXIT} disabled={props.card.busy()} data-step="cardCancel" onClick={() => props.card.resolve("CANCEL")}>
+            <Button disabled={props.card.busy()} data-step="cardCancel" onClick={() => props.card.resolve("CANCEL")}>
               {t("card.cancel")}
-            </button>
+            </Button>
           </div>
         </div>
       </Show>
       <Show when={props.card.byHand()}>
-        <button type="button" class={EXIT} disabled={props.card.busy()} data-step="cardByHand" onClick={() => props.card.recordByHand()}>
+        <Button disabled={props.card.busy()} data-step="cardByHand" onClick={() => props.card.recordByHand()}>
           {t("card.by_hand")}
-        </button>
+        </Button>
       </Show>
       <Show when={props.card.needsApprover()}>
         <ConfirmApprover card={props.card} />
