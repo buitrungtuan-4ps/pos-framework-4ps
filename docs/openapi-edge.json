@@ -2589,7 +2589,7 @@
         "operationId": "awaiting_confirmation",
         "responses": {
           "200": {
-            "description": "The guest orders waiting for staff, each with its table, lines and total, and `reject_reasons`: the reasons a refusal may cite, in the store's display language",
+            "description": "The guest orders waiting for staff, each with its table, its lines with their options and notes, and its total, and `reject_reasons`: the reasons a refusal may cite, in the store's display language",
             "content": {
               "application/json": {
                 "schema": {
@@ -5201,7 +5201,7 @@
         "operationId": "sync_status",
         "responses": {
           "200": {
-            "description": "The outbox depth and its level against the planned depth, the cloud link, when the outbox last reached the cloud, and the box's measured clock offset. The store sells at any depth",
+            "description": "The outbox depth and its level against the planned depth, the cloud link, when the outbox last reached the cloud, the box's measured clock offset, and how many guest orders wait for staff. The store sells at any depth",
             "content": {
               "application/json": {
                 "schema": {
@@ -11361,7 +11361,8 @@
           "outbox_level",
           "cloud_link",
           "clock_drift",
-          "clock_drift_alarm_ms"
+          "clock_drift_alarm_ms",
+          "guest_orders_waiting"
         ],
         "properties": {
           "clock_drift": {
@@ -11386,6 +11387,11 @@
           "cloud_link": {
             "type": "string",
             "description": "`CLOUD_LINK_ONLINE`, `CLOUD_LINK_OFFLINE`, or `CLOUD_LINK_UNSPECIFIED` when nothing has tried."
+          },
+          "guest_orders_waiting": {
+            "type": "integer",
+            "description": "How many guest orders wait for a member of staff (ADR-0116), which every screen's bar says.",
+            "minimum": 0
           },
           "last_sync_time": {
             "$ref": "#/components/schemas/Timestamp",
@@ -12213,7 +12219,8 @@
         "required": [
           "display_name",
           "quantity",
-          "line_total"
+          "line_total",
+          "note_present"
         ],
         "properties": {
           "display_name": {
@@ -12221,6 +12228,28 @@
           },
           "line_total": {
             "$ref": "#/components/schemas/Money"
+          },
+          "modifier_choices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ModifierChoice"
+            },
+            "description": "The options as a tree (ADR-0291). Omitted when empty."
+          },
+          "modifier_menu_item_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The options chosen, as ids, as a live order's line carries them. Omitted when empty."
+          },
+          "note": {
+            "type": "string",
+            "description": "The guest's note while the edge holds it. Omitted when absent."
+          },
+          "note_present": {
+            "type": "boolean",
+            "description": "Whether the guest wrote a note for the line. `true` with no `note` is a note the edge lost to a\nrestart, which a screen must say rather than hide (ADR-0157)."
           },
           "quantity": {
             "$ref": "#/components/schemas/Quantity"
