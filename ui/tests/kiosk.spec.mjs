@@ -7,6 +7,7 @@
 import { expect, test } from "@playwright/test";
 
 import { startEdge } from "./edge.mjs";
+import { becomeAKiosk } from "./kiosk-device.mjs";
 
 async function signIn(page, edge) {
   await page.locator("#signin-code").fill(edge.staffCode);
@@ -21,21 +22,7 @@ async function aKiosk(page, edge, { shift = true } = {}) {
   await page.locator("#pair-submit").click();
   await expect(page).toHaveURL(/\/signin$/);
   await signIn(page, edge);
-  if (shift) {
-    await page.locator('a[href="/shift"]').first().click();
-    await page.locator("#float").fill("100000");
-    await page.locator('[data-step="openShift"]').click();
-    await expect(page.locator('[data-outcome="shift-open"]')).toBeVisible();
-  }
-  await page.locator('a[href="/devices"]').first().click();
-  const card = page.locator('[data-outcome="till"]');
-  await card.locator("button[aria-pressed]").filter({ hasText: "Kiosk" }).click();
-  await card.getByRole("button", { name: "Bind this device to Kiosk" }).click();
-  await expect(card.locator('[data-outcome="till-status"]')).toHaveText("This device is Kiosk.");
-  await page.getByRole("button", { name: "Sign out" }).click();
-  // Signed out, a till on a kiosk goes to the kiosk's own screen by itself.
-  await expect(page).toHaveURL(/\/kiosk$/);
-  await expect(page.locator('[data-outcome="kiosk-menu"]')).toBeVisible();
+  await becomeAKiosk(page, { shift });
 }
 
 test("a kiosk signs in as itself, sends a guest's order to the counter, and a manager leaves it with a PIN", async ({

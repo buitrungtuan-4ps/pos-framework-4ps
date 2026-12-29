@@ -502,6 +502,71 @@ export const TASKS = [
     outcome: { route: "/order/:id", mark: "line-added" },
   },
   {
+    task: "Sell an item by its weight",
+    budget: 2,
+    note: "Two: the item, then **Add at this weight** once the scale has settled (ADR-0223). The second tap is the one that says the item is on the scale. A typed weight, where the store allows one, is typed between the same two taps.",
+    steps: [
+      { route: "/order/:id", action: "onItem" },
+      { route: "/order/:id", part: "components/WeightDisplay.tsx", action: "sellWeighed" },
+    ],
+    outcome: { route: "/order/:id", mark: "line-added" },
+  },
+  {
+    task: "Sell an item at a price typed for it",
+    budget: 2,
+    note: "Two: the item, then **Add at this price**, with the price typed between them, inside the bounds the item publishes (ADR-0222 decision 4), so no manager.",
+    steps: [
+      { route: "/order/:id", action: "onItem" },
+      { route: "/order/:id", part: "components/OpenPricePrompt.tsx", action: "sellAtPrice" },
+    ],
+    outcome: { route: "/order/:id", mark: "line-added" },
+  },
+  {
+    task: "Open a bar tab",
+    budget: 2,
+    note: "One tap on the Tabs screen opens a tab with the day's next number and lands on its order (ADR-0221). A store that asks each walk-in whether they eat in or take away takes a second tap, on the answer.",
+    steps: [{ route: "/tabs", action: "newTab" }],
+    outcome: { route: "/order/:id", mark: "order-open" },
+  },
+  {
+    task: "Pay a bar tab in exact cash",
+    budget: 3,
+    note: "Three, one past the counter's own cash charge: the tab, **Take payment**, then **Exact** on the counter's pad. From the counter list a tab is two taps, as any order is.",
+    steps: [
+      { route: "/tabs", action: "onOpen" },
+      { route: "/order/:id", action: "takePayment" },
+      { route: "/counter", part: "components/CashKeys.tsx", action: "payExact" },
+    ],
+    outcome: { route: "/counter", mark: "settled" },
+  },
+  {
+    task: "Accept a guest's QR order",
+    budget: 2,
+    note: "One tap on the waiting order's own card (ADR-0116). It is off the queue on the tap.",
+    steps: [{ route: "/guests", action: "confirm" }],
+    outcome: { route: "/guests", mark: "guests-clear" },
+  },
+  {
+    task: "Refuse a guest's QR order",
+    budget: 2,
+    note: "Two: **Refuse**, then a reason from the store's list, which a refusal must cite (ADR-0115).",
+    steps: [
+      { route: "/guests", action: "askRefuse" },
+      { route: "/guests", action: "reject" },
+    ],
+    outcome: { route: "/guests", mark: "guests-clear" },
+  },
+  {
+    task: "Order one dish at the kiosk, to pay at the counter",
+    budget: 2,
+    note: "The guest's own two taps, a dish and **Send** (ADR-0224). A dish that asks a size takes a choice and **Add** more, as at the till, and a card paid at the kiosk is one more after the number.",
+    steps: [
+      { route: "/kiosk", part: "components/Kiosk.tsx", action: "kioskItem" },
+      { route: "/kiosk", part: "components/Kiosk.tsx", action: "kioskSend" },
+    ],
+    outcome: { route: "/kiosk", part: "components/Kiosk.tsx", mark: "kiosk-done" },
+  },
+  {
     task: "Open the cash shift with a float",
     budget: 3,
     note: "Rare, and it is a number being typed — §6 allows three for a rare action.",

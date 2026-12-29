@@ -149,17 +149,20 @@ export function tapActions(path, text) {
  * option sheet the order screen opens. The import is required, so a part cannot name a file the
  * screen no longer draws. Taps and outcome marks are found in a part the same way, so an element
  * moved out of a screen file keeps its `data-step` or `data-outcome` counted where it now lives.
+ * A component the package draws on the screen is imported by the package's registry instead
+ * (`src/package/registry.tsx`), which counts the same.
  *
  * @param {object} at
  * @param {string} at.route       the route the screen is drawn at, for messages
  * @param {string} at.component   the screen's component name
  * @param {string} at.screenText  the screen file's source
+ * @param {string} [at.registryText]  the package registry's source
  * @param {string} at.part        the part's path under `src/`, e.g. `components/OptionSheet.tsx`
  * @param {(path: string) => string | null} at.read  a file's text under `src/`, or `null`
  */
-export function scanPart({ route, component, screenText, part, read }) {
+export function scanPart({ route, component, screenText, registryText = "", part, read }) {
   const module = part.replace(/\.tsx$/, "");
-  if (!screenText.includes(`"../${module}"`)) {
+  if (![screenText, registryText].some((source) => source.includes(`"../${module}"`))) {
     return { error: `route ${route} (${component}) does not import ${part}, so it is not part of that screen` };
   }
   const text = read(part);

@@ -79,6 +79,12 @@ describe("one file's taps and outcome marks", () => {
 });
 
 describe("a part of a screen", () => {
+  it("finds a part the package's registry draws, though the screen does not import it", () => {
+    const bare = { ...at, screenText: "", part: "components/CashKeys.tsx" };
+    expect(scanPart(bare).error).toContain("does not import");
+    expect(scanPart({ ...bare, registryText: SCREEN }).error).toBeUndefined();
+  });
+
   it("finds outcome marks in a part the screen imports, as it finds taps there", () => {
     const part = scanPart({ ...at, part: "components/CashKeys.tsx" });
     expect(part.error).toBeUndefined();

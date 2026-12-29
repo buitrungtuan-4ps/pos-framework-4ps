@@ -38,6 +38,7 @@ import { expect, test as base } from "@playwright/test";
 
 import { TASKS } from "../scripts/step-tasks.mjs";
 import { freePort, startEdge } from "./edge.mjs";
+import { becomeAKiosk } from "./kiosk-device.mjs";
 
 /**
  * A stub that forwards to the edge can still be running when its test's `finally` stops that edge:
@@ -398,6 +399,53 @@ async function pickShiftCard(page, step) {
     await tab.click();
   }
 }
+/** A walk-in on a store that sells the first dish of its book at a price typed for it. */
+async function aWalkInWithAnOpenPrice(page) {
+  await page.route("**/api/menu*", async (route) => {
+    const response = await fetchWhole(route);
+    const book = await response.json();
+    const [item] = book.items;
+    item.open_price = {
+      minimum: { ...item.unit_price, amount_minor: 10_000 },
+      maximum: { ...item.unit_price, amount_minor: 90_000 },
+    };
+    await route.fulfill({ response, json: book });
+  });
+  await page.reload();
+  await startWalkIn(page);
+}
+
+/**
+ * One guest order waiting for staff, on the queue's screen. The example edge has no cloud for a guest
+ * to order through, so the queue and its two answers are the test's.
+ */
+async function aWaitingGuestOrder(page) {
+  const money = (amount) => ({ amount_minor: amount, currency_code: "VND" });
+  let orders = [
+    {
+      order_id: "01J0000000000000000000GUE1",
+      table_id: "01J0000000000000000000TAB1",
+      items: [{ display_name: "Iced tea", quantity: { milli: 1000 }, line_total: money(39_500) }],
+      total: money(43_450),
+    },
+  ];
+  const reasons = [{ reason_code_id: "01J00000000000000000REASON", code: "KITCHEN_CLOSED", display_name: "Kitchen closed" }];
+  await page.route("**/api/orders/awaiting-confirmation", (route) => route.fulfill({ json: { orders, reject_reasons: reasons } }));
+  await page.route(/\/api\/orders\/[^/]+\/(confirm|reject)$/, (route) => {
+    orders = [];
+    return route.fulfill({ status: 204 });
+  });
+  await navigateTo(page, "/guests");
+}
+
+// The demo store each flow runs on, where it is not the table-service one.
+const STORES = {
+  "Sell an item by its weight": "weighed",
+  "Open a bar tab": "bar",
+  "Pay a bar tab in exact cash": "bar",
+  "Order one dish at the kiosk, to pay at the counter": "kiosk",
+};
+
 // How the harness reaches each flow's starting line. Every entry ends with the browser on the
 // route the task's first step declares, with that tap available. A task with no entry starts on the
 // floor, which is where signing in leaves the device. A flow that takes payment starts from an order
@@ -569,6 +617,24 @@ const PRECONDITIONS = {
     await navigateTo(page, "/expo");
     await expect(page.locator('[data-outcome="pass-modifiers"]').first()).toBeVisible();
   },
+  "Sell an item by its weight": async (page) => {
+    await startWalkIn(page);
+    await page.locator("#menu-search").fill("rye");
+    await expect(page.locator('[data-step="onItem"]')).toHaveCount(1);
+  },
+  "Sell an item at a price typed for it": aWalkInWithAnOpenPrice,
+  "Open a bar tab": (page) => navigateTo(page, "/tabs"),
+  "Pay a bar tab in exact cash": async (page) => {
+    await navigateTo(page, "/tabs");
+    await page.locator('[data-step="newTab"]').click();
+    await expect(page.locator('[data-outcome="order-open"]')).toBeVisible();
+    await addItem(page);
+    await sendOrder(page);
+    await navigateTo(page, "/tabs");
+  },
+  "Accept a guest's QR order": aWaitingGuestOrder,
+  "Refuse a guest's QR order": aWaitingGuestOrder,
+  "Order one dish at the kiosk, to pay at the counter": (page) => becomeAKiosk(page),
   "Open the cash shift with a float": async (page) => {
     await navigateTo(page, "/shift");
     await page.locator("#float").fill("100000");
@@ -604,6 +670,12 @@ async function approveIn(page, edge, prefix) {
 // What is typed after a declared tap and before the next, by task and the tap's index: typing is not
 // a tap (ADR-0109), but a field a tap reveals can only be typed into once it has.
 const TYPED_AFTER = {
+  "Sell an item at a price typed for it": {
+    0: async (page) => {
+      const prompt = page.locator('[data-outcome="open-price"]');
+      for (const digit of "50000") await prompt.getByRole("button", { name: digit, exact: true }).click();
+    },
+  },
   "Give a dish away on an open bill": { 2: (page, edge) => approveIn(page, edge, "comp") },
   "Change the price of one line": {
     1: async (page, edge) => {
@@ -650,7 +722,7 @@ const skipped = TASKS.filter((declared) => declared.unreplayable !== undefined);
 
 for (const declared of replayed) {
   test(declared.task, async ({ page }) => {
-    const edge = await startEdge();
+    const edge = await startEdge(STORES[declared.task]);
     try {
       await pair(page, edge);
       // Every flow but the sign-in itself starts from a signed-in device on the floor, which is
