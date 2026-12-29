@@ -62,6 +62,16 @@ describe("the QR limits editor", () => {
     expect(limit().value).toBe("12");
   });
 
+  it("says when the store takes QR orders, and always open in words", async () => {
+    readQrGuardrails.mockResolvedValueOnce({ ...RUNS, open_from_minute: 630, open_until_minute: 1320 });
+    render(() => <QrEditor drafts={[]} onSaved={() => undefined} />);
+    expect(await screen.findByText(/^Guests may order from 10:30 to 22:00/)).toBeTruthy();
+    cleanup();
+    readQrGuardrails.mockResolvedValueOnce(RUNS);
+    render(() => <QrEditor drafts={[]} onSaved={() => undefined} />);
+    expect(await screen.findByText(/always open/)).toBeTruthy();
+  });
+
   it("keeps what was typed when a read lands after it, and saves that", async () => {
     readQrGuardrails.mockResolvedValue(RUNS);
     const [drafts, setDrafts] = createSignal<readonly ConfigDraft[]>([]);

@@ -562,6 +562,8 @@ fn qr_read_back(document: Value, field: &str) -> Option<Value> {
     match field {
         "table_order" => Some(json!(qr.table_order().as_wire())),
         "kitchen_release" => Some(json!(qr.kitchen_release().as_wire())),
+        "open_from_minute" => Some(json!(qr.open_window().0)),
+        "open_until_minute" => Some(json!(qr.open_window().1)),
         "auto_fire_from_minute" => Some(json!(qr.auto_fire_window().0)),
         "auto_fire_until_minute" => Some(json!(qr.auto_fire_window().1)),
         "kitchen_release_outside_hours" => {
