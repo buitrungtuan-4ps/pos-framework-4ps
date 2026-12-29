@@ -4,7 +4,9 @@ import { ApiError, api } from "../api/client";
 import type { RejectReason, WaitingOrder } from "../api/schemas";
 import { ReadFailed } from "../components/StoreData";
 import { t } from "../i18n";
-import { formatAmount, tableLabel } from "../state/store";
+import { TicketNote } from "../components/TicketNote";
+import { parseChoices } from "../state/line-choices";
+import { choiceRowsOf, formatAmount, tableLabel } from "../state/store";
 import { errorMessage } from "../lib/errors";
 import { can } from "../state/permissions";
 import { createScreenRead } from "../state/screen-read";
@@ -63,6 +65,28 @@ function OrderHeading(props: { order: WaitingOrder }) {
         </p>
       </Show>
     </>
+  );
+}
+
+/** One dish the guest asked for, with its options and note: what staff agree to is the whole of it. */
+function WaitingLine(props: { line: WaitingOrder["items"][number] }) {
+  const choices = () => choiceRowsOf(parseChoices(props.line.modifier_choices), props.line.modifier_menu_item_ids ?? []);
+  return (
+    <li>
+      <span class="flex items-baseline justify-between gap-3">
+        <span>{props.line.display_name}</span>
+        <span class="flex gap-3 tabular-nums text-ink-muted">
+          <span>{`×${String(props.line.quantity.milli / 1000)}`}</span>
+          <span>{formatAmount(props.line.line_total)}</span>
+        </span>
+      </span>
+      <Show when={choices().length > 0}>
+        <span class="block text-ink-muted" data-outcome="waiting-choices">
+          {choices().map((row) => row.text).join(" · ")}
+        </span>
+      </Show>
+      <TicketNote note={props.line.note} lost={props.line.note_present && props.line.note === undefined} />
+    </li>
   );
 }
 
@@ -145,15 +169,7 @@ export function Confirm() {
               <OrderHeading order={order} />
               <ul class="mt-2 flex list-none flex-col gap-1 p-0 text-sm">
                 <For each={order.items}>
-                  {(line) => (
-                    <li class="flex items-baseline justify-between gap-3">
-                      <span>{line.display_name}</span>
-                      <span class="flex gap-3 tabular-nums text-ink-muted">
-                        <span>{`×${String(line.quantity.milli / 1000)}`}</span>
-                        <span>{formatAmount(line.line_total)}</span>
-                      </span>
-                    </li>
-                  )}
+                  {(line) => <WaitingLine line={line} />}
                 </For>
               </ul>
               <p class="mt-2 text-right text-lg font-semibold tabular-nums">
