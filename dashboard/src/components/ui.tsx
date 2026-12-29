@@ -269,7 +269,13 @@ export function SelectField(props: {
           {(placeholder) => <option value="">{placeholder()}</option>}
         </Show>
         <For each={props.options}>
-          {(option) => <option value={option.value}>{option.label}</option>}
+          {(option) => (
+            // Said on the option too: choices that arrive after the field is drawn replace these, and
+            // the browser would fall back to the first.
+            <option value={option.value} selected={option.value === props.value}>
+              {option.label}
+            </option>
+          )}
         </For>
       </select>
       <Show when={props.hint}>

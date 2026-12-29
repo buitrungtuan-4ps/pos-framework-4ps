@@ -16,6 +16,7 @@ import { api } from "../api/client";
 import type { RoutingRule, Station } from "../api/schemas";
 import { t, tFromServer } from "../i18n";
 import { createAdminResource, failureOf } from "../lib/resource";
+import { createPaperLanguages, languageTokens, RECEIPT_LANGUAGE } from "../lib/paper-languages";
 import { RequireContext } from "../lib/scoped";
 import { createScreenError } from "../lib/screen-error";
 import { describePublish } from "../lib/publish-copy";
@@ -63,20 +64,13 @@ export function lateAfterSecondsFrom(minutes: string): number | null | undefined
 /** The language a station that sets none prints its tickets in, and the choice that stands for it. */
 const DISPLAY_LANGUAGE = "RECEIPT_LANGUAGE_DISPLAY";
 
-/** The four languages a station's tickets can print in: the receipt language's own choices. */
-const ticketLanguages = () => [
-  { value: DISPLAY_LANGUAGE, label: t("settings.value.RECEIPT_LANGUAGE_DISPLAY") },
-  { value: "RECEIPT_LANGUAGE_COUNTRY", label: t("settings.value.RECEIPT_LANGUAGE_COUNTRY") },
-  { value: "RECEIPT_LANGUAGE_VI", label: t("settings.value.RECEIPT_LANGUAGE_VI") },
-  { value: "RECEIPT_LANGUAGE_EN", label: t("settings.value.RECEIPT_LANGUAGE_EN") },
-];
-
 /** A station's ticket language in words, the token itself for one a newer cloud knows and this
  *  console does not. */
 const ticketLanguageName = (token: string | null) =>
   tFromServer(`settings.value.${token ?? DISPLAY_LANGUAGE}`, token ?? DISPLAY_LANGUAGE);
 
 export function Stations() {
+  const paperLanguages = createPaperLanguages();
   // The three reads in one state: stations, the rules that name them, and the items the rules point
   // at. Useless apart — a rules table with raw ULIDs where station and item names belong is worse
   // than no table — so they load and fail together.
@@ -608,9 +602,12 @@ export function Stations() {
             <SelectField
               label={t("stations.ticketLanguage")}
               value={stationLanguage()}
-              options={ticketLanguages()}
+              options={languageTokens(paperLanguages.value(), RECEIPT_LANGUAGE, stationLanguage()).map((token) => ({
+                value: token,
+                label: ticketLanguageName(token),
+              }))}
               onChange={setStationLanguage}
-              hint={t("stations.ticketLanguageHint")}
+              hint={failureOf(paperLanguages) || t("stations.ticketLanguageHint")}
             />
             <CheckboxField
               label={t("stations.default")}

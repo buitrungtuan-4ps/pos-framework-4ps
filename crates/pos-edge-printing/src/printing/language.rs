@@ -309,9 +309,7 @@ fn paper_language(session: &EdgeSession, chosen: ReceiptLanguage) -> Option<Stri
             .clone()
             .filter(|language| PaperLabels::in_language(language).is_some())
             .or_else(|| session.display_language.clone()),
-        named @ (ReceiptLanguage::Vietnamese | ReceiptLanguage::English) => {
-            named.tag().map(str::to_owned)
-        }
+        ReceiptLanguage::In(language) => Some(language.tag().to_owned()),
     }
 }
 

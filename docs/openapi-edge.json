@@ -9688,7 +9688,7 @@
       },
       "OpenReceiptLanguage_ReceiptLanguage": {
         "type": "string",
-        "description": "A `ReceiptLanguage` token: RECEIPT_LANGUAGE_UNSPECIFIED, RECEIPT_LANGUAGE_DISPLAY, RECEIPT_LANGUAGE_COUNTRY, RECEIPT_LANGUAGE_VI, RECEIPT_LANGUAGE_EN, or one a newer build sent, which is kept as it arrived"
+        "description": "A `ReceiptLanguage` token: RECEIPT_LANGUAGE_UNSPECIFIED, RECEIPT_LANGUAGE_DISPLAY, RECEIPT_LANGUAGE_COUNTRY, RECEIPT_LANGUAGE_VI, RECEIPT_LANGUAGE_EN, RECEIPT_LANGUAGE_JA, or one a newer build sent, which is kept as it arrived"
       },
       "OpenRequest": {
         "type": "object",

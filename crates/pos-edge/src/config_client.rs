@@ -860,7 +860,7 @@ mod tests {
 
     #[test]
     fn a_printing_node_is_applied_a_malformed_one_keeps_the_last_and_an_absent_one_resets() {
-        use pos_proto::printing::{PublishedPrinting, ReceiptLanguage};
+        use pos_proto::printing::{PaperLanguage, PublishedPrinting, ReceiptLanguage};
 
         let base = EdgeSession::bootstrap();
         assert_eq!(
@@ -877,7 +877,7 @@ mod tests {
         );
         assert_eq!(
             english.printing.receipt_language(),
-            ReceiptLanguage::English
+            ReceiptLanguage::In(PaperLanguage::EN)
         );
         assert!(!english.printing.receipt_printed_on_settle());
 

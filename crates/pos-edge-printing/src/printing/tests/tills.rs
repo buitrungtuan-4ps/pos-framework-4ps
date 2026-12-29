@@ -13,7 +13,9 @@ use pos_proto::devices::{DeviceKind, PublishedDevice, PublishedDevices};
 use pos_proto::ids::{DeviceId, MenuItemId};
 use pos_proto::menu::{MenuCatalog, MenuEntry};
 use pos_proto::money::{CurrencyCode, Money};
-use pos_proto::printing::{PublishedPrinting, ReceiptLanguage, ReceiptSecondLanguage};
+use pos_proto::printing::{
+    PaperLanguage, PublishedPrinting, ReceiptLanguage, ReceiptSecondLanguage,
+};
 use pos_proto::text::DisplayName;
 use pos_proto::ulid::Ulid;
 use pos_proto::wire_enum::Open;
@@ -306,7 +308,7 @@ async fn a_tills_language_prints_its_receipt_in_that_language_and_the_others_in_
         ),
         ..session_with(PublishedDevices::new(vec![
             device(2, DeviceKind::Printer, None),
-            till(7, None, Some(ReceiptLanguage::Vietnamese)),
+            till(7, None, Some(ReceiptLanguage::In(PaperLanguage::VI))),
         ]))
     };
     let price = Money::new(CurrencyCode::VND, 65_000);
@@ -357,7 +359,7 @@ fn a_tills_second_language_replaces_the_stores_and_none_is_a_choice() {
     let session = EdgeSession {
         display_language: Some("vi".to_owned()),
         printing: PublishedPrinting {
-            receipt_second_language: Open::from_known(ReceiptSecondLanguage::English),
+            receipt_second_language: Open::from_known(ReceiptSecondLanguage::In(PaperLanguage::EN)),
             ..PublishedPrinting::default()
         },
         ..EdgeSession::bootstrap()

@@ -446,7 +446,8 @@ pub static JAPANESE: PaperLabels = PaperLabels {
     no_font: "この店舗PCにフォントがないため印刷できません",
 };
 
-/// Every table. `cargo xtask i18n` fails when a supported interface language has none.
+/// Every table: one for each of [`pos_proto::printing::PaperLanguage::ALL`] (ADR-0371). `cargo xtask
+/// i18n` fails when a supported interface language has none.
 static TABLES: [&PaperLabels; 3] = [&ENGLISH, &VIETNAMESE, &JAPANESE];
 
 impl PaperLabels {
@@ -475,7 +476,21 @@ impl PaperLabels {
 
 #[cfg(test)]
 mod tests {
-    use super::{ENGLISH, JAPANESE, PaperLabels, VIETNAMESE};
+    use std::collections::BTreeSet;
+
+    use pos_proto::printing::PaperLanguage;
+
+    use super::{ENGLISH, JAPANESE, PaperLabels, TABLES, VIETNAMESE};
+
+    #[test]
+    fn a_store_may_choose_exactly_the_languages_paper_has_words_in() {
+        let tables: BTreeSet<_> = TABLES.iter().map(|table| table.language).collect();
+        let choices: BTreeSet<_> = PaperLanguage::ALL
+            .iter()
+            .map(|language| language.tag())
+            .collect();
+        assert_eq!(tables, choices);
+    }
 
     #[test]
     fn a_vietnamese_store_prints_vietnamese_only_where_the_box_can_draw_it() {
