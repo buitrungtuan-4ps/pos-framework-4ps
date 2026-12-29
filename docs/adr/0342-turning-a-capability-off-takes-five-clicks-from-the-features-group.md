@@ -1,7 +1,8 @@
 # ADR-0342 — Turning a capability off for a store takes five clicks, from the Features group
 
-**Status** Accepted 2026-12-28 (the owner delegated step 4.9 decisions to the reviewer) · **Owner**
-@maintainers-architecture · **Date** 2026-12-28 · Supersedes
+**Status** Accepted 2026-12-28 (the owner delegated step 4.9 decisions to the reviewer); its
+number is restated by [ADR-0378](0378-the-console-click-gate-counts-menu-headings-and-row-menus.md) on 2026-12-29 (6,
+once the menu heading is counted; no screen changed) · **Owner** @maintainers-architecture · **Date** 2026-12-28 · Supersedes
 [ADR-0323](0323-settings-are-authored-then-published.md) decision 8's "no rise in the console step
 gate" for the task *Turn a capability off for a store and publish it* · Relates to
 [ADR-0331](0331-a-stores-form-driven-config-nodes-keep-a-saved-draft-until-it-is-published.md),
