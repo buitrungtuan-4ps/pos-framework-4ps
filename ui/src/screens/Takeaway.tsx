@@ -11,6 +11,7 @@ import { ReadFailed } from "../components/StoreData";
 import { PageHeader } from "../components/ui";
 import { BillReductions } from "../components/BillReductions";
 import { DrawerOwner } from "../components/DrawerOwner";
+import { BuyerFields } from "../components/BuyerFields";
 import { CashKeys } from "../components/CashKeys";
 import { TipKeys } from "../components/TipKeys";
 import { VendorBadge } from "../components/VendorBadge";
@@ -38,6 +39,7 @@ import { useVoidBill } from "../components/VoidBillPanel";
 import { usePayActs } from "../state/pay-acts";
 import { createScreenRead } from "../state/screen-read";
 import { invoiceLine, receiptLine } from "../state/settle-act";
+import { useBuyer } from "../state/buyer";
 import { usePayPad } from "../state/pay-pad";
 import { createPrint } from "../state/print-writes";
 import { Children } from "../../../packages/package-renderer/src/render";
@@ -221,9 +223,11 @@ function CounterPad(props: {
     const out = acts.pending();
     return out !== null && out.act === "settle" && out.phase !== "sending" ? out : null;
   };
+  // The company asking for a tax invoice, as at a table: held for this order's settle alone.
+  const buyer = useBuyer();
   const pay = (payment: PaymentRequest) => {
     setError(null);
-    acts.pay([payment], total(), undefined, check()?.check_printed);
+    acts.pay([payment], total(), buyer.request(), check()?.check_printed);
   };
 
   const payCash = () => pay(pad.cash());
@@ -274,6 +278,7 @@ function CounterPad(props: {
                 amount it adds as its second line. With no key left to offer the row is not
                 drawn, since a lone "No tip" would offer nothing. */}
             <TipKeys ways={null} tip={tip()} keys={pad.tipKeys()} currency={currency()} setTip={pad.setTip} />
+            <BuyerFields buyer={buyer} />
 
             {/* Another person's drawer takes an approver, which the settle carries (ADR-0167 decision 9). */}
             <DrawerOwner own approver />

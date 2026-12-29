@@ -13,6 +13,7 @@ import { RefusalPanel } from "../components/RefusalPanel";
 import { ObjectFields } from "../components/ObjectFields";
 import { PrintedCheck } from "../components/PrintedCheck";
 import { usePayActs } from "../state/pay-acts";
+import { useBuyer } from "../state/buyer";
 import { usePayPad } from "../state/pay-pad";
 import { announcePaid } from "../state/paid-toast";
 import { useWaiveAct, waiveRefusal } from "../state/reduction-acts";
@@ -32,7 +33,6 @@ import { PaySettled } from "../components/PaySettled";
 import { PayVoided } from "../components/PayVoided";
 import type {
   BillResponse,
-  BuyerRequest,
   CheckResponse,
   FeeLine,
   PaymentRequest,
@@ -113,15 +113,9 @@ export function Pay() {
   // settled panel: one payment's change, or what a split's cash shares were owed between them.
   const [givenChange, setGivenChange] = createSignal(0);
   const [done, setDone] = createSignal<BillResponse | null>(null);
-  // The corporate buyer, when a company asks for a tax invoice (ADR-0107). Behind a disclosure the
-  // cashier only opens on request, so an ordinary sale costs no extra tap and the step budget for
-  // the cash flow is untouched. Held here for the length of one settle and never stored: the till
-  // keeps no customer list, which is the point — a cross-bill index of buyers is a profiling
-  // feature with its own consent posture, not a side effect of issuing invoices.
-  const [buyerName, setBuyerName] = createSignal("");
-  const [buyerTaxCode, setBuyerTaxCode] = createSignal("");
-  const [buyerAddress, setBuyerAddress] = createSignal("");
-  const [buyerEmail, setBuyerEmail] = createSignal("");
+  // The company asking for a tax invoice (`../state/buyer`), behind a disclosure the cashier opens on
+  // request, so an ordinary sale costs no extra tap.
+  const buyer = useBuyer();
   // What the guest owes, as the edge assembled it (E5). Null until it arrives; the screen shows no
   // amount rather than a guess, because the till no longer has the means to guess one.
   const [check, setCheck] = createSignal<CheckResponse | null>(null);
@@ -210,23 +204,6 @@ export function Pay() {
   const pad = usePayPad({ total, due, currency });
   const { tender, typing, tip } = pad;
 
-  // What the cashier typed, or nothing. A blank name means no buyer: the one field both Japan's
-  // qualified invoice and India's Rule 46 require is the name, so a tax code with no name beside it
-  // is an incomplete document rather than a partial one.
-  const buyer = (): BuyerRequest | undefined => {
-    const name = buyerName().trim();
-    if (name === "") {
-      return undefined;
-    }
-    const optional = (value: string) => (value.trim() === "" ? undefined : value.trim());
-    return {
-      name,
-      tax_code: optional(buyerTaxCode()),
-      address: optional(buyerAddress()),
-      email: optional(buyerEmail()),
-    };
-  };
-
   // A bill settled here. With nothing left to say (ADR-0339) the till is back on the floor at once,
   // under its "Paid" toast; change to hand back, a split table's next part or a failed print or
   // drawer keep the settled panel, which says them. An answer that lands after the cashier has left
@@ -269,7 +246,7 @@ export function Pay() {
       acts.take({ payment, ways: n, remaining: remaining(), before: taken().length }, check()?.check_printed);
       return;
     }
-    acts.pay([payment], remaining(), buyer(), check()?.check_printed);
+    acts.pay([payment], remaining(), buyer.request(), check()?.check_printed);
   };
 
   // Starts an even split. The tip row goes with it and the tip is cleared: a tip is taken on a
@@ -322,10 +299,7 @@ export function Pay() {
     setWays(null);
     setShareChange(0);
     setGivenChange(0);
-    setBuyerName("");
-    setBuyerTaxCode("");
-    setBuyerAddress("");
-    setBuyerEmail("");
+    buyer.clear();
     discount.closeDiscount();
     voiding.closeVoid();
     setBillId(id);
@@ -610,16 +584,7 @@ export function Pay() {
           {/* The tip and the buyer are taking payment (ADR-0158), as the tenders are. */}
           <Show when={can("billing.payment.take")}>
           <TipKeys ways={ways()} tip={tip()} keys={pad.tipKeys()} currency={currency()} setTip={pad.setTip} />
-          <BuyerFields
-            name={buyerName()}
-            taxCode={buyerTaxCode()}
-            address={buyerAddress()}
-            email={buyerEmail()}
-            setName={setBuyerName}
-            setTaxCode={setBuyerTaxCode}
-            setAddress={setBuyerAddress}
-            setEmail={setBuyerEmail}
-          />
+          <BuyerFields buyer={buyer} />
           </Show>
           </div><div class="order-5">
           {/* Giving a whole line away (ADR-0219), its own panel. */}

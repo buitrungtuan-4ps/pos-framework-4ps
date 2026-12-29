@@ -6468,6 +6468,39 @@ test("a counter settle that never arrived is said not taken, and the bill's own 
   }
 });
 
+// A company that buys at the counter asks for a tax invoice there too (ADR-0107): the pad had no
+// fields for one. The buyer goes with its own order's settle and is gone from the next. Fake company.
+test("a company buyer's details go with the counter's settle, and not with the next order's", async ({ page }) => {
+  const edge = await startEdge();
+  try {
+    await pair(page, edge);
+    await signIn(page, edge);
+    await aWalkInToCharge(page);
+    await aWalkInToCharge(page);
+    const bodies = [];
+    page.on("request", (request) => {
+      if (request.method() === "POST" && /\/api\/bills\/[^/]+\/settle$/.test(request.url())) {
+        bodies.push(request.postDataJSON());
+      }
+    });
+    const exact = page.locator('[data-step="payExact"]');
+    await page.locator('[data-step="charge"]').first().click();
+    await page.getByText("Company invoice").click();
+    await page.getByLabel("Company name").fill(" Example Trading Co ");
+    await page.getByLabel("Tax registration number").fill("0100000000");
+    await exact.click();
+    await expect(page.locator('[data-outcome="settled"]')).toBeVisible();
+    await page.getByRole("button", { name: "Next order" }).click();
+    await page.locator('[data-step="charge"]').first().click();
+    await exact.click();
+    await expect.poll(() => bodies.length).toBe(2);
+    expect(bodies[0].buyer).toEqual({ name: "Example Trading Co", tax_code: "0100000000" });
+    expect(bodies[1].buyer).toBeUndefined();
+  } finally {
+    await edge.stop();
+  }
+});
+
 // The counter's paid panel shows the e-invoice the settle issued, as the table's does (ADR-0242
 // decision 1; found in the phase-10 demo). The demo store issues none, so the edge's answer is given
 // an invoice here: a fake number and lookup code.
