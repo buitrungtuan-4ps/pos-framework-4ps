@@ -525,6 +525,26 @@ const PRECONDITIONS = {
     await addByName(page, "iced");
     await sendOrder(page);
   },
+  "Give a dish away on an open bill": async (page) => {
+    await seatTable(page);
+    await addItem(page);
+    await sendOrder(page);
+  },
+  "Change the price of one line": async (page) => {
+    await seatTable(page);
+    await addItem(page);
+    await expect(page.locator('[data-outcome="line-sending"]')).toHaveCount(0);
+  },
+  // The garden salad, 97,900₫ with its tax, so the walk can say what the bill comes to after.
+  "Take money off a counter order": async (page) => {
+    await startWalkIn(page);
+    await sellTheSalad(page, "VND 89,000");
+    await sendOrder(page);
+    await navigateTo(page, "/counter");
+  },
+  "Void a counter order's bill before it settles": aWalkInToCharge,
+  "Drop cash from the drawer to the safe": openShift,
+  "Hand the drawer over to the next cashier": openShift,
   // A line to void. Unfired on purpose: that is the flow this task declares, and the fired one is
   // skipped for a reason the declaration states.
   "Remove a line the kitchen has not been sent": async (page) => {
@@ -572,13 +592,57 @@ const PRECONDITIONS = {
   },
 };
 
+/** Types a manager's badge and PIN into the panel `prefix` names, where it asks for one. */
+async function approveIn(page, edge, prefix) {
+  const code = page.locator(`#${prefix}-approver-code`);
+  if ((await code.count()) > 0) {
+    await code.fill(edge.staffCode);
+    await page.locator(`#${prefix}-approver-pin`).fill(edge.staffPin);
+  }
+}
+
 // What is typed after a declared tap and before the next, by task and the tap's index: typing is not
 // a tap (ADR-0109), but a field a tap reveals can only be typed into once it has.
 const TYPED_AFTER = {
+  "Give a dish away on an open bill": { 2: (page, edge) => approveIn(page, edge, "comp") },
+  "Change the price of one line": {
+    1: async (page, edge) => {
+      const keypad = page.locator('[data-step="repriceKeypad"]');
+      for (const digit of "50000") await keypad.getByRole("button", { name: digit, exact: true }).click();
+      await approveIn(page, edge, "reprice");
+    },
+  },
+  "Take money off a counter order": {
+    1: async (page, edge) => {
+      await page.locator("#discount-amount").fill("10000");
+      await approveIn(page, edge, "discount");
+    },
+  },
+  "Void a counter order's bill before it settles": { 1: (page, edge) => approveIn(page, edge, "void-bill") },
+  "Drop cash from the drawer to the safe": { 0: (page) => page.locator("#drop-amount").fill("50000") },
+  "Hand the drawer over to the next cashier": {
+    1: (page) => page.locator("#handover-out").fill("100000"),
+    2: async (page, edge) => {
+      await page.locator("#handover-incoming-code").fill(edge.staffCode);
+      await page.locator("#handover-incoming-pin").fill(edge.staffPin);
+    },
+    3: (page) => page.locator("#handover-in").fill("100000"),
+  },
   "Add a dish with a note for the kitchen": { 0: (page) => page.locator("#line-note").fill("No ice, please") },
   "Enter the blind cash count": { 0: (page) => page.locator("#count").fill("100000") },
   // Not typing but the real precondition: the second tap raises a line the edge has answered for.
   "Two of the same dish on one line": { 0: (page) => expect(page.locator('[data-outcome="line-sending"]')).toHaveCount(0) },
+};
+
+// What the outcome's mark cannot say by itself: a mark that was on the screen before the last tap has
+// to say something new after it.
+const REACHED = {
+  "Change the price of one line": (page) =>
+    expect(page.locator('[data-outcome="line-added"]').first()).toContainText("VND 50,000"),
+  "Take money off a counter order": async (page) => {
+    await expect(page.locator("#discount-amount")).toHaveCount(0);
+    await expect(page.locator('[data-outcome="counter-total"]')).toHaveText("VND 86,900");
+  },
 };
 
 const replayed = TASKS.filter((declared) => declared.unreplayable === undefined);
@@ -607,7 +671,7 @@ for (const declared of replayed) {
           `step ${index + 1} of "${declared.task}" taps \`${step.action}\`, and nothing on ${step.route} offers it — the flow grew a step, or the declaration is stale`,
         ).toBeVisible();
         await tap.click();
-        await TYPED_AFTER[declared.task]?.[index]?.(page);
+        await TYPED_AFTER[declared.task]?.[index]?.(page, edge);
       }
 
       await expectRoute(page, declared.outcome.route, `the end of "${declared.task}"`);
@@ -615,6 +679,7 @@ for (const declared of replayed) {
         page.locator(`[data-outcome="${declared.outcome.mark}"]`).first(),
         `"${declared.task}" ran its ${declared.steps.length} declared taps and did not reach \`${declared.outcome.mark}\` — either the flow now needs a tap nobody declared, or it no longer does what the map says`,
       ).toBeVisible();
+      await REACHED[declared.task]?.(page);
     } finally {
       await edge.stop();
     }

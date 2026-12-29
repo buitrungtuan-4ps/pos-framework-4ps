@@ -46,6 +46,8 @@ export function tapActions(path, text) {
   const paired = new Map([
     ["onDecrease", "decreaseStep"],
     ["onIncrease", "increaseStep"],
+    // A kit `RowMenu`'s `⋯`, which opens the row's rare acts.
+    ["onOpenChange", "openStep"],
   ]);
   const actions = new Set();
   const marked = new Set();

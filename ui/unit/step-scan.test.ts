@@ -48,6 +48,12 @@ describe("one file's taps and outcome marks", () => {
     expect(scanned.marked).toEqual(new Set(["setQuantity"]));
   });
 
+  it("counts the tap that opens a row's menu, where its onOpenChange calls it", () => {
+    const row = `<RowMenu label="x" openStep="openMenu" onOpenChange={(next) => openMenu(next)} />`;
+    expect(tapActions("Row.tsx", row).marked).toEqual(new Set(["openMenu"]));
+    expect(tapActions("Row.tsx", row.replace("openMenu(next)", "other(next)")).marked).toEqual(new Set());
+  });
+
   it("counts a segment's step where the segmented control's onChange calls it", () => {
     const scanned = tapActions(
       "Shift.tsx",

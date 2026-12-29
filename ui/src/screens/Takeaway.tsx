@@ -396,7 +396,7 @@ export function Takeaway() {
                 <p class="mt-4 text-sm text-ink-muted">
                   <OrderHeading order={order()} />
                 </p>
-                <p class="text-2xl font-semibold tabular-nums">{formatAmount(order().total_due)}</p>
+                <p class="text-2xl font-semibold tabular-nums" data-outcome="counter-total">{formatAmount(order().total_due)}</p>
 
                 <Show when={error()}>
                   {(message) => (
