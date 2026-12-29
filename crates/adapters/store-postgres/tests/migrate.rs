@@ -320,9 +320,11 @@ mod live {
             let admin = client(&scratch.url()).await;
             assert!(fingerprint(&admin).await.len() > 500);
             let ledger = ledger(&admin).await;
-            assert_eq!(ledger[0].0, 1);
-            assert_eq!(ledger[0].1, "0001_baseline");
-            assert_eq!(ledger[0].2.len(), 64);
+            let [(number, name, sha256)] = ledger.as_slice() else {
+                panic!("one file, one row: {ledger:?}");
+            };
+            assert_eq!((*number, name.as_str()), (1, "0001_baseline"));
+            assert_eq!(sha256.len(), 64);
         });
     }
 
