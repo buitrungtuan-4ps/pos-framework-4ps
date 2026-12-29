@@ -3,6 +3,7 @@ import { useNavigate } from "@solidjs/router";
 
 import { api } from "../api/client";
 import type { Tab } from "../api/schemas";
+import { KeyedFor } from "../components/KeyedFor";
 import { ReadFailed } from "../components/StoreData";
 import { t } from "../i18n";
 import { clockTime } from "../lib/clock-time";
@@ -161,23 +162,23 @@ export function Tabs() {
       <ReadFailed read={tabsRead} />
       <Show when={tabs().length > 0} fallback={<p class="mt-6 text-ink-muted">{t("tabs.empty")}</p>}>
         <ul class="mt-4 flex list-none flex-col gap-3 p-0">
-          <For each={tabs()}>
+          <KeyedFor each={tabs()} by={(tab) => tab.order_id}>
             {(tab) => (
               <TabCard
-                tab={tab}
-                labelling={labelling() === tab.order_id}
-                closing={closing() === tab.order_id}
+                tab={tab()}
+                labelling={labelling() === tab().order_id}
+                closing={closing() === tab().order_id}
                 draft={draft()}
                 setDraft={setDraft}
-                onOpen={() => navigate(`/order/${tab.order_id}`)}
-                onLabel={() => { setDraft(tab.label ?? ""); setLabelling(tab.order_id); }}
-                onSaveLabel={() => saveLabel(tab.order_id)}
-                onAskClose={() => askClose(tab.order_id)}
-                onClose={(reasonCodeId) => close(tab.order_id, reasonCodeId)}
+                onOpen={() => navigate(`/order/${tab().order_id}`)}
+                onLabel={() => { setDraft(tab().label ?? ""); setLabelling(tab().order_id); }}
+                onSaveLabel={() => saveLabel(tab().order_id)}
+                onAskClose={() => askClose(tab().order_id)}
+                onClose={(reasonCodeId) => close(tab().order_id, reasonCodeId)}
                 onCancelClose={() => setClosing(null)}
               />
             )}
-          </For>
+          </KeyedFor>
         </ul>
       </Show>
     </>,

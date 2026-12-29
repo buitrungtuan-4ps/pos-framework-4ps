@@ -797,6 +797,8 @@
   "tabs.subtitle_labels": "Mọi tab đang mở, theo số. Khách không muốn ghi tên thì tab chỉ có số.",
   "tabs.title": "Tab",
   "today.copies": "{count, plural, other {# bản sao}}",
+  "today.find": "Tìm hóa đơn theo số",
+  "today.find_none": "Không có hóa đơn nào trong danh sách có số chứa {number}.",
   "today.hand_back_cash": "Trả lại {amount} tiền mặt.",
   "today.no_recent_bills": "Hôm nay chưa có hóa đơn nào được thanh toán.",
   "today.no_shift": "chưa mở",

@@ -4866,6 +4866,46 @@ test("a split the store server refuses says why and leaves the bill whole", asyn
   }
 });
 
+// The tap that took the money, or was refused, removes or disables its own button, so the focus was
+// left nowhere: a keyboard began again at the top of the page and a screen reader said nothing.
+test("the focus goes to what a payment left, and to a refusal and back", async ({ page }) => {
+  const edge = await startEdge();
+  try {
+    await pair(page, edge);
+    await signIn(page, edge);
+    await seatTable(page);
+    await addByName(page, "salad");
+    await addByName(page, "iced");
+    await sendThenTakePayment(page);
+    await refusePost(page, "**/api/bills/*/split", "SPLIT_NOT_A_PARTITION");
+    await page.locator('[data-step="splitByItem"]').click();
+    await page.locator('[data-step="pickLine"]', { hasText: "Iced tea" }).click();
+    await page.locator('[data-step="splitOff"]').click();
+    const refusal = page.getByRole("alertdialog", { name: "Each item must be on exactly one part of the split." });
+    await expect(refusal).toBeFocused();
+    await expect(refusal).toBeInViewport();
+    // The panel, not its button: the Enter that made the act must not dismiss the answer.
+    await page.keyboard.press("Enter");
+    await expect(refusal).toBeVisible();
+    await page.keyboard.press("Tab");
+    await expect(page.locator('[data-step="dismissRefusal"]')).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(refusal).toHaveCount(0);
+
+    // With change to hand back, the panel stays (ADR-0339) and says how much.
+    await page.locator('[data-step="typeTender"]').click();
+    for (const digit of "200000") {
+      await page.locator('[data-step="tenderKeypad"]').getByRole("button", { name: digit, exact: true }).click();
+    }
+    await page.locator('[data-step="payCash"]').click();
+    const settled = page.getByRole("region", { name: "Settled" });
+    await expect(settled).toBeFocused();
+    await expect(settled).toHaveAccessibleDescription(/^Change/);
+  } finally {
+    await edge.stop();
+  }
+});
+
 // ADR-0204 for a merge: committed with its answer lost, the till finds the absorbed bill merged and
 // shows the bill whole again.
 test("a merge whose answer is lost is checked, and the bill is whole again", async ({ page }) => {
@@ -5545,6 +5585,45 @@ test("cash paid in and out moves what the close expects, and a reload keeps it",
     const closed = page.locator('[data-outcome="shift-closed"]');
     await expect(closed).toBeVisible();
     await expect(closed.locator(".text-ok")).toBeVisible();
+  } finally {
+    await edge.stop();
+  }
+});
+
+// A role may void a paid bill and not reprint one: the bar offered Today and the screen showed no bill
+// to void. On a long day the bill is found by the number on the guest's receipt.
+test("a person who may only void paid bills sees them, and finds one by its number", async ({ page }) => {
+  const edge = await startEdge();
+  try {
+    await pair(page, edge);
+    await signIn(page, edge);
+    await page.route("**/api/bills/settled", (route) =>
+      route.fulfill({
+        json: Array.from({ length: 12 }, (_, at) => ({
+          bill_id: `01J00000000000000000000B${String(at + 1).padStart(2, "0")}`,
+          order_id: `01J00000000000000000000A${String(at + 1).padStart(2, "0")}`,
+          receipt_number: 1200 + at,
+          total_due: { amount_minor: 86_900, currency_code: "VND" },
+          settle_time: "2026-12-29T05:00:00Z",
+          settle_clock: "12:00",
+          copies: 0,
+          voided: false,
+        })),
+      }),
+    );
+    await aSessionThatSays(page, true, () => ["billing.bill.void_settled"]);
+    await page.reload();
+    await navigateTo(page, "/today");
+    const bills = page.locator('[data-step="chooseBill"]');
+    await expect(bills).toHaveCount(12);
+    await page.locator('[data-outcome="find-bill"]').fill("1207");
+    await expect(bills).toHaveCount(1);
+    await expect(bills).toContainText("Receipt #1207");
+    await bills.click();
+    await expect(page.locator('[data-step="askVoidPaidBill"]')).toBeVisible();
+    await expect(page.locator('[data-step="reprintReceipt"]')).toHaveCount(0);
+    await page.locator('[data-outcome="find-bill"]').fill("99");
+    await expect(page.locator('[data-outcome="bill-not-found"]')).toBeVisible();
   } finally {
     await edge.stop();
   }
@@ -7069,6 +7148,50 @@ test("a drop says why if the cashier picks a reason, and the shift shows what it
     // And once the held event has landed after it.
     await expect.poll(() => closedHeard).toBe(true);
     await expect(closed.locator('[data-outcome="shift-dropped"]')).toContainText("VND 80,000");
+  } finally {
+    await edge.stop();
+  }
+});
+
+// The till reads its shift again when it hears of a drop and when the screen opens. Such a read can answer
+// after the close, with no shift open, and it took the closed shift's figures off the screen. Here the one
+// the screen makes is held until the close has answered.
+test("a read of the shift that answers after its close leaves the closed shift's figures", async ({ page }) => {
+  const edge = await startEdge();
+  try {
+    await pair(page, edge);
+    await signIn(page, edge);
+    await openShift(page);
+    await page.getByRole("button", { name: "Drop to safe" }).click();
+    await page.locator("#drop-amount").fill("50000");
+    await page.locator('[data-step="dropToSafe"]').click();
+    await expect(page.locator('[data-outcome="cash-dropped"]')).toHaveText("Dropped to safe VND 50,000");
+    await navigateTo(page, "/today");
+    let release = () => {};
+    const closing = new Promise((resolve) => (release = resolve));
+    const late = [];
+    await page.route("**/api/shifts/current", async (route) => {
+      await closing;
+      const response = await fetchWhole(route);
+      late.push(await response.text());
+      await route.fulfill({ response });
+    });
+    const asked = page.waitForRequest("**/api/shifts/current");
+    await navigateTo(page, "/shift");
+    await asked;
+    await pickShiftCard(page, "showCount");
+    await page.locator("#count").fill("50000");
+    await page.locator('[data-step="countShift"]').click();
+    await page.locator('[data-step="closeShift"]').click();
+    const dropped = page.locator('[data-outcome="shift-closed"] [data-outcome="shift-dropped"]');
+    await expect(dropped).toContainText("VND 50,000");
+    const applied = page.waitForResponse("**/api/shifts/current");
+    release();
+    await applied;
+    expect(late[0]).toBe("null");
+    // Long enough for the late answer to be applied.
+    await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 200)));
+    await expect(dropped).toContainText("VND 50,000");
   } finally {
     await edge.stop();
   }
@@ -8654,6 +8777,54 @@ test("a price book that will not load holds the till behind a Retry, and the Ret
   }
 });
 
+// The very first read, of who is signed in, was made once: when it failed the till drew eight tables the
+// store does not have and an empty menu, and nothing asked again.
+test("a till that cannot read who is signed in waits, and is drawn once it can", async ({ page }) => {
+  const edge = await startEdge();
+  try {
+    await pair(page, edge);
+    await signIn(page, edge);
+    let busy = true;
+    const refused = await refuseWhile(page, "**/api/session", () => busy);
+    await page.reload();
+    const gate = page.locator('[data-outcome="store-loading"]');
+    await expect(gate).toContainText("Could not load");
+    await expect(gate.locator('[data-step="retryLoad"]')).toBeVisible();
+    await expect(page.locator('[data-outcome="floor"]')).toHaveCount(0);
+    // More than once: it asks again by itself.
+    await expect.poll(() => refused.count).toBeGreaterThan(1);
+    busy = false;
+    await expect(page.locator('[data-outcome="floor"]')).toBeVisible();
+    await expect(gate).toHaveCount(0);
+    await expect(page.locator('[data-step="onCard"]').first()).toBeVisible();
+  } finally {
+    await edge.stop();
+  }
+});
+
+// A language that could not be loaded when the device started was never asked for again, so a kiosk
+// stayed in English until it was restarted.
+test("a till whose language could not be loaded shows it once it can", async ({ page }) => {
+  const edge = await startEdge();
+  try {
+    await pair(page, edge);
+    await signIn(page, edge);
+    await page.evaluate(() => localStorage.setItem("pos.locale", "vi"));
+    await page.clock.install();
+    let busy = true;
+    await page.route(/\/assets\/vi-[^/]*\.js$/, (route) => (busy ? route.abort() : route.continue()));
+    await page.reload();
+    await expect(page.locator("html")).toHaveAttribute("lang", "en");
+    await expect(page.locator('header nav a[href="/"]')).toHaveText("Floor");
+    busy = false;
+    await page.clock.fastForward(16_000);
+    await expect(page.locator("html")).toHaveAttribute("lang", "vi");
+    await expect(page.locator('header nav a[href="/"]')).not.toHaveText("Floor");
+  } finally {
+    await edge.stop();
+  }
+});
+
 test("a read that fails is tried again on its own, and the till is drawn without a tap", async ({
   page,
 }) => {
@@ -9252,6 +9423,46 @@ test("take payment moves at once, and reads the amount while the bill is opened"
     await expect(page.locator('[data-outcome="amount-loading"]')).toHaveCount(0);
     await page.locator('[data-step="payCash"]').click();
     await expect(page.locator('[data-outcome="settled"]')).toBeVisible();
+  } finally {
+    await edge.stop();
+  }
+});
+
+// A bill that could not be opened, and then could not be read, said why once and waited for its figure
+// for good: the cashier had to go back and press Take payment again. Both are asked again now, and one
+// bill is opened.
+test("a pay screen whose bill could not be opened or read offers Retry", async ({ page }) => {
+  const edge = await startEdge();
+  try {
+    await pair(page, edge);
+    await signIn(page, edge);
+    await seatTable(page);
+    await addItem(page);
+    await sendOrder(page);
+    const refuse = (route) => route.fulfill({ status: 503, json: { error: "UNAVAILABLE" } });
+    const opened = [];
+    page.on("response", (response) => {
+      if (response.request().method() === "POST" && /\/api\/tables\/[^/]+\/bill$/.test(response.url()) && response.ok()) {
+        opened.push(response.url());
+      }
+    });
+    await page.route("**/api/tables/*/bill", refuse);
+    await page.route("**/api/bills/*/check", refuse);
+    await page.locator('[data-step="takePayment"]').click();
+    const failed = page.locator('[data-outcome="read-failed"]');
+    await expect(failed).toBeVisible();
+
+    await page.unroute("**/api/tables/*/bill");
+    await failed.locator('[data-step="retryRead"]').click();
+    await expect.poll(() => opened.length).toBe(1);
+    await expect(failed).toBeVisible();
+
+    await page.unroute("**/api/bills/*/check");
+    await failed.locator('[data-step="retryRead"]').click();
+    await expect(failed).toHaveCount(0);
+    await page.locator('[data-step="payExact"]').click();
+    await expect(page.locator('[data-outcome="settled"]')).toBeVisible();
+    expect(opened).toHaveLength(1);
   } finally {
     await edge.stop();
   }
@@ -10485,6 +10696,42 @@ test("a percentage the edge refuses past the ceiling offers what is left, and se
 // (`POS_DEMO_PROFILE=bar`): a tab opens with the day's number and takes a round, the Tabs screen
 // lists it by that number, it is paid at the counter as any counter order and leaves the list; a
 // second tab is labelled, and closed empty with the store's reason. The label is fake.
+// The list is read again every fifteen seconds, and each read rebuilt every card: a name being typed
+// lost its focus, and the on-screen keyboard with it.
+test("a tab's name being typed keeps its focus when the list is read again", async ({ page }) => {
+  const edge = await startEdge("bar");
+  try {
+    await page.clock.install();
+    await pair(page, edge);
+    await signIn(page, edge);
+    await navigateTo(page, "/tabs");
+    await page.locator('[data-outcome="tab-open"]').click();
+    await expect(page.locator('[data-outcome="order-open"]')).toBeVisible();
+    await navigateTo(page, "/tabs");
+    const tab = page.locator('[data-outcome="tab"]').first();
+    await tab.getByRole("button", { name: "Label" }).click();
+    const name = tab.getByRole("textbox");
+    await name.fill("Fake");
+    await expect(name).toBeFocused();
+
+    let changed = false;
+    await page.route("**/api/tabs", async (route) => {
+      const response = await fetchWhole(route);
+      const tabs = await response.json();
+      changed = true;
+      await route.fulfill({ response, json: tabs.map((each) => ({ ...each, label: "By the door" })) });
+    });
+    await page.clock.fastForward(16_000);
+    await expect.poll(() => changed).toBe(true);
+    // The card shows what the read brought, and the field is where it was.
+    await expect(tab).toContainText("By the door");
+    await expect(name).toBeFocused();
+    await expect(name).toHaveValue("Fake");
+  } finally {
+    await edge.stop();
+  }
+});
+
 test("a bar opens a tab, lists it by its number, pays it, labels another and closes it empty", async ({ page }) => {
   const edge = await startEdge("bar");
   try {

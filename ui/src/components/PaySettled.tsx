@@ -10,6 +10,7 @@ import type { BillResponse, ReprintResponse } from "../api/schemas";
 import { t } from "../i18n";
 import { money } from "../lib/money";
 import { printOutcomeKey } from "../lib/print";
+import { takeFocus } from "../lib/take-focus";
 import { receiptPrintKey } from "../state/pay-figures";
 import { can } from "../state/permissions";
 import { invoiceLine, receiptLine } from "../state/settle-act";
@@ -32,8 +33,8 @@ export function PaySettled(props: {
 }) {
   const navigate = useNavigate();
   return (
-    <div class="mt-6 rounded-token border border-line bg-surface p-4" data-outcome="settled">
-      <p class="text-lg font-semibold text-ok">{t("pay.settled")}</p>
+    <div ref={takeFocus} role="region" aria-labelledby="settled-title" aria-describedby={props.change > 0 ? "settled-change" : undefined} class="mt-6 rounded-token border border-line bg-surface p-4" data-outcome="settled">
+      <p id="settled-title" class="text-lg font-semibold text-ok">{t("pay.settled")}</p>
       <p class="mt-2 tabular-nums">
         {receiptLine(props.bill)}
       </p>
@@ -42,7 +43,7 @@ export function PaySettled(props: {
       </Show>
       {/* The change is what the cashier acts on next, so it is the largest figure here (UX-15). */}
       <Show when={props.change > 0}>
-        <p class="mt-3 text-sm text-ink-muted">{t("pay.change")}<span class="block text-4xl font-semibold text-ink tabular-nums" data-outcome="change-due">{formatAmount(money(props.currency, props.change))}</span></p>
+        <p id="settled-change" class="mt-3 text-sm text-ink-muted">{t("pay.change")}<span class="block text-4xl font-semibold text-ink tabular-nums" data-outcome="change-due">{formatAmount(money(props.currency, props.change))}</span></p>
       </Show>
       <Show when={props.bill.print_receipt}>
         <p
