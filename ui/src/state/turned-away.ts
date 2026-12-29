@@ -12,7 +12,7 @@ import { createEffect, on, onCleanup, onMount } from "solid-js";
 
 import { type GateRefusal, whenTurnedAway } from "../api/client";
 import { readAgain } from "./engine";
-import { locked, signedIn } from "./session";
+import { locked, signedIn, signInLapsed } from "./session";
 
 /** Read across a kitchen, with nobody's hands on them: they never lock. */
 export const BOARDS: readonly string[] = ["/kds", "/expo"];
@@ -30,20 +30,29 @@ export function useTurnedAway(
 ): void {
   // What the till read since the sign-in lapsed was refused, so it is read again once the lock lifts.
   let lapsed = false;
+  const lapse = (act: boolean) => {
+    if (!signedIn() || locked()) {
+      return;
+    }
+    if (mayCover(path())) {
+      lapsed = true;
+      cover();
+    } else if (act && BOARDS.includes(path())) {
+      window.location.replace("/signin");
+    }
+  };
   const turnedAway = ({ gate, act }: GateRefusal) => {
     if (gate === "paired") {
       if (!BEFORE_PAIRING.includes(path())) {
         window.location.replace("/pair");
       }
-    } else if (signedIn() && !locked()) {
-      if (mayCover(path())) {
-        lapsed = true;
-        cover();
-      } else if (act && BOARDS.includes(path())) {
-        window.location.replace("/signin");
-      }
+    } else {
+      lapse(act);
     }
   };
+  // The session read is answered to anybody, so it can say it before anything is refused. A board left
+  // for another screen is covered there.
+  createEffect(on([signInLapsed, path], ([gone]) => gone && lapse(false)));
   createEffect(
     on(locked, (covered) => {
       if (!covered && lapsed) {

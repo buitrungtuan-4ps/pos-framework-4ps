@@ -8689,6 +8689,33 @@ const signInLapses = (page) =>
     }).then((response) => response.ok),
   );
 
+// A till that wakes reads everything again, the session with it, and that read is not refused: it says
+// nobody is signed in. It may be the first the till hears of it.
+test("a lapsed sign-in the session read tells of first asks for the PIN too", async ({ page }) => {
+  const edge = await startEdge();
+  try {
+    let link = null;
+    await page.routeWebSocket(
+      (url) => url.pathname === "/ws",
+      (socket) => {
+        link = socket;
+        socket.connectToServer();
+      },
+    );
+    await pair(page, edge);
+    await signIn(page, edge);
+    await expect(page.getByText("Store connected")).toBeVisible();
+    // Every other answer is held back, so none of them can be the one that says it.
+    await page.route(/\/api\/(?!session)/, () => undefined);
+    expect(await signInLapses(page)).toBe(true);
+    link.send(JSON.stringify({ type: "resync" }));
+    await expect(page.locator('[data-outcome="locked"]')).toBeVisible();
+    await page.unrouteAll({ behavior: "ignoreErrors" });
+  } finally {
+    await edge.stop();
+  }
+});
+
 // A sign-in the store server let go (ADR-0091) used to be a dead end: every tap was refused with an
 // English sentence and the till stayed where it was.
 test("a sign-in that lapsed asks for the PIN over the screen, and says the act was not done", async ({ page }) => {
@@ -8699,7 +8726,15 @@ test("a sign-in that lapsed asks for the PIN over the screen, and says the act w
     await seatTable(page);
     const where = new URL(page.url()).pathname;
 
-    expect(await signInLapses(page)).toBe(true);
+    // It lapses as the tap's own request sets out, so the tap is the first thing refused.
+    await page.route(
+      "**/api/tables/*/lines",
+      async (route) => {
+        await signInLapses(page);
+        await route.continue();
+      },
+      { times: 1 },
+    );
     await page.locator('[data-step="onItem"]').first().click();
     const lock = page.locator('[data-outcome="locked"]');
     await expect(lock).toBeVisible();
@@ -8734,6 +8769,9 @@ test("a lapsed sign-in never covers the kitchen board, and a bump refused there 
     const board = await context.newPage();
     await board.goto(`${edge.baseURL}/kds`);
     const ticket = board.locator('[data-step="onBump"]');
+    // The board draws its tickets before it has asked who is signed in, and a page that finds nobody
+    // signed in as it starts goes to sign-in: this is about a board already up.
+    await untilStoreLoaded(board);
     await expect(ticket).toHaveCount(1);
 
     // The two pages are one device, so the sign-in lapses for both. A read refused leaves the board up.
@@ -8757,7 +8795,9 @@ test("a device that is no longer paired goes to the pairing screen on its next a
     await signIn(page, edge);
     await seatTable(page);
     // Another manager's till retired this device: the store server no longer knows its token.
-    await page.evaluate(() => localStorage.setItem("pos-edge.device-token", "0".repeat(32)));
+    await page.route("**/api/tables/*/lines", (route) =>
+      route.continue({ headers: { ...route.request().headers(), authorization: `Bearer ${"0".repeat(32)}` } }),
+    );
     await page.locator('[data-step="onItem"]').first().click();
     await expect(page).toHaveURL(/\/pair$/);
   } finally {
