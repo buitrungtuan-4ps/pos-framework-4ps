@@ -87,6 +87,8 @@ pub struct RequestAnswer {
     pub status: u16,
     /// The refusal's reason, or `None` for an act carried out.
     pub reason: Option<String>,
+    /// What the body is, as the answer's `content-type` said it.
+    pub content_type: Option<String>,
     /// The body, or `None` where it is not kept: too long, or able to hold a personal value.
     pub body: Option<String>,
 }
@@ -197,6 +199,7 @@ mod tests {
         let answer = RequestAnswer {
             status: 200,
             reason: None,
+            content_type: None,
             body: Some("a body".to_owned()),
         };
         assert!(!format!("{answer:?}").contains("a body"));

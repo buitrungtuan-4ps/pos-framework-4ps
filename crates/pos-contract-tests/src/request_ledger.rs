@@ -82,6 +82,7 @@ fn answer(status: u16) -> RequestAnswer {
     RequestAnswer {
         status,
         reason: (status >= 400).then(|| "STORE_BUSY".to_owned()),
+        content_type: Some("application/json".to_owned()),
         body: Some(format!("{{\"status\":{status}}}")),
     }
 }
