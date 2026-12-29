@@ -290,7 +290,7 @@ The cloud **must** understand at least the two most recent protocol versions, be
 
 ## 13. Machine enforcement
 
-1. **Naming linter** over the OpenAPI document, SQL migrations, and the event/permission registries: rejects camelCase, `created_at`, bare `id` columns, unlisted abbreviations, and enums missing `*_UNSPECIFIED`.
+1. **Review**, for the names themselves in the OpenAPI documents, SQL migrations, and the event and permission registries: no camelCase, `created_at`, bare `id` column, unlisted abbreviation, or enum missing `*_UNSPECIFIED`. No linter checks this; a name that gets through is published and stays.
 2. **Snapshots** of the public API, the event schema, the permission catalogue, and the edge's published `/api/*` routes ([`docs/snapshots/routes.txt`](snapshots/routes.txt), [ADR-0111](adr/0111-a-second-origin-may-address-the-edge.md)): any change is a visible diff in the pull request; removals are rejected.
 3. **Name-parity test**: database column names must equal JSON field names for core business tables.
 4. **OpenAPI is generated from code**, never hand-written, so documentation and wire format cannot drift.

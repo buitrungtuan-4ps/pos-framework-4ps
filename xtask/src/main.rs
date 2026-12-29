@@ -24,15 +24,12 @@ cargo xtask <check>
 
   deps-rule       pos-core / pos-ports / pos-proto import only allow-listed crates
   lint-config     every per-crate clippy.toml restates the baseline keys
-  naming          snake_case, no created_at, no bare id, enums have *_UNSPECIFIED
   snapshot        nothing has been removed from a committed snapshot
   migrations      migrations within a release only add
-  docs-gate       a code change touches CHANGELOG.md, or says why not
   changelog       fold changes/*.md into CHANGELOG.md [Unreleased]; --check validates them;
                   --exempt [--base <ref>] prints whether the docs gate exempts the pull request
                   (PR_AUTHOR is dependabot[bot] and it changes only manifests and lockfiles)
   links           internal documentation links resolve
-  todos           TODO markers are not older than one release
   actions-pinned  every GitHub action is pinned to a commit SHA
   api-types       each front end's generated API types name the committed OpenAPI document's blob
                   (run `pnpm gen:api` in ui/ and dashboard/ to regenerate them; ADR-0177)
@@ -60,7 +57,8 @@ cargo xtask <check>
   token-lint      ui/src and dashboard/src write no more arbitrary values, numeric z-*, colour or
                   size literals or inline styles per file than tools/token-lint-baseline.toml
                   allows, and no fewer; --write-baseline writes it, never raising a total (ADR-0320)
-  vendor-neutral-core  no vendor brand name appears in pos-core / pos-proto production code
+  vendor-neutral-core  no vendor brand name, country code or currency code appears in pos-core / pos-proto
+                  production code, and no country's name in pos-core / pos-rules
 
 cargo xtask gen-docs [--check | --adr-citations [ADR-NNNN]]
 
