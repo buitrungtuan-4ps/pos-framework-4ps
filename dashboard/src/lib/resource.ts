@@ -34,6 +34,7 @@
 import { createEffect, createSignal, onCleanup, type Accessor } from "solid-js";
 
 import { apiMessage } from "./errors";
+import { storeId, tenantId } from "../state/session";
 import { type Scope, onScopedContext } from "./scoped";
 
 /** What the screen has: nothing yet, a value, or a refusal that says why. */
@@ -94,6 +95,11 @@ export function failureOf<T>(resource: AdminResource<T>): string {
  *
  * `read` is called with the context the scope promised — a tenant-scoped read is never called with
  * an empty tenant id, which is the whole point of the gate (F0) and is what this preserves.
+ *
+ * What was read for one shop is gone the moment another is chosen: the state goes back to
+ * `loading`, so no screen shows one store's values under another's name, or publishes them to it. A
+ * tenant-scoped read that takes the store is about the store too; one that takes only the tenant
+ * keeps its value when the store changes.
  */
 export function createAdminResource<T>(
   read: (tenantId: string, storeId: string) => Promise<T>,
@@ -104,20 +110,20 @@ export function createAdminResource<T>(
   // The context the last read ran with, so `refetch` can repeat it without the caller passing it
   // back. `null` until the first read: refetching before one is a no-op rather than a read with an
   // empty tenant id, which is the refusal the context gate exists to prevent.
-  let context: { tenantId: string; storeId: string } | null = null;
+  let context: { tenant: string; store: string } | null = null;
   let lastReadAt = 0;
   // Only the newest read may write the state. Without this, a slow first read landing after a fast
   // second one puts the previous store's rows on screen — the defect that makes switching stores
   // twice quickly show the wrong shop's data.
   let generation = 0;
 
-  const run = async (tenantId: string, storeId: string): Promise<void> => {
-    context = { tenantId, storeId };
+  const run = async (tenant: string, store: string): Promise<void> => {
+    context = { tenant, store };
     generation += 1;
     const mine = generation;
     setLoading(true);
     try {
-      const value = await read(tenantId, storeId);
+      const value = await read(tenant, store);
       if (mine === generation) {
         setState({ state: "ready", value });
         lastReadAt = Date.now();
@@ -138,11 +144,24 @@ export function createAdminResource<T>(
     if (context === null) {
       return;
     }
-    await run(context.tenantId, context.storeId);
+    await run(context.tenant, context.store);
   };
 
   if (options.scope) {
-    onScopedContext(options.scope, (tenantId, storeId) => void run(tenantId, storeId));
+    const ofStore = options.scope === "store" || read.length > 1;
+    let shown: string | null = null;
+    createEffect(() => {
+      const now = ofStore ? `${tenantId()} ${storeId()}` : tenantId();
+      if (shown !== null && now !== shown) {
+        // A read still out was for the last context, and must not land in this one.
+        generation += 1;
+        context = null;
+        setLoading(false);
+        setState({ state: "loading" });
+      }
+      shown = now;
+    });
+    onScopedContext(options.scope, (tenant, store) => void run(tenant, store));
   } else {
     createEffect(() => {
       if (context === null) {
