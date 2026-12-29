@@ -362,5 +362,6 @@ A record's status says where its decision stands. **Proposed**: it waits on a de
 | [0362](0362-what-is-kept-of-a-person-who-has-left.md) | What is kept of a person who has left: archiving a person drops their PIN, past configuration versions keep no names or PIN hashes, and a tenant may set a period after which the person's details are masked. Extends ADR-0035 and ADR-0070 to staff | Accepted |
 | [0367](0367-a-queued-orders-content-is-dropped-once-the-store-has-answered.md) | A queued order's content is dropped once the store has answered, and its row after the operational window | Accepted |
 | [0368](0368-a-version-the-cloud-wrote-by-itself-does-not-push-out-one-hq-published.md) | A version the cloud wrote by itself does not push out one HQ published | Accepted |
+| [0377](0377-a-vendor-or-partner-order-the-store-was-not-handed-expires.md) | A vendor's or partner's order the store was not handed expires, and its sender is told | Proposed |
 
 **When a new ADR is required:** changing a port or wire protocol, adding a third-party dependency or infrastructure component, changing a security or data-retention boundary, or reversing any record above.
