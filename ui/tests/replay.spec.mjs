@@ -1502,6 +1502,19 @@ async function secondsShown(locator) {
 }
 
 // Not a flow: the guard on the list above. A task that stops being replayable has to say so in the
+/**
+ * Lets a test move time forward on the page alone. The till follows the store server's clock, which
+ * no test can move, so its answers here name no time, and the page's clock stands for both.
+ */
+async function pageClockStandsForTheStores(page) {
+  await page.addInitScript(() => {
+    const read = Headers.prototype.get;
+    Headers.prototype.get = function get(name) {
+      return name.toLowerCase() === "date" ? null : read.call(this, name);
+    };
+  });
+}
+
 // A kitchen board says how long a ticket has been waiting, and says it louder once it is late.
 //
 // The board had no clock at all: every ticket looked the same whether it was fired ten seconds ago
@@ -1518,6 +1531,7 @@ async function secondsShown(locator) {
 test("the kitchen board counts how long a ticket has waited, and marks it late", async ({ page }) => {
   const edge = await startEdge();
   try {
+    await pageClockStandsForTheStores(page);
     await page.clock.install();
     await pair(page, edge);
     await signIn(page, edge);
@@ -1556,6 +1570,33 @@ test("the kitchen board counts how long a ticket has waited, and marks it late",
   }
 });
 
+// A tablet whose clock is wrong still says how long the kitchen has had a ticket: the ticket is dated
+// by the store server, and so is the board that ages it.
+for (const [wrong, minutes] of [["fast", 11], ["slow", -11]]) {
+  test(`a board on a tablet eleven minutes ${wrong} ages a ticket on the store server's clock`, async ({
+    page,
+  }) => {
+    const edge = await startEdge();
+    try {
+      await page.clock.install({ time: Date.now() + minutes * 60_000 });
+      await pair(page, edge);
+      await signIn(page, edge);
+      await seatTable(page);
+      await addItem(page);
+      await sendOrder(page);
+      await navigateTo(page, "/kds");
+
+      // Past its first seconds, so a slow clock's clamped zero is not mistaken for an age.
+      const waited = page.locator('[data-outcome="ticket-waited"]').first();
+      await expect.poll(() => secondsShown(waited)).toBeGreaterThan(3);
+      expect(await secondsShown(waited)).toBeLessThan(60);
+      await expect(page.locator('[data-outcome="ticket-late"]')).toHaveCount(0);
+    } finally {
+      await edge.stop();
+    }
+  });
+}
+
 // Each kitchen station says when its tickets are late (ADR-0160 decision 2).
 //
 // The `kitchen-stations` store publishes a kitchen whose tickets are late after two minutes and a
@@ -1566,6 +1607,7 @@ test("the kitchen board counts how long a ticket has waited, and marks it late",
 test("each kitchen ticket turns late at its own station's threshold", async ({ page }) => {
   const edge = await startEdge("kitchen-stations");
   try {
+    await pageClockStandsForTheStores(page);
     await page.clock.install();
     await pair(page, edge);
     await signIn(page, edge);

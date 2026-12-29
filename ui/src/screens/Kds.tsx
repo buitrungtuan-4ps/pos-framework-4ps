@@ -2,6 +2,7 @@ import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount }
 import { useSearchParams } from "@solidjs/router";
 
 import type { MenuItemResponse } from "../api/schemas";
+import { storeTime } from "../api/storeClock";
 import { PageHeader } from "../components/ui";
 import { TicketChoices } from "../components/ChoiceList";
 import { t } from "../i18n";
@@ -50,7 +51,7 @@ import { Ticket } from "../kit/Ticket";
 // middle of being replaced. Cards are keyed by the ticket's stable key now, and each one reads its
 // lines out of the store, so a change updates the card it touches and nothing else.
 
-/// The board's clock, ticking once a second.
+/// The board's clock, ticking once a second: the store server's, which dated the tickets.
 ///
 /// One timer for the whole screen rather than one per ticket: the tickets all age together, and a
 /// board with twenty timers redraws twenty times a second for no more information.
@@ -58,7 +59,7 @@ function useNow(): () => number {
   const [now, setNow] = createSignal(Date.now());
   const timer = setInterval(() => setNow(Date.now()), 1000);
   onCleanup(() => clearInterval(timer));
-  return now;
+  return () => storeTime(now());
 }
 
 /// Seconds between a fired time and now, or `null` for a line the edge did not date.
@@ -70,8 +71,8 @@ function waitedSeconds(firedTime: string | undefined, now: number): number | nul
   if (Number.isNaN(fired)) {
     return null;
   }
-  // A clock that disagrees with the edge's can read a fresh ticket as fired in the future. Clamp at
-  // zero rather than draw "-0:03", which says nothing true and looks like a bug.
+  // The two clocks agree to a second or two, so a fresh ticket can read as fired in the future. Clamp
+  // at zero rather than draw "-0:03", which says nothing true and looks like a bug.
   return Math.max(0, Math.round((now - fired) / 1000));
 }
 

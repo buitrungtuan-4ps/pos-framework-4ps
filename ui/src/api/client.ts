@@ -9,6 +9,7 @@ import type { EdgeMethod, EdgeUrlFor } from "./paths";
 import { clearDeviceToken, deviceToken, edgeBase, rememberPairing } from "./credentials";
 import { observeEdgeVersion } from "./edgeVersion";
 import { type LeaseStanding, observeLeaseStanding } from "./leaseStanding";
+import { observeStoreClock } from "./storeClock";
 import type { Money } from "../lib/money";
 import type {
   RecipientBody,
@@ -162,6 +163,14 @@ function authHeaders(hasBody: boolean): Record<string, string> {
   return headers;
 }
 
+// What every answer says about the store server itself: its release, whether another machine has
+// taken the store, and its clock.
+function observe(response: Response): void {
+  observeEdgeVersion(response);
+  observeLeaseStanding(response);
+  observeStoreClock(response);
+}
+
 // `text` read as JSON, or `undefined` where it is not.
 function jsonOf(text: string): unknown {
   try {
@@ -214,8 +223,7 @@ export async function revalidate<T>(
     headers["if-none-match"] = etag;
   }
   const response = await fetch(edgeBase() + path, { method: "GET", headers, cache: "no-store" });
-  observeEdgeVersion(response);
-  observeLeaseStanding(response);
+  observe(response);
   if (response.status === 304) {
     return { notModified: true };
   }
@@ -251,8 +259,7 @@ async function request<T, M extends EdgeMethod = EdgeMethod>(
   });
   // Which release answered (ADR-0111). Before the `ok` check on purpose: the call that just failed
   // is exactly the one an operator is looking at when they ask which version this box is running.
-  observeEdgeVersion(response);
-  observeLeaseStanding(response);
+  observe(response);
   if (!response.ok) {
     return refused(response);
   }
@@ -736,8 +743,7 @@ export const api = {
       headers: authHeaders(true),
       body: JSON.stringify({ code, pin }),
     });
-    observeEdgeVersion(response);
-    observeLeaseStanding(response);
+    observe(response);
     if (response.ok) {
       const body = (await response.json()) as { employee_id: string };
       return { ok: true, employeeId: body.employee_id };
@@ -771,9 +777,8 @@ export const api = {
       headers: authHeaders(false),
     });
     // The two session calls bypass `request()` on purpose — one reads a structured refusal, the
-    // other wants no body at all — so each observes the header at its own call site. A client that
+    // other wants no body at all — so each observes the answer at its own call site. A client that
     // only stamped `request()` would learn nothing from the three routes a second origin most needs.
-    observeEdgeVersion(response);
-    observeLeaseStanding(response);
+    observe(response);
   },
 };

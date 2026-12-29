@@ -185,6 +185,8 @@ pub fn cors_layer(allowed: &Arc<Origins>) -> CorsLayer {
             crate::http::ERROR_REASON_HEADER,
             crate::http::MISSING_PERMISSION_HEADER,
             crate::http::MISSING_PERMISSION_LABEL_KEY_HEADER,
+            // The till ages a kitchen ticket on this machine's clock, not the tablet's.
+            header::DATE,
         ])
         .max_age(PREFLIGHT_MAX_AGE)
 }
