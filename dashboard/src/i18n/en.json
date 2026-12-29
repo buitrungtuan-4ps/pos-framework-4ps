@@ -3682,6 +3682,7 @@
   "einvoices.symbolAllocate": "Allocate the next symbol",
   "einvoices.symbolAllocateHint": "Gives the store the next symbol of its country's rule that no store of yours has used. A store set to allocate automatically gets one when its machine is activated, and a new one when its machine is replaced.",
   "alerts.kind.einvoiceOverdue": "E-invoice near or past its deadline",
+  "alerts.kind.eventsArrivedLate": "Events arrived out of order",
   "einvoices.listTitle": "Invoices",
   "einvoices.listEmpty": "No e-invoice has reached POS Cloud from this store yet.",
   "einvoices.colNumber": "Number",
