@@ -3,7 +3,8 @@
 import { describe, expect, it } from "vitest";
 
 import type { CustomField } from "../src/api/schemas";
-import { fieldsOn, purposesFor } from "../src/components/ObjectFields";
+import { purposesFor } from "../src/components/ObjectFields";
+import { fieldsOn } from "../src/state/custom-data";
 
 const field = (id: string, object: string, extra: Partial<CustomField> = {}): CustomField =>
   ({ custom_field_id: id, field_type: "CUSTOM_FIELD_TYPE_TEXT", label_key: `field.${id}`, object, ...extra }) as unknown as CustomField;

@@ -23,6 +23,8 @@ import type {
   BindResponse,
   BumpRequest,
   BumpResponse,
+  RecallRequest,
+  RecallResponse,
   CashMovementRequest,
   SafeDropRequest,
   CheckResponse,
@@ -524,6 +526,8 @@ export const api = {
     request<LineResponse[]>("POST", `/api/orders/${orderId}/fire/${courseId}`, fire),
   bumpTicket: (bump: BumpRequest) =>
     request<BumpResponse>("POST", "/api/kds/bump", bump),
+  recallTicket: (recall: RecallRequest) =>
+    request<RecallResponse>("POST", "/api/kds/recall", recall),
 
   // The guest orders waiting for a member of staff, and the reasons a refusal may cite
   // (ADR-0116). Before these three the hold was reported and never enforced — there was nothing

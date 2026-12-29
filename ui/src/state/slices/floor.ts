@@ -96,6 +96,7 @@ export function applyFloor(response: FloorResponse): void {
       if (defaultStation !== undefined) {
         draft.defaultStation = defaultStation;
       }
+      draft.recallSeconds = response.recall_seconds;
       draft.stations = (response.stations.stations ?? []).map((station) => ({
         id: station.station_id,
         name: station.name,
