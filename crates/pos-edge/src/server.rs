@@ -989,6 +989,9 @@ where
     let https_plan;
     if let Some(cloud_url) = cloud_url {
         let vault = open_vault().await;
+        if let Some(secret) = crate::vault::request_secret(&*vault).await {
+            config_edge.keep_request_secret(secret);
+        }
         https_plan = https_bits.plan(&*vault).await;
         let surface = compose_cloud_surface(
             app,
@@ -1377,6 +1380,14 @@ where
     watch
 }
 
+/// Forgets the request keys used more than a day ago (ADR-0354 decision 8).
+async fn forget_old_requests<S: EdgeStore>(edge: &Edge<S>) {
+    match edge.forget_old_requests(SystemClock.now()).await {
+        Ok(forgotten) => tracing::debug!(forgotten, "old request keys were forgotten"),
+        Err(error) => tracing::warn!(%error, "old request keys could not be forgotten"),
+    }
+}
+
 /// Runs the store's retention sweep on a timer until shutdown
 /// ([ADR-0107](../../../docs/adr/0107-the-buyer-is-a-subject.md),
 /// [ADR-0035](../../../docs/adr/0035-retention-and-pii-masking.md)).
@@ -1400,7 +1411,9 @@ where
         loop {
             tokio::select! {
                 () = wait_for_shutdown(shutdown.clone()) => break,
-                _instant = ticks.tick() => match edge.sweep_expired_subjects().await {
+                _instant = ticks.tick() => {
+                    forget_old_requests(&edge).await;
+                    match edge.sweep_expired_subjects().await {
                     // Logged only when something actually went, so the ordinary case — a store that
                     // issues no corporate invoices — is silent rather than hourly noise. The count
                     // is a count: no identifier is logged, because a subject id in a log is a
@@ -1408,7 +1421,8 @@ where
                     Ok(0) => {}
                     Ok(swept) => tracing::info!(swept, "retention sweep scrubbed expired personal records"),
                     Err(error) => tracing::warn!(%error, "retention sweep failed; retrying next interval"),
-                },
+                    }
+                }
             }
             // `shutdown` is only read through the select above; this keeps the borrow honest for the
             // next iteration.

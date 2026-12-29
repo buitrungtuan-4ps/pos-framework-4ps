@@ -6,10 +6,12 @@
 
 use pos_core::billing::{BillLine, ClassBase};
 use pos_core::menu::{allocate_by_weight, without_component};
+use pos_proto::events::BillTaxTerms;
 use pos_proto::events::SalesOrderLineAdded;
 use pos_proto::ids::{
     BillId, CourseId, MenuItemId, OrderId, OrderLineId, StationId, TableId, TaxClassId,
 };
+use pos_proto::locale::TaxRateTable;
 use pos_proto::menu::{ComboComponentShare, LineTaxPart, ModifierChoice};
 use pos_proto::money::Money;
 use pos_proto::quantity::Quantity;
@@ -326,6 +328,11 @@ pub(in crate::app) struct OrderSnapshot {
     /// each class's lines always come to its base.
     pub(in crate::app) bill_lines: Vec<BillLine>,
     pub(in crate::app) sales_channel: SalesChannel,
+    /// What it is computed under: its bill's terms, or the store's current values for an order with no
+    /// bill yet, whose figures are a quote (ADR-0355 decisions 2 and 4).
+    pub(in crate::app) terms: BillTaxTerms,
+    /// `terms`' rates, as the totals read them.
+    pub(in crate::app) rates: TaxRateTable,
 }
 
 /// Where an order came from — the two `sales.order.opened` facts a later decision needs.

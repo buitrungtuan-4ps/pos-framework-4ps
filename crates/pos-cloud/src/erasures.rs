@@ -8,9 +8,12 @@
 //! A personal custom value stays on the store that collected it. When the owner erases a subject
 //! the cloud does not hold, the erase route finds the stores whose events name it
 //! ([`SubjectHolders`], from the `custom_subjects` table the projector folds) and adds the id to
-//! each one's `erasures` node ([`append_erasure`]). The store masks the subject and confirms with
-//! `data.subject.masked`; the projector folds that and takes the id off the node
-//! ([`prune_confirmed`]). Until then the console shows the erasure as pending.
+//! each one's `erasures` node ([`append_erasure`]). The Data Protection contact may also name the store,
+//! for what a till typed and no event names
+//! ([ADR-0359](../../../docs/adr/0359-an-erasure-may-name-its-store-and-the-store-says-what-it-did.md)).
+//! The store masks the subject and confirms with `data.subject.masked`, or refuses with
+//! `data.subject.erasure_refused`; the projector folds the answer and takes the id off the node
+//! ([`prune_answered`]). Until then the console shows the erasure as pending.
 //!
 //! Only ids travel. The cloud never holds, reads or logs a personal value here.
 
@@ -31,27 +34,43 @@ use crate::config_tree::{ConfigLevel, ConfigTreeState, ConfigTreeStore};
 use crate::dashboard::projector::ConfirmedErasures;
 use pos_cloud_config::publish::publish_config_nodes_with;
 
-/// One store whose events name a subject.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// One store's standing for a subject: its events name it, or it was asked to erase it.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SubjectHolder {
     /// The store.
     pub store_id: StoreId,
-    /// When the store confirmed masking the subject, or `None` while it has not.
+    /// When the store masked the subject, or `None` while it has not.
     pub masked_time: Option<Timestamp>,
+    /// Whether anything but a request names the subject here. A store only asked is not a holder.
+    pub named: bool,
+    /// What the store last answered, as its wire token, if it said (ADR-0359 decision 3).
+    pub answer: Option<String>,
+    /// When it last answered, or `None` while a request waits or none was made.
+    pub answer_time: Option<Timestamp>,
 }
 
 /// Which stores hold a subject, read from the `custom_subjects` table (store-postgres migration
 /// 0093). One subject at a time, never a list.
 pub trait SubjectHolders {
-    /// The stores whose events name `subject_id`, at most 64.
+    /// The stores whose events name `subject_id` or that were asked to erase it, at most 64.
     fn holders(
         &self,
         tenant: TenantId,
         subject_id: SubjectId,
     ) -> impl Future<Output = Result<Vec<SubjectHolder>, PortError>> + Send;
 
-    /// Which of `subject_ids` the store has confirmed masking.
-    fn masked_among(
+    /// Records that the store is asked to erase `subject_id`, dropping its answer to an earlier
+    /// request, and returns whether the tenant has that store (ADR-0359 decision 2).
+    fn request_erasure(
+        &self,
+        tenant: TenantId,
+        store_id: StoreId,
+        subject_id: SubjectId,
+        asked: Timestamp,
+    ) -> impl Future<Output = Result<bool, PortError>> + Send;
+
+    /// Which of `subject_ids` the store has answered for, and no request waits on.
+    fn answered_among(
         &self,
         tenant: TenantId,
         store_id: StoreId,
@@ -70,27 +89,47 @@ impl SubjectHolders for store_postgres::PostgresCustomValues {
             .await?;
         Ok(rows
             .into_iter()
-            .filter_map(|(store_id, masked_ms)| {
+            .filter_map(|row| {
+                let time = |ms: Option<i64>| Timestamp::from_milliseconds_since_epoch(ms?).ok();
                 Some(SubjectHolder {
-                    store_id: store_id.parse().ok()?,
-                    masked_time: masked_ms
-                        .and_then(|ms| Timestamp::from_milliseconds_since_epoch(ms).ok()),
+                    store_id: row.store_id.parse().ok()?,
+                    masked_time: time(row.masked_time_ms),
+                    named: row.named,
+                    answer: row.answer,
+                    answer_time: time(row.answer_time_ms),
                 })
             })
             .collect())
     }
 
-    async fn masked_among(
+    async fn request_erasure(
+        &self,
+        tenant: TenantId,
+        store_id: StoreId,
+        subject_id: SubjectId,
+        asked: Timestamp,
+    ) -> Result<bool, PortError> {
+        store_postgres::PostgresCustomValues::request_erasure(
+            self,
+            tenant,
+            store_id,
+            &subject_id.to_string(),
+            asked.as_milliseconds_since_epoch(),
+        )
+        .await
+    }
+
+    async fn answered_among(
         &self,
         tenant: TenantId,
         store_id: StoreId,
         subject_ids: &[SubjectId],
     ) -> Result<Vec<SubjectId>, PortError> {
         let ids: Vec<String> = subject_ids.iter().map(ToString::to_string).collect();
-        let masked =
-            store_postgres::PostgresCustomValues::masked_among(self, tenant, store_id, &ids)
+        let answered =
+            store_postgres::PostgresCustomValues::answered_among(self, tenant, store_id, &ids)
                 .await?;
-        Ok(masked.iter().filter_map(|id| id.parse().ok()).collect())
+        Ok(answered.iter().filter_map(|id| id.parse().ok()).collect())
     }
 }
 
@@ -148,19 +187,19 @@ fn node(subject_ids: Vec<SubjectId>) -> (String, serde_json::Value) {
     )
 }
 
-/// Takes off the store's `erasures` node every id the store has confirmed masking, and returns how
-/// many it took off. Reads the node, asks [`SubjectHolders::masked_among`] which ids are confirmed,
+/// Takes off the store's `erasures` node every id the store has answered for, and returns how
+/// many it took off. Reads the node, asks [`SubjectHolders::answered_among`] which those are,
 /// and publishes the rest, filtering again inside the retry so a concurrent erasure is kept.
 ///
 /// # Errors
 ///
 /// A description of what failed, for the projector's log. The ids stay on the node and are taken
-/// off on the store's next confirmation.
+/// off on the store's next answer.
 #[expect(
     clippy::result_large_err,
     reason = "the composing closure's Err is an axum Response by design, as every node publish's is"
 )]
-pub async fn prune_confirmed<Cfg, H, C>(
+pub async fn prune_answered<Cfg, H, C>(
     config_trees: &Cfg,
     holders: &H,
     clock: &C,
@@ -180,11 +219,11 @@ where
     if named.is_empty() {
         return Ok(0);
     }
-    let confirmed = holders
-        .masked_among(tenant, store_id, &named)
+    let answered = holders
+        .answered_among(tenant, store_id, &named)
         .await
         .map_err(|error| error.to_string())?;
-    if confirmed.is_empty() {
+    if answered.is_empty() {
         return Ok(0);
     }
     publish_config_nodes_with(
@@ -195,13 +234,13 @@ where
         ConfigLevel::Store,
         |before| {
             let mut ids = requested(before);
-            ids.retain(|id| !confirmed.contains(id));
+            ids.retain(|id| !answered.contains(id));
             Ok(vec![node(ids)])
         },
     )
     .await
     .map_err(|refusal| format!("the publish was refused with {}", refusal.status()))?;
-    Ok(confirmed.len())
+    Ok(answered.len())
 }
 
 /// The projector's custom-value store, which also takes confirmed ids off a store's `erasures`
@@ -257,7 +296,7 @@ where
     C: ClockSource + Sync,
 {
     async fn prune(&self, tenant: TenantId, store_id: StoreId) {
-        match prune_confirmed(
+        match prune_answered(
             &self.config_trees,
             &self.values,
             &self.clock,
@@ -269,12 +308,12 @@ where
             Ok(0) => {}
             Ok(pruned) => tracing::info!(
                 %tenant, %store_id, pruned,
-                "took the subjects a store confirmed masked off its erasures node"
+                "took the subjects a store answered for off its erasures node"
             ),
             Err(error) => tracing::warn!(
                 %tenant, %store_id, %error,
-                "could not take confirmed subjects off a store's erasures node; they stay pending \
-                 until its next confirmation"
+                "could not take answered subjects off a store's erasures node; they stay pending \
+                 until its next answer"
             ),
         }
     }

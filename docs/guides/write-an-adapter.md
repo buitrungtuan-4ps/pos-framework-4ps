@@ -104,9 +104,9 @@ removed, do steps 1 to 7.
    - **The line.** Add the crate to `crates/pos-cloud/Cargo.toml` and to `registry()` in
      `crates/pos-cloud/src/providers.rs`. That registry lists the cloud's providers. A card driver
      runs on the edge, whose registry waits for
-     [ADR-0154](../adr/0154-a-card-is-taken-through-the-stores-terminal.md). How the cloud submits an
-     e-invoice waits for [ADR-0156](../adr/0156-a-store-issues-its-e-invoice-and-the-cloud-submits-it.md).
-     So a card or e-invoice sandbox is registered nowhere yet.
+     [ADR-0154](../adr/0154-a-card-is-taken-through-the-stores-terminal.md), so a card sandbox is
+     registered nowhere yet. An e-invoice adapter is registered in the cloud like any other: it
+     lists `einvoice.sandbox` today ([ADR-0225](../adr/0225-a-vietnamese-store-issues-its-e-invoice-and-the-cloud-submits-it.md)).
    - **The words.** Add `provider.<family>.<vendor>`, and a label for any field that is not shared, to
      the console's `en` and `vi` catalogues.
 
