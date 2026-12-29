@@ -45,7 +45,7 @@ async fn restore(
     let blobs = super::artifact_store(&config)
         .ok_or("no [artifacts] object store is configured, so there is no archive to restore")?;
     let store = PostgresStore::connect(&config.database_url).map_err(|error| error.to_string())?;
-    store.migrate().await.map_err(|error| error.to_string())?;
+    super::bring_schema_up(&store).await?;
     let now = SystemClock.now().as_milliseconds_since_epoch();
     let restored = restore_month(&store, &blobs, month, hold_until, now).await?;
     tracing::info!(
