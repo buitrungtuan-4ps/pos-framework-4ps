@@ -35,7 +35,10 @@ pos-country-vn     = { path = "../../countries/vn" }
 pos-country-zz     = { path = "../../countries/zz" }
 pos-edge           = { path = "../pos-edge" }
 pos-fakes          = { path = "../pos-fakes" }
+pos-ports          = { path = "../pos-ports" }
 pos-proto          = { path = "../pos-proto" }
+# The power-cut test (gate P5) sells over the real store, whose commits are what it tests.
+store-sqlite       = { path = "../adapters/store-sqlite" }
 
 argon2         = "0.6"
 axum           = "0.8"
@@ -43,6 +46,9 @@ http-body-util = "0.1"
 serde_json     = { workspace = true }
 tokio          = { version = "1", features = ["rt", "macros"] }
 tower          = { version = "0.5", features = ["util"] }
+
+[dev-dependencies]
+tempfile = "3"
 
 [lints]
 # The simulator declares its OWN lint table (like the binaries), per the workspace comment: it is a
@@ -70,6 +76,6 @@ allow_attributes_without_reason = "deny"
 
 [package.metadata.pos]
 layer = "testing"
-purpose = "The virtual-fleet simulator: an executable capacity model, deterministic fleet scenarios, and the template-by-country matrix."
-adrs = [48, 200]
+purpose = "The virtual-fleet simulator: an executable capacity model, deterministic fleet scenarios, the template-by-country matrix, and the power-cut test's seller and check."
+adrs = [48, 200, 356]
 owners = ["@maintainers-architecture"]

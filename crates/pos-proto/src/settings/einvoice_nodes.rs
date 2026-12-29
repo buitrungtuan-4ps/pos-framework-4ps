@@ -175,5 +175,24 @@ pub(super) fn card_confirm_settings() -> Vec<Setting> {
                   person to look the card up, confirm it or cancel it. `120`, the default, is to \
                   be confirmed with the terminal's vendor.",
     };
-    vec![confirm, wait]
+    let by_hand = Setting {
+        node: crate::billing::PublishedBilling::NODE,
+        field: "card_by_hand",
+        shape: SettingShape::Choice {
+            values: choices::<crate::billing::CardByHand>(),
+            default: crate::billing::PublishedBilling::default()
+                .card_by_hand()
+                .as_wire(),
+            // Money integrity, as `card_confirm_approval`: no pack and no template changes it.
+            preset: None,
+        },
+        scopes: STORE_WIDE,
+        since: NEXT_RELEASE,
+        confirm: None,
+        summary: "Whether a card may be recorded by hand at a store that has a card terminal, as when \
+                  the terminal is broken. `CARD_BY_HAND_MANAGER`, the default, needs a manager's badge \
+                  and PIN; `_ALLOWED` lets the person who takes payment do it alone; `_REFUSED` sends \
+                  every card through the terminal. A store with no terminal always records it by hand.",
+    };
+    vec![confirm, wait, by_hand]
 }

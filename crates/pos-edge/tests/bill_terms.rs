@@ -13,7 +13,7 @@ use pos_edge::{AppError, Edge, EdgeSession, InMemoryReceipts, LineDraft, StoreId
 use pos_fakes::FakeStore;
 use pos_fakes::executor::run_ready;
 use pos_proto::ids::{BillId, DeviceId, EmployeeId, MenuItemId, OrderLineId, StoreId, TableId};
-use pos_proto::locale::{TaxRate, TaxRateTable, TaxRounding, TaxRoundingScope};
+use pos_proto::locale::{TaxPoint, TaxRate, TaxRateTable, TaxRounding, TaxRoundingScope};
 use pos_proto::money::{CurrencyCode, Money, Ratio};
 use pos_proto::quantity::Quantity;
 use pos_proto::text::DisplayName;
@@ -43,9 +43,12 @@ fn rates(percent: u32) -> TaxRateTable {
     )
 }
 
-/// 10 % on top of the price, each tax rounded half up.
+/// 10 % on top of the price, each tax rounded half up, at a store that taxes a bill as it opens.
 fn before() -> EdgeSession {
-    EdgeSession::bootstrap().with_tax_rates(rates(10))
+    EdgeSession {
+        tax_point: TaxPoint::BillOpened,
+        ..EdgeSession::bootstrap().with_tax_rates(rates(10))
+    }
 }
 
 /// Every term of a bill changed at once.
