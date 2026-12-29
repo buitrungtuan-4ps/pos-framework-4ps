@@ -11462,6 +11462,80 @@ test("a discount larger than the bill is refused before sending, and the edge re
   }
 });
 
+/** What the store server answers a read of `path` with, asked as the till asks. */
+function readAsTill(page, path) {
+  return page.evaluate(async (from) => {
+    const headers = { authorization: `Bearer ${localStorage.getItem("pos-edge.device-token")}` };
+    return (await fetch(from, { headers })).json();
+  }, path);
+}
+
+// Every other store here sells in đồng, whose amounts are the figures typed. In dollars the same three
+// amounts are a hundred times the figure, and one mistake is a drawer or a bill out by a hundred.
+test("in a store of two decimals, a float, a cash movement and a discount reach the store server as typed", async ({
+  page,
+}) => {
+  const edge = await startEdge("dollars");
+  try {
+    const usd = (amount_minor) => ({ currency_code: "USD", amount_minor });
+    const shift = () => readAsTill(page, "/api/shifts/current");
+    await pair(page, edge);
+    await signIn(page, edge);
+    await navigateTo(page, "/shift");
+    // The store's own $200.00 is filled in as it would be typed.
+    await expect(page.locator("#float")).toHaveValue("200");
+    await page.locator("#float").fill("150");
+    await page.locator('[data-step="openShift"]').click();
+    await expect(page.locator('[data-outcome="shift-expected"]')).toHaveText("The drawer should hold $150.00.");
+    expect((await shift()).opening_float).toEqual(usd(15_000));
+
+    // A decimal is refused where it is typed, never read as another figure.
+    await page.locator("#movement-amount").fill("20.50");
+    await expect(page.locator('[data-step="askPaidIn"]')).toBeDisabled();
+    await page.locator("#movement-amount").fill("20");
+    await page.locator('[data-step="askPaidIn"]').click();
+    await page.locator('[data-step="movementReason"]').first().click();
+    await expect(page.locator('[data-outcome="cash-moved"]')).toBeVisible();
+    await expect(page.locator('[data-outcome="cash-totals"]')).toContainText("$20.00");
+    await page.locator("#movement-amount").fill("5");
+    await page.locator('[data-step="askPaidOut"]').click();
+    await page.locator('[data-step="movementReason"]').first().click();
+    await expect(page.locator('[data-outcome="cash-totals"]')).toContainText("$5.00");
+    await expect(page.locator('[data-outcome="shift-expected"]')).toHaveText("The drawer should hold $165.00.");
+    const held = await shift();
+    expect([held.paid_in_amount, held.paid_out_amount, held.expected_amount]).toEqual([usd(2_000), usd(500), usd(16_500)]);
+
+    await navigateTo(page, "/");
+    await seatTable(page);
+    await addByName(page, "salad");
+    const bill = watchBillId(page);
+    await sendThenTakePayment(page);
+    await expect.poll(() => bill.id).not.toBeNull();
+    const before = await readAsTill(page, `/api/bills/${bill.id}/check`);
+    expect(before.subtotal).toEqual(usd(89_000));
+    await openDiscount(page, edge, 100);
+    await page.locator('[data-step="discountReason"]').first().click();
+    await expect(page.locator("#discount-amount")).toHaveCount(0);
+    const after = await readAsTill(page, `/api/bills/${bill.id}/check`);
+    expect(after.discount_total).toEqual(usd(10_000));
+    // The salad at $890.00 less $100.00, and its 10% tax on what is left.
+    expect(after.total_due).toEqual(usd(86_900));
+    await expect(page.getByText("$869.00").first()).toBeVisible();
+    await page.locator('[data-step="payExact"]').click();
+    await expect(page.locator('[data-outcome="settled"]')).toBeVisible();
+
+    await navigateTo(page, "/shift");
+    await expect(page.locator('[data-outcome="shift-expected"]')).toHaveText("The drawer should hold $1,034.00.");
+    await pickShiftCard(page, "showCount");
+    await page.locator("#count").fill("1034");
+    await page.locator('[data-step="countShift"]').click();
+    await page.locator('[data-step="closeShift"]').click();
+    await expect(page.locator('[data-outcome="shift-closed"] .text-ok')).toBeVisible();
+  } finally {
+    await edge.stop();
+  }
+});
+
 // ADR-0354: a discount committed at the edge with its answer lost is shown, never rolled back.
 test("a discount whose answer is lost is sent again under its key, and given once", async ({ page }) => {
   const edge = await startEdge();

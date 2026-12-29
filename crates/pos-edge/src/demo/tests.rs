@@ -3,6 +3,7 @@
 
 use pos_proto::SalesChannel;
 use pos_proto::ids::MenuItemId;
+use pos_proto::money::{CurrencyCode, Money};
 use pos_proto::shift::DrawerModel;
 use pos_proto::ulid::Ulid;
 
@@ -335,6 +336,23 @@ fn the_tender_keys_node_offers_the_stores_two_tip_keys() {
     let session = session_from_config(&EdgeSession::bootstrap(), &document);
     assert_eq!(session.tender_keys.tip_percents(), vec![10, 20]);
     assert_eq!(session.tender_keys.split_ways_max(), 12);
+}
+
+/// The dollars profile's document arrives as a store that sells, floats and writes in dollars.
+#[test]
+fn the_dollars_profile_is_a_store_of_two_decimals() {
+    let mut document = serde_json::json!({
+        "menu": serde_json::to_value(demo_menu(false)).expect("the book serialises"),
+    });
+    super::dollars::in_dollars(&mut document);
+    let session = session_from_config(&EdgeSession::bootstrap(), &document);
+    let salad = session
+        .menu_for(SalesChannel::DineIn)
+        .items()
+        .iter()
+        .find(|entry| entry.menu_item_id == menu_item(102))
+        .map(|entry| entry.unit_price);
+    assert_eq!(salad, Some(Money::new(CurrencyCode::USD, 89_000)));
 }
 
 /// The walk-in profiles sell the salad for 79,000₫ to take away and 89,000₫ in the dining room,
