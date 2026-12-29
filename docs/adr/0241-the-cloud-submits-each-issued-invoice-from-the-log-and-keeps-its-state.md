@@ -63,3 +63,13 @@ Decision 5 names the new permission `fiscal.invoice.correct`. Console permission
 `console.<resource>.<action>`, which a test of the catalogue enforces, so it is built as
 **`console.einvoices.correct`**, with the roles decision 5 gives it (OWNER and ADMIN). Nothing else
 in the decision changes.
+
+## Amendment 2, 2026-12-28: a correction is asked under its own id
+
+Decision 5's `POST /admin/einvoices/{invoice_id}/correct` takes an optional `correction_id`, a ULID the
+caller mints once and sends with every retry. It becomes the correction's `invoice_id`, the key decision 1
+records a row under. The same id with the same correction (the invoice corrected, the kind, the amount)
+answers `200` with the row recorded: no second row, number or audit entry. The same id for anything else
+answers `409` (`ALREADY_EXISTS` on `correction_id`). Without the field the cloud mints the id as before, and
+a repeat is a second correction. Numbering is unchanged. An id lives as long as the console's form: a
+correction asked again from a reopened form is a new one.

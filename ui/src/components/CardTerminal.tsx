@@ -12,6 +12,7 @@ import type { CardResponse } from "../api/schemas";
 import { t } from "../i18n";
 import { errorMessage } from "../lib/errors";
 import { money } from "../lib/money";
+import { isRefusal } from "../state/money-act";
 import { ApproverFields } from "./ApproverFields";
 
 type Resolution = "LOOK_UP" | "CONFIRM" | "CANCEL";
@@ -80,7 +81,8 @@ export function useCardTerminal(options: CardTerminalOptions): CardTerminal {
 
   // An act that went unanswered may have reached the terminal: read the park back rather than guess.
   const failed = async (caught: unknown) => {
-    if (caught instanceof ApiError) {
+    // A 5xx that names the terminal is the edge's answer about it; one that does not, and a `408`, are not.
+    if (isRefusal(caught) || (caught instanceof ApiError && caught.reason?.startsWith("CARD_"))) {
       if (caught.reason === "CARD_TERMINAL_NONE") {
         options.onByHand();
       } else if (caught.reason === "APPROVAL_REQUIRED") {
