@@ -187,6 +187,18 @@ einvoice.batch_minute	scope=SETTING_SCOPE_STORE_GROUP
 einvoice.batch_minute	scope=SETTING_SCOPE_TENANT
 einvoice.batch_minute	since=0.14.1
 einvoice.batch_minute	unit=SETTING_UNIT_MINUTES
+einvoice.buyer_erasure
+einvoice.buyer_erasure	confirm=BUYER_ERASURE_ALLOWED
+einvoice.buyer_erasure	default=BUYER_ERASURE_REFUSED
+einvoice.buyer_erasure	kind=SETTING_KIND_CHOICE
+einvoice.buyer_erasure	scope=SETTING_SCOPE_BRAND
+einvoice.buyer_erasure	scope=SETTING_SCOPE_COUNTRY
+einvoice.buyer_erasure	scope=SETTING_SCOPE_STORE
+einvoice.buyer_erasure	scope=SETTING_SCOPE_STORE_GROUP
+einvoice.buyer_erasure	scope=SETTING_SCOPE_TENANT
+einvoice.buyer_erasure	since=0.14.1
+einvoice.buyer_erasure	value=BUYER_ERASURE_ALLOWED
+einvoice.buyer_erasure	value=BUYER_ERASURE_REFUSED
 einvoice.cancel_window_minutes
 einvoice.cancel_window_minutes	default=0
 einvoice.cancel_window_minutes	kind=SETTING_KIND_INT

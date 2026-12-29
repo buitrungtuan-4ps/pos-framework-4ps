@@ -12,14 +12,13 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::chain::ChainHash;
 use crate::einvoice::{CorrectionRequest, DecidedCorrection, FiscalInvoice, InvoiceSchedule};
 use crate::enums::{
     PaymentMethod, PaymentOutcome, ReductionKind, SalesChannel, ShipmentStatus,
     StockLedgerEntryKind,
 };
 use crate::envelope::{DecodeError, EventEnvelope, EventPayload, RawPayload};
-use crate::fees::FrozenFee;
+use crate::erasures::{SubjectErasure, SubjectErasureRefused};
 use crate::ids::{
     BillId, CampaignId, ConfigVersionId, CourseId, CustomRecordId, DeviceId, EmployeeId, FeeId,
     IngredientId, MenuItemId, ModifierGroupId, ObjectTypeId, OrderId, OrderLineId,
@@ -28,8 +27,8 @@ use crate::ids::{
 };
 use crate::money::{Money, Ratio};
 use crate::text::{ActionKey, DisplayName, PermissionKey, ReleaseTag, TerminalReference};
+use crate::{chain::ChainHash, fees::FrozenFee, ulid::Ulid, wire_enum::Open};
 use crate::{package::DataObject, quantity::Quantity, sale_channel::SaleToken, time::Timestamp};
-use crate::{ulid::Ulid, wire_enum::Open};
 
 #[macro_use]
 mod catalogue;
@@ -55,27 +54,24 @@ event_catalogue! {
         package_version_id: Option<PackageVersionId>,
         /// The vendor a delivery order came through, an opaque id
         /// ([ADR-0215](../../../docs/adr/0215-a-delivery-order-names-its-vendor.md) decision 1).
-        /// Absent for any other order and on every order opened before this field; left off the
-        /// wire while absent.
+        /// Absent for any other order.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         vendor_id: Option<VendorId>,
         /// The person a delivery order goes to, as the subject whose record the store keeps apart
         /// ([ADR-0215](../../../docs/adr/0215-a-delivery-order-names-its-vendor.md) decision 3):
-        /// only the id, never a name, a phone number or an address. Absent for any other order and
-        /// on every order opened before this field; left off the wire while absent.
+        /// only the id, never a name, a phone number or an address. Absent for any other order.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         subject_id: Option<SubjectId>,
         /// The tab number of a bar tab, the business day's next number as a queue number is
         /// ([ADR-0221](../../../docs/adr/0221-a-bar-tab-is-an-order-without-a-table-that-stays-open.md)
-        /// decision 1). Never a name: a guest's label stays on the store. Absent for any other
-        /// order and on every order opened before this field; left off the wire while absent.
+        /// decision 1). Never a name: a guest's label stays on the store. Absent for any other order.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         tab_number: Option<u64>,
-        /// The catalogue act that opened the order (ADR-0244); absent for intake and older orders.
+        /// The catalogue act that opened the order (ADR-0244); absent for intake.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         opened_by_action_id: Option<ActionKey>,
         /// `ORDER_TYPE_*` token (ADR-0260 decision 4), for reporting only: price and tax follow
-        /// `channel`. Absent, on older orders too, or not a token, it reads as ADR-0259 derives.
+        /// `channel`. Absent, or not a token, it reads as ADR-0259 derives.
         #[serde(default, deserialize_with = "crate::sale_channel::lenient_token", skip_serializing_if = "Option::is_none")]
         order_type: Option<SaleToken>,
         /// `SALE_SOURCE_*` token, read as `order_type` is: a kiosk's, or one the store published.
@@ -88,8 +84,7 @@ event_catalogue! {
         /// The order.
         order_id: OrderId,
         /// Why a tableless order nothing was sold on was closed, from the store's reasons for
-        /// `REASON_ACTION_CLOSE_ORDER` (ADR-0221). Absent otherwise and on older closes; left off
-        /// the wire while absent.
+        /// `REASON_ACTION_CLOSE_ORDER` (ADR-0221). Absent otherwise.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         reason_code_id: Option<ReasonCodeId>,
     },
@@ -138,8 +133,7 @@ event_catalogue! {
         /// ([ADR-0144](../../../docs/adr/0144-a-line-records-the-names-of-its-modifiers.md)).
         ///
         /// What the receipt prints under the line: a receipt shows what the guest agreed
-        /// to, not today's spelling (ADR-0129). Menu text, not personal data. A line written
-        /// before this field replays with none, and its receipt prints no modifiers.
+        /// to, not today's spelling (ADR-0129). Menu text, not personal data.
         #[serde(default)]
         modifier_display_names: Vec<DisplayName>,
         /// Whether a guest note was written. Its **text** never enters the log (`crate::text`): a
@@ -413,8 +407,7 @@ event_catalogue! {
         #[serde(default)]
         buyer_subject_id: Option<SubjectId>,
         /// One line per fee the bill was charged, in the order of its rules (ADR-0159 decision 4);
-        /// `service_charge` keeps carrying their sum. Left out when empty, and absent reads as
-        /// empty: a bill settled before this field existed, or charged no fee, has none.
+        /// `service_charge` carries their sum. Left out for a bill charged no fee.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         fee_lines: Vec<BillFeeLine>,
         /// The bill's tax per class, each rounded once on its class's whole base (ADR-0028), and
@@ -605,14 +598,12 @@ event_catalogue! {
         /// The till whose drawer this is: the `TERMINAL` entry's `device_id` on the `devices` node
         /// ([ADR-0167](../../../docs/adr/0167-a-till-has-its-own-cash-drawer.md) decision 5), never
         /// the envelope's `device_id`, which is the device that recorded the event. Absent is the
-        /// store's drawer and is left off the wire, so a store with one drawer writes the bytes it
-        /// wrote before the field existed.
+        /// store's one drawer.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         terminal_device_id: Option<DeviceId>,
         /// The person the drawer is, for this session, assigned to, where the store assigns drawers
         /// ([ADR-0167](../../../docs/adr/0167-a-till-has-its-own-cash-drawer.md) decision 9): an id,
-        /// never a name. Absent where drawers are shared, and left off the wire, so a store that
-        /// shares them writes the bytes it wrote before the field existed.
+        /// never a name. Absent where drawers are shared.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         assigned_employee_id: Option<EmployeeId>,
         /// The float note by note, where it was counted so (ADR-0186). Absent is one typed amount.
@@ -624,9 +615,7 @@ event_catalogue! {
         /// The shift just closed on this drawer, where this one took its cash over at a handover
         /// ([ADR-0187](../../../docs/adr/0187-a-shift-is-handed-over-at-the-till-and-read-there.md)
         /// decision 2): the float is then that cash carried on, not new cash, and the outgoing count
-        /// less this float is the handover difference. Absent for a float brought to the drawer,
-        /// and left off the wire, so such an opening writes the bytes it wrote before the field
-        /// existed.
+        /// less this float is the handover difference. Absent for a float brought to the drawer.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         handed_over_from_shift_id: Option<ShiftId>,
     },
@@ -665,8 +654,7 @@ event_catalogue! {
         /// Why the drawer is over or short, where the variance is beyond the store's
         /// `shift.variance_reason_minor` and the store's list offers a reason for it
         /// ([ADR-0167](../../../docs/adr/0167-a-till-has-its-own-cash-drawer.md) decision 12,
-        /// `REASON_ACTION_CASH_VARIANCE`). Absent otherwise, and left off the wire, so a close that
-        /// owes no reason writes the bytes it wrote before the field existed.
+        /// `REASON_ACTION_CASH_VARIANCE`). Absent otherwise.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         reason_code_id: Option<ReasonCodeId>,
     },
@@ -979,13 +967,25 @@ event_catalogue! {
         package_version_id: PackageVersionId,
     },
     /// A store masked a subject the cloud asked it to erase, through its `erasures` config node
-    /// ([ADR-0206](../../../docs/adr/0206-a-personal-custom-value-stays-on-its-store-and-expires-on-its-own-clock.md)
-    /// decision 4). It carries the subject's id and the time, and nothing else.
+    /// ([ADR-0206](../../../docs/adr/0206-a-personal-custom-value-stays-on-its-store-and-expires-on-its-own-clock.md)). It carries nothing personal.
     DataSubjectMasked => "data.subject.masked", version = 1 {
         /// The subject whose personal values are now `[REDACTED]` on this store.
         subject_id: SubjectId,
         /// When the store's record was masked: by this erasure, or earlier by its own expiry.
         masked_time: Timestamp,
+        /// Whether the store held a record (ADR-0359). It holds nothing readable now either way.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        outcome: Option<Open<SubjectErasure>>,
+    },
+    /// A store did not mask a subject the cloud asked it to erase, and its data stays
+    /// ([ADR-0359](../../../docs/adr/0359-an-erasure-may-name-its-store-and-the-store-says-what-it-did.md)).
+    DataSubjectErasureRefused => "data.subject.erasure_refused", version = 1 {
+        /// The subject.
+        subject_id: SubjectId,
+        /// Why it was not masked.
+        reason: Open<SubjectErasureRefused>,
+        /// When the store refused.
+        refused_time: Timestamp,
     },
 }
 

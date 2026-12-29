@@ -150,6 +150,7 @@ fn masked(seed: u32) -> EventEnvelope<RawPayload> {
         &DataSubjectMasked {
             subject_id: SubjectId::new(Ulid::from_u128(30)),
             masked_time: Timestamp::from_milliseconds_since_epoch(1_000).expect("a time"),
+            outcome: None,
         },
     )
 }
