@@ -1,6 +1,6 @@
 # Fulfilling a data-subject request, including in the backups
 
-**Status** Accepted · **Owner** @maintainers-cloud · **Last reviewed** 2026-09-10
+**Status** Accepted · **Owner** @maintainers-cloud · **Last reviewed** 2026-12-29
 **Relates to** [ADR-0035](../adr/0035-retention-and-pii-masking.md) · [ADR-0076](../adr/0076-subject-request-tooling.md) · [ADR-0107](../adr/0107-the-buyer-is-a-subject.md) · [ADR-0124](../adr/0124-a-store-that-can-be-restored.md)
 
 A person asks to see, take, or erase the personal data this system holds about them. This guide is
@@ -23,9 +23,28 @@ These places, and knowing them is most of the work:
 | A **store's** `subjects` table | What was typed at its tills: the buyer name, tax code and address a B2B invoice needs ([ADR-0107](../adr/0107-the-buyer-is-a-subject.md)), a delivery's recipient ([ADR-0265](../adr/0265-a-delivery-recipient-typed-at-the-till-stays-on-the-store.md)), a bar tab's name ([ADR-0221](../adr/0221-a-bar-tab-is-an-order-without-a-table-that-stays-open.md)) and personal custom values | The store's own hourly retention sweep, on the same period, or at a record's own `retain_until` where it has one ([ADR-0206](../adr/0206-a-personal-custom-value-stays-on-its-store-and-expires-on-its-own-clock.md)) |
 | **A store's sealed archives** | The store's whole database as it was on the day it was taken — including the buyer rows the sweeps have since redacted ([ADR-0124](../adr/0124-a-store-that-can-be-restored.md)) | The archive-retention sweep, automatically, within `archive_retention_days` |
 
-Staff are people too, and this tool does not reach them: an employee's name, code and PIN hash are in the
-cloud's `employees` table and in each store's configuration history, and a console admin's email is in the
-cloud. There is no erasure path for them yet; escalate such a request.
+### Staff
+
+An employee's name and code are in the cloud's `employees` table and in the staff list their stores are sent;
+their PIN is kept there as a hash. What happens to them when the person leaves is
+[ADR-0362](../adr/0362-what-is-kept-of-a-person-who-has-left.md):
+
+- **Archiving the person** drops the PIN's hash at once and takes them off their stores' staff lists. A past
+  configuration version keeps only their id, never a name, a code or a hash. An archived store is sent an
+  empty list.
+- **After the period your company sets**, `people.archived_kept_days` in the console's settings, a daily sweep
+  masks their name and code, and the code in the audit entries about them. It is **off until it is set**, and
+  the console counts how many people a period would mask before you save it.
+- **To erase one person now**, archive them, then erase their employee id in **Subject requests**. Somebody who
+  is not archived is refused. It cannot be undone, and it is audited.
+
+The id stays, so reports still add up and show the id where they showed the name. Backups and a store's sealed
+archives keep the earlier values until they age out, as for a guest. A store server that is switched off keeps
+the list it last had until it connects or is wiped.
+
+**Not reached:** the audit trail names whoever acted in the console by their email, and nothing masks that.
+There is no export for a member of staff either: the export below finds guests and buyers, not employees.
+Escalate such a request.
 
 The archive row is the one this guide exists for. An archive taken on Monday preserves exactly what
 Tuesday's masking removed.
@@ -47,8 +66,11 @@ The store answers when it next pulls its configuration, and the console shows wh
 held**, or kept. **Nothing held means the store or the id may be the wrong one**, so check the order before
 you tell the person it is done.
 
-For an access request, the console exports what the cloud holds. What a store holds is read at that store by
-a person with `data.personal.read`; the values never travel to the cloud.
+For an access request, the console exports what the cloud holds and names the stores that hold more
+(`store_ids`). Where only stores hold the person there is nothing to export, and the answer says so and names
+them (`409`, `HELD_AT_STORES`). What a store holds is read at that store by a person with
+`data.personal.read`; the values never travel to the cloud. A delivery recipient, a tab's name or a buyer typed
+at a till is named by no event, so the console cannot know of it: ask the store where the order was made.
 
 ## The ordinary case: erasure that does not need to touch an archive
 

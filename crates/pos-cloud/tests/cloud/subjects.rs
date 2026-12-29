@@ -660,3 +660,52 @@ async fn how_many_a_period_would_mask_is_counted_before_it_is_saved() {
         assert_eq!(refused.status(), StatusCode::BAD_REQUEST, "{out}");
     }
 }
+
+/// An export never passes for the whole of what is held: a person only a store holds is answered with
+/// the store to ask, and a record the cloud holds names the stores that hold more. A store that masked
+/// the person, or that was only asked, holds nothing.
+#[tokio::test]
+async fn an_export_says_which_stores_hold_the_person() {
+    let admin = provisioned_admin();
+    let owner = role_session_cookie(&admin, AdminRole::Owner, "owner-token").await;
+    let holding = StoreId::new(Ulid::from_u128(0x5701));
+    let subject_id = SubjectId::new(Ulid::from_u128(0x0ACE));
+    let holders = FakeHolders::of(subject_id, holding);
+    let asked = SubjectHolder {
+        named: false,
+        ..holds(StoreId::new(Ulid::from_u128(0x5702)))
+    };
+    holders
+        .rows
+        .lock()
+        .expect("lock")
+        .push((subject_id, asked));
+    let uri = format!("/admin/subjects/{subject_id}/export?tenant_id={}", tenant());
+    let export = |subjects: FakeSubjects| {
+        let router = subjects_app_with(
+            admin.clone(),
+            subjects,
+            holders.clone(),
+            FakeConfigTrees::default(),
+        );
+        let request = get_with_cookie(&uri, &owner);
+        async move { router.oneshot(request).await.expect("route") }
+    };
+
+    let at_store = export(FakeSubjects::default()).await;
+    assert_eq!(at_store.status(), StatusCode::CONFLICT);
+    let error = json_body(at_store).await["error"].clone();
+    assert_eq!(error["details"][0]["reason"], "HELD_AT_STORES");
+    let message = error["message"].as_str().expect("a message");
+    assert!(message.ends_with(&format!(": {holding}")), "{message}");
+
+    let both = export(FakeSubjects::with(tenant(), a_subject(subject_id))).await;
+    assert_eq!(both.status(), StatusCode::OK);
+    let both = json_body(both).await;
+    assert_eq!(both["fields"]["name"], "Test Subject");
+    assert_eq!(both["store_ids"], serde_json::json!([holding.to_string()]));
+
+    holders.answers(holding, "SUBJECT_ERASURE_MASKED", true);
+    let masked = export(FakeSubjects::default()).await;
+    assert_eq!(masked.status(), StatusCode::NOT_FOUND);
+}
