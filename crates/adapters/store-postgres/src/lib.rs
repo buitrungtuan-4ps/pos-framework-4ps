@@ -64,6 +64,7 @@ mod ota;
 mod packages;
 mod people;
 mod people_republishes;
+mod pool;
 mod qr_guest;
 mod qr_progress;
 mod reason_codes;
@@ -154,6 +155,7 @@ pub use people::{
     AssignmentRow, EmployeeOrder, EmployeeRow, PostgresPeople, RoleTemplateRow, RoleTemplateWrite,
 };
 pub use people_republishes::{PeopleRepublishRow, PostgresPeopleRepublishes};
+pub use pool::PoolSettings;
 pub use qr_guest::{PostgresQrGuest, SoldOutMarkRow, TableCountKey, TableCountRow};
 pub use qr_progress::{ProgressRow, ProgressStepKind, ProgressStepRow};
 pub use reason_codes::{PostgresReasonCodes, ReasonCodeRow};

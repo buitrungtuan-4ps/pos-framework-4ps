@@ -15,11 +15,13 @@ use serde::Deserialize;
 use crate::webhook::sign::SigningSecret;
 
 mod alert_email;
+mod database;
 mod einvoice;
 mod guest_qr;
 mod job_lease;
 mod projector;
 pub use alert_email::{AlertEmail, SmtpTls};
+pub use database::DatabaseConfig;
 pub use einvoice::EInvoiceConfig;
 pub use guest_qr::{GuestQrConfig, TableLimit};
 pub use job_lease::JobLeaseConfig;
@@ -243,6 +245,9 @@ pub struct CloudConfig {
     /// The PostgreSQL connection string, in libpq form
     /// (`host=… port=… user=… dbname=…`).
     pub database_url: String,
+    /// `[database]`: the connections a node keeps, and how long anything may wait on them.
+    #[serde(default)]
+    pub database: DatabaseConfig,
     /// The NATS cursor that drives ingest. Absent means the cursor is off and events arrive only
     /// through the `/internal/ingest` reconciliation re-push.
     #[serde(default)]
@@ -716,6 +721,7 @@ impl CloudConfig {
             ));
         }
         self.job_lease.validate()?;
+        self.database.validate()?;
         self.guest_qr.validate()?;
         self.projector.validate()?;
         self.einvoice.validate()?;

@@ -224,7 +224,7 @@ Creating a cell is not new engineering — it is the existing fork-and-deploy fl
 
 ## 8. Operations
 
-**Health.** `/health` means the process is alive; `/ready` means database, broker, and storage are reachable and no migration is running. Deployment waits on `/ready`.
+**Health.** `/health` means the process is alive; `/ready` on the cloud means its database answers: a node binds its port only once its schema is up to date, and asks the database once a probe, for at most two seconds. NATS and the object store are left out, since a node without them still serves every route but a few. Kubernetes sends a pod requests by `/ready` and restarts it by `/health`; Compose runs one node, so Caddy and the deployment check `/health`, and a request during a database outage gets the cloud's own `503`.
 
 **Resilience at the edge.** All calls to the cloud use retry with exponential backoff and jitter, and **never block a sale**. Unsent events wait in the outbox. This is why the cloud needs no automatic failover.
 
