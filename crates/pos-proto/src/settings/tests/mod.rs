@@ -571,6 +571,7 @@ fn qr_read_back(document: Value, field: &str) -> Option<Value> {
         "menu_refresh_secs" => Some(json!(qr.menu_refresh_secs())),
         "guest_reads_per_window" => Some(json!(qr.guest_reads_per_window())),
         "status_shows_reason" => Some(json!(qr.status_shows_reason())),
+        "offline_after_secs" => Some(json!(qr.offline_after_secs().unwrap_or(0))),
         "status_poll_secs" => Some(json!(qr.status_poll_secs())),
         "status_stream_idle_secs" => Some(json!(qr.status_stream_idle_secs())),
         "status_streams_per_store" => Some(json!(qr.status_streams_per_store())),

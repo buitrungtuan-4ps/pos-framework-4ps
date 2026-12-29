@@ -8,10 +8,10 @@
 //! release honours them.
 
 use crate::qr::{
-    DEFAULT_GUEST_READS_PER_WINDOW, DEFAULT_MENU_REFRESH_SECS, DEFAULT_STATUS_POLL_SECS,
-    DEFAULT_STATUS_STREAM_IDLE_SECS, DEFAULT_STATUS_STREAMS_PER_STORE, GUEST_READS_PER_WINDOW,
-    MENU_REFRESH_SECS, PublishedQr, STATUS_POLL_SECS, STATUS_STREAM_IDLE_SECS,
-    STATUS_STREAMS_PER_STORE, SoldOutDisplay,
+    DEFAULT_GUEST_READS_PER_WINDOW, DEFAULT_MENU_REFRESH_SECS, DEFAULT_OFFLINE_AFTER_SECS,
+    DEFAULT_STATUS_POLL_SECS, DEFAULT_STATUS_STREAM_IDLE_SECS, DEFAULT_STATUS_STREAMS_PER_STORE,
+    GUEST_READS_PER_WINDOW, MENU_REFRESH_SECS, OFFLINE_AFTER_SECS, PublishedQr, STATUS_POLL_SECS,
+    STATUS_STREAM_IDLE_SECS, STATUS_STREAMS_PER_STORE, SoldOutDisplay,
 };
 use crate::wire_enum::WireEnum;
 
@@ -81,6 +81,20 @@ pub(super) fn guest_menu_settings() -> Vec<Setting> {
              A read past it is refused until the window moves on.",
         ),
     ]
+}
+
+/// The `qr` node's setting for a store that is out of contact (ADR-0348 decision 1).
+pub(super) fn silent_store_settings() -> Vec<Setting> {
+    vec![qr_int(
+        "offline_after_secs",
+        &(0..=*OFFLINE_AFTER_SECS.end()),
+        SettingUnit::Seconds,
+        DEFAULT_OFFLINE_AFTER_SECS,
+        "How long the store server may be out of contact with the cloud before a guest's QR order, \
+         and the QR menu, are refused, so the guest asks a member of staff instead of waiting for an \
+         order nobody has. `0` never refuses for silence. From `1` to `89`, less than a heartbeat \
+         and a half, reads as the default. Marketplace orders are not affected.",
+    )]
 }
 
 /// The `qr` node's guest order status settings (ADR-0317 decisions 3 to 5).
