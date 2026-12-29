@@ -60,6 +60,7 @@ pub mod menu;
 pub mod menu_screen;
 pub mod money;
 pub mod order_channels;
+pub mod order_relay;
 pub mod origins;
 pub mod package;
 pub mod people;

@@ -46,6 +46,7 @@ use pos_ports::order_in::{ExternalReference, InboundOrder, OrderIn};
 use pos_proto::determinism::ClockSource;
 use pos_proto::error::ErrorStatus;
 use pos_proto::ids::{StoreId, TableId, TenantId};
+use pos_proto::order_relay::PublishedOrderRelay;
 use pos_proto::qr::PublishedQr;
 use pos_proto::wire_enum::Open;
 use pos_proto::{SalesChannel, Timestamp};
@@ -608,11 +609,7 @@ fn qr_config_from(effective: &serde_json::Value) -> QrConfig {
         .get(PublishedQr::NODE)
         .and_then(PublishedQr::guardrails)
         .unwrap_or_default();
-    let store_online = effective
-        .get("order_relay")
-        .and_then(|relay| relay.get("enabled"))
-        .and_then(serde_json::Value::as_bool)
-        .unwrap_or(default.store_online);
+    let store_online = PublishedOrderRelay::of(effective).enabled();
     QrConfig {
         enabled: crate::qr_ordering::switch_of(effective),
         store_online,

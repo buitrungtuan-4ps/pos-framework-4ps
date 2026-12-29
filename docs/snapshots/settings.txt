@@ -425,6 +425,18 @@ order_channels.sources	scope=SETTING_SCOPE_STORE
 order_channels.sources	scope=SETTING_SCOPE_STORE_GROUP
 order_channels.sources	scope=SETTING_SCOPE_TENANT
 order_channels.sources	since=0.14.1
+order_relay.queued_order_expiry_secs
+order_relay.queued_order_expiry_secs	default=600
+order_relay.queued_order_expiry_secs	kind=SETTING_KIND_INT
+order_relay.queued_order_expiry_secs	max=86400
+order_relay.queued_order_expiry_secs	min=0
+order_relay.queued_order_expiry_secs	scope=SETTING_SCOPE_BRAND
+order_relay.queued_order_expiry_secs	scope=SETTING_SCOPE_COUNTRY
+order_relay.queued_order_expiry_secs	scope=SETTING_SCOPE_STORE
+order_relay.queued_order_expiry_secs	scope=SETTING_SCOPE_STORE_GROUP
+order_relay.queued_order_expiry_secs	scope=SETTING_SCOPE_TENANT
+order_relay.queued_order_expiry_secs	since=0.0.0
+order_relay.queued_order_expiry_secs	unit=SETTING_UNIT_SECONDS
 package.allowed_version_ids
 package.allowed_version_ids	default=[]
 package.allowed_version_ids	kind=SETTING_KIND_ULID_LIST

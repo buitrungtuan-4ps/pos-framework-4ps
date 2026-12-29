@@ -22,7 +22,7 @@
 //!   (`POST /sync/stores/{id}/orders/{queued_id}/ack`) — [`orders_sync_router`], behind the
 //!   deny-by-default [`Scope::RelayOrders`].
 //!
-//! The per-store `store.order_relay.{enabled,wait_ms}` knobs are read from the config tree
+//! The per-store `order_relay` node ([`PublishedOrderRelay`]) are read from the config tree
 //! ([ADR-0033](../../../docs/adr/0033-config-tree.md)), so an operator turns intake on/off or tunes
 //! the wait for one store from the dashboard, with no deploy.
 
@@ -44,6 +44,7 @@ use pos_ports::order_in::{
 use pos_proto::determinism::ClockSource;
 use pos_proto::ids::{OrderId, StoreId, TenantId};
 use pos_proto::money::{CurrencyCode, Money};
+use pos_proto::order_relay::{DEFAULT_WAIT_MS, PublishedOrderRelay};
 use pos_proto::qr::PublishedQr;
 use pos_proto::wire_enum::Open;
 use pos_proto::{SalesChannel, Ulid};
@@ -58,8 +59,6 @@ use crate::orders::StoreDirectory;
 use crate::published_nodes::PublishedNodes;
 use crate::wake::RelayWake;
 
-/// The default the relay parks for when a store publishes no `store.order_relay.wait_ms`.
-const DEFAULT_WAIT_MS: u64 = 3000;
 /// How often a waiter re-reads the queue **when no wake arrives**
 /// ([ADR-0062](../../../docs/adr/0062-the-relay-wake.md)).
 ///
@@ -477,7 +476,7 @@ where
         }
     }
 
-    /// Reads `store.order_relay.{enabled,wait_ms}` from the store's effective config, tolerating any
+    /// Reads the `order_relay` node from the store's effective config, tolerating any
     /// shape: an absent or malformed value falls back to the default rather than failing intake.
     async fn config_for(&self, tenant: TenantId, store_id: StoreId) -> RelayConfig {
         let Some(published) = self
@@ -488,17 +487,10 @@ where
             return RelayConfig::default();
         };
         let effective = published.nodes;
-        let node = effective.get("order_relay");
-        let default = RelayConfig::default();
+        let relay = PublishedOrderRelay::of(&effective);
         RelayConfig {
-            enabled: node
-                .and_then(|relay| relay.get("enabled"))
-                .and_then(serde_json::Value::as_bool)
-                .unwrap_or(default.enabled),
-            wait: node
-                .and_then(|relay| relay.get("wait_ms"))
-                .and_then(serde_json::Value::as_u64)
-                .map_or(default.wait, Duration::from_millis),
+            enabled: relay.enabled(),
+            wait: Duration::from_millis(relay.wait_ms()),
             guest_expiry_secs: effective
                 .get(PublishedQr::NODE)
                 .and_then(PublishedQr::guardrails)

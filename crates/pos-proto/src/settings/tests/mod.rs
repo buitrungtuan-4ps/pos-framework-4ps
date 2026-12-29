@@ -18,6 +18,7 @@ use crate::billing::PublishedBilling;
 use crate::config_history::PublishedConfigHistory;
 use crate::counter::PublishedCounter;
 use crate::locale::LocaleSettings;
+use crate::order_relay::PublishedOrderRelay;
 use crate::package::PublishedPackage;
 use crate::people::PublishedPermissions;
 use crate::printing::{DEFAULT_FONT_SIZE_DOTS, PublishedPrinting};
@@ -712,6 +713,7 @@ fn read_back(node: &str, field: &str, value: Option<&Value>) -> Option<Value> {
         PublishedBilling::NODE => read_back_billing(field, document),
         PublishedBackup::NODE => read_back_backup(field, document),
         PublishedConfigHistory::NODE => read_back_config_history(field, &document),
+        PublishedOrderRelay::NODE => read_back_order_relay(field, document),
         crate::einvoice::PublishedEInvoice::NODE => read_back_einvoice(field, document),
         crate::store_lan::PublishedStoreLanTls::NODE => read_back_store_lan(field, document),
         _ => None,
@@ -783,6 +785,13 @@ fn read_back_backup(field: &str, document: Value) -> Option<Value> {
 fn read_back_store_lan(field: &str, document: Value) -> Option<Value> {
     let node: crate::store_lan::PublishedStoreLanTls = serde_json::from_value(document).ok()?;
     (field == "mode").then(|| json!(node.mode().as_wire()))
+}
+
+/// [`read_back`] for the `order_relay` node (ADR-0377): an order that never expires reads as `0`.
+fn read_back_order_relay(field: &str, document: Value) -> Option<Value> {
+    let relay: PublishedOrderRelay = serde_json::from_value(document).ok()?;
+    (field == "queued_order_expiry_secs")
+        .then(|| json!(relay.queued_order_expiry_secs().unwrap_or(0)))
 }
 
 /// [`read_back`] for the `config_history` node (ADR-0306): an unset figure reads as the default.
