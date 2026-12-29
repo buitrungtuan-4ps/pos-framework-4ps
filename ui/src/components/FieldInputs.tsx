@@ -67,7 +67,7 @@ const INPUTS: Readonly<Record<string, (props: InputProps) => JSX.Element>> = {
     <input
       id={props.id}
       type="checkbox"
-      class="ml-3 h-6 w-6 align-middle"
+      class="ms-3 h-6 w-6 align-middle"
       checked={props.value === true}
       onChange={(event) => props.onInput(event.currentTarget.checked)}
     />

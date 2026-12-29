@@ -173,7 +173,7 @@ export function Confirm() {
                   {(line) => <WaitingLine line={line} />}
                 </For>
               </ul>
-              <p class="mt-2 text-right text-lg font-semibold tabular-nums">
+              <p class="mt-2 text-end text-lg font-semibold tabular-nums">
                 {formatAmount(order().total)}
               </p>
               <Show when={can("sales.order.confirm_qr")}>
@@ -204,7 +204,7 @@ export function Confirm() {
               {(reason) => (
                 <button
                   type="button"
-                  class="min-h-touch rounded-token border border-line bg-surface px-3 text-left disabled:opacity-50"
+                  class="min-h-touch rounded-token border border-line bg-surface px-3 text-start disabled:opacity-50"
                   disabled={busy()}
                   onClick={() => reject(order(), reason)}
                 >

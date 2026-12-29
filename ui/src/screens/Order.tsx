@@ -629,7 +629,7 @@ export function Order() {
         <Show when={movable()}>
           <button
             type="button"
-            class="ml-auto min-h-touch whitespace-nowrap rounded-token border border-line px-3 text-sm text-ink-muted"
+            class="ms-auto min-h-touch whitespace-nowrap rounded-token border border-line px-3 text-sm text-ink-muted"
             aria-expanded={moving()}
             data-step="openMove"
             onClick={() => openMove()}
@@ -641,7 +641,7 @@ export function Order() {
           <button
             type="button"
             class="min-h-touch whitespace-nowrap rounded-token border border-line px-3 text-sm text-ink-muted"
-            classList={{ "ml-auto": !movable() }}
+            classList={{ "ms-auto": !movable() }}
             data-step="printPreBill"
             disabled={print.printing()}
             onClick={() => void printPreBill()}

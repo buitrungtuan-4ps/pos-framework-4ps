@@ -391,7 +391,7 @@ export function Today() {
                 <li>
                   <button
                     type="button"
-                    class="flex min-h-touch w-full items-center gap-3 rounded-token border border-line bg-surface px-3 text-left"
+                    class="flex min-h-touch w-full items-center gap-3 rounded-token border border-line bg-surface px-3 text-start"
                     classList={{ "border-2 border-accent font-semibold": chosen() === bill.bill_id }}
                     aria-pressed={chosen() === bill.bill_id}
                     data-step="chooseBill"
@@ -405,7 +405,7 @@ export function Today() {
                       <span class="text-sm font-semibold text-danger">{t("today.voided")}</span>
                     </Show>
                     <Show when={bill.total_due}>{(total) => <span class="tabular-nums" data-outcome="settled-total" /* absent for a person who may not see the takings (ADR-0360) */>{formatAmount(total())}</span>}</Show>
-                    <span class="w-12 text-right text-sm tabular-nums text-ink-muted">
+                    <span class="w-12 text-end text-sm tabular-nums text-ink-muted">
                       {bill.settle_clock ?? ""}
                     </span>
                   </button>

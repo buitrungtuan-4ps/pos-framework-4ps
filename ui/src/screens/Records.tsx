@@ -275,7 +275,7 @@ function RecordsBody() {
             <For each={records() ?? []}>
               {(record) => (
                 <li>
-                  <button type="button" class="min-h-touch w-full px-2 py-3 text-left" data-step="chooseRecord" onClick={() => chooseRecord(record)}>
+                  <button type="button" class="min-h-touch w-full px-2 py-3 text-start" data-step="chooseRecord" onClick={() => chooseRecord(record)}>
                     {summary(shown(), record) || t("records.no_values")}
                   </button>
                 </li>

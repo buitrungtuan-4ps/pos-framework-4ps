@@ -258,7 +258,7 @@ export function FloorPlan(): JSX.Element {
     return (
       <button
         type="button"
-        class="flex min-h-touch flex-col items-start gap-2 rounded-token border border-line bg-surface p-4 text-left disabled:opacity-50 tablet:[grid-column:var(--table-column,auto)] tablet:[grid-row:var(--table-row,auto)]"
+        class="flex min-h-touch flex-col items-start gap-2 rounded-token border border-line bg-surface p-4 text-start disabled:opacity-50 tablet:[grid-column:var(--table-column,auto)] tablet:[grid-row:var(--table-row,auto)]"
         disabled={seatsOrClears() && !can("sales.table.manage")}
         // `pos_proto::display::GridPosition` counts from zero; CSS grid lines count from one. The
         // `+ 1` is that conversion and nothing else — without it every table shifts up and left, and

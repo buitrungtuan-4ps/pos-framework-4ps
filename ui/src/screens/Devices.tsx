@@ -266,7 +266,7 @@ function ThisDevice() {
                       <li>
                         <button
                           type="button"
-                          class="flex min-h-touch w-full items-center gap-3 rounded-token border border-line bg-surface px-3 text-left"
+                          class="flex min-h-touch w-full items-center gap-3 rounded-token border border-line bg-surface px-3 text-start"
                           classList={{
                             "border-2 border-accent font-semibold":
                               chosen() === terminal.agent_device_id,

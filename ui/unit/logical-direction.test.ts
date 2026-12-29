@@ -11,7 +11,7 @@ import { describe, expect, it } from "vitest";
 import { directionOf } from "../src/i18n";
 
 /** The physical-direction classes still in the till's source, today. Lower it; never raise it. */
-const PHYSICAL_NOW = 33;
+const PHYSICAL_NOW = 4;
 
 /** `ml-2`, `right-0`, `text-left`, `border-l`, `rounded-tr`, `float-left` and their kin. */
 const PHYSICAL =

@@ -78,7 +78,7 @@ export function SplitPicker(props: {
               <li>
                 <button
                   type="button"
-                  class="flex min-h-touch w-full items-center justify-between gap-2 rounded-token border border-line px-3 text-left"
+                  class="flex min-h-touch w-full items-center justify-between gap-2 rounded-token border border-line px-3 text-start"
                   classList={{ "border-2 border-accent font-semibold": props.picked.has(line.orderLineId) }}
                   aria-pressed={props.picked.has(line.orderLineId)}
                   data-step="pickLine"
