@@ -4,15 +4,21 @@
 //! The webhook admin routes (`/admin/webhooks`): register, list and delete, the session and the
 //! SSRF refusal.
 
+use std::sync::Arc;
+
 use axum::http::StatusCode;
+use pos_cloud::audit::AuditSink;
 use pos_cloud::{Cloud, http};
 use pos_fakes::FakeStore;
+use pos_ports::event_store::LogPosition;
+use pos_proto::ids::EventId;
+use pos_proto::ulid::Ulid;
 use tower::ServiceExt;
 
 use crate::{
-    FakeConfigTrees, FakeKeys, FakeRollups, FakeWebhooks, admin_cookie, app_all, app_with_admin,
-    delete_with_cookie, get_with_cookie, json_body, post_json, post_with_cookie, provisioned_admin,
-    store_id, tenant,
+    FakeAudit, FakeConfigTrees, FakeKeys, FakeRollups, FakeWebhooks, admin_cookie, app_all,
+    app_with_admin, delete_with_cookie, get_with_cookie, json_body, post_json, post_with_cookie,
+    provisioned_admin, store_id, tenant,
 };
 
 // --- Webhook admin routes (`/admin/webhooks`, behind the session guard) --------------------------
@@ -293,4 +299,101 @@ async fn a_host_outside_the_deployment_allow_list_is_refused() {
         .await
         .expect("route the registration");
     assert_eq!(listed.status(), StatusCode::CREATED);
+}
+
+/// A new endpoint starts after the last event the store's log holds, and from the first one only when
+/// the registration asks for the past. Registering, re-enabling and deleting are each audited, with
+/// the host and never the URL or the signing secret.
+#[tokio::test]
+async fn a_new_webhook_starts_from_now_unless_the_past_is_asked_for_and_each_act_is_audited() {
+    let end = LogPosition {
+        position: 41,
+        event_id: EventId::new(Ulid::from_u128(0x41)),
+    };
+    let webhooks = FakeWebhooks::default();
+    *webhooks.log_end.lock().expect("lock") = Some(end);
+    let audit = FakeAudit::default();
+    let router = http::router(
+        app_all(
+            Cloud::new(FakeStore::new()),
+            FakeRollups::default(),
+            FakeKeys::default(),
+            provisioned_admin(),
+            FakeConfigTrees::default(),
+            webhooks.clone(),
+        )
+        .with_audit(Arc::new(AuditSink::new(audit.clone()))),
+    );
+    let cookie = admin_cookie(&router).await;
+    let send = |request| {
+        let router = router.clone();
+        async move { router.oneshot(request).await.expect("route") }
+    };
+    let mut body = serde_json::json!({
+        "tenant_id": tenant().to_string(),
+        "store_id": store_id().to_string(),
+        "url": "https://93.184.216.34/hook?token=receiver-token",
+    });
+    let from_now = json_body(send(post_with_cookie("/admin/webhooks", &body, &cookie)).await).await;
+    body["include_past_events"] = serde_json::json!(true);
+    let with_past = send(post_with_cookie("/admin/webhooks", &body, &cookie)).await;
+    assert_eq!(with_past.status(), StatusCode::CREATED);
+    let cursors: Vec<_> = webhooks
+        .rows
+        .lock()
+        .expect("lock")
+        .iter()
+        .map(|row| row.cursor)
+        .collect();
+    assert_eq!(cursors, [Some(end), None]);
+
+    let id = from_now["id"].as_str().expect("an id");
+    let act = |verb: &str| format!("/admin/webhooks/{id}{verb}?tenant_id={}", tenant());
+    let nothing = serde_json::json!({});
+    // Enabled already: nothing changes, and nothing is recorded.
+    let enabled = send(post_with_cookie(&act("/enable"), &nothing, &cookie)).await;
+    assert_eq!(enabled.status(), StatusCode::NO_CONTENT);
+    if let Some(row) = webhooks.rows.lock().expect("lock").first_mut() {
+        row.disabled = true;
+    }
+    let enabled = send(post_with_cookie(&act("/enable"), &nothing, &cookie)).await;
+    assert_eq!(enabled.status(), StatusCode::NO_CONTENT);
+    for _ in 0..2 {
+        let deleted = send(delete_with_cookie(&act(""), &cookie)).await;
+        assert_eq!(deleted.status(), StatusCode::NO_CONTENT);
+    }
+
+    let entries = audit.entries.lock().expect("lock").clone();
+    let actions: Vec<&str> = entries.iter().map(|entry| entry.action.as_str()).collect();
+    assert_eq!(
+        actions,
+        [
+            "webhook.register",
+            "webhook.register",
+            "webhook.enable",
+            "webhook.delete"
+        ]
+    );
+    let registered = |past: bool| {
+        Some(serde_json::json!({
+            "store_id": store_id().to_string(),
+            "host": "93.184.216.34",
+            "event_types": [],
+            "include_past_events": past,
+        }))
+    };
+    let [first, second, _enabled, deleted] = entries.as_slice() else {
+        panic!("four entries: {entries:?}");
+    };
+    assert_eq!(first.entity_id, id);
+    assert_eq!(first.tenant_id, Some(tenant()));
+    assert_eq!(first.after, registered(false));
+    assert_eq!(second.after, registered(true));
+    assert_eq!(
+        deleted.before.as_ref().expect("what was deleted")["host"],
+        "93.184.216.34"
+    );
+    let recorded = format!("{entries:?}");
+    let secret = from_now["signing_secret"].as_str().expect("a secret");
+    assert!(!recorded.contains("receiver-token") && !recorded.contains(secret));
 }

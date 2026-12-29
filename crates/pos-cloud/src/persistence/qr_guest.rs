@@ -81,17 +81,23 @@ impl WindowCounterStore for PostgresQrGuest {
         })
     }
 
-    fn add<'a>(
+    fn take<'a>(
         &'a self,
         key: &'a TableBudget,
         now_ms: i64,
         window_ms: i64,
-    ) -> BoxFuture<'a, Result<(), String>> {
+        limit: u32,
+    ) -> BoxFuture<'a, Result<bool, String>> {
         Box::pin(async move {
             let (tenant, store, table) = ids_of(key);
-            self.add_table_count(&count_key(key, &tenant, &store, &table), now_ms, window_ms)
-                .await
-                .map_err(|error| error.to_string())
+            self.take_table_count(
+                &count_key(key, &tenant, &store, &table),
+                now_ms,
+                window_ms,
+                limit,
+            )
+            .await
+            .map_err(|error| error.to_string())
         })
     }
 }

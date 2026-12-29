@@ -454,9 +454,13 @@ where
                     return api_error(ErrorStatus::InvalidArgument, reason);
                 }
             };
-            // Count this submission only once it has passed every guardrail, so a rejected attempt
-            // does not consume the table's budget.
-            limits.record(&budget, now_ms, config.window).await;
+            // Counted only once it has passed every guardrail, so a rejected attempt does not consume
+            // the table's budget; and counted and held to the limit in one step, so submissions sent
+            // together share what is left of it.
+            let admitted = limits.take(&budget, now_ms, config.window, config.per_table_limit);
+            if !admitted.await {
+                return rejection_response(QrRejection::RateLimited);
+            }
             match state.intake.submit(&order).await {
                 Ok(acceptance) => order_response(&acceptance),
                 Err(error) => intake_error(&error),
@@ -585,7 +589,10 @@ where
     if let QrDecision::Reject(reason) = crate::qr::evaluate(&facts) {
         return Err(rejection_response(reason));
     }
-    limits.record(&budget, now_ms, config.window).await;
+    let admitted = limits.take(&budget, now_ms, config.window, facts.per_table_limit);
+    if !admitted.await {
+        return Err(rejection_response(QrRejection::RateLimited));
+    }
     Ok(Admitted { table, published })
 }
 

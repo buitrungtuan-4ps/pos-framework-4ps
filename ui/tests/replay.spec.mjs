@@ -39,6 +39,7 @@ import { expect, test as base } from "@playwright/test";
 import { TASKS } from "../scripts/step-tasks.mjs";
 import { freePort, startEdge } from "./edge.mjs";
 import { becomeAKiosk } from "./kiosk-device.mjs";
+import { watchPolicy } from "./policy.mjs";
 
 /**
  * A stub that forwards to the edge can still be running when its test's `finally` stops that edge:
@@ -68,15 +69,9 @@ const test = base.extend({
     };
     page.unroute = (url, handler) =>
       handler === undefined ? unroute(url) : unroute(url, wrapped.get(handler) ?? handler);
-    // The edge lets the till connect to itself alone (ADR-0198 decision 1, `connect-src`). Chromium
-    // reports a connection the policy refused on the console; any one fails the test, so a flow that
-    // quietly lost its socket or a read cannot pass.
-    const refused = [];
-    page.on("console", (message) => {
-      if (message.text().includes("Content Security Policy")) refused.push(message.text());
-    });
+    const nothingRefused = watchPolicy(page);
     await use(page);
-    expect(refused, "connections the till's content security policy refused").toEqual([]);
+    nothingRefused();
   },
 });
 
@@ -202,6 +197,16 @@ async function seatTable(page) {
   await page.locator('[data-step="onCard"]').first().click();
   await answerGuests(page);
   await expect(page.locator('[data-outcome="order-open"]')).toBeVisible();
+}
+
+/**
+ * {@link seatTable}, and the store server's answer to it. For a test that then moves the page's clock: a
+ * request still out when the clock passes its time limit is given up, and the till goes back to the floor.
+ */
+async function seatTableAnswered(page) {
+  const answered = page.waitForResponse((response) => /\/api\/tables\/[^/]+\/seat$/.test(new URL(response.url()).pathname));
+  await seatTable(page);
+  await answered;
 }
 
 /** Starts a walk-in at the counter and lands on its order screen (ADR-0146). */
@@ -2386,7 +2391,7 @@ test("the floor says how long a table has been seated, and a reload still knows"
     await page.clock.install();
     await pair(page, edge);
     await signIn(page, edge);
-    await seatTable(page);
+    await seatTableAnswered(page);
     await navigateTo(page, "/");
 
     const seated = page.locator('[data-step="onCard"]').first().locator('[data-outcome="table-seated"]');
@@ -9090,7 +9095,7 @@ test("a till left untouched locks, signs its person out, and opens again with th
     await page.clock.install();
     await pair(page, edge);
     await signIn(page, edge);
-    await seatTable(page);
+    await seatTableAnswered(page);
     const where = new URL(page.url()).pathname;
 
     await page.clock.fastForward(119_000);
@@ -9140,7 +9145,7 @@ test("the lock covers a sheet left open, takes the PIN over it, and gives the sh
     await page.clock.install();
     await pair(page, edge);
     await signIn(page, edge);
-    await seatTable(page);
+    await seatTableAnswered(page);
     await page.locator("#menu-search").fill("margherita");
     await page.locator('[data-step="onItem"]').click();
     const chosen = page.locator('[data-step="chooseModifier"]').first();

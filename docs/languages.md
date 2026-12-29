@@ -148,9 +148,9 @@ language; its decision 1 is superseded by ADR-0273:
   language shipped today is `ltr`.
 - **Layout is logical.** New code uses `ms-`/`me-`, `ps-`/`pe-`, `start-`/`end-`, `text-start`/`text-end`,
   `border-s`/`border-e` and `rounded-s`/`rounded-e`, never their left and right forms. They are the
-  same on a left-to-right page. `ui/unit/logical-direction.test.ts` and
-  `dashboard/tests/logical-direction.test.ts` count the physical classes left in each front end and
-  fail when the count rises; the shared components and the till's status bar are already logical.
+  same on a left-to-right page. `dashboard/tests/logical-direction.test.ts`
+  fails on any physical class in the console, and `ui/unit/logical-direction.test.ts` counts the ones
+  left in the till and fails when the count rises.
 - **Numbers, dates and money** go through the store's pack and `Intl`, never a format a language
   carries: digits stay Latin, and the currency's symbol and its position come from the pack's
   published `number_format` (ADR-0322): `49.000₫` for the VN pack. A pack that names no symbol, JP
@@ -164,8 +164,8 @@ language; its decision 1 is superseded by ADR-0273:
   given the reader's marks rather than a store's (ADR-0136 amendment 1, ADR-0322 decision 4), with
   the currency's code after the figure: `150,000 VND` to an `en` reader, `150.000 VND` to a `vi` one.
 - **Screens to check in a right-to-left page** before an Arabic catalogue is listed: the till's
-  order, shift, kitchen, today and pay screens, and the console's reports (drawer table, revenue,
-  delivery, X/Z, product mix), which hold most of the physical classes left.
+  order, shift, kitchen, today and pay screens, which hold the physical classes left, and the
+  console's reports (drawer table, revenue, delivery, X/Z, product mix).
 
 ## Adding a language
 

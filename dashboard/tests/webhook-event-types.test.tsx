@@ -17,8 +17,8 @@ const registerWebhook = vi.fn();
 vi.mock("../src/api/client", () => ({
   api: {
     listWebhooks: (tenant: string) => listWebhooks(tenant),
-    registerWebhook: (tenant: string, store: string, url: string, eventTypes: string[]) =>
-      registerWebhook(tenant, store, url, eventTypes),
+    registerWebhook: (tenant: string, store: string, url: string, eventTypes: string[], includePast: boolean) =>
+      registerWebhook(tenant, store, url, eventTypes, includePast),
   },
   ApiError: class ApiError extends Error {
     details: unknown[] = [];
@@ -64,7 +64,25 @@ describe("a webhook's event types", () => {
     fireEvent.input(screen.getByRole("textbox", { name: /Events sent/ }), { target: { value: "sales.order.opened, billing.bill.settled" } });
     fireEvent.submit(screen.getByRole("textbox", { name: /Events sent/ }).closest("form")!);
     await waitFor(() =>
-      expect(registerWebhook).toHaveBeenCalledWith(TENANT, STORE, "https://c.example/x", ["sales.order.opened", "billing.bill.settled"]),
+      expect(registerWebhook).toHaveBeenCalledWith(TENANT, STORE, "https://c.example/x", ["sales.order.opened", "billing.bill.settled"], false),
     );
+  });
+
+  it("starts from now, and sends the store's past only when the box that says so is ticked", async () => {
+    render(() => (
+      <MemoryRouter>
+        <Route path="/" component={Webhooks} />
+      </MemoryRouter>
+    ));
+    await screen.findByText("Every event");
+    fireEvent.click(screen.getAllByRole("button", { name: "Register an endpoint" })[0]!);
+    const past = screen.getByRole<HTMLInputElement>("checkbox", { name: /past events/ });
+    expect(past.checked).toBe(false);
+    expect(screen.getByText(/all its past orders, bills and payments/)).toBeTruthy();
+    fireEvent.click(past);
+    const url = screen.getByRole("textbox", { name: /Destination URL/ });
+    fireEvent.input(url, { target: { value: "https://c.example/x" } });
+    fireEvent.submit(url.closest("form")!);
+    await waitFor(() => expect(registerWebhook).toHaveBeenCalledWith(TENANT, STORE, "https://c.example/x", [], true));
   });
 });

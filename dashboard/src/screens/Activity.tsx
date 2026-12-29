@@ -75,11 +75,11 @@ export function Activity() {
             >
               <BarChart data={rows().map((row) => row.total_events)} label={t("reports.activityChart")} />
               <div class="mt-3 overflow-x-auto">
-                <table class="w-full text-left text-sm">
+                <table class="w-full text-start text-sm">
                   <thead>
                     <tr class="border-b border-line text-ink-muted">
-                      <th class="py-2 pr-4 font-medium">{t("reports.date")}</th>
-                      <th class="py-2 pr-4 font-medium">{t("reports.events")}</th>
+                      <th class="py-2 pe-4 font-medium">{t("reports.date")}</th>
+                      <th class="py-2 pe-4 font-medium">{t("reports.events")}</th>
                       <th class="py-2 font-medium">{t("reports.byType")}</th>
                     </tr>
                   </thead>
@@ -87,8 +87,8 @@ export function Activity() {
                     <For each={rows()}>
                       {(row) => (
                         <tr class="border-b border-line text-ink">
-                          <td class="py-2 pr-4 font-mono">{row.business_date}</td>
-                          <td class="py-2 pr-4">{formatCount(row.total_events)}</td>
+                          <td class="py-2 pe-4 font-mono">{row.business_date}</td>
+                          <td class="py-2 pe-4">{formatCount(row.total_events)}</td>
                           <td class="py-2 text-ink-muted">{topTypes(row)}</td>
                         </tr>
                       )}
