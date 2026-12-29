@@ -280,6 +280,16 @@ export async function payByCard(): Promise<void> {
       say("none");
       return;
     }
+    if (caught instanceof ApiError && caught.reason === "BILL_RATES_CHANGED") {
+      // The guest sees the bill's new total, and pays it with another tap (ADR-0355 decision 6).
+      const owed = await api.retaxBill(bill.id).catch(() => null);
+      if (sentBill === bill && owed !== null) {
+        sentBill = { id: bill.id, due: owed.total_due };
+        setCheck(owed);
+        setCard("offered");
+        return;
+      }
+    }
     // Unanswered, or refused after the terminal may have been asked: staff look it up.
     say(caught instanceof ApiError && caught.status === 503 ? "declined" : "unknown");
   }

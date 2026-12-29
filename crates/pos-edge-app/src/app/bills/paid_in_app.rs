@@ -57,7 +57,8 @@ impl<S: EdgeStore> Edge<S> {
             Some((bill_id, _)) => bill_id,
             None => self.open_bill_in(&ctx, order_id).await?.bill_id,
         };
-        let total = self.order_totals(order_id)?.total_due;
+        // The bill's own total, not the order's quote: it keeps the terms it opened with (ADR-0355).
+        let total = self.bill_totals(bill_id)?.total_due;
         let paid = Payment {
             method: PaymentMethod::Vendor,
             tendered: total,
