@@ -7945,10 +7945,8 @@ impl EmployeeStore for FakeEmployees {
         row.name.clone_from(&employee.name);
         row.status = employee.status;
         // As the adapter does (ADR-0362 decision 1).
-        row.pin_phc = row
-            .pin_phc
-            .take()
-            .filter(|_| employee.status == EntityStatus::Active);
+        let keeps = |_: &String| employee.status == EntityStatus::Active;
+        row.pin_phc = row.pin_phc.take().filter(keeps);
         row.version = version.clone();
         Ok(UpdateOutcome::Updated(version))
     }
@@ -7969,9 +7967,7 @@ impl EmployeeStore for FakeEmployees {
             return Ok(false);
         };
         row.pin_phc = Some(pin_phc.to_owned());
-        // A PIN write is a write to the row, so it moves the row's version — as the adapter's
-        // `UPDATE` moves `xmin`. A fake that left the version alone here would hide a conflict the
-        // real store reports (ADR-0094).
+        // Moves the row's version, as the adapter's `UPDATE` moves `xmin` (ADR-0094).
         row.version = version;
         Ok(true)
     }
