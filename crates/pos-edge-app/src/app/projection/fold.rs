@@ -14,13 +14,13 @@ use pos_proto::events::{
     BillingBillVoided, BillingCheckPrinted, BillingCompApplied, BillingDiscountApplied,
     BillingFeeWaived, BillingPaymentCaptured, BillingReceiptReprinted, CashDrawerDropped,
     CashDrawerPaidIn, CashDrawerPaidOut, CashShiftClosed, CashShiftCounted, CashShiftOpened,
-    DataCustomFieldSet, DataCustomRecordChanged, DataSubjectMasked, EventType, FiscalInvoiceIssued,
-    FiscalInvoiceScheduled, InventoryItemRestored, InventoryItemSoldOut, KitchenTicketBumped,
-    SalesOrderClosed, SalesOrderConfirmedByStaff, SalesOrderGuestsCounted, SalesOrderLineAdded,
-    SalesOrderLineComponentVoided, SalesOrderLineFired, SalesOrderLineRemoved,
-    SalesOrderLineRepriced, SalesOrderLineUpdated, SalesOrderLineVoided, SalesOrderOpened,
-    SalesOrderRejectedByStaff, SalesTableClosed, SalesTableMerged, SalesTableOpened,
-    SalesTableTransferred,
+    DataCustomFieldSet, DataCustomRecordChanged, DataSubjectErasureRefused, DataSubjectMasked,
+    EventType, FiscalInvoiceIssued, FiscalInvoiceScheduled, InventoryItemRestored,
+    InventoryItemSoldOut, KitchenTicketBumped, SalesOrderClosed, SalesOrderConfirmedByStaff,
+    SalesOrderGuestsCounted, SalesOrderLineAdded, SalesOrderLineComponentVoided,
+    SalesOrderLineFired, SalesOrderLineRemoved, SalesOrderLineRepriced, SalesOrderLineUpdated,
+    SalesOrderLineVoided, SalesOrderOpened, SalesOrderRejectedByStaff, SalesTableClosed,
+    SalesTableMerged, SalesTableOpened, SalesTableTransferred,
 };
 use pos_proto::ids::EventId;
 use pos_proto::time::Timestamp;
@@ -526,6 +526,32 @@ impl<S: EdgeStore> Edge<S> {
             EventType::InventoryItemSoldOut | EventType::InventoryItemRestored => {
                 Self::fold_sold_out(projection, envelope, known)?;
             }
+            EventType::DataCustomFieldSet
+            | EventType::DataCustomRecordChanged
+            | EventType::DataSubjectMasked
+            | EventType::DataSubjectErasureRefused => {
+                Self::fold_custom_data(projection, envelope, known)?;
+            }
+            EventType::FiscalInvoiceIssued
+            | EventType::FiscalInvoiceScheduled
+            | EventType::FiscalCorrectionRequested
+            | EventType::FiscalCorrectionDecided
+            | EventType::FiscalInvoiceNumbered => {
+                Self::fold_fiscal(projection, envelope, known)?;
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    /// Folds a custom value set (ADR-0194), and what this store answered to an erasure (ADR-0206,
+    /// ADR-0359).
+    fn fold_custom_data(
+        projection: &mut Projection,
+        envelope: &EventEnvelope<RawPayload>,
+        known: EventType,
+    ) -> Result<(), AppError> {
+        match known {
             EventType::DataCustomFieldSet => {
                 let event: DataCustomFieldSet = envelope.data.decode().map_err(AppError::Encode)?;
                 projection.fold_custom_field_set(&event);
@@ -539,12 +565,10 @@ impl<S: EdgeStore> Edge<S> {
                 let event: DataSubjectMasked = envelope.data.decode().map_err(AppError::Encode)?;
                 projection.fold_subject_masked(&event);
             }
-            EventType::FiscalInvoiceIssued
-            | EventType::FiscalInvoiceScheduled
-            | EventType::FiscalCorrectionRequested
-            | EventType::FiscalCorrectionDecided
-            | EventType::FiscalInvoiceNumbered => {
-                Self::fold_fiscal(projection, envelope, known)?;
+            EventType::DataSubjectErasureRefused => {
+                let event: DataSubjectErasureRefused =
+                    envelope.data.decode().map_err(AppError::Encode)?;
+                projection.fold_erasure_refused(&event);
             }
             _ => {}
         }
