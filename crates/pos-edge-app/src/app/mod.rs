@@ -58,6 +58,7 @@ mod records;
 mod roster;
 mod session;
 mod shifts;
+mod turn;
 mod views;
 
 pub use bills::{
@@ -356,15 +357,10 @@ pub struct Edge<S> {
     /// The tenant's translation grid, pulled whole beside the configuration (ADR-0043). Empty until
     /// a pull or the copy kept on disk lands.
     labels: RwLock<Arc<crate::labels::LabelGrid>>,
-    /// Held by a custom-data write from reading the object's subject to folding its event, so two
-    /// writes to one object cannot each start a subject for it (ADR-0206). It guards the record each
-    /// person last saved, whose first slip is the save's own (ADR-0207 decision 5).
-    custom_writes: tokio::sync::Mutex<record_slip::FreshSlips>,
-    /// Held by a settle that issues an e-invoice from reading its symbol's last number to folding
-    /// the new one, so two settles never take one number and a refused commit leaves no gap
-    /// ([ADR-0225](../../../../docs/adr/0225-a-vietnamese-store-issues-its-e-invoice-and-the-cloud-submits-it.md)
-    /// decision 2).
-    invoicing: tokio::sync::Mutex<()>,
+    /// The record each person last saved, whose first slip is the save's own (ADR-0207 decision 5).
+    fresh_slips: Mutex<record_slip::FreshSlips>,
+    /// Whose turn it is to write: one command at a time (ADR-0346).
+    turns: turn::Turns,
     /// The latest this binary's country lets an e-invoice be issued after its sale (ADR-0229
     /// decision 2), which every schedule is clamped to. `None` until [`Edge::limit_invoice_issue`].
     issue_limit: RwLock<Option<pos_proto::einvoice::IssueLimit>>,

@@ -53,6 +53,7 @@ impl<S: EventStore> Edge<S> {
         channel: SalesChannel,
         recording: OrderRecording,
     ) -> Result<CounterOrderOpened, AppError> {
+        let _turn = self.turn().await?;
         let (ctx, order_id) = self.begin_tableless(actor, channel)?;
         self.finish_tableless(&ctx, order_id, (channel, recording), None)
             .await

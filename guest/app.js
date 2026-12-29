@@ -50,34 +50,42 @@ async function load(language) {
   await words;
   const next = response?.ok ? await response.json().catch(() => null) : null;
   if (!next) {
-    set({ phase: { key: response ? await refusalOf(response) : "guest.offline", error: true } });
-    return false;
+    const retry = unwell(response);
+    set({ phase: { key: response ? await refusalOf(response) : "guest.offline", error: true, retry } });
+    // Asked again, as a re-read is: one dropped request does not end the page.
+    if (retry && !get("menu")) later(backoff(response, failed()));
+    return;
   }
+  set({ failures: 0 });
   take(next, response);
   schedule();
-  return true;
+}
+
+const unwell = (response) => !response || response.status >= 500 || response.status === 429;
+
+function failed() {
+  const failures = get("failures") + 1;
+  set({ failures });
+  return failures;
 }
 
 // After the n-th failure in a row: `refresh_secs × 2ⁿ`, at most 120 s, ±10% jitter, and no sooner
 // than a `429`'s `Retry-After` (ADR-0324 decision 6).
 function backoff(response, failures) {
-  const wait = Math.min(get("menu").refresh_secs * 2 ** failures, 120) * (0.9 + Math.random() * 0.2);
+  const wait = Math.min((get("menu")?.refresh_secs || 1) * 2 ** failures, 120) * (0.9 + Math.random() * 0.2);
   const asked = Number(response?.status === 429 ? response.headers.get("retry-after") : NaN);
   return Number.isFinite(asked) && asked > wait ? asked : wait;
 }
 
 // Reads the menu again; an unchanged one changes nothing in the store, so nothing repaints.
 async function refresh() {
-  if (reading || !get("menu")) return;
+  if (!get("menu")) return get("phase").retry && load(get("menuLanguage"));
+  if (reading) return;
   reading = true;
   window.clearTimeout(timer);
   const response = await fetchMenu();
   reading = false;
-  if (!response || response.status >= 500 || response.status === 429) {
-    const failures = get("failures") + 1;
-    set({ failures });
-    return schedule(backoff(response, failures));
-  }
+  if (!response || unwell(response)) return schedule(backoff(response, failed()));
   set({ failures: 0 });
   const next = response.ok ? await response.json().catch(() => null) : null;
   if (next && JSON.stringify(next) !== JSON.stringify(get("menu"))) take(next, response);
@@ -88,11 +96,14 @@ async function refresh() {
 function schedule(seconds) {
   window.clearTimeout(timer);
   const every = get("menu")?.refresh_secs;
-  if (Number.isInteger(every) && every > 0) {
-    timer = window.setTimeout(() => {
-      if (document.visibilityState === "visible") refresh();
-    }, (seconds ?? every) * 1000);
-  }
+  if (Number.isInteger(every) && every > 0) later(seconds ?? every);
+}
+
+function later(seconds) {
+  window.clearTimeout(timer);
+  timer = window.setTimeout(() => {
+    if (document.visibilityState === "visible") refresh();
+  }, seconds * 1000);
 }
 
 const key = `cart:${token}`;
@@ -111,6 +122,7 @@ function restore() {
       cart,
       reference: typeof saved.reference === "string" ? saved.reference : null,
       followed: typeof saved.followed === "string" ? saved.followed : null,
+      view: saved.reference && saved.followed === saved.reference ? "sent" : "menu",
     });
   } catch {
     // Nothing kept, or nothing readable: an empty order.
@@ -144,12 +156,12 @@ async function start() {
     await words;
     return set({ phase: { key: "guest.no_table", error: true } });
   }
-  const read = await load(shell("menu")?.dataset.menuLanguage || tag);
-  await words;
-  if (!read) return;
+  // First, so an order already sent is followed even while the menu cannot be read.
   restore();
   watch(["cart", "reference", "followed"], keep);
   follow();
+  await load(shell("menu")?.dataset.menuLanguage || tag);
+  await words;
 }
 
 start();

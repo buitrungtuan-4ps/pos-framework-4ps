@@ -213,6 +213,11 @@ pub(crate) struct CorrectEInvoiceRequest {
     /// For an adjustment, the change in minor units, negative for down; for a replacement, the
     /// replacement's total.
     total_minor: i64,
+    /// The correction's own id, a ULID the caller mints once and sends again with every retry, so a
+    /// request that got no answer is recorded once. Absent: the cloud mints one, and a repeat is a second
+    /// correction.
+    #[serde(default)]
+    correction_id: Option<String>,
 }
 
 #[utoipa::path(
@@ -222,8 +227,9 @@ pub(crate) struct CorrectEInvoiceRequest {
     security(("session_cookie" = [])),
     params(("invoice_id" = String, Path, description = "The invoice to correct (a ULID)")),
     request_body(content = CorrectEInvoiceRequest, content_type = "application/json",
-        description = "The tenant, the kind (`ADJUSTMENT` or `REPLACEMENT`) and the total"),
+        description = "The tenant, the kind (`ADJUSTMENT` or `REPLACEMENT`), the total, and the caller's own id for the correction"),
     responses(
+        (status = 200, body = EInvoiceView, description = "The same correction was recorded before under this `correction_id`; nothing new is"),
         (status = 201, body = EInvoiceView, description = "The correction, numbered under the tenant's correction symbol, \
                                       recorded as PENDING and audited. It is submitted by the next pass"),
         (status = 400, description = "An id is not a ULID, the kind is not one of the two (`INVALID_FORMAT` on `kind`), \
@@ -231,6 +237,7 @@ pub(crate) struct CorrectEInvoiceRequest {
         (status = 401, description = "No session", body = crate::openapi_admin::ErrorResponse),
         (status = 403, description = "The role lacks console.einvoices.correct", body = crate::openapi_admin::ErrorResponse),
         (status = 404, description = "No such invoice in the tenant", body = crate::openapi_admin::ErrorResponse),
+        (status = 409, description = "`correction_id` names another invoice or another correction (`ALREADY_EXISTS` on `correction_id`)", body = crate::openapi_admin::ErrorResponse),
         (status = 422, description = "The store's country has no symbol rule for the correction symbol \
                                       (`E_INVOICE_SYMBOL_NO_RULE` on `symbol`)", body = crate::openapi_admin::ErrorResponse),
         (status = 503, description = "The submissions or the ledger are unreachable", body = crate::openapi_admin::ErrorResponse),
@@ -261,7 +268,7 @@ where
         ("invoice_id", &invoice_id),
     ])?;
     let tenant = TenantId::new(tenant);
-    check_correction(&request)?;
+    let correction = asked_correction(&request)?;
     let original = state
         .submissions
         .get(tenant, invoice)
@@ -276,14 +283,20 @@ where
             &[("invoice_id", "E_INVOICE_NUMBER_PENDING")],
         ));
     }
-    let kind = if request.kind == "REPLACEMENT" {
-        EInvoiceKind::Replacement
-    } else {
-        EInvoiceKind::Adjustment
-    };
     let now = state.clock.now();
-    let id = mint_ulid(now.as_milliseconds_since_epoch())
-        .ok_or_else(|| service_unavailable("id minting"))?;
+    let id = match &request.correction_id {
+        Some(id) => {
+            let [id] = parse_ulid_fields([("correction_id", id)])?;
+            if let Some(answer) =
+                recorded_before(&state, tenant, id, &original, &correction).await?
+            {
+                return Ok(answer);
+            }
+            id
+        }
+        None => mint_ulid(now.as_milliseconds_since_epoch())
+            .ok_or_else(|| service_unavailable("id minting"))?,
+    };
     let store = original
         .store_id
         .parse::<Ulid>()
@@ -299,20 +312,20 @@ where
         .as_ref()
         .and_then(|tree| crate::http::locale_node::published_country(&tree.record))
         .and_then(|code| countries.get(code));
-    let correction = record_correction(
+    let (recorded, new) = record_correction(
         state.submissions.as_ref(),
         state.ledger.as_ref(),
         country,
         &original,
-        Correction {
-            kind,
-            total_minor: request.total_minor,
-        },
+        correction,
         id,
         now,
     )
     .await
     .map_err(refusal)?;
+    if !new {
+        return already_recorded(recorded, &original, &correction);
+    }
     audit_action(
         &state.audit,
         &state.clock,
@@ -323,23 +336,64 @@ where
         &original.invoice_id,
         None,
         Some(serde_json::json!({
-            "kind": correction.kind,
-            "invoice_number": correction.invoice_number,
+            "kind": recorded.kind,
+            "invoice_number": recorded.invoice_number,
             "corrects_invoice_number": original.invoice_number,
-            "total_minor": correction.total_minor,
+            "total_minor": recorded.total_minor,
         })),
     )
     .await;
-    Ok((StatusCode::CREATED, Json(EInvoiceView::from(correction))).into_response())
+    Ok((StatusCode::CREATED, Json(EInvoiceView::from(recorded))).into_response())
 }
 
-/// Refuses a correction that is not one: an unknown kind, an adjustment of nothing, or a negative
+/// The answer to a repeat of the correction `id`: the one recorded, when it is this same correction, or
+/// a refusal when the id is another's. `None` when nothing is recorded under it.
+async fn recorded_before<Cfg, A, C>(
+    state: &EInvoicesState<Cfg, A, C>,
+    tenant: TenantId,
+    id: Ulid,
+    original: &SubmissionRow,
+    correction: &Correction,
+) -> Result<Option<Response>, Response> {
+    let Some(row) = state
+        .submissions
+        .get(tenant, id)
+        .await
+        .map_err(|_| service_unavailable("e-invoice submissions"))?
+    else {
+        return Ok(None);
+    };
+    already_recorded(row, original, correction).map(Some)
+}
+
+/// The answer to `correction` when `row` is what its id already names: the row, when it is the same
+/// correction, or a refusal.
+#[expect(
+    clippy::result_large_err,
+    reason = "the Err is the axum Response the handler returns"
+)]
+fn already_recorded(
+    row: SubmissionRow,
+    original: &SubmissionRow,
+    correction: &Correction,
+) -> Result<Response, Response> {
+    if correction.is_recorded_as(original, &row) {
+        return Ok((StatusCode::OK, Json(EInvoiceView::from(row))).into_response());
+    }
+    Err(api_error_with_details(
+        ErrorStatus::AlreadyExists,
+        "this correction id names another invoice or another correction",
+        &[("correction_id", "ALREADY_EXISTS")],
+    ))
+}
+
+/// The correction a body asks for. Refuses one that is not: an unknown kind, an adjustment of nothing, or a negative
 /// replacement (security review E1).
 #[expect(
     clippy::result_large_err,
     reason = "the Err is the axum Response the handler returns"
 )]
-fn check_correction(request: &CorrectEInvoiceRequest) -> Result<(), Response> {
+fn asked_correction(request: &CorrectEInvoiceRequest) -> Result<Correction, Response> {
     if !matches!(request.kind.as_str(), "ADJUSTMENT" | "REPLACEMENT") {
         return Err(api_error_with_details(
             ErrorStatus::InvalidArgument,
@@ -357,7 +411,14 @@ fn check_correction(request: &CorrectEInvoiceRequest) -> Result<(), Response> {
             &[("total_minor", "OUT_OF_RANGE")],
         ));
     }
-    Ok(())
+    Ok(Correction {
+        kind: if request.kind == "REPLACEMENT" {
+            EInvoiceKind::Replacement
+        } else {
+            EInvoiceKind::Adjustment
+        },
+        total_minor: request.total_minor,
+    })
 }
 
 /// The answer to a correction the shared path refused.

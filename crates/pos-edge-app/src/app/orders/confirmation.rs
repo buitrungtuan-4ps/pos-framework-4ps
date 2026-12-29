@@ -102,6 +102,7 @@ impl<S: EventStore> Edge<S> {
         actor: Actor,
         order_id: OrderId,
     ) -> Result<Vec<LineView>, AppError> {
+        let _turn = self.turn().await?;
         let ctx = self.decision_ctx(actor)?;
         ctx.require(Permission::ConfirmQrOrder)?;
         if !self.awaits_staff_confirmation(order_id) {
@@ -205,6 +206,7 @@ impl<S: EventStore> Edge<S> {
         order_id: OrderId,
         reason_code_id: ReasonCodeId,
     ) -> Result<(), AppError> {
+        let _turn = self.turn().await?;
         let ctx = self.decision_ctx(actor)?;
         ctx.require(Permission::ConfirmQrOrder)?;
         if !self.awaits_staff_confirmation(order_id) {

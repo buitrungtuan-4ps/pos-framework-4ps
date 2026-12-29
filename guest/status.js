@@ -14,6 +14,9 @@ const WORDS = {
   GUEST_ORDER_STAGE_REFUSED: "guest.status_refused",
 };
 
+// Sent with no answer yet: its reference is still the cart's.
+const unsure = () => get("followed") && get("followed") === get("reference");
+
 let follower = null;
 let pollTimer = null;
 
@@ -33,8 +36,8 @@ function statusLines() {
 }
 
 export function mountStatus(region) {
-  watch(["followed", "standing", "view", "strings"], () => {
-    if (get("view") !== "sent") return paint(region, statusLines());
+  watch(["followed", "standing", "view", "strings", "reference"], () => {
+    if (get("view") !== "sent" || unsure()) return paint(region, statusLines());
     paint(region, [
       ...(get("standing") ? statusLines() : [el("p", { role: "status", text: t("guest.sent") })]),
       el("p", { class: "muted", text: t("guest.pay_at_counter") }),
@@ -58,7 +61,9 @@ function statusQuery(withToken) {
 // A new answer; following stops once it can no longer change.
 function took(next) {
   if (!next || typeof next.stage !== "string") return;
-  set({ standing: next });
+  // Known to the store: the cart was that order, unless the store refused it.
+  const taken = next.stage === "GUEST_ORDER_STAGE_REFUSED" ? {} : { cart: [] };
+  set({ standing: next, ...(unsure() ? { reference: null, ...taken } : {}) });
   if (next.ended) stopFollowing();
 }
 
@@ -67,7 +72,8 @@ async function poll() {
   window.clearTimeout(pollTimer);
   if (!get("followed")) return;
   const response = await fetch(`/v1/qr/order_status?${statusQuery(false)}`, { cache: "no-store", headers: tokenHeaders() }).catch(() => null);
-  if (response?.status === 404) return set({ followed: null, standing: null });
+  // Unknown: an unanswered send never arrived, so the guest has it back to send again.
+  if (response?.status === 404) return set({ followed: null, standing: null, ...(unsure() ? { view: "menu", notice: { key: "guest.offline" } } : {}) });
   if (response?.ok) took(await response.json().catch(() => null));
   const standing = get("standing");
   if (standing?.ended) return;
