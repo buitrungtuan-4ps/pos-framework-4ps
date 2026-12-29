@@ -3,11 +3,20 @@
 
 //! The custom-value projection (ADR-0194 decision 3, migration 0092).
 
+use pos_ports::event_store::LogPosition;
 use pos_proto::Ulid;
 use pos_proto::ids::{EventId, StoreId, TenantId};
 use store_postgres::CustomValueWrite;
 
 use super::{block_on, prepared};
+
+/// Where the event `id` stands: any place will do, the cursor keeps it as it is given.
+fn at_event(id: u128) -> LogPosition {
+    LogPosition {
+        position: 7,
+        event_id: EventId::new(Ulid::from_u128(id)),
+    }
+}
 
 fn upsert(object_id: &str, field: &str, value: &str) -> CustomValueWrite {
     upsert_with(object_id, field, value, None)
@@ -47,8 +56,8 @@ fn values_are_upserted_cleared_and_isolated_with_their_cursor() {
         let tenant_a = TenantId::new(Ulid::from_u128(0x0A));
         let tenant_b = TenantId::new(Ulid::from_u128(0x0B));
         let shop = StoreId::new(Ulid::from_u128(0x5));
-        let first = EventId::new(Ulid::from_u128(0x101));
-        let second = EventId::new(Ulid::from_u128(0x102));
+        let first = at_event(0x101);
+        let second = at_event(0x102);
 
         assert_eq!(values.cursor(tenant_a, shop).await.expect("cursor"), None);
         values
@@ -92,7 +101,7 @@ fn values_are_upserted_cleared_and_isolated_with_their_cursor() {
             .expect("second page");
         assert_eq!(
             values.cursor(tenant_a, shop).await.expect("cursor"),
-            Some(second.to_string())
+            Some(second)
         );
         assert_eq!(values.cursor(tenant_b, shop).await.expect("cursor"), None);
 
@@ -152,7 +161,7 @@ fn a_summary_counts_values_and_never_returns_a_subject() {
                         r#"{"custom_field_id":"TERRACE","boolean":true}"#,
                     ),
                 ],
-                EventId::new(Ulid::from_u128(0x201)),
+                at_event(0x201),
             )
             .await
             .expect("seed");
@@ -220,7 +229,7 @@ fn a_subject_is_held_per_store_and_its_masking_is_recorded_once() {
                     named(2_000),
                     masked("SUBJECT0000000000000000ZZ", 2_500),
                 ],
-                EventId::new(Ulid::from_u128(0x301)),
+                at_event(0x301),
             )
             .await
             .expect("named");
@@ -245,7 +254,7 @@ fn a_subject_is_held_per_store_and_its_masking_is_recorded_once() {
                 tenant,
                 shop,
                 &[masked(subject, 3_000), masked(subject, 4_000)],
-                EventId::new(Ulid::from_u128(0x302)),
+                at_event(0x302),
             )
             .await
             .expect("masked");
@@ -319,12 +328,7 @@ fn a_subject_the_cloud_kept_for_a_store_is_held_by_that_store() {
         };
         for (at, cursor) in [(elsewhere, 0x401), (shop, 0x402)] {
             values
-                .apply(
-                    tenant,
-                    at,
-                    core::slice::from_ref(&masked),
-                    EventId::new(Ulid::from_u128(cursor)),
-                )
+                .apply(tenant, at, core::slice::from_ref(&masked), at_event(cursor))
                 .await
                 .expect("confirmed");
         }

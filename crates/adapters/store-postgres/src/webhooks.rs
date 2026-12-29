@@ -12,7 +12,9 @@
 use deadpool_postgres::Pool;
 
 use pos_ports::PortError;
+use pos_ports::event_store::LogPosition;
 
+use crate::log_position;
 use crate::store::{pool_unavailable, unavailable};
 
 /// One endpoint's metadata for a listing — never the secret.
@@ -24,7 +26,7 @@ pub struct WebhookSummaryRow {
     pub store_id: String,
     /// The destination URL.
     pub url: String,
-    /// The cursor position (an event-id ULID string), or `None` if nothing has been delivered.
+    /// The id of the last event delivered, or `None` if nothing has been.
     pub cursor: Option<String>,
     /// Whether the endpoint is auto-disabled.
     pub disabled: bool,
@@ -45,8 +47,8 @@ pub struct WebhookRow {
     pub url: String,
     /// The HMAC signing secret.
     pub secret: String,
-    /// The cursor position (an event-id ULID string), or `None` if nothing has been delivered.
-    pub cursor: Option<String>,
+    /// Where the last event delivered stands in the log, or `None` if nothing has been.
+    pub cursor: Option<LogPosition>,
     /// The event types the endpoint is sent, sorted; empty for every event (migration 0097).
     pub event_types: Vec<String>,
 }
@@ -100,7 +102,7 @@ impl PostgresWebhooks {
         let connection = self.pool.get().await.map_err(pool_unavailable)?;
         let rows = connection
             .query(
-                "SELECT id, store_id, url, cursor, disabled, event_types FROM webhook_endpoints \
+                "SELECT id, store_id, url, cursor_event_id, disabled, event_types FROM webhook_endpoints \
                  WHERE tenant_id = $1 ORDER BY created_at DESC",
                 &[&tenant_id],
             )
@@ -145,38 +147,42 @@ impl PostgresWebhooks {
         let connection = self.pool.get().await.map_err(pool_unavailable)?;
         let rows = connection
             .query(
-                "SELECT id, tenant_id, store_id, url, secret, cursor, event_types \
+                "SELECT id, tenant_id, store_id, url, secret, cursor_position, cursor_event_id, \
+                        event_types \
                  FROM webhook_endpoints \
                  WHERE disabled = false",
                 &[],
             )
             .await
             .map_err(unavailable)?;
-        Ok(rows
-            .iter()
-            .map(|row| WebhookRow {
-                id: row.get(0),
-                tenant_id: row.get(1),
-                store_id: row.get(2),
-                url: row.get(3),
-                secret: row.get(4),
-                cursor: row.get(5),
-                event_types: row.get(6),
+        rows.iter()
+            .map(|row| {
+                Ok(WebhookRow {
+                    id: row.get(0),
+                    tenant_id: row.get(1),
+                    store_id: row.get(2),
+                    url: row.get(3),
+                    secret: row.get(4),
+                    cursor: log_position::read(row.get(5), row.get(6))?,
+                    event_types: row.get(7),
+                })
             })
-            .collect())
+            .collect()
     }
 
-    /// Advances an endpoint's cursor to `cursor` (an event-id ULID string).
+    /// Advances an endpoint's cursor to `cursor`, where the last event delivered stands.
     ///
     /// # Errors
     ///
     /// [`PortError::unavailable`] if the database cannot be reached.
-    pub async fn advance_cursor(&self, id: &str, cursor: &str) -> Result<(), PortError> {
+    pub async fn advance_cursor(&self, id: &str, cursor: LogPosition) -> Result<(), PortError> {
+        let (position, event_id) = log_position::columns(cursor);
         let connection = self.pool.get().await.map_err(pool_unavailable)?;
         connection
             .execute(
-                "UPDATE webhook_endpoints SET cursor = $2 WHERE id = $1",
-                &[&id, &cursor],
+                "UPDATE webhook_endpoints SET cursor_position = $2, cursor_event_id = $3 \
+                 WHERE id = $1",
+                &[&id, &position, &event_id],
             )
             .await
             .map_err(unavailable)?;

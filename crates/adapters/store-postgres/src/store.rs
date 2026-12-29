@@ -37,6 +37,8 @@ const POOL_SIZE: usize = 16;
 ///  * A row that arrives takes the next position, in batch order; one already stored keeps the position
 ///    it has (ADR-0349 decision 1). A row restored from an archive is stored at position 0: every reader
 ///    passed it before it was archived, and none reads it again (ADR-0351 decision 6).
+///  * An event that arrives with an id below the store's highest is counted on its head row, with the time
+///    (ADR-0349 decision 6). Nothing is refused for it.
 ///  * No outbox row is written. The cloud is where events end, so nothing waits to be sent on
 ///    ([ADR-0307](../../../../docs/adr/0307-the-cloud-keeps-no-outbox.md)).
 ///
@@ -56,9 +58,19 @@ const APPEND_BATCH: &str = "WITH input AS ( \
             CASE WHEN $6 THEN nextval('events_position_seq') ELSE 0 END \
      FROM (SELECT * FROM firsts ORDER BY ord) in_order \
      ON CONFLICT (business_date, event_id) DO NOTHING \
-     RETURNING 1 \
+     RETURNING event_id \
+ ), arrived AS ( \
+     SELECT count(*) AS stored, max(event_id) AS highest, \
+            count(*) FILTER (WHERE event_id < \
+                (SELECT highest_event_id FROM store_log_heads WHERE store_id = $5)) AS late \
+     FROM inserted \
+ ), head AS ( \
+     UPDATE store_log_heads SET highest_event_id = GREATEST(highest_event_id, arrived.highest), \
+            late_events = late_events + arrived.late, \
+            last_late_time = CASE WHEN arrived.late > 0 THEN now() ELSE last_late_time END \
+     FROM arrived WHERE store_id = $5 AND $6 AND arrived.stored > 0 \
  ) \
- SELECT count(*) FROM inserted";
+ SELECT stored FROM arrived";
 
 /// Takes the store's head row, making it where there is none, until the transaction ends: one append
 /// per store at a time, so a reader shown a position has been shown every lower one of the store
@@ -123,8 +135,10 @@ impl PostgresStore {
     ///
     /// A cheap handle sharing the same pool; `pos-cloud` implements its `RollupStore` seam over it.
     #[must_use]
-    pub fn rollups(&self) -> crate::rollups::PostgresRollups {
-        crate::rollups::PostgresRollups::new(self.pool.clone())
+    pub fn rollups(&self) -> crate::PostgresRollups {
+        crate::PostgresRollups {
+            pool: self.pool.clone(),
+        }
     }
 
     /// The custom-value projection over this pool (ADR-0194); `pos-cloud-reports` implements its

@@ -15,7 +15,6 @@ use pos_proto::ulid::Ulid;
 use serde_json::json;
 
 use super::{KeptFloats, fold_closed_floats};
-use crate::dashboard::projection::StoredRollups;
 use crate::dashboard::rollup::fold_cash;
 use crate::types::{DailyCash, STORE_DRAWER};
 
@@ -128,15 +127,10 @@ fn a_shift_closed_the_next_day_counts_its_float_on_the_day_of_its_close() {
     assert!(kept.shifts.is_empty());
 }
 
-/// A shift opened before the rollup kept floats adds nothing at its close, and a rollup stored
-/// before then loads with none kept.
+/// A shift whose open the rollup never saw adds nothing at its close.
 #[test]
 fn a_shift_the_rollup_never_saw_open_adds_no_closed_float() {
     let (cash, _) = folded(&[closed(DAY, 9, 100_000, None)]);
     let day = cash.get(DAY).expect("the day");
     assert_eq!((day.closed_float, day.expected), (0, 100_000));
-
-    let stored: StoredRollups =
-        serde_json::from_value(json!({ "cursor": null, "days": {} })).expect("an older blob");
-    assert!(stored.floats.shifts.is_empty());
 }

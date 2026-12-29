@@ -5,6 +5,9 @@
 //! tenant-scoped listing, and the delivery task's fleet-wide enabled load.
 
 use super::{block_on, prepared};
+use pos_ports::event_store::LogPosition;
+use pos_proto::ids::EventId;
+use pos_proto::ulid::Ulid;
 use store_postgres::PostgresWebhooks;
 
 // Obviously-fake, ULID-shaped identifiers for the fixture endpoints — never real key material.
@@ -113,8 +116,12 @@ fn list_is_tenant_scoped_and_enabled_load_carries_the_secret() {
         );
 
         // A successful delivery advances the cursor; the next enabled load reflects it.
+        let delivered = LogPosition {
+            position: 41,
+            event_id: EventId::new(Ulid::from_u128(0x41)),
+        };
         hooks
-            .advance_cursor(HOOK_A1, "EVENT0000000000000000000X1")
+            .advance_cursor(HOOK_A1, delivered)
             .await
             .expect("advance A1's cursor");
         let enabled = hooks.fetch_enabled().await.expect("re-fetch enabled");
@@ -123,10 +130,13 @@ fn list_is_tenant_scoped_and_enabled_load_carries_the_secret() {
             .find(|row| row.id == HOOK_A1)
             .expect("still enabled");
         assert_eq!(
-            a1.cursor.as_deref(),
-            Some("EVENT0000000000000000000X1"),
-            "the cursor advanced to the last delivered event id"
+            a1.cursor,
+            Some(delivered),
+            "the cursor advanced to where the last delivered event stands"
         );
+        let listed = hooks.list(TENANT_A).await.expect("list A");
+        let a1 = listed.iter().find(|row| row.id == HOOK_A1).expect("listed");
+        assert_eq!(a1.cursor, Some(delivered.event_id.to_string()));
     });
 }
 

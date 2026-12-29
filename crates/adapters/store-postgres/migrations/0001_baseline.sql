@@ -666,6 +666,7 @@ CREATE TABLE custom_value_cursors (
     tenant_id text NOT NULL,
     store_id text NOT NULL,
     event_id text NOT NULL,
+    "position" bigint NOT NULL,
     update_time timestamp with time zone DEFAULT now() NOT NULL,
     CONSTRAINT custom_value_cursors_pkey PRIMARY KEY (tenant_id, store_id)
 );
@@ -810,17 +811,33 @@ ALTER TABLE einvoice_correction_requests ENABLE ROW LEVEL SECURITY;
 CREATE POLICY einvoice_correction_requests_tenant_isolation ON einvoice_correction_requests USING ((tenant_id = current_setting('app.tenant_id'::text, true)));
 GRANT SELECT,INSERT,UPDATE ON TABLE einvoice_correction_requests TO app_tenant;
 
--- One row per store: the last event the e-invoice feed has read.
--- ADR-0241.
+-- One row per store: where the last event the e-invoice feed has read stands in the log.
+-- ADR-0241, ADR-0349.
 CREATE TABLE einvoice_feed_cursors (
     tenant_id text NOT NULL,
     store_id text NOT NULL,
-    last_event_id text NOT NULL,
+    event_id text NOT NULL,
+    "position" bigint NOT NULL,
     CONSTRAINT einvoice_feed_cursors_pkey PRIMARY KEY (tenant_id, store_id)
 );
 ALTER TABLE einvoice_feed_cursors ENABLE ROW LEVEL SECURITY;
 CREATE POLICY einvoice_feed_cursors_tenant_isolation ON einvoice_feed_cursors USING ((tenant_id = current_setting('app.tenant_id'::text, true)));
 GRANT SELECT,INSERT,UPDATE ON TABLE einvoice_feed_cursors TO app_tenant;
+
+-- One row per voided bill whose invoice has not arrived: the void is applied when it does.
+-- ADR-0349. No personal data.
+CREATE TABLE einvoice_held_voids (
+    tenant_id text NOT NULL,
+    store_id text NOT NULL,
+    bill_id text NOT NULL,
+    void_event_id text NOT NULL,
+    applied_kind text,
+    held_at_ms bigint NOT NULL,
+    CONSTRAINT einvoice_held_voids_pkey PRIMARY KEY (tenant_id, store_id, bill_id)
+);
+ALTER TABLE einvoice_held_voids ENABLE ROW LEVEL SECURITY;
+CREATE POLICY einvoice_held_voids_tenant_isolation ON einvoice_held_voids USING ((tenant_id = current_setting('app.tenant_id'::text, true)));
+GRANT SELECT,INSERT,DELETE ON TABLE einvoice_held_voids TO app_tenant;
 
 -- One row per e-invoice a store issued or the cloud recorded as a correction, with its submission
 -- state.
@@ -938,7 +955,7 @@ GRANT SELECT,INSERT,UPDATE ON TABLE employees TO app_tenant;
 CREATE TABLE event_archive_holds (
     month date NOT NULL,
     hold_until date NOT NULL,
-    restored_time_ms bigint NOT NULL,
+    restored_time_ms bigint,
     CONSTRAINT event_archive_holds_month_check CHECK ((EXTRACT(day FROM month) = (1)::numeric)),
     CONSTRAINT event_archive_holds_pkey PRIMARY KEY (month)
 );
@@ -1445,7 +1462,8 @@ GRANT SELECT ON TABLE rollup_days TO app_tenant;
 CREATE TABLE rollup_heads (
     tenant_id text NOT NULL,
     store_id text NOT NULL,
-    cursor_event_id text,
+    cursor_event_id text NOT NULL,
+    cursor_position bigint NOT NULL,
     head jsonb NOT NULL,
     update_time timestamp with time zone DEFAULT now() NOT NULL,
     CONSTRAINT rollup_heads_pkey PRIMARY KEY (tenant_id, store_id)
@@ -1470,20 +1488,6 @@ CREATE INDEX rollup_kept_by_business_date ON rollup_kept USING btree (tenant_id,
 ALTER TABLE rollup_kept ENABLE ROW LEVEL SECURITY;
 CREATE POLICY rollup_kept_tenant_isolation ON rollup_kept USING ((tenant_id = current_setting('app.tenant_id'::text, true)));
 GRANT SELECT ON TABLE rollup_kept TO app_tenant;
-
--- One row per store: its whole rollup as one document, the source for rollup_heads, rollup_days and
--- rollup_kept.
--- ADR-0036, ADR-0305.
-CREATE TABLE rollups (
-    tenant_id text NOT NULL,
-    store_id text NOT NULL,
-    state jsonb NOT NULL,
-    updated_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT rollups_pkey PRIMARY KEY (tenant_id, store_id)
-);
-ALTER TABLE rollups ENABLE ROW LEVEL SECURITY;
-CREATE POLICY rollups_tenant_isolation ON rollups USING ((tenant_id = current_setting('app.tenant_id'::text, true)));
-GRANT SELECT,INSERT,UPDATE ON TABLE rollups TO app_tenant;
 
 -- One row per configuration node to publish to a store at a set time, alone or as part of a release.
 -- ADR-0077, ADR-0125.
@@ -1695,11 +1699,15 @@ CREATE POLICY store_liveness_tenant_isolation ON store_liveness USING ((tenant_i
 GRANT SELECT,INSERT,UPDATE ON TABLE store_liveness TO app_tenant;
 
 -- One row per store with events in the cloud's log. An append holds it to its commit, so a store's
--- positions become visible in order.
+-- positions become visible in order. It keeps the highest event id, and how many events arrived below it
+-- and when the last did.
 -- ADR-0349. No personal data.
 CREATE TABLE store_log_heads (
     store_id text NOT NULL,
     tenant_id text NOT NULL,
+    highest_event_id text,
+    late_events bigint DEFAULT 0 NOT NULL,
+    last_late_time timestamp with time zone,
     CONSTRAINT store_log_heads_pkey PRIMARY KEY (store_id)
 );
 ALTER TABLE store_log_heads ENABLE ROW LEVEL SECURITY;
@@ -1860,10 +1868,12 @@ CREATE TABLE webhook_endpoints (
     store_id text NOT NULL,
     url text NOT NULL,
     secret text NOT NULL,
-    cursor text,
+    cursor_event_id text,
+    cursor_position bigint,
     disabled boolean DEFAULT false NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     event_types text[] DEFAULT '{}'::text[] NOT NULL,
+    CONSTRAINT webhook_endpoints_cursor CHECK (((cursor_event_id IS NULL) = (cursor_position IS NULL))),
     CONSTRAINT webhook_endpoints_pkey PRIMARY KEY (id)
 );
 CREATE INDEX webhook_endpoints_enabled ON webhook_endpoints USING btree (id) WHERE (disabled = false);
