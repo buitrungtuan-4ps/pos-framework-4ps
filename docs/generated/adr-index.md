@@ -26,6 +26,8 @@ A citation is `ADR-NNNN`, or a link to `adr/NNNN-…`, in a tracked file under `
 - [ADR-0310](../adr/0310-the-event-bus-port-opens-only-when-the-deployer-opts-in.md) The event bus's port opens only when the deployer opts in
 - [ADR-0311](../adr/0311-a-staff-phone-keeps-a-short-lived-token-in-the-os-key-store-and-is-issued-through-mdm.md) A staff phone keeps a short-lived token in the OS key store, and is issued through MDM
 - [ADR-0338](../adr/0338-making-one-setting-live-takes-five-clicks-the-fifth-is-the-review.md) Making one setting live takes five clicks, and the fifth is the review
+- [ADR-0348](../adr/0348-a-guests-order-is-refused-while-the-store-is-silent-and-an-unhanded-one-expires.md) A guest's order is refused while the store is silent, and one the store was not handed expires
+- [ADR-0349](../adr/0349-a-reader-of-the-log-pages-by-where-the-event-was-stored.md) A reader of the log pages by where the event was stored, not by its id
 
 ## Citations of ADRs that do not exist
 
