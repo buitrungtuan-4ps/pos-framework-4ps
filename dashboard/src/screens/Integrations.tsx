@@ -44,12 +44,10 @@ import { toast } from "../components/Toast";
 import { PublishIntegrations } from "./integrations/PublishIntegrations";
 import type {
   Connection,
-  Provider,
   ConnectionInput,
-  ConnectionScopeLevel,
-  SettingValue,
 } from "../api/schemas";
 import { technicalColumn } from "../components/technical-column";
+import { createConnectionForm, providerName, scopeLabel } from "./integrations/connection-form";
 import { createHealth, healthColumn } from "./integrations/health";
 
 /**
@@ -102,25 +100,6 @@ const FAMILIES: readonly {
   },
 ];
 
-/** A provider's name: its translation when this console ships one, else its id. */
-function providerName(provider: Provider | undefined, providerId: string): string {
-  return provider ? tFromServer(provider.name_key, provider.provider_id) : providerId;
-}
-
-/** Which layer a connection serves, as the table names it. */
-function scopeLabel(row: Connection): string {
-  switch (row.scope_level) {
-    case "CONNECTION_SCOPE_BRAND":
-      return t("integrations.scope.brand");
-    case "CONNECTION_SCOPE_STORE":
-      return row.scope_id === storeId()
-        ? t("integrations.scope.store", { store: storeName() })
-        : t("integrations.scope.otherStore");
-    default:
-      return t("integrations.scope.tenant");
-  }
-}
-
 /** Where the vendor processes data, flagged when it is not the cell's home country (ADR-0179 C7). */
 function processingCell(row: Connection) {
   return (
@@ -154,15 +133,8 @@ export function Integrations() {
   const deletion = useEntityCrud<Connection>();
   // Which family the editor is adding to — the provider picker lists only that family's vendors.
   const [family, setFamily] = createSignal<string>("INTEGRATION_FAMILY_E_INVOICE");
-  const [providerId, setProviderId] = createSignal("");
-  const [name, setName] = createSignal("");
-  const [scope, setScope] = createSignal<ConnectionScopeLevel>("CONNECTION_SCOPE_TENANT");
-  const [scopeId, setScopeId] = createSignal<string | undefined>(undefined);
-  const [enabled, setEnabled] = createSignal(true);
-  const [values, setValues] = createSignal<Record<string, SettingValue>>({});
-  const [secrets, setSecrets] = createSignal<Record<string, string>>({});
-  const [clearing, setClearing] = createSignal<string[]>([]);
-  const [processing, setProcessing] = createSignal("");
+  const form = createConnectionForm(editor, (id) => providerById().get(id));
+  const { providerId, name, scope, scopeId, enabled, values, secrets, clearing, processing } = form;
 
   const chosen = () => providerById().get(providerId());
   const inFamily = (wanted: string) =>
@@ -172,55 +144,33 @@ export function Integrations() {
       (row) => providerById().get(row.provider_id)?.family === wanted,
     );
 
-  const resetForm = (row: Connection | null, forFamily: string) => {
-    setFamily(forFamily);
-    setProviderId(row?.provider_id ?? inFamily(forFamily)[0]?.provider_id ?? "");
-    setName(row?.display_name ?? "");
-    setScope(row?.scope_level ?? "CONNECTION_SCOPE_TENANT");
-    setScopeId(row?.scope_id);
-    setEnabled(row?.enabled ?? true);
-    setValues({ ...(row?.settings ?? {}) });
-    setSecrets({});
-    setClearing([]);
-    setProcessing(row?.processing_country ?? "");
-  };
-
   const openCreate = (forFamily: IntegrationFamily) => {
-    resetForm(null, forFamily);
+    setFamily(forFamily);
+    form.clear(inFamily(forFamily)[0]?.provider_id ?? "");
     editor.create();
   };
 
   const openEdit = (row: Connection) => {
-    const rowFamily = providerById().get(row.provider_id)?.family ?? "INTEGRATION_FAMILY_E_INVOICE";
-    resetForm(row, rowFamily);
-    editor.edit(row);
-  };
-
-  // Switching vendor drops the old vendor's settings and secrets, as the cloud does: one vendor's
-  // endpoint or key is never another's, even when both call the field the same thing.
-  const chooseProvider = (next: string) => {
-    setProviderId(next);
-    setValues({});
-    setSecrets({});
-    setClearing([]);
+    setFamily(providerById().get(row.provider_id)?.family ?? "INTEGRATION_FAMILY_E_INVOICE");
+    form.open(row);
   };
 
   const chooseScope = (next: string) => {
     if (next === "CONNECTION_SCOPE_STORE") {
-      setScope("CONNECTION_SCOPE_STORE");
-      setScopeId(storeId());
+      form.setScope("CONNECTION_SCOPE_STORE");
+      form.setScopeId(storeId());
       return;
     }
     // A brand or another store the connection already served stays as it was; the picker offers
     // the tenant and the store in context, and an unchanged choice keeps the rest.
     const existing = editor.subject();
     if (existing && next === existing.scope_level) {
-      setScope(existing.scope_level);
-      setScopeId(existing.scope_id);
+      form.setScope(existing.scope_level);
+      form.setScopeId(existing.scope_id);
       return;
     }
-    setScope("CONNECTION_SCOPE_TENANT");
-    setScopeId(undefined);
+    form.setScope("CONNECTION_SCOPE_TENANT");
+    form.setScopeId(undefined);
   };
 
   const scopeOptions = () => {
@@ -246,7 +196,7 @@ export function Integrations() {
   // An edit is conditional on the version it was read at (ADR-0094): somebody else saving first is
   // a `412`, answered with a sentence naming what changed and a reload.
   const conditional = <T,>(write: () => Promise<T>) =>
-    withStaleReload(write, () => connections.refetch(), t("integrations.stale"));
+    withStaleReload(write, form.reload(connections.refetch, connections.value, (row) => row.connection_id), t("integrations.stale"));
 
   // A refusal that names settings fields reads as the fields' own labels, so the operator knows
   // which inputs to fix; any other refusal passes through as the server said it.
@@ -459,13 +409,14 @@ export function Integrations() {
                     })
                   : providerName(provider, provider.provider_id),
               }))}
-              onChange={chooseProvider}
+              // Switching vendor drops the old vendor's settings and secrets, as the cloud does.
+              onChange={(next) => form.takeVendor(next, {})}
               hint={t("integrations.providerHint")}
             />
             <TextField
               label={t("integrations.name")}
               value={name()}
-              onInput={setName}
+              onInput={form.setName}
               placeholder={t("integrations.namePlaceholder")}
             />
             <SelectField
@@ -478,13 +429,13 @@ export function Integrations() {
             <CheckboxField
               label={t("integrations.enabledLabel")}
               checked={enabled()}
-              onChange={setEnabled}
+              onChange={form.setEnabled}
               hint={t("integrations.enabledHint")}
             />
             <TextField
               label={t("integrations.processing")}
               value={processing()}
-              onInput={setProcessing}
+              onInput={form.setProcessing}
               placeholder={t("integrations.processingPlaceholder")}
               hint={processingHint(processing())}
             />
@@ -493,16 +444,16 @@ export function Integrations() {
                 <ConnectionSettings
                   provider={provider()}
                   values={values()}
-                  setValues={setValues}
+                  setValues={form.setValues}
                   secrets={secrets()}
-                  setSecrets={setSecrets}
+                  setSecrets={form.setSecrets}
                   secretsSet={
                     editor.subject()?.provider_id === providerId()
                       ? (editor.subject()?.secrets_set ?? [])
                       : []
                   }
                   clearing={clearing()}
-                  setClearing={setClearing}
+                  setClearing={form.setClearing}
                 />
               )}
             </Show>
