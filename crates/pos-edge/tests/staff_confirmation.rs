@@ -353,6 +353,51 @@ fn the_queue_lists_only_what_is_waiting() {
     });
 }
 
+/// Staff agree to the whole of an order: each line carries its options and the guest's note, and a note lost
+/// to a restart is still known to have been there (ADR-0157).
+#[test]
+fn a_waiting_line_carries_its_options_and_its_note() {
+    run_ready(async {
+        let store = FakeStore::default();
+        let edge = edge_over(store.clone(), session());
+        let mut line = a_priced_line();
+        let size = MenuItemId::new(Ulid::from_u128(0x512E));
+        line.modifier_menu_item_ids = vec![size];
+        let note = pos_edge::line_notes::NoteText::lenient("No peanuts");
+        let opened = edge
+            .open_inbound_order(
+                actor().device_id,
+                Open::from_known(SalesChannel::Qr),
+                Some(table()),
+                &[(line, note), (a_priced_line(), None)],
+                None,
+            )
+            .await
+            .expect("a guest order opens");
+
+        let (lines, _) = edge.waiting_order_view(opened.order_id);
+        let said: Vec<_> = lines
+            .iter()
+            .map(|line| {
+                (
+                    line.note.as_ref().map(|note| note.as_str()),
+                    line.note_present,
+                )
+            })
+            .collect();
+        assert_eq!(said, [(Some("No peanuts"), true), (None, false)]);
+        assert_eq!(lines[0].modifier_menu_item_ids, [size]);
+
+        let restarted = edge_over(store, session());
+        restarted.rebuild().await.expect("rebuilds");
+        let (lines, _) = restarted.waiting_order_view(opened.order_id);
+        assert!(
+            lines[0].note.is_none() && lines[0].note_present,
+            "lost, and said to be"
+        );
+    });
+}
+
 /// A refused guest order is **not a live order** (ADR-0116 decision 5): it leaves every till's
 /// live list and gives its table back. It stayed on the list for good, and the table kept
 /// pointing at it, so the next bill on that table billed the refused order.

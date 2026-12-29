@@ -76,6 +76,11 @@ export function modifierNames(line: OrderLine): string[] {
 // The rows a line's options read as, nested and with halves and kitchen notes marked
 // (`./line-choices`), against the live price book and the published groups.
 export function lineChoiceRows(line: OrderLine): ChoiceRow[] {
+  return choiceRowsOf(line.modifierChoices, line.modifierMenuItemIds);
+}
+
+// The same rows for a line that is no `OrderLine`: one on a guest order waiting for staff.
+export function choiceRowsOf(choices: OrderLine["modifierChoices"], flatIds: readonly string[]): ChoiceRow[] {
   const named = (id: string) =>
     (
       state.menu.find((item) => item.menu_item_id === id) ??
@@ -84,7 +89,7 @@ export function lineChoiceRows(line: OrderLine): ChoiceRow[] {
         .find((item) => item.menu_item_id === id)
     )?.display_name;
   const groups = [...state.modifierGroups, ...Object.values(state.walkInModifierGroups).flat()];
-  return choiceRows(line.modifierChoices, line.modifierMenuItemIds, named, groups);
+  return choiceRows(choices, flatIds, named, groups);
 }
 
 // Marks an item sold out, or back, in the price book this device holds.
