@@ -16,7 +16,7 @@ use pos_ports::{PortError, PortName, Transactional};
 use pos_proto::envelope::{EventEnvelope, RawPayload};
 use pos_proto::events::EventType;
 
-use crate::migrations::MIGRATIONS;
+use crate::schema;
 use crate::tx::{PgTx, manager_config};
 use pos_proto::ids::{EventId, StoreId, TenantId};
 
@@ -92,17 +92,19 @@ impl PostgresStore {
         })
     }
 
-    /// Applies the cloud schema, idempotently — safe to run on every boot.
+    /// Builds an empty database, or applies the schema files it has not had; a database that is up to
+    /// date costs one read ([ADR-0350](../../../../docs/adr/0350-each-database-is-built-from-one-baseline-and-a-ledger-says-what-was-applied.md)).
+    /// Two processes that may start together call this under
+    /// [`hold_boot_lock`](crate::PostgresJobLeases::hold_boot_lock).
     ///
     /// # Errors
     ///
-    /// [`PortError::unavailable`] if the database cannot be reached or a statement fails.
+    /// [`PortError::failed_precondition`] if the database was built before the baseline or from another
+    /// text of it, which leaves it as it was. [`PortError::unavailable`] if it cannot be reached or a
+    /// statement fails.
     pub async fn migrate(&self) -> Result<(), PortError> {
-        let connection = self.connection().await?;
-        for (_stem, sql) in MIGRATIONS {
-            connection.batch_execute(sql).await.map_err(unavailable)?;
-        }
-        Ok(())
+        let mut connection = self.connection().await?;
+        schema::bring_up_to(&mut connection, schema::FILES).await
     }
 
     /// The materialised-rollup store over this pool ([ADR-0036](../../../../docs/adr/0036-materialised-rollups.md)).
@@ -801,72 +803,5 @@ pub(crate) async fn window_total(
             .await
             .map_err(unavailable)?
             .get(0)),
-    }
-}
-
-#[cfg(test)]
-mod migration_wiring_tests {
-    use std::collections::BTreeSet;
-    use std::fs;
-    use std::path::Path;
-
-    use super::MIGRATIONS;
-
-    /// Every `.sql` file in the migrations directory, by stem, in name order.
-    fn migration_stems() -> BTreeSet<String> {
-        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("migrations");
-        fs::read_dir(&dir)
-            .expect("the migrations directory is beside this crate")
-            .map(|entry| entry.expect("a readable directory entry").path())
-            .filter(|path| path.extension().is_some_and(|ext| ext == "sql"))
-            .map(|path| {
-                path.file_stem()
-                    .expect("a .sql file has a stem")
-                    .to_string_lossy()
-                    .into_owned()
-            })
-            .collect()
-    }
-
-    /// A migration file nothing runs is not a migration; it is a document.
-    ///
-    /// This has already happened once — 0013 to 0017 sat in the directory unwired, so five tables
-    /// the code queried did not exist on a fresh database and the failure surfaced as a runtime
-    /// query error rather than as anything a build could see. So the runner's list must be exactly
-    /// the directory: every file once, nothing that is not a file.
-    #[test]
-    fn every_migration_file_is_applied_exactly_once() {
-        let listed: Vec<&str> = MIGRATIONS.iter().map(|(stem, _sql)| *stem).collect();
-        let unique: BTreeSet<&str> = listed.iter().copied().collect();
-        assert_eq!(unique.len(), listed.len(), "a migration is listed twice");
-        let files = migration_stems();
-        let missing: Vec<&String> = files
-            .iter()
-            .filter(|stem| !unique.contains(stem.as_str()))
-            .collect();
-        let extra: Vec<&&str> = unique
-            .iter()
-            .filter(|stem| !files.contains(**stem))
-            .collect();
-        assert!(
-            missing.is_empty(),
-            "migrations exist that no boot applies: {missing:?}"
-        );
-        assert!(
-            extra.is_empty(),
-            "listed migrations with no file: {extra:?}"
-        );
-    }
-
-    /// The runner is ordered, and the order is the numbering: 0052 alters a table 0051 created. A
-    /// file applied out of order would run against a schema that does not yet have what it alters —
-    /// on a *fresh* database only, which is the worst place to find it, because every database that
-    /// already exists would keep working.
-    #[test]
-    fn the_runner_applies_migrations_in_numeric_order() {
-        let listed: Vec<&str> = MIGRATIONS.iter().map(|(stem, _sql)| *stem).collect();
-        let mut sorted = listed.clone();
-        sorted.sort_unstable();
-        assert_eq!(listed, sorted, "the list is not in numeric order");
     }
 }

@@ -823,25 +823,8 @@ mod tests {
         is_pin_flagged_permission, permission_catalogue,
     };
     use crate::store_groups::StoreGroupId;
-    use pos_core::permission::Permission;
     use pos_proto::ids::{StoreId, TenantId};
     use pos_proto::ulid::Ulid;
-
-    /// A migration's SQL, by its file name.
-    macro_rules! migration {
-        ($name:literal) => {
-            include_str!(concat!(
-                "../../adapters/store-postgres/migrations/",
-                $name,
-                ".sql"
-            ))
-        };
-    }
-
-    /// The later grants both backfill tests read, 0086, 0087 and 0104.
-    const MIGRATION_0086: &str = migration!("0086_roles_can_override_an_assigned_drawer");
-    const MIGRATION_0087: &str = migration!("0087_roles_can_void_a_paid_bill");
-    const MIGRATION_0104: &str = migration!("0104_roles_can_leave_a_kiosk");
 
     /// A one-store assignment reads as it did, with `scope_kind` added before the `store_id` it
     /// always carried; a group's names its group instead, and a tenant-wide one names neither
@@ -885,125 +868,6 @@ mod tests {
         assert_eq!(everywhere["scope_kind"], "ASSIGNMENT_SCOPE_TENANT");
         assert!(everywhere.get("store_id").is_none());
         assert!(everywhere.get("store_group_id").is_none());
-    }
-
-    /// Migration 0074 gave every role that existed each PIN-flagged permission it did not grant
-    /// directly, with approval, from a literal list in its SQL: the catalogue's PIN-flagged
-    /// permissions as they were then, in byte order and once each. A PIN-flagged permission added
-    /// since is granted by a migration of its own, which names it — 0076 for `billing.fee.waive`
-    /// (ADR-0159 decision 5), 0084 for `cash.shift.manage_other_till` (ADR-0167 decision 3), 0086
-    /// for `cash.drawer.override_assignment` (decision 9) and 0087 for `billing.bill.void_settled`
-    /// (ADR-0184 decision 4), and 0104 for `admin.kiosk.exit` (ADR-0224 decision 4). Together they are the `pin_required=true` lines of
-    /// `docs/snapshots/permissions.txt`, each granted once, so the backfills and the catalogue
-    /// cannot drift.
-    #[test]
-    fn the_with_approval_backfills_list_exactly_the_pin_flagged_permissions() {
-        const MIGRATION_0074: &str = migration!("0074_role_permissions_with_approval");
-        const MIGRATION_0076: &str = migration!("0076_roles_can_waive_a_fee");
-        const MIGRATION_0084: &str = migration!("0084_roles_can_manage_another_tills_drawer");
-        let open = MIGRATION_0074
-            .find("ARRAY[")
-            .expect("the backfill's literal list")
-            + "ARRAY[".len();
-        let close = open
-            + MIGRATION_0074[open..]
-                .find(']')
-                .expect("the list is closed");
-        let literal: Vec<&str> = MIGRATION_0074[open..close]
-            .split(',')
-            .map(|item| item.trim().trim_matches('\''))
-            .collect();
-        let mut sorted = literal.clone();
-        sorted.sort_unstable();
-        sorted.dedup();
-        assert_eq!(literal, sorted, "0074's list is in byte order, once each");
-
-        // Each permission granted by a later migration of its own, and that migration.
-        let later = [
-            ("billing.fee.waive", MIGRATION_0076),
-            ("cash.shift.manage_other_till", MIGRATION_0084),
-            ("cash.drawer.override_assignment", MIGRATION_0086),
-            ("billing.bill.void_settled", MIGRATION_0087),
-            ("admin.kiosk.exit", MIGRATION_0104),
-        ];
-        for (id, migration) in later {
-            assert!(
-                migration.contains(&format!("'{id}'")),
-                "the migration that grants {id} names it"
-            );
-            assert!(!literal.contains(&id), "{id} is granted once");
-        }
-        let mut granted: Vec<&str> = literal
-            .iter()
-            .copied()
-            .chain(later.iter().map(|(id, _)| *id))
-            .collect();
-        granted.sort_unstable();
-        let mut flagged: Vec<&str> = Permission::ALL
-            .iter()
-            .map(|permission| permission.meta())
-            .filter(|meta| meta.pin_required)
-            .map(|meta| meta.id)
-            .collect();
-        flagged.sort_unstable();
-        assert_eq!(granted, flagged);
-    }
-
-    /// Migration 0079 gave `reports.takings.view` to every role that closes a shift directly and
-    /// grants a PIN-flagged permission directly, from a literal list of the catalogue's PIN-flagged
-    /// permissions as they were then, in byte order and once each (ADR-0160 decision 2). A
-    /// PIN-flagged permission added since is named here with the migration that grants it, and the
-    /// two together are the catalogue's `pin_required` set, so a new one can neither widen 0079's
-    /// rule silently nor leave it reading a list that no longer says who approves.
-    #[test]
-    fn the_takings_grant_lists_exactly_the_pin_flagged_permissions() {
-        const MIGRATION_0079: &str = migration!("0079_approvers_who_close_a_shift_see_takings");
-        const MIGRATION_0084: &str = migration!("0084_roles_can_manage_another_tills_drawer");
-        let open = MIGRATION_0079
-            .find("ARRAY[")
-            .expect("the grant's literal list")
-            + "ARRAY[".len();
-        let close = open
-            + MIGRATION_0079[open..]
-                .find(']')
-                .expect("the list is closed");
-        let literal: Vec<&str> = MIGRATION_0079[open..close]
-            .split(',')
-            .map(|item| item.trim().trim_matches('\''))
-            .collect();
-        let mut sorted = literal.clone();
-        sorted.sort_unstable();
-        sorted.dedup();
-        assert_eq!(literal, sorted, "0079's list is in byte order, once each");
-
-        // Each PIN-flagged permission added after 0079, and the migration that grants it.
-        let later = [
-            ("cash.shift.manage_other_till", MIGRATION_0084),
-            ("cash.drawer.override_assignment", MIGRATION_0086),
-            ("billing.bill.void_settled", MIGRATION_0087),
-            ("admin.kiosk.exit", MIGRATION_0104),
-        ];
-        for (id, migration) in later {
-            assert!(
-                migration.contains(&format!("'{id}'")),
-                "the migration that grants {id} names it"
-            );
-            assert!(!literal.contains(&id), "{id} is listed once");
-        }
-        let mut listed: Vec<&str> = literal
-            .iter()
-            .copied()
-            .chain(later.iter().map(|(id, _)| *id))
-            .collect();
-        listed.sort_unstable();
-        let mut flagged: Vec<&str> = Permission::ALL
-            .iter()
-            .map(|permission| permission.meta())
-            .filter(|meta| meta.pin_required)
-            .map(|meta| meta.id)
-            .collect();
-        flagged.sort_unstable();
-        assert_eq!(listed, flagged);
     }
 
     /// The route's check and the console's catalogue read the same flag.
