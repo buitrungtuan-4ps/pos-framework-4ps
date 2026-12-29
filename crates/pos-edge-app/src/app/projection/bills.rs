@@ -503,6 +503,21 @@ impl Projection {
         }
     }
 
+    /// Whether a payment or a settle of `bill_id` counts: only on an open bill (ADR-0346 decision 6),
+    /// so one bill recorded paid twice is counted once. A bill the log no longer holds is not refused.
+    pub(in crate::app) fn takes_payment(&self, bill_id: BillId) -> bool {
+        self.bills
+            .get(&bill_id)
+            .is_none_or(|bill| bill.state == BillState::Open)
+    }
+
+    /// Whether `bill_id` was voided, so a second void of it gives nothing back.
+    pub(in crate::app) fn is_voided(&self, bill_id: BillId) -> bool {
+        self.bills
+            .get(&bill_id)
+            .is_some_and(|bill| bill.state == BillState::Voided)
+    }
+
     /// Folds a settle into the projection, live and replayed alike: the bill settles, its receipt is
     /// kept to be copied (ADR-0164), and its tax by component joins `shift`, the shift its envelope
     /// is stamped with ([`Self::collect_tax_components`]).

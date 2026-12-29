@@ -29,6 +29,21 @@ updates:
           - minor
           - patch
 
+  # POS Desktop, its own Cargo project with its own lockfile (ADR-0147). The `station` workflow gates
+  # each one, on Linux and Windows.
+  - package-ecosystem: cargo
+    directory: /apps/pos-station/src-tauri
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    labels:
+      - dependencies
+    groups:
+      station-minor:
+        update-types:
+          - minor
+          - patch
+
   # GitHub Actions. Every action is pinned to a commit SHA (the `actions-pinned`
   # xtask gate enforces it); Dependabot bumps the SHA and keeps the `# vX.Y.Z`
   # comment in step, so the pin stays both current and auditable.

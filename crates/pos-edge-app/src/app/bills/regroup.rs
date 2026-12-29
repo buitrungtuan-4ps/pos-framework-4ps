@@ -45,6 +45,7 @@ impl<S: EventStore> Edge<S> {
         bill_id: BillId,
         parts: Vec<Vec<OrderLineId>>,
     ) -> Result<Vec<BillId>, AppError> {
+        let _turn = self.turn().await?;
         let ctx = self.decision_ctx(actor)?;
         let bill = self
             .lock_projection()
@@ -162,6 +163,7 @@ impl<S: EventStore> Edge<S> {
         bill_id: BillId,
         absorbed: Vec<BillId>,
     ) -> Result<BillId, AppError> {
+        let _turn = self.turn().await?;
         let ctx = self.decision_ctx(actor)?;
         let target = self
             .lock_projection()
@@ -176,10 +178,10 @@ impl<S: EventStore> Edge<S> {
         self.refuse_part_paid(&[&[bill_id][..], &absorbed].concat())?;
 
         let mut folded = Vec::new();
-        for absorbed_id in &absorbed {
-            // Merging a bill into itself would double its own lines, which is the one arithmetic
-            // mistake this whole record exists to make impossible.
-            if *absorbed_id == bill_id {
+        for (at, absorbed_id) in absorbed.iter().enumerate() {
+            // Merging a bill into itself would double its own lines, and naming one twice would double
+            // its discount and comp: the arithmetic mistake this record exists to make impossible.
+            if *absorbed_id == bill_id || absorbed[..at].contains(absorbed_id) {
                 return Err(AppError::BillsOnDifferentTables);
             }
             let record = self

@@ -397,6 +397,13 @@ nothing for six calls on dedicated threads), `tokio` as a direct dependency (wai
 timeouts), `tauri-plugin-single-instance` (`File::try_lock`), `tauri-plugin-autostart` (the
 installers own autostart) and `tauri-plugin-log`.
 
+The app has its own lockfile, so the workspace's `cargo deny` does not see it. `src-tauri/deny.toml` holds
+its advisory settings, the nightly run checks it, and Dependabot proposes its updates. To check it by hand:
+
+```bash
+cd apps/pos-station/src-tauri && cargo deny --all-features check advisories
+```
+
 ## Spike results (plan item 1.5)
 
 Measured on 2026-09-24 in an Ubuntu 24.04 container: Xvfb at 1600×1000 with **no GPU** (WebKitGTK

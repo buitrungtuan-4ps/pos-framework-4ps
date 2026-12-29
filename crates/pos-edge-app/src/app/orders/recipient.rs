@@ -150,6 +150,7 @@ impl<S: EventStore + SubjectStore> Edge<S> {
         order_id: OrderId,
         recipient: Recipient,
     ) -> Result<(), AppError> {
+        let _turn = self.turn().await?;
         self.refuse_if_superseded()?;
         let ctx = self.decision_ctx(actor)?;
         ctx.require(Permission::AddLine)?;
@@ -179,7 +180,7 @@ impl<S: EventStore + SubjectStore> Edge<S> {
             fields: recipient.into_fields(),
             ..kept
         };
-        let mut tx = self.store.begin().await?;
+        let mut tx = self.begin_commit().await?;
         self.store
             .record(&mut tx, store_id, subject_id, &record)
             .await?;

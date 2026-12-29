@@ -338,6 +338,13 @@ fn a_merge_folds_bills_into_the_one_the_cashier_is_holding() {
             .await
             .expect("splits");
 
+        let twice = edge
+            .merge_bills(server(), parts[0], vec![parts[1], parts[1]])
+            .await;
+        assert!(
+            matches!(twice, Err(pos_edge::AppError::BillsOnDifferentTables)),
+            "naming a bill twice would double what is off it: {twice:?}"
+        );
         let survivor = edge
             .merge_bills(server(), parts[0], vec![parts[1]])
             .await
