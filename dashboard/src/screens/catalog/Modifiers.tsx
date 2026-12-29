@@ -14,6 +14,7 @@
 import { createEffect, createMemo, createSignal, on, Show } from "solid-js";
 
 import { api } from "../../api/client";
+import { modifierGroupBody } from "../../api/option-group-body";
 import type { ModifierGroup } from "../../api/schemas";
 import { t } from "../../i18n";
 import { ArchiveButton } from "../../components/archive-button";
@@ -31,7 +32,6 @@ import {
   fieldsFromDraft,
   type GroupDraft,
   newGroupDraft,
-  modifierGroupBody,
   NEGATIVE_OPTION_PRICE_PERMISSION,
   setsNegativePrice,
 } from "../../lib/option-groups";
