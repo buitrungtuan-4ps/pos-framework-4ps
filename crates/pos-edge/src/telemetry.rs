@@ -33,7 +33,8 @@
 //!   `RUST_LOG` admits. An operator raising `RUST_LOG=debug` to diagnose pairing — which is exactly
 //!   what an operator does — therefore cannot make a `DEBUG` span durable.
 //! * [`MakeWriterExt::with_filter`] excludes [`EXCLUDED_TARGETS`]: the pairing announcement, and
-//!   both halves of employee authentication. The pairing code stays out because ADR-0030 says a
+//!   both halves of employee authentication. Those name the device and never the person, on any
+//!   platform, since journald keeps what stdout says; the file leaves them out besides. The pairing code stays out because ADR-0030 says a
 //!   pairing code is never logged and this is what finally makes that true. The auth targets stay
 //!   out because a durable per-employee sign-in and wrong-PIN stream is an attendance-and-failed-auth
 //!   record outside `SubjectStore` — invisible to ADR-0035's masking and ADR-0076's erasure, and an
@@ -78,7 +79,7 @@ const PREVIOUS_RUN_SUFFIX: &str = ".1";
 /// Targets whose events reach stdout and journald but never the durable file.
 ///
 /// [`crate::pairing::ANNOUNCE_TARGET`] carries the pairing code (ADR-0030); the two auth targets
-/// carry which employee signed in, mistyped a PIN or was locked out (ADR-0117 decision 6). A target
+/// carry each sign-in, wrong PIN and lockout, by device (ADR-0117 decision 6). A target
 /// matches when it is equal to an entry or is a `::`-separated descendant of one.
 ///
 /// Every entry is the module's own declaration of its target rather than a string spelled out here,

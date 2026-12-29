@@ -10171,6 +10171,44 @@ test("a manager asks HQ to correct a paid bill whose invoice was issued, and not
   }
 });
 
+/** Has the edge refuse the first POST on `pattern` as it does a bill whose tax rates have changed. */
+async function changeRatesOnce(page, pattern) {
+  let refused = false;
+  await page.route(pattern, async (route) => {
+    if (refused || route.request().method() !== "POST") {
+      await route.fallback();
+      return;
+    }
+    refused = true;
+    await route.fulfill({ status: 409, headers: { "pos-error-reason": "BILL_RATES_CHANGED" }, body: "the tax rates have changed" });
+  });
+}
+
+// ADR-0355 decision 6: a rate that changed since the bill opened is taken with one tap, and only then is
+// the bill paid. The refusal is substituted; taking the rates and paying are the real edge's.
+test("a bill whose tax rates changed takes the new ones, then its payment", async ({ page }) => {
+  const edge = await startEdge();
+  try {
+    await pair(page, edge);
+    await signIn(page, edge);
+    await seatTable(page);
+    await addItem(page);
+    await sendThenTakePayment(page);
+    await changeRatesOnce(page, "**/api/bills/*/settle");
+    await page.locator('[data-step="payExact"]').click();
+    const prompt = page.locator('[data-outcome="rates-changed"]');
+    await expect(prompt).toContainText("show the guest the new total");
+    const retaxed = page.waitForResponse((response) => response.url().endsWith("/retax"));
+    await page.locator('[data-step="retaxBill"]').click();
+    expect((await retaxed).status()).toBe(200);
+    await expect(prompt).toHaveCount(0);
+    await page.locator('[data-step="payExact"]').click();
+    await expect(page.locator('[data-outcome="settled"]')).toBeVisible();
+  } finally {
+    await edge.stop();
+  }
+});
+
 // ADR-0354: a settle that never reached the edge is sent again: the payment is taken once.
 test("a settle that never reached the store server is sent again, and settles once", async ({
   page,

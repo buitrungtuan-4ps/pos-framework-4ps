@@ -544,6 +544,7 @@ fn opened(fee_rules: Vec<crate::fees::FrozenFee>) -> super::BillingBillOpened {
             cash_rounding_increment: None,
             tax_rounding: Open::from_known(crate::locale::TaxRounding::HalfUp),
             tax_rounding_scope: Open::from_known(crate::locale::TaxRoundingScope::PerClass),
+            tax_point: Open::from_known(crate::locale::TaxPoint::Settled),
         },
     }
 }

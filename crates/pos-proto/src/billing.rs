@@ -38,6 +38,19 @@ wire_enum! {
 }
 
 wire_enum! {
+    /// Whether a card may be recorded by hand at a store that has a card terminal
+    /// ([ADR-0353](../../../docs/adr/0353-a-card-attempt-is-recorded-before-the-terminal-is-asked-and-holds-its-bill.md)
+    /// decision 10). A store with no terminal always records it by hand.
+    CardByHand, prefix = "CARD_BY_HAND";
+    /// With a manager, as a card confirmed by hand needs. The default.
+    Manager = "MANAGER",
+    /// By the person taking the payment alone.
+    Allowed = "ALLOWED",
+    /// Never: every card goes through the terminal.
+    Refused = "REFUSED",
+}
+
+wire_enum! {
     /// How a discount entered as a rate rounds to the currency's minor unit
     /// ([ADR-0314](../../../docs/adr/0314-a-discount-may-be-entered-as-a-rate-and-is-applied-as-an-amount.md)
     /// decision 4).
@@ -139,6 +152,10 @@ pub struct PublishedBilling {
     /// through [`PublishedBilling::card_confirm_approval`]: anything but `NONE` is a manager.
     #[serde(default, deserialize_with = "token", skip_serializing_if = "is_absent")]
     pub card_confirm_approval: Open<CardConfirmApproval>,
+    /// Whether a card may be recorded by hand beside a terminal (ADR-0353 decision 10). Read it through
+    /// [`PublishedBilling::card_by_hand`]: absent or unknown is with a manager.
+    #[serde(default, deserialize_with = "token", skip_serializing_if = "is_absent")]
+    pub card_by_hand: Open<CardByHand>,
     /// How long the card terminal has to answer, in seconds, before the store records that it does not
     /// know the result ([ADR-0353](../../../docs/adr/0353-a-card-attempt-is-recorded-before-the-terminal-is-asked-and-holds-its-bill.md)).
     /// Read it through [`PublishedBilling::card_answer_wait_seconds`]: absent, or not a whole number
@@ -206,6 +223,17 @@ impl PublishedBilling {
             CardConfirmApproval::Unspecified | CardConfirmApproval::Manager => {
                 CardConfirmApproval::Manager
             }
+        }
+    }
+
+    /// Whether a card may be recorded by hand beside a terminal: with a manager unless the store says
+    /// otherwise, the safe default for money.
+    #[must_use]
+    pub fn card_by_hand(&self) -> CardByHand {
+        match self.card_by_hand.known() {
+            CardByHand::Unspecified | CardByHand::Manager => CardByHand::Manager,
+            CardByHand::Allowed => CardByHand::Allowed,
+            CardByHand::Refused => CardByHand::Refused,
         }
     }
 
