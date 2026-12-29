@@ -29174,7 +29174,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The record for an access or portability request: `subject_id`, `collected_at_ms`, `masked` and `fields`, the personal field values by name. The only route on this surface that returns them. An erased record returns its redacted values. Audited with the field count, never the values. Moving the payload across a border is the operator's to clear first",
+            "description": "The record for an access or portability request: `subject_id`, `collected_at_ms`, `masked` and `fields`, the personal field values by name. The only route on this surface that returns them. An erased record returns its redacted values. `store_ids` names the stores that hold more, which is read there. Audited with the field count, never the values. Moving the payload across a border is the operator's to clear first",
             "content": {
               "application/json": {
                 "schema": {
@@ -29214,7 +29214,17 @@
             }
           },
           "404": {
-            "description": "The tenant has no subject with that id",
+            "description": "Neither the cloud nor a store holds a subject with that id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Only stores hold the subject (`subject_id`, `HELD_AT_STORES`): the message names them, and the data is read there",
             "content": {
               "application/json": {
                 "schema": {
@@ -43456,6 +43466,13 @@
           },
           "masked": {
             "type": "boolean"
+          },
+          "store_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The stores that hold more of this person's data, which is read at the store and is not in this\nexport (ADR-0206). Absent when there are none."
           },
           "subject_id": {
             "type": "string"
