@@ -8,6 +8,7 @@ import { Dynamic } from "solid-js/web";
 import { api } from "../api/client";
 import type { DrawerEntry } from "../api/schemas";
 import { t } from "../i18n";
+import { Notice } from "../kit/Notice";
 import { ReasonList, reasonChoices } from "../kit/ReasonList";
 import { money } from "../lib/money";
 import { printOutcomeKey } from "../lib/print";
@@ -218,13 +219,7 @@ export function Handover() {
               {(out) => <PendingSettle act={out().act} phase={out().phase} amount="" onLeave={() => goTo(null)} />}
             </Show>
             <RefusalPanel message={refusal()} onDismiss={dismiss} />
-            <Show when={error()}>
-              {(message) => (
-                <p class="mt-3 rounded-token border border-danger px-3 py-2 text-danger" role="alert">
-                  {message()}
-                </p>
-              )}
-            </Show>
+            <Notice message={error()} class="mt-3" />
           </div>
         )}
       </Show>

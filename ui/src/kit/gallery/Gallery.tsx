@@ -29,6 +29,7 @@ import { Keypad as KitKeypad } from "../Keypad";
 import { MenuTile } from "../MenuTile";
 import { ListRow } from "../ListRow";
 import { Money } from "../Money";
+import { Notice } from "../Notice";
 import { Stepper } from "../Stepper";
 import { Board } from "../Board";
 import { Button } from "../../../../packages/ui-kit/src/Button";
@@ -676,6 +677,10 @@ export function Gallery(): JSX.Element {
       <BillParts />
       <BoundedPanes />
       <PackageButtons />
+      {/* Last, so its height moves no other specimen by part of a pixel. */}
+      <Specimen name="Notice/refused">
+        <Notice message={REFUSAL} />
+      </Specimen>
     </main>
   );
 }

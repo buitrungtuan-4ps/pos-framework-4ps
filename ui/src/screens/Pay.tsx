@@ -26,6 +26,7 @@ import { TipKeys } from "../components/TipKeys";
 import { PayAmount } from "../components/PayAmount";
 import { CashTender, TakeCash } from "../components/CashTender";
 import { ActionBar } from "../kit/ActionBar";
+import { Notice } from "../kit/Notice";
 import { PayPanes, PayScroll } from "../components/PayPanes";
 import { OtherTenders } from "../components/OtherTenders";
 import { PaySettled } from "../components/PaySettled";
@@ -700,13 +701,7 @@ export function Pay() {
           </Show>
           <RefusalPanel message={shape.refusal()} onDismiss={shape.dismiss} />
           <ReadFailed read={billRead} />
-          <Show when={error()}>
-            {(message) => (
-              <p class="mt-3 rounded-token border border-danger px-3 py-2 text-danger" role="alert">
-                {message()}
-              </p>
-            )}
-          </Show>
+          <Notice message={error()} class="mt-3" />
           </div><div class="order-3">
           {/* Splitting the bill evenly, then by item or by seat (ADR-0220, ADR-0128): each its own part. */}
           <SplitEvenly ways={ways()} takenCount={taken().length} picking={picking()} splitEvenly={splitEvenly} />

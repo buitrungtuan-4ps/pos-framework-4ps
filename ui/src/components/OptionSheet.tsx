@@ -29,6 +29,7 @@ import { createSignal, For, Show } from "solid-js";
 import type { MenuItemResponse } from "../api/schemas";
 import { t } from "../i18n";
 import { Button } from "../../../packages/ui-kit/src/Button";
+import { Notice } from "../kit/Notice";
 import { Sheet } from "../kit/Sheet";
 import { isCombo } from "../state/combo";
 import { formatAmount } from "../state/store";
@@ -270,13 +271,7 @@ export function OptionSheet(props: {
       onCancel={() => props.onCancel()}
       footer={
         <>
-          <Show when={props.error}>
-            {(message) => (
-              <p class="mb-3 rounded-token border border-danger px-3 py-2 text-danger" role="alert">
-                {message()}
-              </p>
-            )}
-          </Show>
+          <Notice message={props.error} class="mb-3" />
           <Button class="w-full" kind="primary" height="money" data-step="confirmItem" onClick={() => confirmItem()}>
             {t("order.choose_add_price", { price: formatAmount(unitPriceWith(props.item, props.choices, props.menu)) })}
           </Button>

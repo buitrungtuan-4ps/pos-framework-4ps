@@ -18,6 +18,7 @@ import { can } from "../state/permissions";
 import { createScreenRead, onStatus } from "../state/screen-read";
 import { loadDrawers, loadShift, loadSync, state } from "../state/store";
 import { RegionsContext, type Regions } from "../../../packages/package-renderer/src/regions";
+import { Notice } from "../kit/Notice";
 import { NO_ACTS, PackageScreen } from "../package/screen";
 import { KitFrame } from "../package/screen-frame";
 
@@ -303,13 +304,7 @@ function ThisDevice() {
             </p>
           )}
         </Show>
-        <Show when={failure()}>
-          {(message) => (
-            <p class="mt-2 rounded-token border border-danger px-3 py-2 text-danger" role="alert">
-              {message()}
-            </p>
-          )}
-        </Show>
+        <Notice message={failure()} class="mt-2" />
         <ReadFailed read={tillsRead} />
       </div>
     </Show>
@@ -448,13 +443,7 @@ export function Devices() {
       </p>
     </Show>
 
-    <Show when={error()}>
-      {(message) => (
-        <p class="mt-3 rounded-token border border-danger px-3 py-2 text-danger" role="alert">
-          {message()}
-        </p>
-      )}
-    </Show>
+    <Notice message={error()} class="mt-3" />
     <ReadFailed read={devicesRead} />
     <ReadFailed read={printersRead} />
     <ReadFailed read={integrationsRead} />
@@ -616,11 +605,7 @@ export function Devices() {
             <p class="text-sm text-ink-muted">
               {t("devices.clock_checked", { moment: pairedAt(reading().measuredMs) })}
             </p>
-            <Show when={reading().alarm}>
-              <p class="mt-2 rounded-token border border-danger px-3 py-2 text-danger" role="status">
-                {t("devices.clock_alarm", { limit: reading().limitMs })}
-              </p>
-            </Show>
+            <Notice message={reading().alarm ? t("devices.clock_alarm", { limit: reading().limitMs }) : null} role="status" class="mt-2" />
           </>
         )}
       </Show>

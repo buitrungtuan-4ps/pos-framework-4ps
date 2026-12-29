@@ -8,6 +8,7 @@ import { useNavigate } from "@solidjs/router";
 
 import type { BillResponse, ReprintResponse } from "../api/schemas";
 import { t } from "../i18n";
+import { Notice } from "../kit/Notice";
 import { money } from "../lib/money";
 import { printOutcomeKey } from "../lib/print";
 import { takeFocus } from "../lib/take-focus";
@@ -87,13 +88,7 @@ export function PaySettled(props: {
           </p>
         )}
       </Show>
-      <Show when={props.error}>
-        {(message) => (
-          <p class="mt-3 rounded-token border border-danger px-3 py-2 text-danger" role="alert">
-            {message()}
-          </p>
-        )}
-      </Show>
+      <Notice message={props.error} class="mt-3" />
       {/*
         A split table's next guest (ADR-0128). The table waits for the last part, so the pay
         screen offers it straight away rather than sending the cashier back through the order.

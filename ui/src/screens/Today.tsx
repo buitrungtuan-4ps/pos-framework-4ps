@@ -30,6 +30,7 @@ import {
 } from "../state/store";
 import { createPrint } from "../state/print-writes";
 import { RegionsContext, type Regions } from "../../../packages/package-renderer/src/regions";
+import { Notice } from "../kit/Notice";
 import { ReasonList, reasonChoices } from "../kit/ReasonList";
 import { NO_ACTS, PackageScreen } from "../package/screen";
 import { KitFrame } from "../package/screen-frame";
@@ -367,13 +368,7 @@ export function Today() {
         button asks for its own (ADR-0158). */}
     <Show when={canAny(["billing.receipt.reprint", "billing.bill.void_settled"])}>
     <h2 class="mt-6 mb-2 text-sm font-semibold text-ink-muted">{t("today.recent_bills")}</h2>
-    <Show when={error()}>
-      {(message) => (
-        <p class="mb-3 rounded-token border border-danger px-3 py-2 text-danger" role="alert">
-          {message()}
-        </p>
-      )}
-    </Show>
+    <Notice message={error()} class="mb-3" />
     <ReadFailed read={billsRead} />
     <Show when={bills()}>
       {(listed) => (

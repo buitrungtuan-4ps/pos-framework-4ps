@@ -1,6 +1,7 @@
-import { For, Show } from "solid-js";
+import { For } from "solid-js";
 
 import { t } from "../i18n";
+import { Notice } from "../kit/Notice";
 import { rootDownloadUrl } from "../lib/store-lan-tls";
 
 // "Trust this store" (ADR-0281 decision 3), drawn on the pairing screen before the code: the root's
@@ -42,13 +43,7 @@ export function TrustStep(props: {
           </ol>
         </section>
       </div>
-      <Show when={props.error}>
-        {(message) => (
-          <p class="mt-3 rounded-token border border-danger px-3 py-2 text-danger" role="alert">
-            {message()}
-          </p>
-        )}
-      </Show>
+      <Notice message={props.error} class="mt-3" />
       <button
         id="pair-trust-check"
         type="button"
