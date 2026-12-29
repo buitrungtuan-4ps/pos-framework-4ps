@@ -20,7 +20,7 @@
 //! A message whose bytes are not a valid envelope can never be ingested, so it would wedge the cursor
 //! forever. [`NatsConsumer::pull`] **terminates** such a message (removing it from redelivery) and
 //! counts it in [`ConsumedBatch::poison`], rather than letting one corrupt frame halt the whole feed;
-//! the nightly reconciliation (a later slice) re-pushes anything the cursor dropped. This is the only
+//! the store's daily comparison (ADR-0381) sends again anything the cursor dropped. This is the only
 //! place the consumer discards, and it is never silent — the caller logs the count.
 
 use core::time::Duration;
