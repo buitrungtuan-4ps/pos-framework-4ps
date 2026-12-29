@@ -134,6 +134,7 @@ impl<S: EventStore> Edge<S> {
             .lock_projection()
             .bill(bill_id)
             .ok_or(AppError::UnknownBill)?;
+        self.refuse_parked(bill_id)?;
         discount_reason_accepted(&session, reason_code_id)?;
 
         let order = self.bill_snapshot(&bill, &session)?;
@@ -325,6 +326,7 @@ impl<S: EventStore> Edge<S> {
             .lock_projection()
             .bill(bill_id)
             .ok_or(AppError::UnknownBill)?;
+        self.refuse_parked(bill_id)?;
         if !session
             .reason_codes
             .accepts(reason_code_id, ReasonAction::WaiveFee)

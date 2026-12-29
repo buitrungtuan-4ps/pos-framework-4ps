@@ -581,10 +581,14 @@ fn open_connection(path: &Path) -> Result<Connection, PortError> {
         // page of its own (~4.7 KB on disk for ~0.9 KB of data, measured). At 8 KiB a row keeps
         // about 2,000 bytes locally and the same log is a quarter of the size (finding F5). An
         // existing store keeps the page size its file was created with; SQLite ignores the pragma.
+        //
+        // `synchronous = FULL`: a commit returns once it is on the disk, so a power cut takes nothing the
+        // store has answered, printed, sent to the cloud or asked a card terminal for
+        // ([ADR-0356](../../../../docs/adr/0356-what-the-store-has-answered-is-on-its-disk.md)).
         .execute_batch(
             "PRAGMA page_size = 8192;
              PRAGMA journal_mode = WAL;
-             PRAGMA synchronous = NORMAL;
+             PRAGMA synchronous = FULL;
              PRAGMA foreign_keys = ON;
              PRAGMA busy_timeout = 5000;",
         )
@@ -1156,5 +1160,25 @@ impl IntakeLedger for SqliteStore {
             })?)),
             None => Ok(None),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::open_connection;
+
+    /// ADR-0356: a commit is on the disk when it returns, and the log is WAL still.
+    #[test]
+    fn the_writer_flushes_every_commit() {
+        let dir = tempfile::tempdir().expect("a directory");
+        let connection = open_connection(&dir.path().join("store.db")).expect("opens");
+        let synchronous: i64 = connection
+            .query_row("PRAGMA synchronous", [], |row| row.get(0))
+            .expect("reads");
+        assert_eq!(synchronous, 2, "FULL");
+        let journal: String = connection
+            .query_row("PRAGMA journal_mode", [], |row| row.get(0))
+            .expect("reads");
+        assert_eq!(journal, "wal");
     }
 }
