@@ -157,6 +157,9 @@ wire_enum! {
     /// interface shows it amber with two guided exits, and it appears in the
     /// reconciliation list.
     PaymentOutcome, prefix = "PAYMENT_OUTCOME";
+    /// The terminal is about to be asked (ADR-0353 decision 1). Written before the question, so a
+    /// store that stops midway knows of the attempt. No answer yet, and no money counted.
+    Requested = "REQUESTED",
     /// The money moved.
     Captured = "CAPTURED",
     /// The money did not move, and the terminal said so.
