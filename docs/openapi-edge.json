@@ -100,7 +100,7 @@
         "operationId": "settled_bills",
         "responses": {
           "200": {
-            "description": "Today's settled bills, newest first and capped: each with its order, table or queue number, receipt number, total, settle time and the shop's clock at it, how many copies were printed, and whether it was voided after payment",
+            "description": "Today's settled bills, newest first and capped: each with its order, table or queue number, receipt number, total (only for a person whose own role grants reports.takings.view), settle time and the shop's clock at it, how many copies were printed, and whether it was voided after payment",
             "content": {
               "application/json": {
                 "schema": {
@@ -127,7 +127,7 @@
             "till_session": []
           }
         ],
-        "x-any-signed-in-person": "the reprint list of today's receipts; moves under reports.takings.view (ADR-0294 decision 3)"
+        "x-any-signed-in-person": "the reprint list of today's receipts; its totals need reports.takings.view (ADR-0360)"
       }
     },
     "/api/bills/{id}/card": {
@@ -11226,7 +11226,6 @@
           "bill_id",
           "order_id",
           "receipt_number",
-          "total_due",
           "settle_time",
           "copies",
           "voided"
@@ -11266,7 +11265,8 @@
             "description": "The table it was paid at, which the till shows by the floor's label. Absent for a counter\norder, which shows its queue number instead."
           },
           "total_due": {
-            "$ref": "#/components/schemas/Money"
+            "$ref": "#/components/schemas/Money",
+            "description": "Absent for a person whose own role does not grant `reports.takings.view` (ADR-0360): the totals\nadd up to the day's takings."
           },
           "voided": {
             "type": "boolean",

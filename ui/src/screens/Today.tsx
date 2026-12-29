@@ -362,7 +362,7 @@ export function Today() {
                     <Show when={isVoided(bill)}>
                       <span class="text-sm font-semibold text-danger">{t("today.voided")}</span>
                     </Show>
-                    <span class="tabular-nums">{formatAmount(bill.total_due)}</span>
+                    <Show when={bill.total_due}>{(total) => <span class="tabular-nums" data-outcome="settled-total" /* absent for a person who may not see the takings (ADR-0360) */>{formatAmount(total())}</span>}</Show>
                     <span class="w-12 text-right text-sm tabular-nums text-ink-muted">
                       {bill.settle_clock ?? ""}
                     </span>
