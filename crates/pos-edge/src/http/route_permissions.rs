@@ -117,6 +117,10 @@ pub const ROUTE_PERMISSIONS: &[(&str, RouteGate)] = &[
         RouteGate::Person(&[Permission::ReprintReceipt]),
     ),
     (
+        "POST /api/bills/{id}/retax",
+        RouteGate::Person(&[Permission::OpenBill]),
+    ),
+    (
         "POST /api/bills/{id}/settle",
         RouteGate::Person(&[
             Permission::TakePayment,

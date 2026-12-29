@@ -104,6 +104,7 @@ async fn post_sign_in(app: &Router, token: &str, code: &str, pin: &str) -> (Stat
                 .uri("/api/session/sign-in")
                 .header("authorization", format!("Bearer {token}"))
                 .header("content-type", "application/json")
+                .header("idempotency-key", pos_fakes::fresh_request_key())
                 .body(Body::from(json!({ "code": code, "pin": pin }).to_string()))
                 .expect("request builds"),
         )
@@ -189,6 +190,7 @@ async fn send_json(
                 .uri(uri)
                 .header("authorization", format!("Bearer {token}"))
                 .header("content-type", "application/json")
+                .header("idempotency-key", pos_fakes::fresh_request_key())
                 .body(Body::from(body.to_string()))
                 .expect("request builds"),
         )

@@ -167,6 +167,18 @@ pub struct PaperLabels {
     /// ([ADR-0297](../../../docs/adr/0297-a-print-is-bound-to-its-trigger-template-printer-and-copies.md)
     /// decision 1).
     pub order_check: &'static str,
+    /// The heading of the page a manager prints to check a printer.
+    pub printer_test: &'static str,
+    /// Before the printer's name, on it.
+    pub printer: &'static str,
+    /// Before the address the edge reached it at.
+    pub address: &'static str,
+    /// Before when it was printed.
+    pub printed: &'static str,
+    /// Before a few characters of a language the store prints in, with its tag.
+    pub text_sample: &'static str,
+    /// In place of the characters, where this box has no font for them.
+    pub no_font: &'static str,
 }
 
 /// English, and the fallback for every case the module documentation names.
@@ -248,6 +260,12 @@ pub static ENGLISH: PaperLabels = PaperLabels {
     deliver_to: "Deliver to",
     phone: "Phone",
     order_check: "ORDER CHECK",
+    printer_test: "PRINTER TEST",
+    printer: "Printer",
+    address: "Address",
+    printed: "Printed",
+    text_sample: "Text sample",
+    no_font: "no font on this store PC, so it will not print",
 };
 
 /// Vietnamese, in the words a Vietnamese receipt and cash-up sheet use.
@@ -329,6 +347,12 @@ pub static VIETNAMESE: PaperLabels = PaperLabels {
     deliver_to: "Giao đến",
     phone: "Điện thoại",
     order_check: "PHIẾU GỌI MÓN",
+    printer_test: "IN THỬ MÁY IN",
+    printer: "Máy in",
+    address: "Địa chỉ",
+    printed: "In lúc",
+    text_sample: "Chữ mẫu",
+    no_font: "máy tính cửa hàng không có phông chữ này nên không in được",
 };
 
 /// Japanese, in the words a Japanese restaurant's receipt and register close (点検・精算) use.
@@ -414,6 +438,12 @@ pub static JAPANESE: PaperLabels = PaperLabels {
     deliver_to: "お届け先",
     phone: "電話",
     order_check: "注文確認",
+    printer_test: "プリンターテスト",
+    printer: "プリンター",
+    address: "接続先",
+    printed: "印刷日時",
+    text_sample: "文字見本",
+    no_font: "この店舗PCにフォントがないため印刷できません",
 };
 
 impl PaperLabels {
@@ -552,6 +582,12 @@ mod tests {
             (ENGLISH.deliver_to, JAPANESE.deliver_to),
             (ENGLISH.phone, JAPANESE.phone),
             (ENGLISH.order_check, JAPANESE.order_check),
+            (ENGLISH.printer_test, JAPANESE.printer_test),
+            (ENGLISH.printer, JAPANESE.printer),
+            (ENGLISH.address, JAPANESE.address),
+            (ENGLISH.printed, JAPANESE.printed),
+            (ENGLISH.text_sample, JAPANESE.text_sample),
+            (ENGLISH.no_font, JAPANESE.no_font),
         ];
         let tokens = ENGLISH.sale_tokens.iter().zip(JAPANESE.sale_tokens).map(
             |((english_token, english), (japanese_token, japanese))| {
@@ -596,6 +632,12 @@ mod tests {
             ENGLISH.over,
             ENGLISH.store_totals,
             ENGLISH.tax_by_component,
+            ENGLISH.printer_test,
+            ENGLISH.printer,
+            ENGLISH.address,
+            ENGLISH.printed,
+            ENGLISH.text_sample,
+            ENGLISH.no_font,
             ENGLISH.void,
             ENGLISH.bill_voided,
             ENGLISH.amount,

@@ -1199,3 +1199,58 @@ async fn a_role_names_the_standard_role_it_was_seeded_as_and_a_made_one_names_no
         "STANDARD_ROLE_STORE_CASHIER"
     );
 }
+
+/// ADR-0362 decision 1: archiving drops the PIN, an archived person takes none, and one restored has none.
+#[tokio::test]
+async fn archiving_a_person_deletes_their_pin() {
+    let people = FakePeople::default();
+    let admin = provisioned_admin();
+    let router = people_app_with_audit(admin.clone(), people.clone(), Arc::new(NoopAuditRecorder));
+    let cookie = role_session_cookie(&admin, AdminRole::Owner, "owner-token").await;
+    let tenant_ulid = tenant().as_ulid().to_string();
+    let person = crate::EmployeeId::new(crate::Ulid::from_u128(0x0E11));
+    let new = crate::NewEmployee {
+        employee_id: person,
+        tenant_id: tenant(),
+        code: "C77".to_owned(),
+        name: "Demo Leaver".to_owned(),
+    };
+    people.create(&new).await.expect("creates");
+    let uri = format!("/admin/employees/{person}");
+    let set_pin = async || {
+        let body = serde_json::json!({ "tenant_id": tenant_ulid, "pin": "1234" });
+        let request = put_with_cookie(&format!("{uri}/pin"), &body, &cookie);
+        router
+            .clone()
+            .oneshot(request)
+            .await
+            .expect("route")
+            .status()
+    };
+    let set_status = async |status: &str| {
+        let read = get_with_cookie(&format!("{uri}?tenant_id={tenant_ulid}"), &cookie);
+        let read = router.clone().oneshot(read).await.expect("route");
+        let etag = etag_of(&read);
+        let body = serde_json::json!({ "tenant_id": tenant_ulid, "name": "Demo Leaver", "status": status });
+        let request = patch_with_etag(&uri, &body, &cookie, &etag);
+        let status = router
+            .clone()
+            .oneshot(request)
+            .await
+            .expect("route")
+            .status();
+        assert!(status.is_success(), "{status}");
+        people
+            .pin_phc(tenant(), person)
+            .await
+            .expect("reads")
+            .is_some()
+    };
+
+    assert_eq!(set_pin().await, StatusCode::NO_CONTENT);
+    assert!(set_status("active").await, "a rename keeps the PIN");
+    assert!(!set_status("archived").await);
+    assert_eq!(set_pin().await, StatusCode::NOT_FOUND);
+    assert!(!set_status("active").await, "restored, with no PIN");
+    assert_eq!(set_pin().await, StatusCode::NO_CONTENT);
+}
