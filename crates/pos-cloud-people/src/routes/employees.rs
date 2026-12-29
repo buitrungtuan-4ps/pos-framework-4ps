@@ -35,9 +35,8 @@ use crate::people::{
 use crate::registry::{EntityStatus, RegistryStore};
 use crate::version::{UpdateOutcome, Version};
 use pos_cloud_api::conditional::{if_match, version_mismatch, versioned_ok, with_etag};
-use pos_cloud_api::paged::{ListOrPage, paged_ok, parse_page};
+use pos_cloud_api::paged::{ListOrPage, page_shaping_needs_a_limit_refusal, paged_ok, parse_page};
 use pos_cloud_api::refusal::{enum_refusal, not_found, present_param};
-use pos_cloud_catalog::routes::catalog::page_shaping_needs_a_limit_refusal;
 use pos_cloud_config::route::{entity_status_refusal, parse_entity_status};
 
 #[utoipa::path(

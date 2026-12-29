@@ -130,7 +130,7 @@ pub use event_archive::{
     StoredEvent,
 };
 pub use fee_rules::{FeeRuleRow, FeeRuleSlot, FeeRuleWrite, PostgresFeeRules};
-pub use fleet::{FleetStoreRow, PostgresFleet};
+pub use fleet::{FleetOrder, FleetStoreRow, PostgresFleet};
 pub use floor::{
     AreaFields, AreaLinkRow, AreaRow, AreaWrite, PostgresFloor, RoutingRuleRow, StationRow,
     TableRow,
@@ -161,7 +161,7 @@ pub use qr_guest::{PostgresQrGuest, SoldOutMarkRow, TableCountKey, TableCountRow
 pub use qr_progress::{ProgressRow, ProgressStepKind, ProgressStepRow};
 pub use reason_codes::{PostgresReasonCodes, ReasonCodeRow};
 pub use reconcile::{PostgresReconcile, ReconcileRunRow};
-pub use registry::{BrandRow, DeviceRow, PostgresRegistry, StoreRow, TenantRow};
+pub use registry::{BrandRow, DeviceRow, PostgresRegistry, StoreOrder, StoreRow, TenantRow};
 pub use rollup_rows::{
     PostgresRollups, RollupDayColumn, RollupDayText, RollupKeptText, RollupRowsWrite,
     RollupWriteError,

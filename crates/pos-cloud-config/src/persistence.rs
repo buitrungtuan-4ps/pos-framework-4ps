@@ -15,9 +15,11 @@ mod store_groups;
 
 use store_postgres::{
     BrandRow, DeviceRow, KeptVersions, PostgresConfigTrees, PostgresRegistry, PostgresSettings,
-    RowUpdate, SettingSlot, StoreRow, TenantRow,
+    RowUpdate, SettingSlot, StoreOrder, StoreRow, TenantRow,
 };
 
+use pos_cloud_api::paged::ListFilter;
+use pos_cloud_api::paging::{Page, PageRequest};
 use pos_ports::PortError;
 
 use pos_proto::ids::{ConfigVersionId, DeviceId, StoreId, TenantId};
@@ -37,7 +39,7 @@ use crate::config_tree::{
 };
 use crate::registry::{
     BrandId, BrandRecord, DeviceRecord, EntityStatus, RegistryStore, RegistryStoreError,
-    StoreRecord, TenantRecord,
+    StoreRecord, StoreSort, TenantRecord,
 };
 use crate::settings::{SettingValue, SettingsStore, SettingsStoreError};
 use crate::version::{CreateOutcome, UpdateOutcome, Version, Versioned};
@@ -625,6 +627,34 @@ impl RegistryStore for PostgresRegistry {
             .await
             .map_err(|error| RegistryStoreError::new(error.to_string()))?;
         rows.into_iter().map(store_record).collect()
+    }
+
+    async fn list_stores_page(
+        &self,
+        tenant_id: TenantId,
+        page: PageRequest,
+        filter: &ListFilter<StoreSort>,
+    ) -> Result<Page<Versioned<StoreRecord>>, RegistryStoreError> {
+        let order = match filter.sort {
+            StoreSort::Newest => StoreOrder::Newest,
+            StoreSort::Name => StoreOrder::Name,
+            StoreSort::Brand => StoreOrder::Brand,
+            StoreSort::Status => StoreOrder::Status,
+        };
+        let (rows, total) = self
+            .fetch_stores_page(
+                &tenant_id.to_string(),
+                filter.search.as_deref(),
+                (order, filter.descending),
+                (i64::from(page.limit()), i64::from(page.offset())),
+            )
+            .await
+            .map_err(|error| RegistryStoreError::new(error.to_string()))?;
+        let stores = rows
+            .into_iter()
+            .map(store_record)
+            .collect::<Result<_, _>>()?;
+        Ok(Page::new(stores, u32::try_from(total).unwrap_or(u32::MAX)))
     }
 
     async fn update_store(

@@ -279,6 +279,8 @@ mod stale_writes;
 mod store_groups;
 #[path = "cloud/store_lan.rs"]
 mod store_lan;
+#[path = "cloud/store_pages.rs"]
+mod store_pages;
 #[path = "cloud/subjects.rs"]
 mod subjects;
 #[path = "cloud/sync.rs"]

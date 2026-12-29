@@ -21,6 +21,9 @@ use serde::Serialize;
 use pos_proto::ids::{DeviceId, StoreId, TenantId};
 use pos_proto::ulid::Ulid;
 
+use pos_cloud_api::paged::{ListFilter, SortField};
+use pos_cloud_api::paging::{Page, PageRequest};
+
 use crate::version::{UpdateOutcome, Version, Versioned};
 
 /// A brand's public identifier — a ULID minted at creation. The other three entities already have id
@@ -154,6 +157,29 @@ pub struct DeviceRecord {
 ///
 /// # The version is the adapter's, and opaque
 ///
+/// The orders a page of stores comes in.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum StoreSort {
+    /// Newest first, the unpaged read's order.
+    #[default]
+    Newest,
+    /// By name.
+    Name,
+    /// By the brand's name, a store under no brand first.
+    Brand,
+    /// By status.
+    Status,
+}
+
+impl SortField for StoreSort {
+    const TOKENS: &'static [(&'static str, Self)] = &[
+        ("newest", Self::Newest),
+        ("name", Self::Name),
+        ("brand", Self::Brand),
+        ("status", Self::Status),
+    ];
+}
+
 /// An implementation mints whatever token its engine can compare atomically — `store-postgres` uses
 /// the `xmin` system column, so the compare and the swap are one statement — and this trait never
 /// looks inside one. That is what lets a fork on another engine satisfy the same contract without
@@ -209,6 +235,15 @@ pub trait RegistryStore {
         &self,
         tenant_id: TenantId,
     ) -> impl Future<Output = Result<Vec<Versioned<StoreRecord>>, RegistryStoreError>> + Send;
+
+    /// One page of a tenant's stores whose name holds the search, with how many matched, beside
+    /// [`list_stores`](Self::list_stores), which pickers and publishes read (ADR-0098).
+    fn list_stores_page(
+        &self,
+        tenant_id: TenantId,
+        page: PageRequest,
+        filter: &ListFilter<StoreSort>,
+    ) -> impl Future<Output = Result<Page<Versioned<StoreRecord>>, RegistryStoreError>> + Send;
 
     /// Renames a store, (re)assigns or clears its brand, and/or sets its status, within its tenant.
     /// Applies only at `expected`.

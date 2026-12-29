@@ -745,6 +745,9 @@ mod floor_tree;
 #[path = "integration/catalog_item_pages.rs"]
 mod catalog_item_pages;
 
+#[path = "integration/store_pages.rs"]
+mod store_pages;
+
 #[path = "integration/catalog_keyed_rows.rs"]
 mod catalog_keyed_rows;
 

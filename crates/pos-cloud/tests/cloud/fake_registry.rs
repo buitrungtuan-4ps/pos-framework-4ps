@@ -6,11 +6,13 @@
 use std::sync::{Arc, Mutex};
 
 use pos_cloud::audit::{AuditRecorder, NoopAuditRecorder};
+use pos_cloud::paging::{Page, PageRequest};
 use pos_cloud::registry::{
     BrandRecord, DeviceRecord, EntityStatus, RegistryStore, RegistryStoreError, StoreRecord,
-    TenantRecord,
+    StoreSort, TenantRecord,
 };
 use pos_cloud::version::{UpdateOutcome, Version, Versioned};
+use pos_cloud_api::paged::ListFilter;
 use pos_proto::ids::{StoreId, TenantId};
 
 use crate::{FakeAdmin, FakeConfigTrees, FakePeople, registry_app_over, starting_settings_over};
@@ -39,6 +41,13 @@ impl FakeRegistry {
         *next += 1;
         Version::new(next.to_string())
     }
+}
+
+/// The rows of `page` out of every row that matched, and how many did.
+pub(crate) fn window<T>(matched: Vec<T>, page: PageRequest) -> Page<T> {
+    let total = u32::try_from(matched.len()).expect("a test's rows");
+    let rows = matched.into_iter().skip(page.offset() as usize);
+    Page::new(rows.take(page.limit() as usize).collect(), total)
 }
 
 impl RegistryStore for FakeRegistry {
@@ -141,6 +150,24 @@ impl RegistryStore for FakeRegistry {
             .filter(|store| store.record.tenant_id == tenant_id)
             .cloned()
             .collect())
+    }
+
+    async fn list_stores_page(
+        &self,
+        tenant_id: TenantId,
+        page: PageRequest,
+        filter: &ListFilter<StoreSort>,
+    ) -> Result<Page<Versioned<StoreRecord>>, RegistryStoreError> {
+        let mut stores = self.list_stores(tenant_id).await?;
+        let needle = filter.search.clone().unwrap_or_default().to_lowercase();
+        stores.retain(|store| store.record.name.to_lowercase().contains(&needle));
+        if filter.sort == StoreSort::Name {
+            stores.sort_by(|a, b| a.record.name.cmp(&b.record.name));
+        }
+        if filter.descending {
+            stores.reverse();
+        }
+        Ok(window(stores, page))
     }
 
     async fn update_store(
