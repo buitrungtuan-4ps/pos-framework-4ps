@@ -137,15 +137,22 @@ fn guest() -> Guest {
     }
 }
 
-fn status_uri(token: &str, lang: &str) -> String {
-    format!("/v1/qr/order_status?table_token={token}&reference=basket-1&lang={lang}")
+/// A read of the order's status in `lang` with the guest's token in the `pos-table-token` header.
+fn read_status(guest: &Guest, lang: &str) -> axum::http::Request<axum::body::Body> {
+    axum::http::Request::builder()
+        .uri(format!(
+            "/v1/qr/order_status?reference=basket-1&lang={lang}"
+        ))
+        .header("pos-table-token", &guest.token)
+        .body(axum::body::Body::empty())
+        .expect("build the request")
 }
 
 async fn status(guest: &Guest, lang: &str) -> (StatusCode, serde_json::Value) {
     let response = guest
         .router
         .clone()
-        .oneshot(get(&status_uri(&guest.token, lang), None))
+        .oneshot(read_status(guest, lang))
         .await
         .expect("route the status read");
     let code = response.status();
@@ -248,7 +255,10 @@ async fn a_guest_reads_the_stage_of_the_order_they_sent_and_why_it_was_refused()
 async fn the_stream_sends_each_change_and_is_bounded_per_store() {
     let guest = guest();
     guest.relay.set(accepted());
-    let uri = status_uri(&guest.token, "en").replace("/order_status?", "/order_status/stream?");
+    let uri = format!(
+        "/v1/qr/order_status/stream?table_token={}&reference=basket-1&lang=en",
+        guest.token
+    );
     let response = guest
         .router
         .clone()
@@ -302,20 +312,15 @@ async fn next_event(body: &mut axum::body::Body) -> String {
 }
 
 /// ADR-0324 decision 5: the status read takes the token in the `pos-table-token` header, as the
-/// menu does, and says its answer varies on it.
+/// menu does, never from its address, and says its answer varies on it.
 #[tokio::test]
 async fn the_status_read_takes_the_token_in_its_header() {
     let guest = guest();
     guest.relay.set(OrderStatus::Pending);
-    let request = axum::http::Request::builder()
-        .uri("/v1/qr/order_status?reference=basket-1&lang=en")
-        .header("pos-table-token", &guest.token)
-        .body(axum::body::Body::empty())
-        .expect("build the request");
     let response = guest
         .router
         .clone()
-        .oneshot(request)
+        .oneshot(read_status(&guest, "en"))
         .await
         .expect("route the status read");
     assert_eq!(response.status(), StatusCode::OK);
@@ -323,10 +328,16 @@ async fn the_status_read_takes_the_token_in_its_header() {
     let response = guest
         .router
         .clone()
-        .oneshot(get("/v1/qr/order_status?reference=basket-1", None))
+        .oneshot(get(
+            &format!(
+                "/v1/qr/order_status?table_token={}&reference=basket-1",
+                guest.token
+            ),
+            None,
+        ))
         .await
         .expect("route the status read");
-    assert_eq!(response.status(), StatusCode::FORBIDDEN, "no token at all");
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
 }
 
 /// ADR-0348 decision 5: an order its store was never handed reads as the store being away, not as a

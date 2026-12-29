@@ -35,6 +35,9 @@ pub const CONFIG_WAKE: &str = "config_wake";
 /// The canonical name of the operational-records retention sweep
 /// ([ADR-0282](../../../docs/adr/0282-alerts-can-be-emailed-and-operational-records-are-kept-for-a-configured-time.md)).
 pub const OPERATIONAL_RETENTION: &str = "operational_retention";
+/// The canonical name of the sweep that masks people archived for longer than their tenant's period
+/// ([ADR-0362](../../../docs/adr/0362-what-is-kept-of-a-person-who-has-left.md)).
+pub const PEOPLE_RETENTION: &str = "people_retention";
 /// The canonical name of the event partition and archive job
 /// ([ADR-0308](../../../docs/adr/0308-events-stay-hot-for-a-configured-time-then-a-month-is-archived.md)).
 pub const EVENT_ARCHIVE: &str = "event_archive";

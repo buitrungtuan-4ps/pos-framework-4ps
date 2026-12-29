@@ -217,7 +217,7 @@ pub(crate) use fees::{
 };
 pub(crate) use fleet::__path_admin_acknowledge_region;
 pub use fleet::fleet_router;
-pub use floor::{floor_publish_router, floor_router, table_qr_router, table_qr_router_seeing};
+pub use floor::{floor_publish_router, floor_router, table_qr_router};
 pub(crate) use grid_sync::__path_serve_store_grid;
 pub use grid_sync::store_grid_router;
 pub use health::{health_router, ready_router};
@@ -252,8 +252,8 @@ pub(crate) use packages::{
     __path_admin_publish_package_version,
 };
 pub use people::{
-    capabilities_router, config_capabilities_router, people_publish_router, people_router,
-    permissions_readiness_router,
+    capabilities_router, config_capabilities_router, leavers_router, people_publish_router,
+    people_router, permissions_readiness_router,
 };
 pub(crate) use reason_codes::{
     __path_admin_create_reason_code, __path_admin_delete_reason_code, __path_admin_get_reason_code,

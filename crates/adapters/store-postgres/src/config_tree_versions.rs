@@ -82,6 +82,9 @@ impl TreeWrite {
             None | Some(Value::Null) => Vec::new(),
             Some(_) => return Err(invalid("history is not a list")),
         };
+        if let Some(Value::Array(layers)) = state.get_mut("layers") {
+            drop_overridden_staff(layers);
+        }
         let mut versions = Vec::with_capacity(history.len());
         for mut version in history {
             let id = version
@@ -112,6 +115,48 @@ impl TreeWrite {
             self.versions.get(index + 1..).unwrap_or(&[])
         })
     }
+}
+
+/// Takes the staff list out of each layer a more specific one overrides. A rollback writes the live staff
+/// on the Tenant layer and the next people publish writes the Store layer over it: no store would ever be
+/// sent the first list, and it would keep people who have left (ADR-0362 decision 2).
+fn drop_overridden_staff(layers: &mut [Value]) {
+    let mut overridden = false;
+    for layer in layers.iter_mut().rev() {
+        let node = layer.get_mut("permissions").and_then(Value::as_object_mut);
+        let Some(node) = node else { continue };
+        if overridden {
+            node.remove("staff");
+        } else {
+            overridden = node.get("staff").is_some_and(Value::is_array);
+        }
+    }
+}
+
+/// Leaves each member of staff as their id alone in the versions from `head_seq`, which was the current one,
+/// up to but not including `new_head_seq`, which is now (ADR-0362 decision 2). Each save does this to the
+/// version it supersedes, so no version before the current one holds a name, a staff code or a PIN's hash.
+///
+/// An array in a merge patch is carried whole, and a stripped member never equals a real one, so a store
+/// that holds one of these versions is sent the current staff list whole.
+async fn strip_superseded_staff(
+    transaction: &deadpool_postgres::Transaction<'_>,
+    (tenant, store): (&str, &str),
+    (head_seq, new_head_seq): (i64, i64),
+) -> Result<(), PortError> {
+    transaction
+        .execute(
+            "UPDATE config_tree_versions SET effective = jsonb_set(effective, '{permissions,staff}', \
+                 (SELECT COALESCE(jsonb_agg(jsonb_build_object('id', m.member -> 'id') ORDER BY m.n), '[]') \
+                    FROM jsonb_array_elements(effective #> '{permissions,staff}') \
+                         WITH ORDINALITY AS m(member, n))) \
+             WHERE tenant_id = $1 AND store_id = $2 AND seq >= $3 AND seq < $4 \
+               AND jsonb_typeof(effective #> '{permissions,staff}') = 'array'",
+            &[&tenant, &store, &head_seq, &new_head_seq],
+        )
+        .await
+        .map_err(unavailable)?;
+    Ok(())
 }
 
 /// The versions a save inserts, as the insert's parallel arrays, and the node dates they set.
@@ -354,8 +399,9 @@ impl PostgresConfigTrees {
     /// Writes a store's tree **only if the row is still at `expected`**, in one transaction
     /// (ADR-0306 decision 2): the layers and *K* to the row; each version of the document's
     /// `history` the table does not hold yet to `config_tree_versions`, numbered after the row's
-    /// `head_seq`; the head and each named node's newest version to the row; and, when
-    /// `versions_kept` is given, the deletion of every version it does not keep.
+    /// `head_seq`; the head and each named node's newest version to the row; when `versions_kept` is
+    /// given, the deletion of every version it does not keep; and the names, staff codes and PIN hashes
+    /// taken out of the version this one supersedes (ADR-0362 decision 2).
     ///
     /// - `expected = None` — the caller read no row, so this must *create* one; another publish
     ///   that created it first is a [`RowUpdate::VersionMismatch`], never an overwrite.
@@ -434,15 +480,11 @@ impl PostgresConfigTrees {
                 .await
                 .map_err(unavailable)?;
         }
+        let tree = (tenant_text.as_str(), store_text.as_str());
         if let Some(kept) = versions_kept {
-            delete_unkept(
-                &transaction,
-                (&tenant_text, &store_text),
-                new_head_seq,
-                kept,
-            )
-            .await?;
+            delete_unkept(&transaction, tree, new_head_seq, kept).await?;
         }
+        strip_superseded_staff(&transaction, tree, (head_seq, new_head_seq)).await?;
         let dated = Value::Object(dated).to_string();
         let updated = transaction
             .query_one(
@@ -495,6 +537,25 @@ impl PostgresConfigTrees {
 #[cfg(test)]
 mod tests {
     use super::TreeWrite;
+
+    #[test]
+    fn a_staff_list_another_layer_overrides_is_not_kept() {
+        let write = TreeWrite::parse(
+            r#"{"k":20,"layers":[
+                {"permissions":{"enforced":true,"staff":[{"id":"1","name":"Left"}]}},
+                {},
+                {"permissions":{"staff":[{"id":"2","name":"Here"}]}},
+                {"permissions":{"enforced":false}}],"history":[]}"#,
+        )
+        .expect("a tree");
+        assert!(!write.state.contains("Left"), "{}", write.state);
+        assert!(write.state.contains("Here"), "{}", write.state);
+        assert!(
+            write.state.contains(r#""enforced":true"#),
+            "{}",
+            write.state
+        );
+    }
 
     #[test]
     fn a_save_takes_the_history_out_of_the_document_and_writes_only_what_follows_the_head() {

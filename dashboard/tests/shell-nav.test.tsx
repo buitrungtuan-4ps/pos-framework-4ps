@@ -294,11 +294,11 @@ describe("the breadcrumb", () => {
   });
 
   it("names the screen a page is opened from before the page", async () => {
-    // The till layout (the Màn hình bán tab, UX Phase 5) has no nav entry: it is opened from the menu (`OPENED_FROM`), so the trail
-    // says where it is reached from.
-    mountShell("/t/" + TENANT + "/layout");
+    // The media library has no nav entry: it is opened from the menu (`OPENED_FROM`), so the trail says
+    // where it is reached from.
+    mountShell("/t/" + TENANT + "/media");
     await waitFor(() => expect(whoami).toHaveBeenCalled());
-    expect(crumbs()).toEqual(["Bốn Phương Foods", "Bến Thành", "Menu", "Sale screen"]);
+    expect(crumbs()).toEqual(["Bốn Phương Foods", "Bến Thành", "Menu", "Media"]);
   });
 
   it("names the Settings area before a settings screen it lists (step 4.9)", async () => {

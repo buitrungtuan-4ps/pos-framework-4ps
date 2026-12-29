@@ -153,6 +153,7 @@ pub use ota::{PostgresArtifacts, ReleaseArtifactRow};
 pub use packages::PostgresPackages;
 pub use people::{
     AssignmentRow, EmployeeOrder, EmployeeRow, PostgresPeople, RoleTemplateRow, RoleTemplateWrite,
+    StaffErasure,
 };
 pub use people_republishes::{PeopleRepublishRow, PostgresPeopleRepublishes};
 pub use pool::PoolSettings;

@@ -482,6 +482,15 @@ package.mode	since=0.14.1
 package.mode	value=PACKAGE_MODE_CHOOSE
 package.mode	value=PACKAGE_MODE_LOCKED
 package.mode	value=PACKAGE_MODE_UNSPECIFIED
+people.archived_kept_days
+people.archived_kept_days	default=0
+people.archived_kept_days	kind=SETTING_KIND_INT
+people.archived_kept_days	max=36500
+people.archived_kept_days	min=0
+people.archived_kept_days	permission=console.subjects.manage
+people.archived_kept_days	scope=SETTING_SCOPE_TENANT
+people.archived_kept_days	since=0.0.0
+people.archived_kept_days	unit=SETTING_UNIT_DAYS
 permissions.enforced
 permissions.enforced	default=false
 permissions.enforced	kind=SETTING_KIND_BOOL

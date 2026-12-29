@@ -81,8 +81,6 @@ pub struct LineDraft {
     /// The modifiers chosen for this line. Their prices are already inside `unit_price`; these ids
     /// are what the kitchen prints and what a fire consumes (§8).
     pub modifier_menu_item_ids: Vec<MenuItemId>,
-    /// Whether a guest note was written — its text never enters the log.
-    pub note_present: bool,
 }
 
 /// What a till sends to add a line to an order by its id (ADR-0146): the guest's choice, and no
@@ -99,8 +97,6 @@ pub struct OrderLineChoice {
     pub seat: Option<u16>,
     /// Course, when courses are enabled.
     pub course_id: Option<CourseId>,
-    /// Whether the line carries a free-text note (the note itself never enters an event).
-    pub note_present: bool,
     /// The price of one the cashier typed, for an open-price item (ADR-0222 decision 4).
     pub typed_unit_price: Option<Money>,
     /// Where a weighed item's weight came from, `quantity` being its net grams (ADR-0223).

@@ -458,6 +458,7 @@ mod full_boot {
         "retention",
         "operational_retention",
         "order_expiry",
+        "people_retention",
         "event_archive",
         "webhook_dispatcher",
         "alert_evaluator",

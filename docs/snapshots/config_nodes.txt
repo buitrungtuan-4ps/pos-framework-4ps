@@ -90,6 +90,9 @@ package	permission=console.packages.manage
 pay_first_enabled
 pay_first_enabled	origin=authored
 pay_first_enabled	permission=console.config.publish
+people
+people	origin=authored
+people	permission=console.config.publish
 permissions
 permissions	origin=compiled
 permissions	permission=console.people.manage

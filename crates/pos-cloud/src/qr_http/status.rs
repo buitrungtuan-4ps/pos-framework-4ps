@@ -5,9 +5,9 @@
 //! ([ADR-0317](../../../../docs/adr/0317-a-guest-follows-their-order-on-a-bounded-stream-and-the-table-limit-can-be-shared.md)
 //! decisions 1 to 5).
 //!
-//! `GET /v1/qr/order_status?table_token=…&reference=…&lang=…` answers the order's stage once, and
-//! `GET /v1/qr/order_status/stream` with the same query answers it as server-sent events: a
-//! `status` event now and at each change, a comment between to keep the connection, and the end of
+//! `GET /v1/qr/order_status?reference=…&lang=…` answers the order's stage once, and
+//! `GET /v1/qr/order_status/stream` with the same query and `table_token`, which the first takes in
+//! its `pos-table-token` header, answers it as server-sent events: a `status` event now and at each change, a comment between to keep the connection, and the end of
 //! the stream at a final stage or after `qr.status_stream_idle_secs` with no change. The stage is
 //! derived on each read from the relay's row for the token's table and the guest's reference (the
 //! same table-prefixed key the send used, so no other table's order can be named) and the progress
@@ -58,16 +58,19 @@ const STREAM_BUFFER: usize = 4;
 /// The guest's query.
 #[derive(Debug, Deserialize)]
 pub(super) struct StatusQuery {
-    /// The HMAC-signed table token. The JSON route reads the `pos-table-token` header first and
-    /// this, deprecated there, after it; the stream reads only this, as `EventSource` sends no
-    /// header (ADR-0324 decision 5).
-    #[serde(default)]
-    table_token: Option<String>,
     /// The reference the page sent the order under.
     reference: String,
     /// A BCP 47 language tag for the reason's name. Absent or malformed, the store's.
     #[serde(default)]
     lang: Option<String>,
+}
+
+/// The HMAC-signed table token in the stream's query: `EventSource` sends no header (ADR-0324
+/// decision 5).
+#[derive(Debug, Deserialize)]
+pub(super) struct StreamToken {
+    #[serde(default)]
+    table_token: String,
 }
 
 /// Where a guest's order stands.
@@ -317,7 +320,7 @@ where
     T: ConfigTreeStore + Clone + Send + Sync + 'static,
     C: ClockSource + Clone + Send + Sync + 'static,
 {
-    let token = table_token(&headers, query.table_token.as_deref());
+    let token = table_token(&headers);
     varies_on_token(read_order_status_for(&state, token, &query).await)
 }
 
@@ -451,6 +454,7 @@ fn status_event(status: &GuestOrderStatus) -> Bytes {
 /// `GET /v1/qr/order_status/stream`: the order's stage as server-sent events.
 pub(super) async fn stream_order_status<X, T, C>(
     State(state): State<QrState<X, T, C>>,
+    Query(token): Query<StreamToken>,
     Query(query): Query<StatusQuery>,
 ) -> Response
 where
@@ -461,8 +465,7 @@ where
     if !reference_shaped(&query.reference) {
         return unknown_order();
     }
-    let token = query.table_token.as_deref().unwrap_or_default();
-    let admitted = match admit_read(&state, token).await {
+    let admitted = match admit_read(&state, &token.table_token).await {
         Ok(admitted) => admitted,
         Err(refused) => return refused,
     };

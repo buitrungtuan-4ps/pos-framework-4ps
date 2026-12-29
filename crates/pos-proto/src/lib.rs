@@ -29,6 +29,7 @@
 #![doc(test(attr(deny(warnings))))]
 
 pub mod actions;
+pub mod archived_people;
 pub mod backup;
 pub mod billing;
 pub mod campaign;

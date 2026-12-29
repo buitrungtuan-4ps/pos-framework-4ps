@@ -4,7 +4,8 @@
 //! The cloud's background loops ([ADR-0309](../../../../docs/adr/0309-the-clouds-background-jobs-run-on-one-node-under-a-postgresql-lease.md)).
 //!
 //! Most are **jobs that run on one node at a time**: the ingest cursor, the rollup projector, the
-//! retention cron, the operational retention sweep, the queued-order expiry, the store-archive retention sweep, the event
+//! retention cron, the operational retention sweep, the queued-order expiry, the sweep that masks people
+//! who have left, the store-archive retention sweep, the event
 //! partition and archive job, the webhook
 //! dispatcher, the alert evaluator, the scheduled-publish activator, the people republisher, the
 //! e-invoice submitter and the key re-seal pass. Every node registers all of them with
@@ -75,6 +76,7 @@ impl Loops {
         jobs.push(retention_cron(config, store));
         jobs.push(operational_retention(config, store));
         jobs.push(order_expiry(store, inputs.keys.clone()));
+        jobs.push(people_retention(store));
         jobs.extend(archive_retention_sweep(config, store, inputs.artifacts));
         jobs.extend(event_archive(config, store, inputs.artifacts));
         jobs.push(webhook_dispatcher(config, store));
@@ -357,6 +359,20 @@ pub(crate) fn order_expiry(store: &PostgresStore, keys: Option<Keys>) -> LeasedJ
         async move {
             tokio::join!(expiry, refusals);
         }
+    })
+}
+
+/// The sweep that masks people who have left (ADR-0362 decision 3), which always runs, daily, and masks
+/// nobody of a tenant that has set no period.
+pub(crate) fn people_retention(store: &PostgresStore) -> LeasedJob {
+    let store = store.clone();
+    job("people_retention", move || {
+        pos_cloud_people::leavers::run(
+            store.people(),
+            SystemClock,
+            store.task_health(),
+            shutdown_signal(),
+        )
     })
 }
 

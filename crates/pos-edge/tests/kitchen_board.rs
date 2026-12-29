@@ -241,7 +241,6 @@ fn a_paid_table_leaves_the_board_as_it_always_has() {
                     seat: None,
                     course_id: None,
                     modifier_menu_item_ids: Vec::new(),
-                    note_present: false,
                 },
                 allergy(),
             )
@@ -278,7 +277,6 @@ fn a_table_s_order_stays_off_the_board_once_its_table_is_seated_again() {
             seat: None,
             course_id: None,
             modifier_menu_item_ids: Vec::new(),
-            note_present: false,
         };
         let pizza = edge.add_line(server(), table, draft()).await.expect("adds");
         let salad = edge.add_line(server(), table, draft()).await.expect("adds");

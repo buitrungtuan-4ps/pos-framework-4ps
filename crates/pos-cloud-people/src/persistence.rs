@@ -62,6 +62,7 @@ fn employee_record(row: EmployeeRow) -> Result<Versioned<Employee>, EmployeeStor
             name: row.name,
             status: EntityStatus::from_db(&row.status),
             has_pin: row.has_pin,
+            masked: row.masked,
         },
         version,
     ))
