@@ -32,7 +32,9 @@ describe("a tender key", () => {
     expect(key?.querySelector("[data-tender-amount]")?.textContent).toBe("245.000₫");
     expect(key?.getAttribute("aria-pressed")).toBe("true");
     expect(key?.hasAttribute("data-selected")).toBe(true);
-    expect(key?.className).toContain("border-accent");
+    // Told by the tint and a check, never by a border's hue alone.
+    expect(key?.className).toContain("bg-selected");
+    expect(key?.querySelector("[data-check]")).not.toBeNull();
     key?.click();
     expect(taps).toEqual(["exact"]);
   });

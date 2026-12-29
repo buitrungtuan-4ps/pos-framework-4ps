@@ -11,6 +11,7 @@ import { For, Show, createSignal } from "solid-js";
 import type { CheckResponse } from "../api/schemas";
 import { t } from "../i18n";
 import { Button } from "../../../packages/ui-kit/src/Button";
+import { Check, chosen } from "../kit/Chosen";
 import { ReasonList, reasonChoices } from "../kit/ReasonList";
 import { Sheet } from "../kit/Sheet";
 import { useCompAct } from "../state/line-money-acts";
@@ -31,13 +32,15 @@ function LinePicker(props: { readonly lineIds: readonly string[]; readonly picke
               {(id) => (
                 <button
                   type="button"
-                  class="flex min-h-touch items-center justify-between gap-2 rounded-token border border-line px-3 text-start"
-                  classList={{ "border-accent": props.picked === id }}
+                  class={`flex min-h-touch items-center justify-between gap-2 rounded-token border px-3 text-start ${chosen(props.picked === id)}`}
                   aria-pressed={props.picked === id}
                   data-step="compLine"
                   onClick={() => props.onPick(id)}
                 >
-                  <span>{state.lines[id]?.name}</span>
+                  <span>
+                    <Show when={props.picked === id}><Check /> </Show>
+                    {state.lines[id]?.name}
+                  </span>
                   <span class="tabular-nums">{formatAmount(state.lines[id]?.lineTotal ?? { currency_code: "", amount_minor: 0 })}</span>
                 </button>
               )}

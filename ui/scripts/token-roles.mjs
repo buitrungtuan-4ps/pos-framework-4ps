@@ -7,7 +7,7 @@
 //
 // So this gate reads what the rule is about: a `<button>`, and the class list it carries. A button
 // may not paint itself in the accent or wear the accent's ink; everything else the accent does —
-// `text-accent` on a link, `border-accent` on the tender the operator has chosen — is untouched,
+// `text-accent` on a link, `border-accent` on the vendor's badge — is untouched,
 // because a border and a fill are different claims about whose colour that control is.
 //
 // Checked over the syntax tree rather than by grep: `bg-accent` in a file says nothing about which

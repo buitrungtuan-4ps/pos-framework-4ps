@@ -6,6 +6,7 @@
 import { For, Show } from "solid-js";
 
 import { t } from "../i18n";
+import { Check, chosen } from "../kit/Chosen";
 import { formatQuantity } from "../lib/money";
 import { can } from "../state/permissions";
 import { formatAmount, type OrderLine } from "../state/store";
@@ -78,13 +79,15 @@ export function SplitPicker(props: {
               <li>
                 <button
                   type="button"
-                  class="flex min-h-touch w-full items-center justify-between gap-2 rounded-token border border-line px-3 text-start"
-                  classList={{ "border-2 border-accent font-semibold": props.picked.has(line.orderLineId) }}
+                  class={`flex min-h-touch w-full items-center justify-between gap-2 rounded-token border px-3 text-start ${chosen(props.picked.has(line.orderLineId))}`}
                   aria-pressed={props.picked.has(line.orderLineId)}
                   data-step="pickLine"
                   onClick={() => props.pickLine(line.orderLineId)}
                 >
-                  <span>{`${formatQuantity(line.quantityMilli)} × ${line.name}`}</span>
+                  <span>
+                    <Show when={props.picked.has(line.orderLineId)}><Check /> </Show>
+                    {`${formatQuantity(line.quantityMilli)} × ${line.name}`}
+                  </span>
                   <span class="tabular-nums">{formatAmount(line.lineTotal)}</span>
                 </button>
               </li>
