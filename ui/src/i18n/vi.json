@@ -894,6 +894,8 @@
   "error.card_not_parked": "Hóa đơn này không còn chờ thẻ đó.",
   "error.card_already_captured": "Máy đã trừ tiền thẻ đó. Hãy xác nhận thay vì hủy.",
   "card.declined": "Thẻ bị từ chối. Chưa trừ tiền.",
+  "card.asking": "Đang chờ máy quẹt thẻ trả kết quả.",
+  "card.ended": "Máy quẹt thẻ đã trả kết quả. Hãy xem hóa đơn còn phải trả bao nhiêu.",
   "card.unknown": "Chưa biết kết quả thẻ. Không nhận thanh toán khác cho đến khi xử lý xong.",
   "card.look_up": "Hỏi lại máy quẹt thẻ",
   "card.confirm": "Phiếu của máy ghi đã duyệt",
