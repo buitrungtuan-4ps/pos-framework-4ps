@@ -41,14 +41,21 @@ impl<S: EdgeStore> Edge<S> {
             // A free table owes nothing, which is a real answer for a screen to show.
             return Ok(Self::nothing_owed(self.session().currency));
         };
-        self.totals_of_order_now(order_id)
+        self.order_totals(order_id)
     }
 
-    /// What an order's open bills owe together, or the order itself before it has one.
-    pub(in crate::app) fn totals_of_order_now(
-        &self,
-        order_id: OrderId,
-    ) -> Result<BillTotals, AppError> {
+    /// What an **order** owes right now: its open bills together, each under the terms it opened with, or
+    /// the order's own quote before it has one.
+    ///
+    /// Keyed on the order because that is what a bill bills
+    /// ([ADR-0093](../../../../../docs/adr/0093-bill-keyed-on-order.md)): a counter order has no table to
+    /// ask about, and its list, its tab and its check are this figure too.
+    ///
+    /// # Errors
+    ///
+    /// [`AppError::Domain`] if a line's tax class has no configured rate — a configuration error the
+    /// caller surfaces rather than papers over with zero tax.
+    pub fn order_totals(&self, order_id: OrderId) -> Result<BillTotals, AppError> {
         // Through the bill where there is one, because that is where a reduction is recorded. The
         // order's own worth is what it sold; the bill's is what the guest owes, and once anything
         // has come off they are different numbers. Quoting the first would have the operator read
@@ -64,7 +71,7 @@ impl<S: EdgeStore> Edge<S> {
         let settled_bill = self.lock_projection().bill_for_order(order_id);
         match settled_bill {
             Some(bill_id) => self.bill_totals(bill_id),
-            None => self.order_totals(order_id),
+            None => self.order_quote(order_id),
         }
     }
 
@@ -203,7 +210,7 @@ impl<S: EdgeStore> Edge<S> {
         Ok(vec![PreBill {
             bill_id: None,
             lines: Self::receipt_lines(&order.lines),
-            totals: self.order_totals(order_id)?,
+            totals: self.order_quote(order_id)?,
         }])
     }
 
@@ -243,18 +250,9 @@ impl<S: EdgeStore> Edge<S> {
         ))?)
     }
 
-    /// What an **order** owes right now — the primitive [`Self::check_totals`] delegates to.
-    ///
-    /// Keyed on the order because that is what a bill bills
-    /// ([ADR-0093](../../../../../docs/adr/0093-bill-keyed-on-order.md)); a counter order has no table to
-    /// ask about, so the table-keyed read cannot answer for it. Same `billing::assemble`, same
-    /// projection, same session as the settle path.
-    ///
-    /// # Errors
-    ///
-    /// [`AppError::Domain`] if a line's tax class has no configured rate — a configuration error the
-    /// caller surfaces rather than papers over with zero tax.
-    pub fn order_totals(&self, order_id: OrderId) -> Result<BillTotals, AppError> {
+    /// What an order with no bill yet comes to under the store's current values: a quote (ADR-0355
+    /// decision 4).
+    fn order_quote(&self, order_id: OrderId) -> Result<BillTotals, AppError> {
         let session = self.session();
         let order = self.order_snapshot(order_id, &session)?;
         Self::totals_of(&session, &order)
