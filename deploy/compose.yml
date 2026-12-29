@@ -120,8 +120,10 @@ services:
     env_file:
       - ./secrets/pos.env
     # Continuous WAL archiving (ADR-0046): each filled segment is copied to the wal_archive
-    # volume, from which the box cron ships it off-box with rclone. archive_command fails closed
-    # (`test ! -f` refuses to overwrite), so a segment is never silently lost.
+    # volume, which nothing ships off-box yet (deploy/README.md). archive_command fails closed:
+    # it never overwrites a segment with a different one. The copy takes its name only once it is
+    # whole and on disk, so a box that stops half way leaves a `.part` file the next try writes over,
+    # and a segment already archived is answered as done.
     command:
       - postgres
       - -c
@@ -129,7 +131,8 @@ services:
       - -c
       - wal_level=replica
       - -c
-      - archive_command=test ! -f /wal-archive/%f && cp %p /wal-archive/%f
+      - >-
+        archive_command=cmp -s %p /wal-archive/%f || { test ! -f /wal-archive/%f && cp %p /wal-archive/%f.part && sync /wal-archive/%f.part && mv /wal-archive/%f.part /wal-archive/%f; }
       - -c
       - max_wal_size=1GB
     volumes:
