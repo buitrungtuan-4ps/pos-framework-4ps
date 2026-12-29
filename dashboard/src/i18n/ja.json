@@ -1982,7 +1982,7 @@
   "people.addPresetsTitle": "不足しているプリセットのロールを追加",
   "people.addRole": "新しいロール",
   "people.archive": "アーカイブ",
-  "people.archiveMessage": "履歴は残りますが、サインインできなくなります。後で復元できます。",
+  "people.archiveMessage": "この人はサインインできなくなり、PINは削除されます。過去の販売やシフトの名前は残ります。後で復元し、新しいPINを設定できます。",
   "people.archiveTitle": "このスタッフをアーカイブしますか？",
   "people.archived": "スタッフをアーカイブしました。",
   "people.assign": "割り当て",

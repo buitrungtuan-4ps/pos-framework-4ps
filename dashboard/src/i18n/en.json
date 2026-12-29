@@ -1982,7 +1982,7 @@
   "people.addPresetsTitle": "Add the missing preset roles",
   "people.addRole": "New role",
   "people.archive": "Archive",
-  "people.archiveMessage": "They keep their history but can no longer sign in. You can restore them later.",
+  "people.archiveMessage": "They can no longer sign in, and their PIN is deleted. Their name stays on past sales and shifts. You can restore them later and set a new PIN.",
   "people.archiveTitle": "Archive this employee?",
   "people.archived": "Employee archived.",
   "people.assign": "Assign",

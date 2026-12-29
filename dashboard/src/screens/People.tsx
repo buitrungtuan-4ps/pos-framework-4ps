@@ -754,7 +754,7 @@ export function People() {
                       {/* Roles at a scope opens for a reader too; it offers no write without manage. */}
                       <PersonGrants tenant={tenantId()} tenantLabel={tenantName()} employee={row} roles={roles()} groups={groups()} canManage={canManage()} onPublished={reportFailedStores} />
                       <Show when={canManage()}>
-                        <Button variant="secondary" disabled={busy()} onClick={() => openPin(row)}>
+                        <Button variant="secondary" disabled={busy() || row.status === "archived"} onClick={() => openPin(row)}>
                           {t("people.setPin")}
                         </Button>
                         <Show
