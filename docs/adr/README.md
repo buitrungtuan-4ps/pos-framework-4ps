@@ -74,7 +74,6 @@ A record's status says where its decision stands. **Proposed**: it waits on a de
 | [0064](0064-edge-order-in.md) | Edge `OrderIn`: the store reprices from its menu, opens a tableless order in its local log, and dedupes on the caller's reference | Accepted |
 | [0065](0065-cloud-org-registry.md) | The cloud org registry: named Tenant/Brand/Store/Device, RLS by tenant, backfilled from config_trees; identity and naming distinct from configuration | Accepted |
 | [0066](0066-cloud-catalog.md) | The cloud catalog: a normalized 12-entity authoring model (items, menus with inheritance, channel price lists, tax classes, display taxonomy, layouts) compiled per store×channel to a flat `MenuBook`/`DisplayPlan` and pushed via the config tree | Accepted |
-
 | [0067](0067-multi-admin-console-rbac.md) | Multi-admin console identities with role-based access | Accepted |
 | [0068](0068-fleet-liveness.md) | Fleet liveness: last-seen + config-version-held from the store pull | Accepted |
 | [0069](0069-audit-trail.md) | Console audit trail: an append-only record of who changed what | Accepted |
@@ -356,8 +355,13 @@ A record's status says where its decision stands. **Proposed**: it waits on a de
 | [0356](0356-what-the-store-has-answered-is-on-its-disk.md) | What the store has answered is on its disk | Accepted |
 | [0357](0357-the-rollup-reset-empties-the-stores-rows.md) | The rollup reset empties the store's rows, and refuses a store with a month out of the log | Accepted |
 | [0358](0358-a-void-with-no-settle-is-kept-and-folded-again.md) | A void with no settle is folded at once, kept, and folded again when the bill's payment or settle arrives | Accepted |
+| [0359](0359-an-erasure-may-name-its-store-and-the-store-says-what-it-did.md) | An erasure may name its store, and the store says what it did: HQ can send an erasure to one store for something only that store holds, and shows whether it was erased, kept or not found. Extends ADR-0206 and ADR-0265 | Accepted |
+| [0360](0360-a-settled-bills-total-is-shown-to-whoever-may-see-the-takings.md) | A settled bill's total is shown to whoever may see the takings: today's list of settled bills gives a bill's total only to a person holding `reports.takings.view`. Amends ADR-0294 decision 3 for one route | Accepted |
+| [0361](0361-a-webhook-does-not-say-who-on-the-staff-did-it.md) | A webhook does not say who on the staff did it: the body leaves out every member of staff's id, and no event field that names staff may be sent. Extends ADR-0032 | Accepted |
+| [0362](0362-what-is-kept-of-a-person-who-has-left.md) | What is kept of a person who has left: archiving a person drops their PIN, past configuration versions keep no names or PIN hashes, and a tenant may set a period after which the person's details are masked. Extends ADR-0035 and ADR-0070 to staff | Accepted |
 | [0369](0369-the-qr-ordering-hours-are-minutes-in-the-stores-time-zone.md) | The QR ordering hours are minutes of the day in the store's time zone: `qr.open_from_minute` and `qr.open_until_minute` replace `qr.business_hours` and its offset | Proposed |
 | [0370](0370-a-country-says-how-a-date-is-written.md) | A country says how a date is written: the pack and the `locale` node gain `date_format` (order, separator, calendar), for paper, the till and the guest page | Proposed |
 | [0371](0371-paper-prints-in-any-language-it-has-labels-in.md) | Paper prints in any language it has labels in: one list in `pos-proto` gives the tokens, the settings register's choices and the console's | Proposed |
+
 
 **When a new ADR is required:** changing a port or wire protocol, adding a third-party dependency or infrastructure component, changing a security or data-retention boundary, or reversing any record above.

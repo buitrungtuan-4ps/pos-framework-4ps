@@ -386,12 +386,16 @@ fn custom_value_write(
             subject_id: subject_id.to_string(),
             first_time_ms: event_time.as_milliseconds_since_epoch(),
         },
-        CustomValueChange::SubjectMasked {
+        CustomValueChange::SubjectAnswered {
             subject_id,
-            masked_time,
-        } => store_postgres::CustomValueWrite::SubjectMasked {
+            answer,
+            masked,
+            time,
+        } => store_postgres::CustomValueWrite::SubjectAnswered {
             subject_id: subject_id.to_string(),
-            masked_time_ms: masked_time.as_milliseconds_since_epoch(),
+            answer: answer.clone(),
+            masked: *masked,
+            time_ms: time.as_milliseconds_since_epoch(),
         },
     })
 }

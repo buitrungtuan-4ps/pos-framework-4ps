@@ -32,6 +32,7 @@ mod einvoice_nodes;
 mod guest_nodes;
 mod kitchen_nodes;
 mod legal_nodes;
+mod locale_nodes;
 mod menu_screen_nodes;
 mod nodes;
 mod print_nodes;
@@ -652,7 +653,7 @@ pub fn register() -> Vec<Setting> {
         guest_nodes::guest_menu_settings(),
         guest_nodes::guest_status_settings(),
         guest_nodes::silent_store_settings(),
-        nodes::locale_settings(),
+        locale_nodes::locale_settings(),
         nodes::tender_key_settings(),
         nodes::counter_settings(),
         order_channel_settings(),

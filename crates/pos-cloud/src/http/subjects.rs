@@ -12,17 +12,19 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use pos_cloud_api::console::{audit_action, require_permission};
+use pos_cloud_api::refusal::present_param;
 use pos_cloud_api::response::{api_error, parse_ulid_fields};
 use pos_cloud_config::publish::publish_config_nodes_with;
 use pos_proto::ErrorStatus;
 use pos_proto::determinism::ClockSource;
-use pos_proto::ids::{SubjectId, TenantId};
+use pos_proto::ids::{StoreId, SubjectId, TenantId};
+use pos_proto::time::Timestamp;
 
 use crate::audit::AuditRecorder;
 use crate::auth::admin::AdminStore;
 use crate::auth::console_rbac::ConsolePermission;
 use crate::config_tree::{ConfigLevel, ConfigTreeStore};
-use crate::erasures::{SubjectHolders, append_erasure, requested};
+use crate::erasures::{SubjectHolder, SubjectHolders, append_erasure, requested};
 use crate::http::{Json, RegistryTenantQuery, not_found};
 use crate::retention::{RetentionError, SubjectStore};
 
@@ -152,7 +154,15 @@ struct SubjectErased {
     pending_store_ids: Vec<String>,
 }
 
-/// One store whose events name a subject.
+/// `?tenant_id=`, and the store to erase the subject at, where the contact names one.
+#[derive(Debug, Clone, serde::Deserialize)]
+struct EraseQuery {
+    tenant_id: String,
+    #[serde(default)]
+    store_id: Option<String>,
+}
+
+/// One store whose events name a subject, or that was asked by name to erase it.
 #[derive(Debug, Clone, serde::Serialize, utoipa::ToSchema)]
 struct SubjectStoreView {
     store_id: String,
@@ -160,6 +170,19 @@ struct SubjectStoreView {
     masked: bool,
     /// Whether the store's `erasures` node asks it to, and it has not confirmed yet.
     erasure_pending: bool,
+    /// Whether anything but a request names the subject at this store. `false` for a store that was
+    /// only asked, which is not known to hold it.
+    named: bool,
+    /// What the store answered the last request: `SUBJECT_ERASURE_MASKED`,
+    /// `SUBJECT_ERASURE_NOTHING_HELD` or `SUBJECT_ERASURE_REFUSED_INVOICE_BUYER`. Absent while it has
+    /// not answered, or where it confirmed without saying which.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    answer: Option<String>,
+    /// When it answered. Absent while it has not.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    answered_at_ms: Option<i64>,
 }
 
 /// The stores holding a subject's personal values: ids and standing, never a value.
@@ -360,6 +383,10 @@ where
         ("tenant_id" = String, Query, description = "The tenant the subject belongs to (a \
                                                    26-character ULID). Another tenant's subject is \
                                                    not found"),
+        ("store_id" = Option<String>, Query, description = "A store of the tenant to erase the \
+                                                   subject at as well, whether or not anything names \
+                                                   it there (ADR-0359): what a till typed stays on \
+                                                   its store and is named by no event"),
     ),
     responses(
         (status = 200, body = SubjectErased, description = "Erased: every personal field value is masked in place and the \
@@ -377,8 +404,8 @@ where
         (status = 401, description = "No session", body = crate::openapi_admin::ErrorResponse),
         (status = 403, description = "The role lacks console.subjects.manage, which only an owner \
                                       holds", body = crate::openapi_admin::ErrorResponse),
-        (status = 404, description = "The tenant has no subject with that id, and no store's events \
-                                      name it", body = crate::openapi_admin::ErrorResponse),
+        (status = 404, description = "The tenant has no subject with that id, no store's events \
+                                      name it and no store was named; or the tenant has no such store", body = crate::openapi_admin::ErrorResponse),
         (status = 409, description = "Concurrent config publishes kept winning the race", body = crate::openapi_admin::ErrorResponse),
         (status = 503, description = "The subject store or the config tree is unreachable", body = crate::openapi_admin::ErrorResponse),
     ),
@@ -390,7 +417,7 @@ where
 async fn admin_erase_subject<Su, H, Cfg, A, C>(
     State(state): State<SubjectState<Su, H, Cfg, A, C>>,
     headers: HeaderMap,
-    Query(query): Query<RegistryTenantQuery>,
+    Query(query): Query<EraseQuery>,
     Path(subject_id): Path<String>,
 ) -> Response
 where
@@ -415,9 +442,14 @@ where
         Ok(target) => target,
         Err(refusal) => return refusal,
     };
+    // Asked for before anything is masked, so a store the tenant does not have masks nothing.
+    let holders = match holders_to_ask(&state, tenant, subject, query.store_id.as_deref()).await {
+        Ok(holders) => holders,
+        Err(refusal) => return refusal,
+    };
     let record = match state.subjects.fetch(tenant, subject).await {
         Ok(Some(record)) => record,
-        Ok(None) => return erase_at_stores(&state, &context, tenant, subject).await,
+        Ok(None) => return erase_at_stores(&state, &context, tenant, subject, &holders).await,
         Err(error) => return subject_error_response(&error),
     };
     let already_masked = record.masked_at.is_some();
@@ -429,10 +461,6 @@ where
     }
     // A record the cloud kept for a store, a delivery order's recipient (ADR-0215), has a copy at
     // that store: the erasure reaches it on the store's `erasures` node, as a custom value's does.
-    let holders = match state.holders.holders(tenant, subject).await {
-        Ok(holders) => holders,
-        Err(error) => return holders_unavailable(&error),
-    };
     let pending = match publish_erasures(&state, tenant, subject, &holders).await {
         Ok(pending) => pending,
         Err(refusal) => return refusal,
@@ -464,6 +492,52 @@ where
         .into_response()
 }
 
+/// The stores an erasure goes to: those that hold the subject, and the one the contact named, if any
+/// (ADR-0359 decision 1). A store that was only asked before is not one.
+async fn holders_to_ask<Su, H, Cfg, A, C>(
+    state: &SubjectState<Su, H, Cfg, A, C>,
+    tenant: TenantId,
+    subject: SubjectId,
+    named: Option<&str>,
+) -> Result<Vec<SubjectHolder>, Response>
+where
+    H: SubjectHolders,
+    C: ClockSource,
+{
+    let asked = match present_param(named) {
+        Some(store_id) => {
+            let [store_id] = parse_ulid_fields([("store_id", store_id)])?;
+            Some(StoreId::new(store_id))
+        }
+        None => None,
+    };
+    let holders = state.holders.holders(tenant, subject).await;
+    let mut holders = holders.map_err(|error| holders_unavailable(&error))?;
+    holders.retain(|holder| holder.named || asked == Some(holder.store_id));
+    if let Some(store_id) = asked
+        && !holders.iter().any(|holder| holder.store_id == store_id)
+    {
+        holders.push(SubjectHolder {
+            store_id,
+            masked_time: None,
+            named: false,
+            answer: None,
+            answer_time: None,
+        });
+    }
+    for holder in holders.iter().filter(|holder| holder.masked_time.is_none()) {
+        let known = state
+            .holders
+            .request_erasure(tenant, holder.store_id, subject, state.clock.now())
+            .await
+            .map_err(|error| holders_unavailable(&error))?;
+        if !known {
+            return Err(not_found("store for this tenant"));
+        }
+    }
+    Ok(holders)
+}
+
 /// Puts `subject` on the `erasures` node of each of `holders` that has not confirmed masking it,
 /// and returns those stores' ids.
 #[expect(
@@ -474,7 +548,7 @@ async fn publish_erasures<Su, H, Cfg, A, C>(
     state: &SubjectState<Su, H, Cfg, A, C>,
     tenant: TenantId,
     subject: SubjectId,
-    holders: &[crate::erasures::SubjectHolder],
+    holders: &[SubjectHolder],
 ) -> Result<Vec<String>, Response>
 where
     Cfg: ConfigTreeStore,
@@ -496,26 +570,28 @@ where
     Ok(pending)
 }
 
-/// Erases a subject the cloud does not hold at every store whose events name it (ADR-0206 decision
-/// 4): its id goes on each store that has not confirmed masking it, on that store's `erasures`
+/// Erases a subject the cloud does not hold at every store that holds it and the one the contact named
+/// (ADR-0206 decision 4, ADR-0359): its id goes on each store that has not confirmed masking it, on that store's `erasures`
 /// node. A subject no store names is not found.
 async fn erase_at_stores<Su, H, Cfg, A, C>(
     state: &SubjectState<Su, H, Cfg, A, C>,
     context: &crate::auth::admin::AdminContext,
     tenant: TenantId,
     subject: SubjectId,
+    holders: &[SubjectHolder],
 ) -> Response
 where
-    H: SubjectHolders,
     Cfg: ConfigTreeStore,
     C: ClockSource,
 {
-    let holders = match state.holders.holders(tenant, subject).await {
-        Ok(holders) if holders.is_empty() => return not_found("subject for this tenant"),
-        Ok(holders) => holders,
-        Err(error) => return holders_unavailable(&error),
-    };
-    let pending = match publish_erasures(state, tenant, subject, &holders).await {
+    if holders.is_empty() {
+        return api_error(
+            ErrorStatus::NotFound,
+            "no such subject for this tenant, and no store's events name it; if a till typed it, name \
+             the store it was typed at with `store_id`",
+        );
+    }
+    let pending = match publish_erasures(state, tenant, subject, holders).await {
         Ok(pending) => pending,
         Err(refusal) => return refusal,
     };
@@ -620,6 +696,11 @@ where
             store_id: holder.store_id.to_string(),
             masked,
             erasure_pending: requested,
+            named: holder.named,
+            answer: holder.answer,
+            answered_at_ms: holder
+                .answer_time
+                .map(Timestamp::as_milliseconds_since_epoch),
         });
     }
     audit_action(

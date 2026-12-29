@@ -148,7 +148,9 @@ which has no journald — that rule is enforced by the writer rather than by rev
 ([ADR-0117](adr/0117-a-headless-store-keeps-a-log.md)): the file excludes the pairing announcement and
 both employee-authentication targets, so neither a pairing code nor the per-employee
 sign-in/wrong-PIN/lockout stream reaches disk, and it is pinned at `info` so raising `RUST_LOG` to
-diagnose a problem cannot make a `debug` span durable. That exclusion is why no attendance-and-failed-auth
+diagnose a problem cannot make a `debug` span durable. On every platform, a Linux
+store with journald included, a sign-in line names the device and never the person, and
+`crates/pos-edge/tests/kiosk/sign_in_log.rs` holds that. Together they are why no attendance-and-failed-auth
 record accumulates outside `SubjectStore`, where ADR-0035's masking and ADR-0076's erasure could not
 reach it.
 

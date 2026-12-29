@@ -100,7 +100,7 @@
         "operationId": "settled_bills",
         "responses": {
           "200": {
-            "description": "Today's settled bills, newest first and capped: each with its order, table or queue number, receipt number, total, settle time and the shop's clock at it, how many copies were printed, and whether it was voided after payment",
+            "description": "Today's settled bills, newest first and capped: each with its order, table or queue number, receipt number, total (only for a person whose own role grants reports.takings.view), settle time and the shop's clock at it, how many copies were printed, and whether it was voided after payment",
             "content": {
               "application/json": {
                 "schema": {
@@ -127,7 +127,7 @@
             "till_session": []
           }
         ],
-        "x-any-signed-in-person": "the reprint list of today's receipts; moves under reports.takings.view (ADR-0294 decision 3)"
+        "x-any-signed-in-person": "the reprint list of today's receipts; its totals need reports.takings.view (ADR-0360)"
       }
     },
     "/api/bills/{id}/card": {
@@ -954,6 +954,71 @@
           }
         ],
         "x-permission": "billing.receipt.reprint"
+      }
+    },
+    "/api/bills/{id}/retax": {
+      "post": {
+        "tags": [
+          "bills"
+        ],
+        "summary": "`POST /api/bills/{id}/retax` — compute an unpaid bill under the store's current tax rates, what a\npayment refused with `BILL_RATES_CHANGED` asks for.",
+        "operationId": "retax_bill",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The bill's id, a ULID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "idempotency-key",
+            "in": "header",
+            "description": "16 to 64 letters, digits, hyphens or underscores, minted once for each act a person starts. The same request sent again with it is answered as the first was.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What the bill now owes, in the shape `GET /api/orders/{id}/check` answers with. A bill whose rates stand is answered as it is",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CheckResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The id is not a ULID"
+          },
+          "401": {
+            "description": "This device is not paired: no token, or one the edge does not accept"
+          },
+          "403": {
+            "description": "Nobody is signed in on this device, or the sign-in lapsed; or this box was superseded by a replacement"
+          },
+          "409": {
+            "description": "Refused: the bill is not open, a card is being asked for it, or the person lacks the permission. `pos-error-reason` names which"
+          },
+          "500": {
+            "description": "The edge could not apply the command"
+          },
+          "503": {
+            "description": "The store is unavailable, and nothing was recorded"
+          }
+        },
+        "security": [
+          {
+            "till_session": []
+          }
+        ],
+        "x-permission": "billing.bill.open"
       }
     },
     "/api/bills/{id}/settle": {
@@ -11161,7 +11226,6 @@
           "bill_id",
           "order_id",
           "receipt_number",
-          "total_due",
           "settle_time",
           "copies",
           "voided"
@@ -11201,7 +11265,8 @@
             "description": "The table it was paid at, which the till shows by the floor's label. Absent for a counter\norder, which shows its queue number instead."
           },
           "total_due": {
-            "$ref": "#/components/schemas/Money"
+            "$ref": "#/components/schemas/Money",
+            "description": "Absent for a person whose own role does not grant `reports.takings.view` (ADR-0360): the totals\nadd up to the day's takings."
           },
           "voided": {
             "type": "boolean",
