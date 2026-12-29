@@ -457,8 +457,8 @@ where
             // Counted only once it has passed every guardrail, so a rejected attempt does not consume
             // the table's budget; and counted and held to the limit in one step, so submissions sent
             // together share what is left of it.
-            let taken = limits.take(&budget, now_ms, config.window, config.per_table_limit);
-            if !taken.await {
+            let admitted = limits.take(&budget, now_ms, config.window, config.per_table_limit);
+            if !admitted.await {
                 return rejection_response(QrRejection::RateLimited);
             }
             match state.intake.submit(&order).await {
@@ -589,8 +589,8 @@ where
     if let QrDecision::Reject(reason) = crate::qr::evaluate(&facts) {
         return Err(rejection_response(reason));
     }
-    let taken = limits.take(&budget, now_ms, config.window, facts.per_table_limit);
-    if !taken.await {
+    let admitted = limits.take(&budget, now_ms, config.window, facts.per_table_limit);
+    if !admitted.await {
         return Err(rejection_response(QrRejection::RateLimited));
     }
     Ok(Admitted { table, published })
