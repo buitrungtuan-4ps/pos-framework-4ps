@@ -137,6 +137,9 @@ describe("the form shell", () => {
     await running;
   });
 
+  /** The panel drawn in the dialog. */
+  const panel = () => screen.getByRole("dialog").firstElementChild as HTMLElement;
+
   it("closes on cancel when there is nothing to lose", () => {
     const crud = useEntityCrud<Store>();
     mount({ crud, onSubmit: () => {} });
@@ -216,16 +219,16 @@ describe("the form shell", () => {
     const crud = useEntityCrud<Store>();
     mount({ crud, onSubmit: () => {}, as: "modal" });
     crud.create();
-    // Both shapes are `role="dialog"`; the modal is the one that centres rather than filling the
+    // Both shapes are a dialog that fills the window; the panel in it is what centres or fills the
     // right edge, which is a class rather than a role.
-    expect(screen.getByRole("dialog").className).toContain("max-w-lg");
+    expect(panel().className).toContain("max-w-lg");
   });
 
   it("renders as a drawer by default", () => {
     const crud = useEntityCrud<Store>();
     mount({ crud, onSubmit: () => {} });
     crud.create();
-    expect(screen.getByRole("dialog").className).toContain("h-full");
+    expect(panel().className).toContain("h-full");
   });
 
   it("links TextArea hint with aria-describedby when given", () => {

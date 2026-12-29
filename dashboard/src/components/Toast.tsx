@@ -5,8 +5,10 @@
 // through it. Message text is already translated by the caller.
 
 import { createSignal, For, Show } from "solid-js";
+import { Portal } from "solid-js/web";
 
 import { t } from "../i18n";
+import { topDialog } from "../lib/dialog";
 import { useClickOutside } from "../lib/dismiss";
 import { useEscape } from "../lib/escape";
 import { Icon } from "./icons";
@@ -43,9 +45,14 @@ function toneClass(tone: Tone): string {
   return tone === "ok" ? "border-ok" : "border-danger";
 }
 
-/** The fixed stack of live toasts; rendered once, at the shell root. */
+/**
+ * The fixed stack of live toasts; rendered once, at the shell root. While a dialog is open the stack
+ * is drawn inside it: everything outside is behind it and inert, so a toast there could be neither
+ * read out nor dismissed.
+ */
 export function ToastHost() {
   return (
+    <Portal mount={topDialog() ?? document.body}>
     <div class="pointer-events-none fixed inset-x-0 bottom-0 z-(--z-toast) flex flex-col items-center gap-2 p-4">
       <For each={live()}>
         {(note) => (
@@ -66,6 +73,7 @@ export function ToastHost() {
         )}
       </For>
     </div>
+    </Portal>
   );
 }
 

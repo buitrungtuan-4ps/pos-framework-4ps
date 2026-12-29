@@ -19,6 +19,7 @@ import {
 } from "solid-js";
 
 import { t } from "../i18n";
+import { useDialog } from "../lib/dialog";
 import { useClickOutside } from "../lib/dismiss";
 import type { EntityCrud } from "../lib/entity-crud";
 import { useEscape } from "../lib/escape";
@@ -526,109 +527,74 @@ export function DataTable<T>(props: {
 
 // --- Overlays: Modal, Drawer --------------------------------------------------------------------
 
-/** A centred modal dialog. Backdrop click and Escape both close it. */
-export function Modal(
-  props: ParentProps<{
-    open: boolean;
-    title: string;
-    closeLabel: string;
-    onClose: () => void;
-    footer?: JSX.Element;
-    /** Why the form was refused, drawn above the footer, where the person pressing Save looks. */
-    error?: string;
-  }>,
-) {
-  // The dialog's accessible name is its title, so a screen reader announces what opened.
+type OverlayProps = ParentProps<{
+  title: string;
+  closeLabel: string;
+  onClose: () => void;
+  footer?: JSX.Element;
+  /** Why the form was refused, drawn above the footer, where the person pressing Save looks. */
+  error?: string;
+}>;
+
+/** Where a panel sits in the `<dialog>`, which fills the window and is the scrim itself. */
+const OVERLAY = {
+  modal: { scrim: "items-start justify-center p-4 pt-24", panel: "max-h-full max-w-lg rounded-token border" },
+  drawer: { scrim: "justify-end", panel: "h-full max-w-md border-s" },
+} as const;
+
+/**
+ * A modal panel: its title, its body, which scrolls, a refusal and a footer. `lib/dialog.ts` opens
+ * it and looks after the focus, which starts on the title so that opening a form chooses nothing.
+ */
+function Overlay(props: OverlayProps & { place: keyof typeof OVERLAY }) {
   const titleId = createUniqueId();
-  useEscape(
-    () => props.open,
-    () => props.onClose(),
+  const dialog = useDialog(() => props.onClose());
+  return (
+    <dialog
+      {...dialog}
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby={titleId}
+      class={`m-0 h-full max-h-none w-full max-w-none border-0 bg-black/40 p-0 text-ink open:flex backdrop:bg-transparent ${OVERLAY[props.place].scrim}`}
+    >
+      <div class={`flex w-full flex-col border-line bg-surface shadow-overlay ${OVERLAY[props.place].panel}`}>
+        <header class="flex shrink-0 items-center justify-between gap-4 border-b border-line px-4 py-3">
+          <h2 id={titleId} tabindex="-1" autofocus class="text-lg font-semibold text-ink outline-none">
+            {props.title}
+          </h2>
+          <button
+            type="button"
+            aria-label={props.closeLabel}
+            class="rounded-token text-ink-muted transition-colors hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+            onClick={() => props.onClose()}
+          >
+            <span aria-hidden="true">✕</span>
+          </button>
+        </header>
+        <div class="min-h-0 flex-1 overflow-y-auto p-4">{props.children}</div>
+        <PanelRefusal message={props.error} />
+        <Show when={props.footer}>
+          <footer class="flex shrink-0 justify-end gap-2 border-t border-line px-4 py-3">{props.footer}</footer>
+        </Show>
+      </div>
+    </dialog>
   );
+}
+
+/** A centred modal dialog. A press on the scrim and Escape both close it. */
+export function Modal(props: OverlayProps & { open: boolean }) {
   return (
     <Show when={props.open}>
-      <div
-        class="fixed inset-0 z-50 flex items-start justify-center bg-black/40 p-4 pt-24"
-        onClick={() => props.onClose()}
-      >
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby={titleId}
-          class="w-full max-w-lg rounded-token border border-line bg-surface shadow-overlay"
-          onClick={(event) => event.stopPropagation()}
-        >
-          <header class="flex items-center justify-between gap-4 border-b border-line px-4 py-3">
-            <h2 id={titleId} class="text-lg font-semibold text-ink">{props.title}</h2>
-            <button
-              type="button"
-              aria-label={props.closeLabel}
-              class="rounded-token text-ink-muted transition-colors hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
-              onClick={() => props.onClose()}
-            >
-              <span aria-hidden="true">✕</span>
-            </button>
-          </header>
-          <div class="p-4">{props.children}</div>
-          <PanelRefusal message={props.error} />
-          <Show when={props.footer}>
-            <footer class="flex justify-end gap-2 border-t border-line px-4 py-3">
-              {props.footer}
-            </footer>
-          </Show>
-        </div>
-      </div>
+      <Overlay {...props} place="modal" />
     </Show>
   );
 }
 
-/** A right-hand drawer, for longer edit forms. Backdrop click and Escape both close it. */
-export function Drawer(
-  props: ParentProps<{
-    open: boolean;
-    title: string;
-    closeLabel: string;
-    onClose: () => void;
-    footer?: JSX.Element;
-    /** Why the form was refused, drawn above the footer, where the person pressing Save looks. */
-    error?: string;
-  }>,
-) {
-  // The dialog's accessible name is its title, so a screen reader announces what opened.
-  const titleId = createUniqueId();
-  useEscape(
-    () => props.open,
-    () => props.onClose(),
-  );
+/** A right-hand drawer, for longer edit forms. A press on the scrim and Escape both close it. */
+export function Drawer(props: OverlayProps & { open: boolean }) {
   return (
     <Show when={props.open}>
-      <div class="fixed inset-0 z-50 flex justify-end bg-black/40" onClick={() => props.onClose()}>
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby={titleId}
-          class="flex h-full w-full max-w-md flex-col border-s border-line bg-surface shadow-overlay"
-          onClick={(event) => event.stopPropagation()}
-        >
-          <header class="flex items-center justify-between gap-4 border-b border-line px-4 py-3">
-            <h2 id={titleId} class="text-lg font-semibold text-ink">{props.title}</h2>
-            <button
-              type="button"
-              aria-label={props.closeLabel}
-              class="rounded-token text-ink-muted transition-colors hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
-              onClick={() => props.onClose()}
-            >
-              <span aria-hidden="true">✕</span>
-            </button>
-          </header>
-          <div class="flex-1 overflow-y-auto p-4">{props.children}</div>
-          <PanelRefusal message={props.error} />
-          <Show when={props.footer}>
-            <footer class="flex justify-end gap-2 border-t border-line px-4 py-3">
-              {props.footer}
-            </footer>
-          </Show>
-        </div>
-      </div>
+      <Overlay {...props} place="drawer" />
     </Show>
   );
 }
@@ -646,8 +612,8 @@ export function Drawer(
  * field schema, and the short version is that the floor editor, the layout grid and the translation
  * matrix would all have had to escape a schema.
  *
- * Renders as a drawer by default. `as="modal"` suits a form of about three fields or fewer; a modal
- * does not scroll its body, so a long form in one is a form with a cut-off bottom.
+ * Renders as a drawer by default. `as="modal"` suits a form of about three fields or fewer; a longer
+ * one wants the drawer's height.
  *
  * `dirty` is optional and, when given, is asked before any close the operator did not ask for by
  * name — Escape, the backdrop, Cancel. The prompt replaces the footer rather than stacking a second
@@ -722,7 +688,8 @@ export function FormPanel<T>(
       <div class="flex w-full items-center justify-between gap-4">
         <p class="text-sm text-ink">{t("form.discardPrompt")}</p>
         <div class="flex gap-2">
-          <Button variant="secondary" onClick={() => setConfirmingDiscard(false)}>
+          {/* The button that asked is gone, and the focus with it. */}
+          <Button variant="secondary" ref={(button) => queueMicrotask(() => button.focus())} onClick={() => setConfirmingDiscard(false)}>
             {t("form.keepEditing")}
           </Button>
           <Button variant="danger" onClick={finish}>
