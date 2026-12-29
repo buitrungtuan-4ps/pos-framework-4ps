@@ -83,10 +83,6 @@ const MAX_GUEST_LINE_QUANTITY: i64 = 20;
 /// parameter `table_token` is still read after it, for an open tab of an older page.
 const TABLE_TOKEN_HEADER: &str = "pos-table-token";
 
-/// The request header the page at `/qr/` sends on its menu reads, `table`: the code it was opened
-/// from is an old one (ADR-0332 decision 3). Not a credential.
-const GUEST_ADDRESS_HEADER: &str = "pos-guest-address";
-
 /// The longest reference a guest may send: what is left of the intake's 128 bytes once the token's
 /// table (a 26-character ULID) and a `:` are put in front of it.
 const MAX_GUEST_REFERENCE_BYTES: usize = 101;
@@ -198,9 +194,6 @@ pub struct GuestServices {
     pub progress: Arc<dyn ProgressStore>,
     /// How many order status streams this replica holds in all: `[guest_qr] status_streams_max`.
     pub status_streams_max: usize,
-    /// When each table's code was last opened at the old address, which the console's QR sheet
-    /// reads ([`crate::old_codes`], ADR-0332 decision 3).
-    pub old_addresses: Arc<crate::old_codes::OldAddresses>,
     /// When each store was last in contact ([`contact`], ADR-0348 decision 1).
     pub contact: Arc<dyn contact::StoreContact>,
 }
@@ -236,7 +229,6 @@ impl Default for GuestServices {
             relay: Arc::new(status::NoRelay),
             progress: Arc::new(MemoryProgress::new()),
             status_streams_max: status::DEFAULT_STATUS_STREAMS_MAX,
-            old_addresses: Arc::default(),
             contact: Arc::new(contact::AlwaysInContact),
         }
     }

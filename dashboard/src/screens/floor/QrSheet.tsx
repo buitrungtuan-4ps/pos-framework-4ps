@@ -1,7 +1,7 @@
 // The table QR sheet (ADR-0253, ADR-0224 decision 2): one card per active table, its name, its QR code
 // and the address the code holds, `<origin><guest_path>#t=<token>` (the store's own address,
-// ADR-0330; `/qr/` from a cloud that names none), so a phone without a camera can type it. Tables
-// whose old code a guest opened lately are named above the sheet, to print again (ADR-0332). Print opens the browser's print dialog with only the sheet on the page. The encoder is
+// ADR-0330; `/qr/` from a cloud that names none), so a phone without a camera can type it. Print
+// opens the browser's print dialog with only the sheet on the page. The encoder is
 // `qrcode-generator`, the till's, loaded on demand so the console's main bundle does not carry it.
 // The origin is the guest page's own host when the cloud names one (`guest_origin`, ADR-0283
 // decision 1), and this console's origin otherwise.
@@ -61,14 +61,8 @@ function TableCode(props: { label: string; address: string }) {
 
 export function QrSheet(props: { tokens: readonly TableQrToken[]; origin?: string; path?: string }) {
   const origin = () => props.origin ?? window.location.origin;
-  const old = () => props.tokens.filter((row) => row.old_address_seen_time).map((row) => row.label);
   return (
     <div class="flex flex-col gap-3" data-outcome="qr-sheet">
-      <Show when={old().length > 0}>
-        <p role="status" class="rounded-token border border-line bg-surface-raised px-3 py-2 text-sm print:hidden" data-outcome="qr-reprint">
-          {t("floor.qrReprint", { tables: old().join(", ") })}
-        </p>
-      </Show>
       <div class="print:hidden">
         <Button variant="secondary" onClick={() => window.print()}>{t("floor.qrPrint")}</Button>
       </div>
