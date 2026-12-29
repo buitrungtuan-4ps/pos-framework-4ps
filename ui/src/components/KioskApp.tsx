@@ -10,6 +10,7 @@ import { Match, Show, Switch, createEffect, createSignal, on, onCleanup, onMount
 
 import { ApiError, api, cardAnswerWaitIs, type SessionState } from "../api/client";
 import { adoptStoreLanguage, t } from "../i18n";
+import { Dialog } from "../kit/Sheet";
 import { errorMessage } from "../lib/errors";
 import { abandon, card, choosing, loadKioskReasons, phase, readKioskMenu } from "../state/kiosk";
 import { applyLocale } from "../state/store";
@@ -19,6 +20,8 @@ import { ReloadOffer } from "./ReloadOffer";
 
 /** How long the number stays up after an order is sent, before the next guest's screen. */
 const DONE_SECONDS = 20;
+/** How long a guest has to say they are still there: what WCAG 2.2.1 asks for at least. */
+const STILL_THERE_SECONDS = 20;
 /** How long the staff form waits, untouched, before the guest's screen comes back. */
 const EXIT_SECONDS = 30;
 /** The wait before a kiosk whose first read got no answer asks again. */
@@ -62,6 +65,27 @@ function KioskExit(props: { onCancel: () => void }) {
   );
 }
 
+/**
+ * Asks before an order is given up (WCAG 2.2.1). Over everything, a dish half chosen included, so the
+ * only taps it takes are the one that keeps the order, or one beside it, which keeps it too.
+ */
+function StillThere(props: { onKeep: () => void }) {
+  return (
+    <Dialog
+      title={t("kiosk.still_there")}
+      onCancel={props.onKeep}
+      data-outcome="kiosk-still-there"
+      footer={
+        <button type="button" class="min-h-touch w-full rounded-token bg-primary font-semibold text-primary-ink" data-step="kioskKeep" onClick={() => props.onKeep()}>
+          {t("kiosk.keep_ordering")}
+        </button>
+      }
+    >
+      <p>{t("kiosk.still_there_detail", { count: STILL_THERE_SECONDS })}</p>
+    </Dialog>
+  );
+}
+
 /** The kiosk's screen once it has signed in: the menu and the order, the number, or a closed sign. */
 function KioskBody(props: { onExit: () => void }) {
   return (
@@ -93,21 +117,28 @@ function KioskBody(props: { onExit: () => void }) {
 export function KioskApp() {
   const [ready, setReady] = createSignal<"waiting" | "ready" | "not_a_kiosk" | "moved">("waiting");
   const [exiting, setExiting] = createSignal(false);
+  const [asking, setAsking] = createSignal(false);
   let abandonSeconds = 120;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let retry: ReturnType<typeof setTimeout> | undefined;
   // Every touch, and every change of screen, starts the clock again: an order is given up only
-  // once nobody has touched the kiosk for the store's whole wait.
+  // once nobody has touched the kiosk for the store's whole wait, and then not answered whether they
+  // are still there.
   const expire = () => {
     if (exiting()) setExiting(false);
     // A card out at the terminal is waited for: its answer is this guest's, however long it takes.
-    else if (card() !== "busy") void abandon();
+    else if (card() === "busy") return;
+    else if (!asking() && (phase() === "ordering" || choosing() !== null)) setAsking(true);
+    else {
+      setAsking(false);
+      void abandon();
+    }
   };
   const touch = () => {
     clearTimeout(timer);
-    timer = setTimeout(expire, (exiting() ? EXIT_SECONDS : phase() === "done" ? DONE_SECONDS : abandonSeconds) * 1000);
+    timer = setTimeout(expire, (exiting() ? EXIT_SECONDS : asking() ? STILL_THERE_SECONDS : phase() === "done" ? DONE_SECONDS : abandonSeconds) * 1000);
   };
-  createEffect(on([phase, exiting, card, choosing], touch));
+  createEffect(on([phase, exiting, asking, card, choosing], touch));
   const takeWaits = (session: SessionState) => {
     abandonSeconds = session.kiosk_abandon_seconds ?? 120;
     if (session.card_answer_wait_seconds !== undefined) cardAnswerWaitIs(session.card_answer_wait_seconds);
@@ -169,6 +200,9 @@ export function KioskApp() {
           <KioskBody onExit={() => setExiting(true)} />
         </Match>
       </Switch>
+      <Show when={asking()}>
+        <StillThere onKeep={() => setAsking(false)} />
+      </Show>
     </main>
   );
 }
