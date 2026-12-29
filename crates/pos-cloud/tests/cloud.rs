@@ -5110,6 +5110,7 @@ impl OrderQueueStore for FakeOrderQueue {
             .map(|entry| PendingOrder {
                 queued_id: entry.queued_id,
                 payload: entry.payload.clone(),
+                late: false,
             })
             .collect())
     }
