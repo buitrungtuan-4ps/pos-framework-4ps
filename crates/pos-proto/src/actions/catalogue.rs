@@ -496,6 +496,7 @@ pub const CATALOGUE: &[Action] = &[
             "CARD_TERMINAL_NONE",
             "CARD_TERMINAL_UNAVAILABLE",
             "CARD_RESULT_UNKNOWN",
+            "CARD_IN_PROGRESS",
             "PAYMENT_EXCEEDS_REMAINING",
             "PART_PAYMENTS_OFF",
             "OPEN_SHIFT_REQUIRED",
