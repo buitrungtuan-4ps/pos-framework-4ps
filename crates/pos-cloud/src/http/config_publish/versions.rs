@@ -372,8 +372,9 @@ where
 /// restored version runs differently from what the settings give the store are written back as the
 /// store's own, so a later settings publish keeps them (ADR-0246 decision 1), except a setting
 /// needing a console permission of its own the role lacks (ADR-0294 decision 3). A rollback restores
-/// choices: the nodes the cloud compiles from its own records and the software rollout keep their
-/// current value and are named in the answer (ADR-0344 decision 5). The action is audited
+/// choices: the nodes the cloud compiles from its own records, the software rollout and the fields the
+/// cloud writes on the `einvoice` node, its symbols among them, keep their current value and are named in
+/// the answer (ADR-0344 decision 5 and amendment 1). The action is audited
 /// as `config.rollback` ([ADR-0069](../../../docs/adr/0069-audit-trail.md)) with the settings held
 /// and those not held. `404` if the store or the named version is unknown.
 pub(in crate::http) async fn admin_config_rollback<S, R, K, C, A, T, W>(
@@ -521,7 +522,7 @@ where
         })
 }
 
-/// The `config.rollback` audit detail: both versions, the nodes changed and kept, and the settings
+/// The `config.rollback` audit detail: both versions, the nodes changed, the nodes and fields kept, and the settings
 /// held and not held.
 fn rollback_detail(
     (restored_from, config_version_id): (ConfigVersionId, ConfigVersionId),

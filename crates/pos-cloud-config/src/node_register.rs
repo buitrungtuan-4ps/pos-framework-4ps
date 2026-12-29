@@ -25,7 +25,7 @@ use pos_core::capability::Capability;
 /// How a node's content comes to be (ADR-0344 decisions 2 and 5).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NodeKind {
-    /// A choice HQ makes. A rollback restores it.
+    /// A choice HQ makes. A rollback restores it, but for its [`cloud_fields`].
     Authored,
     /// A choice HQ makes about the fleet's software. A rollback of the store's configuration leaves
     /// it as it is: an update is rolled back through its own rollout.
@@ -133,6 +133,28 @@ pub const NODES: &[ConfigNode] = &[
     authored("wording", ConsolePermission::PublishConfig),
 ];
 
+/// The fields the cloud writes on a node HQ otherwise authors, by node, each list sorted. A rollback leaves
+/// them as they are (ADR-0344 amendment 1): an earlier version's invoice symbol would number bills in a
+/// series the store has left.
+const CLOUD_FIELDS: &[(&str, &[&str])] = &[(
+    "einvoice",
+    &[
+        "correction_decisions",
+        "offline_symbol",
+        "symbol",
+        "vendor_numbers",
+    ],
+)];
+
+/// The fields of the authored node `key` that the cloud writes; none for most.
+#[must_use]
+pub fn cloud_fields(key: &str) -> &'static [&'static str] {
+    CLOUD_FIELDS
+        .iter()
+        .find(|(node, _fields)| *node == key)
+        .map_or(&[], |(_node, fields)| fields)
+}
+
 /// The node `key` names, or `None` for a key no part of the framework publishes.
 #[must_use]
 pub fn node(key: &str) -> Option<ConfigNode> {
@@ -187,7 +209,9 @@ pub fn render_snapshot() -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{NODES, NodeKind, node, render_snapshot, unregistered};
+    use pos_proto::einvoice::PublishedEInvoice;
+
+    use super::{CLOUD_FIELDS, NODES, NodeKind, cloud_fields, node, render_snapshot, unregistered};
 
     #[test]
     fn the_register_is_sorted_and_names_each_node_once() {
@@ -202,6 +226,33 @@ mod tests {
                 "{} has no entry",
                 setting.node
             );
+        }
+    }
+
+    /// Names every field of the `einvoice` node once: a field added to it does not build here until
+    /// somebody says whether a rollback restores it.
+    macro_rules! einvoice_fields {
+        (choices: $($choice:ident)+; cloud: $($kept:ident)+) => {{
+            let PublishedEInvoice { $($choice: _,)+ $($kept: _,)+ } = PublishedEInvoice::default();
+            [$(stringify!($kept)),+]
+        }};
+    }
+
+    #[test]
+    fn every_einvoice_field_is_a_choice_or_the_clouds() {
+        let kept = einvoice_fields!(
+            choices: issue_moment delay_minutes batch_minute symbol_allocation combo_rows
+                correction_kind invoiced_correction manager_correction_limit cancel_window_minutes
+                correction_reason_required number_source buyer_erasure;
+            cloud: correction_decisions offline_symbol symbol vendor_numbers
+        );
+        assert_eq!(cloud_fields(PublishedEInvoice::NODE), kept);
+    }
+
+    #[test]
+    fn only_an_authored_node_has_fields_of_the_clouds() {
+        for (key, _fields) in CLOUD_FIELDS {
+            assert!(node(key).is_some_and(|node| node.kind == NodeKind::Authored));
         }
     }
 

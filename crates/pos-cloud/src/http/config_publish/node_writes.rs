@@ -8,7 +8,6 @@
 
 use axum::response::Response;
 use pos_cloud_api::response::{api_error_with_details, permission_denied_at};
-use pos_proto::einvoice::PublishedEInvoice;
 use pos_proto::error::ErrorStatus;
 use pos_proto::ids::ConfigVersionId;
 use serde_json::{Map, Value};
@@ -17,10 +16,7 @@ use super::redaction::config_redacted_for;
 use crate::auth::admin::AdminRole;
 use crate::auth::console_rbac::role_grants;
 use crate::config_tree::{CapabilityValidator, ConfigTree, PublishedVersion};
-use pos_cloud_config::node_register::{ConfigNode, NODES, NodeKind, node};
-
-/// The field of the `einvoice` node the cloud writes the vendors' numbers in (ADR-0251 decision 4).
-const VENDOR_NUMBERS: &str = "vendor_numbers";
+use pos_cloud_config::node_register::{ConfigNode, NODES, NodeKind, cloud_fields, node};
 
 /// A layer as it is to be stored, and the nodes it changes.
 #[derive(Debug)]
@@ -110,7 +106,6 @@ pub(in crate::http) fn restore_choices(
     let mut kept = Vec::new();
     let new_id = tree.restore_version(restored, new_version_id, |document| {
         kept = keep_current(document, &before);
-        keep_learned_numbers(document, &before);
     });
     let changed = rollback_write(role, &before, tree.current_effective().unwrap_or(&before))?;
     Ok(RestoredNodes {
@@ -120,58 +115,46 @@ pub(in crate::http) fn restore_choices(
     })
 }
 
-/// Puts back into `restored` the nodes a rollback leaves as they are, and names the ones an earlier
-/// version would have changed (decision 5): what the cloud compiles from its own records, and the
-/// software rollout.
+/// Puts back into `restored` what a rollback leaves as it is, and names what an earlier version would
+/// have changed (ADR-0344 decision 5 and amendment 1): by key, the nodes the cloud compiles from its own
+/// records and the software rollout; as `node.field`, the fields it writes on a node HQ authors.
 fn keep_current(restored: &mut Value, current: &Value) -> Vec<String> {
     let Some(document) = restored.as_object_mut() else {
         return Vec::new();
     };
     let mut kept = Vec::new();
-    for entry in NODES
-        .iter()
-        .filter(|entry| entry.kind != NodeKind::Authored)
-    {
+    for entry in NODES {
         let now = current.get(entry.key);
-        if document.get(entry.key) == now {
+        if entry.kind != NodeKind::Authored {
+            if put_back(document, entry.key, now) {
+                kept.push(entry.key.to_owned());
+            }
             continue;
         }
-        kept.push(entry.key.to_owned());
-        match now {
-            Some(value) => document.insert(entry.key.to_owned(), value.clone()),
-            None => document.remove(entry.key),
-        };
+        for field in cloud_fields(entry.key) {
+            let now = now.and_then(|node| node.get(field));
+            if now.is_some() && !document.contains_key(entry.key) {
+                document.insert(entry.key.to_owned(), Value::Object(Map::new()));
+            }
+            let node = document.get_mut(entry.key).and_then(Value::as_object_mut);
+            if node.is_some_and(|node| put_back(node, field, now)) {
+                kept.push(format!("{}.{field}", entry.key));
+            }
+        }
     }
     kept
 }
 
-/// Puts back into `restored` the numbers vendors gave the store's invoices, which the cloud wrote on a node HQ
-/// otherwise chooses (ADR-0368 decision 3): the store may not have read them yet.
-fn keep_learned_numbers(restored: &mut Value, current: &Value) {
-    let Some(document) = restored.as_object_mut() else {
-        return;
-    };
-    let now = current
-        .get(PublishedEInvoice::NODE)
-        .and_then(|node| node.get(VENDOR_NUMBERS));
-    match now {
-        Some(numbers) => {
-            let node = document
-                .entry(PublishedEInvoice::NODE)
-                .or_insert_with(|| Value::Object(Map::new()));
-            if let Some(node) = node.as_object_mut() {
-                node.insert(VENDOR_NUMBERS.to_owned(), numbers.clone());
-            }
-        }
-        None => {
-            if let Some(node) = document
-                .get_mut(PublishedEInvoice::NODE)
-                .and_then(Value::as_object_mut)
-            {
-                node.remove(VENDOR_NUMBERS);
-            }
-        }
+/// Makes `key` of `object` what it is `now`, and says whether that changed it.
+fn put_back(object: &mut Map<String, Value>, key: &str, now: Option<&Value>) -> bool {
+    if object.get(key) == now {
+        return false;
     }
+    match now {
+        Some(value) => object.insert(key.to_owned(), value.clone()),
+        None => object.remove(key),
+    };
+    true
 }
 
 /// The nodes a rollback from `current` to `restored` changes, or the refusal the first one `role` may
@@ -239,7 +222,7 @@ mod tests {
     use axum::http::StatusCode;
     use serde_json::json;
 
-    use super::{keep_current, keep_learned_numbers, layer_write, rollback_write};
+    use super::{keep_current, layer_write, rollback_write};
     use crate::auth::admin::AdminRole;
 
     fn stored() -> serde_json::Value {
@@ -250,28 +233,46 @@ mod tests {
         })
     }
 
-    /// ADR-0368 decision 3: a rollback brings HQ's choices on the `einvoice` node back, and leaves the numbers
-    /// vendors gave as they are.
+    /// ADR-0344 amendment 1: a rollback brings HQ's choices on the `einvoice` node back, and leaves what
+    /// the cloud wrote there as it is, absent fields included.
     #[test]
-    fn a_rollback_keeps_the_numbers_vendors_gave() {
-        let now = json!({ "einvoice": { "symbol": "B", "vendor_numbers": [{ "bill_id": "2" }] } });
-        for (restored, expected) in [
-            (
-                json!({ "einvoice": { "symbol": "A", "vendor_numbers": [{ "bill_id": "1" }] } }),
-                json!({ "einvoice": { "symbol": "A", "vendor_numbers": [{ "bill_id": "2" }] } }),
-            ),
-            (
-                json!({}),
-                json!({ "einvoice": { "vendor_numbers": [{ "bill_id": "2" }] } }),
-            ),
-        ] {
-            let mut document = restored;
-            keep_learned_numbers(&mut document, &now);
-            assert_eq!(document, expected);
-        }
-        let mut document = json!({ "einvoice": { "symbol": "A", "vendor_numbers": [] } });
-        keep_learned_numbers(&mut document, &json!({}));
-        assert_eq!(document, json!({ "einvoice": { "symbol": "A" } }));
+    fn a_rollback_keeps_what_the_cloud_wrote_on_the_einvoice_node() {
+        let now = json!({ "einvoice": {
+            "delay_minutes": 5, "symbol": "B", "correction_decisions": [{ "bill_id": "2" }],
+            "vendor_numbers": [{ "bill_id": "2" }],
+        } });
+        let mut document = json!({ "einvoice": {
+            "delay_minutes": 9, "symbol": "A", "offline_symbol": "C",
+            "vendor_numbers": [{ "bill_id": "2" }],
+        } });
+        assert_eq!(
+            keep_current(&mut document, &now),
+            [
+                "einvoice.correction_decisions",
+                "einvoice.offline_symbol",
+                "einvoice.symbol"
+            ]
+        );
+        assert_eq!(
+            document,
+            json!({ "einvoice": {
+                "delay_minutes": 9, "symbol": "B", "correction_decisions": [{ "bill_id": "2" }],
+                "vendor_numbers": [{ "bill_id": "2" }],
+            } })
+        );
+
+        // A version from before the node was there.
+        let mut document = json!({});
+        keep_current(
+            &mut document,
+            &json!({ "einvoice": { "delay_minutes": 5, "symbol": "B" } }),
+        );
+        assert_eq!(document, json!({ "einvoice": { "symbol": "B" } }));
+
+        // A store that has no such node now.
+        let mut document = json!({ "einvoice": { "delay_minutes": 9, "symbol": "A" } });
+        assert_eq!(keep_current(&mut document, &json!({})), ["einvoice.symbol"]);
+        assert_eq!(document, json!({ "einvoice": { "delay_minutes": 9 } }));
     }
 
     #[test]

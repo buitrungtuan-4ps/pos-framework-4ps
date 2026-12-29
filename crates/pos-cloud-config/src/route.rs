@@ -49,8 +49,9 @@ pub struct PublishedConfig {
 pub struct RolledBackConfig {
     /// The new config version id (a ULID).
     pub config_version_id: String,
-    /// The nodes the restored version held differently and the rollback left as they were: what the
-    /// cloud compiles from its own records, and the software rollout (ADR-0344 decision 5).
+    /// What the restored version held differently and the rollback left as it was: the nodes the cloud
+    /// compiles from its own records and the software rollout, by key, and the fields the cloud writes on
+    /// a node HQ authors, as `node.field` (ADR-0344 decision 5 and amendment 1).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub kept_nodes: Vec<String>,
 }
