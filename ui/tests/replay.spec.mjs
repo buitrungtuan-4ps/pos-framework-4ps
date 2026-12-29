@@ -6407,7 +6407,7 @@ test("the counter's Take cash sends one settle for a double tap, and says it is 
 // did not respond." over a payment the edge had taken, and gave every tender back to be tapped again.
 // It asks again under the same key, which the edge takes once (ADR-0354).
 test("a counter settle whose answer is lost is taken once, and shows its receipt and change", async ({ page }) => {
-  const edge = await startEdge("tender-keys");
+  const edge = await startEdge();
   try {
     await pair(page, edge);
     await signIn(page, edge);
@@ -6419,13 +6419,16 @@ test("a counter settle whose answer is lost is taken once, and shows its receipt
       await (keys.length === 1 ? route.abort("connectionreset") : route.fulfill({ response }));
     });
     await page.locator('[data-step="charge"]').first().click();
-    await page.locator('[data-step="setTender"]').first().click();
+    await page.locator('[data-step="typeTender"]').click();
+    for (const digit of "200000") {
+      await page.locator('[data-step="tenderKeypad"]').getByRole("button", { name: digit, exact: true }).click();
+    }
     await page.locator('[data-step="payCash"]').click();
     await expect(page.locator('[data-outcome="settle-pending"]')).toBeVisible();
     await expect(page.locator('[data-step="payCard"]')).toHaveCount(0);
     await expect(page.locator('[data-outcome="settled"]')).toBeVisible();
     await expect(page.getByText(/Receipt #\d+/)).toBeVisible();
-    await expect(page.locator('[data-outcome="change-due"]')).toHaveText(/[1-9]/);
+    await expect(page.locator('[data-outcome="change-due"]')).toHaveText("VND 102,100");
     expect(keys).toHaveLength(2);
     expect(keys[1]).toBe(keys[0]);
   } finally {
