@@ -88,7 +88,7 @@ impl<S: EdgeStore> Edge<S> {
         let (mark, changed) = self.lock_projection().check_mark(order_id, bill_id)?;
         let owed_now = match bill_id {
             Some(bill_id) => self.bill_totals(bill_id),
-            None => self.totals_of_order_now(order_id),
+            None => self.order_totals(order_id),
         };
         let stale = changed || !owed_now.is_ok_and(|now| now.total_due == mark.total_due);
         Some(CheckPrinted {

@@ -124,6 +124,9 @@ fn a_publish_during_the_meal_does_not_change_an_open_bill() {
 
         edge.apply_session(after());
         assert_eq!(owes(&edge, bill), (5_001, 55_006));
+        let order = edge.order_for_table(table(1)).expect("an order");
+        let listed = edge.order_totals(order).expect("the order's total");
+        assert_eq!(listed.total_due, vnd(55_006), "what its lists show");
         // The table with no bill follows the store: tax inside the price, the total to the thousand.
         let quoted = edge.check_totals(table(2)).expect("a quote");
         assert_eq!(quoted.tax_total, vnd(3_704));
