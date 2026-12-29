@@ -29,6 +29,7 @@ use serde::{Deserialize, Serialize};
 
 use pos_core::business_date::{StoreTimeZone, local_time};
 use pos_core::decision::Actor;
+use pos_core::permission::Permission;
 use pos_proto::ids::{BillId, CourseId, MenuItemId, OrderId, TableId};
 use pos_proto::money::Money;
 use pos_proto::quantity::Quantity;
@@ -154,7 +155,11 @@ struct SettledBillResponse {
     #[cfg_attr(feature = "openapi", schema(nullable = false))]
     queue_number: Option<u64>,
     receipt_number: u64,
-    total_due: Money,
+    /// Absent for a person whose own role does not grant `reports.takings.view` (ADR-0360): the totals
+    /// add up to the day's takings.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    total_due: Option<Money>,
     settle_time: Timestamp,
     /// The shop's wall clock when it settled, `HH:MM` in the store's timezone, for the list to show
     /// as it is: a till's own clock may keep another zone, and the list is today's, so the date
@@ -179,10 +184,11 @@ pub(super) fn wall_clock(instant: Timestamp, zone: &StoreTimeZone) -> Option<Str
     get,
     path = "/api/bills/settled",
     security(("till_session" = [])),
-    extensions(("x-any-signed-in-person" = json!("the reprint list of today's receipts; moves under reports.takings.view (ADR-0294 decision 3)"))),
+    extensions(("x-any-signed-in-person" = json!("the reprint list of today's receipts; its totals need reports.takings.view (ADR-0360)"))),
     responses(
         (status = 200, body = Vec<SettledBillResponse>, description = "Today's settled bills, newest first and capped: each with its order, \
-                                      table or queue number, receipt number, total, settle time and the \
+                                      table or queue number, receipt number, total (only for a person whose own role grants \
+                                      reports.takings.view), settle time and the \
                                       shop's clock at it, how many copies were printed, and whether it was voided \
                                       after payment"),
         (status = 401, description = "This device is not paired: no token, or one the edge does not accept"),
@@ -195,7 +201,10 @@ pub(super) fn wall_clock(instant: Timestamp, zone: &StoreTimeZone) -> Option<Str
 /// [`crate::MAX_SETTLED_LISTED`] (ADR-0164). Here rather than beside the other bill routes because a
 /// counter order is listed by the queue number staff shouted, which only this router's authority
 /// holds.
-pub(super) async fn settled_bills<S, Q>(State(deps): State<Arc<CounterDeps<S, Q>>>) -> Response
+pub(super) async fn settled_bills<S, Q>(
+    State(deps): State<Arc<CounterDeps<S, Q>>>,
+    Extension(actor): Extension<Actor>,
+) -> Response
 where
     S: EdgeStore + Send + Sync + 'static,
     Q: QueueNumberAuthority + 'static,
@@ -205,6 +214,9 @@ where
         Err(error) => return error_response(&error),
     };
     let session = deps.edge.session();
+    let sees_totals = session
+        .staff
+        .grants(actor.employee_id, Permission::ViewTakings);
     let mut body = Vec::with_capacity(bills.len());
     for bill in bills {
         // A table's order has no queue number, and a number that cannot be read leaves the row
@@ -224,7 +236,7 @@ where
             table_id: bill.table_id,
             queue_number,
             receipt_number: bill.receipt_number,
-            total_due: bill.total_due,
+            total_due: sees_totals.then_some(bill.total_due),
             settle_time: bill.settle_time,
             settle_clock: wall_clock(bill.settle_time, &session.timezone),
             copies: bill.copies,

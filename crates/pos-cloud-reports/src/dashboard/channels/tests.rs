@@ -50,7 +50,7 @@ fn opened(
 fn bill(bill: u128, order: u128) -> EventEnvelope<RawPayload> {
     event(
         EventType::BillingBillOpened,
-        &json!({ "bill_id": id(bill), "order_id": id(order), "order_line_ids": [] }),
+        &json!({ "bill_id": id(bill), "order_id": id(order), "order_line_ids": [], "tax_terms": fixtures::bill_tax_terms() }),
     )
 }
 

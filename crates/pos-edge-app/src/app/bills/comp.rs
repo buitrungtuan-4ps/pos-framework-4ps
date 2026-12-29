@@ -64,8 +64,8 @@ impl<S: EdgeStore> Edge<S> {
             return Err(AppError::ReasonCodeNotValid);
         }
         let order = self.bill_snapshot(&bill, &session)?;
-        let reducible = reducible_base(&order.class_bases, session.currency)?;
-        let (discount, comp) = bill.reductions(session.currency);
+        let reducible = reducible_base(&order.class_bases, order.terms.currency_code)?;
+        let (discount, comp) = bill.reductions(order.terms.currency_code);
         let applied = discount.checked_add(comp).map_err(DomainError::from)?;
         let comped = comp.checked_add(amount).map_err(DomainError::from)?;
         self.refuse_below_paid(bill_id, &bill, (discount, comped), &bill.waived_fee_ids)?;

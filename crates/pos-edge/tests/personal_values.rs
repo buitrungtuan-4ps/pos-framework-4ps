@@ -181,6 +181,7 @@ async fn send(
         .uri(uri)
         .header("authorization", format!("Bearer {token}"))
         .header("content-type", "application/json")
+        .header("idempotency-key", pos_fakes::fresh_request_key())
         .body(body.map_or_else(Body::empty, |body| Body::from(body.to_string())))
         .expect("request builds");
     let response = app.clone().oneshot(request).await.expect("routed");

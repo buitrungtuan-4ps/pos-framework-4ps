@@ -6,7 +6,7 @@
 use pos_ports::event_store::LogPosition;
 use pos_proto::Ulid;
 use pos_proto::ids::{EventId, StoreId, TenantId};
-use store_postgres::CustomValueWrite;
+use store_postgres::{CustomValueWrite, PostgresStore, SubjectHolderRow};
 
 use super::{block_on, prepared};
 
@@ -201,9 +201,38 @@ fn a_summary_counts_values_and_never_returns_a_subject() {
     });
 }
 
-/// The stores whose events name a subject (migration 0093): a row once per store and subject, a
-/// confirmation stamps it once, a confirmation for a subject the store never named makes no row,
-/// and only ids are kept.
+/// Registers the tenant's store.
+async fn a_store(store: &PostgresStore, tenant: TenantId, shop: StoreId) {
+    let (shop, tenant) = (shop.to_string(), tenant.to_string());
+    store
+        .registry()
+        .insert_store(&shop, &tenant, None, "Demo shop")
+        .await
+        .expect("registers");
+}
+
+/// One store's standing for a subject, before it has answered anything.
+fn standing(store_id: StoreId, named: bool) -> SubjectHolderRow {
+    SubjectHolderRow {
+        store_id: store_id.to_string(),
+        masked_time_ms: None,
+        named,
+        answer: None,
+        answer_time_ms: None,
+    }
+}
+
+fn answers(subject_id: &str, answer: Option<&str>, masked: bool, time_ms: i64) -> CustomValueWrite {
+    CustomValueWrite::SubjectAnswered {
+        subject_id: subject_id.to_owned(),
+        answer: answer.map(str::to_owned),
+        masked,
+        time_ms,
+    }
+}
+
+/// The stores whose events name a subject: a row once per store and subject, the first masking kept, an
+/// answer about a subject nothing names makes no row, and only ids are kept.
 #[test]
 fn a_subject_is_held_per_store_and_its_masking_is_recorded_once() {
     block_on(async {
@@ -211,87 +240,57 @@ fn a_subject_is_held_per_store_and_its_masking_is_recorded_once() {
         let values = store.custom_values();
         let tenant = TenantId::new(Ulid::from_u128(0x0A));
         let shop = StoreId::new(Ulid::from_u128(0x5));
-        let subject = "SUBJECT0000000000000000AA";
+        let (subject, unknown) = ("SUBJECT0000000000000000AA", "SUBJECT0000000000000000ZZ");
         let named = |time: i64| CustomValueWrite::Subject {
             subject_id: subject.to_owned(),
             first_time_ms: time,
         };
-        let masked = |id: &str, time: i64| CustomValueWrite::SubjectMasked {
-            subject_id: id.to_owned(),
-            masked_time_ms: time,
-        };
-        values
-            .apply(
-                tenant,
-                shop,
-                &[
-                    named(1_000),
-                    named(2_000),
-                    masked("SUBJECT0000000000000000ZZ", 2_500),
-                ],
-                at_event(0x301),
-            )
+        let writes = [
+            named(1_000),
+            named(2_000),
+            answers(unknown, None, true, 2_500),
+        ];
+        let folded = values.apply(tenant, shop, &writes, at_event(0x301)).await;
+        folded.expect("named");
+        let held = values
+            .subject_holders(tenant, subject)
             .await
-            .expect("named");
-        assert_eq!(
-            values
-                .subject_holders(tenant, subject)
-                .await
-                .expect("reads"),
-            vec![(shop.to_string(), None)]
-        );
-        assert!(
-            values
-                .subject_holders(tenant, "SUBJECT0000000000000000ZZ")
-                .await
-                .expect("reads")
-                .is_empty(),
-            "a confirmation for a subject never named makes no row"
-        );
+            .expect("reads");
+        assert_eq!(held, vec![standing(shop, true)]);
+        let held = values
+            .subject_holders(tenant, unknown)
+            .await
+            .expect("reads");
+        assert!(held.is_empty(), "nothing names it and nobody asked");
 
-        values
-            .apply(
-                tenant,
-                shop,
-                &[masked(subject, 3_000), masked(subject, 4_000)],
-                at_event(0x302),
-            )
+        let masked = Some("SUBJECT_ERASURE_MASKED");
+        let writes = [
+            answers(subject, masked, true, 3_000),
+            answers(subject, None, true, 4_000),
+        ];
+        let folded = values.apply(tenant, shop, &writes, at_event(0x302)).await;
+        folded.expect("masked");
+        let held = values
+            .subject_holders(tenant, subject)
             .await
-            .expect("masked");
-        assert_eq!(
-            values
-                .subject_holders(tenant, subject)
-                .await
-                .expect("reads"),
-            vec![(shop.to_string(), Some(3_000))],
-            "the first confirmation's time is kept"
-        );
-        assert_eq!(
-            values
-                .masked_among(
-                    tenant,
-                    shop,
-                    &[subject.to_owned(), "SUBJECT0000000000000000BB".to_owned()]
-                )
-                .await
-                .expect("reads"),
-            vec![subject.to_owned()]
-        );
+            .expect("reads");
+        let expected = SubjectHolderRow {
+            masked_time_ms: Some(3_000),
+            answer_time_ms: Some(4_000),
+            ..standing(shop, true)
+        };
+        assert_eq!(held, vec![expected], "the first masking's time is kept");
+        let asked = [subject.to_owned(), "SUBJECT0000000000000000BB".to_owned()];
+        let answered = values.answered_among(tenant, shop, &asked).await;
+        assert_eq!(answered.expect("reads"), vec![subject.to_owned()]);
         let other = TenantId::new(Ulid::from_u128(0x0B));
-        assert!(
-            values
-                .subject_holders(other, subject)
-                .await
-                .expect("reads")
-                .is_empty(),
-            "another tenant sees no holder"
-        );
+        let held = values.subject_holders(other, subject).await.expect("reads");
+        assert!(held.is_empty(), "another tenant sees no holder");
     });
 }
 
-/// A delivery recipient the cloud kept for a store (migration 0101, ADR-0215) makes that store a
-/// holder before any confirmation, so an erasure reaches it; the store's confirmation is recorded
-/// for it, and no other store is made a holder by confirming it.
+/// A delivery recipient the cloud kept for a store (ADR-0215) makes that store a holder before anybody
+/// asks, and still when it is asked; no other store is made one by answering.
 #[test]
 fn a_subject_the_cloud_kept_for_a_store_is_held_by_that_store() {
     block_on(async {
@@ -300,6 +299,7 @@ fn a_subject_the_cloud_kept_for_a_store_is_held_by_that_store() {
         let tenant = TenantId::new(Ulid::from_u128(0x0A));
         let shop = StoreId::new(Ulid::from_u128(0x5));
         let elsewhere = StoreId::new(Ulid::from_u128(0x6));
+        a_store(&store, tenant, shop).await;
         let subject = "SUBJECT0000000000000000DD";
         let (tenant_id, shop_id) = (tenant.to_string(), shop.to_string());
         store
@@ -314,38 +314,97 @@ fn a_subject_the_cloud_kept_for_a_store_is_held_by_that_store() {
             })
             .await
             .expect("kept");
+        let held = values
+            .subject_holders(tenant, subject)
+            .await
+            .expect("reads");
+        assert_eq!(held, vec![standing(shop, true)]);
+        let asked = values.request_erasure(tenant, shop, subject, 2_000).await;
+        assert!(asked.expect("asks"));
+        let held = values
+            .subject_holders(tenant, subject)
+            .await
+            .expect("reads");
         assert_eq!(
-            values
-                .subject_holders(tenant, subject)
-                .await
-                .expect("reads"),
-            vec![(shop.to_string(), None)],
-            "held by the store it was kept for, not yet confirmed"
+            held,
+            vec![standing(shop, true)],
+            "asked, and still a holder"
         );
-        let masked = CustomValueWrite::SubjectMasked {
-            subject_id: subject.to_owned(),
-            masked_time_ms: 5_000,
-        };
+        let masked = Some("SUBJECT_ERASURE_MASKED");
         for (at, cursor) in [(elsewhere, 0x401), (shop, 0x402)] {
-            values
-                .apply(tenant, at, core::slice::from_ref(&masked), at_event(cursor))
-                .await
-                .expect("confirmed");
+            let write = [answers(subject, masked, true, 5_000)];
+            let folded = values.apply(tenant, at, &write, at_event(cursor)).await;
+            folded.expect("answered");
         }
-        assert_eq!(
-            values
+        let held = values
+            .subject_holders(tenant, subject)
+            .await
+            .expect("reads");
+        let expected = SubjectHolderRow {
+            masked_time_ms: Some(5_000),
+            answer: masked.map(str::to_owned),
+            answer_time_ms: Some(5_000),
+            ..standing(shop, true)
+        };
+        assert_eq!(held, vec![expected]);
+    });
+}
+
+/// ADR-0359 decision 2: a request makes a row that is no holder's, an answer that masks nothing leaves it
+/// open to a new request, which drops the answer, and events that name the subject make the store a holder.
+#[test]
+fn a_store_asked_to_erase_is_not_a_holder_and_may_be_asked_again() {
+    block_on(async {
+        let (store, _admin) = prepared().await.expect("prepare the database");
+        let values = store.custom_values();
+        let tenant = TenantId::new(Ulid::from_u128(0x0A));
+        let shop = StoreId::new(Ulid::from_u128(0x5));
+        let subject = "SUBJECT0000000000000000EE";
+        let ids = [subject.to_owned()];
+        let asked = values.request_erasure(tenant, shop, subject, 1_000).await;
+        assert!(!asked.expect("reads"), "the tenant has no such store");
+        a_store(&store, tenant, shop).await;
+        let other = TenantId::new(Ulid::from_u128(0x0B));
+        let asked = values.request_erasure(other, shop, subject, 1_000).await;
+        assert!(!asked.expect("reads"), "the store is another tenant's");
+
+        let nothing = Some("SUBJECT_ERASURE_NOTHING_HELD");
+        for cursor in [0x501, 0x502] {
+            let asked = values.request_erasure(tenant, shop, subject, 1_000).await;
+            assert!(asked.expect("asks"));
+            let held = values
                 .subject_holders(tenant, subject)
                 .await
-                .expect("reads"),
-            vec![(shop.to_string(), Some(5_000))],
-            "the store's confirmation is recorded; another store's makes no row"
-        );
-        assert_eq!(
-            values
-                .masked_among(tenant, shop, &[subject.to_owned()])
+                .expect("reads");
+            assert_eq!(held, vec![standing(shop, false)]);
+            let waiting = values.answered_among(tenant, shop, &ids).await;
+            assert!(waiting.expect("reads").is_empty());
+            let write = [answers(subject, nothing, false, 2_000)];
+            let folded = values.apply(tenant, shop, &write, at_event(cursor)).await;
+            folded.expect("answered");
+            let held = values
+                .subject_holders(tenant, subject)
                 .await
-                .expect("reads"),
-            vec![subject.to_owned()]
-        );
+                .expect("reads");
+            let expected = SubjectHolderRow {
+                answer: nothing.map(str::to_owned),
+                answer_time_ms: Some(2_000),
+                ..standing(shop, false)
+            };
+            assert_eq!(held, vec![expected], "nothing is masked");
+            let answered = values.answered_among(tenant, shop, &ids).await;
+            assert_eq!(answered.expect("reads"), ids);
+        }
+        let write = [CustomValueWrite::Subject {
+            subject_id: subject.to_owned(),
+            first_time_ms: 3_000,
+        }];
+        let folded = values.apply(tenant, shop, &write, at_event(0x503)).await;
+        folded.expect("named");
+        let held = values
+            .subject_holders(tenant, subject)
+            .await
+            .expect("reads");
+        assert!(held.first().is_some_and(|row| row.named));
     });
 }

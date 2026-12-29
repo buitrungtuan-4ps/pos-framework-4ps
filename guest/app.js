@@ -77,7 +77,7 @@ function backoff(response, failures) {
   return Number.isFinite(asked) && asked > wait ? asked : wait;
 }
 
-// Reads the menu again; an unchanged one changes nothing in the store, so nothing repaints.
+// Reads the menu again; an unchanged one repaints nothing.
 async function refresh() {
   if (!get("menu")) return get("phase").retry && load(get("menuLanguage"));
   if (reading) return;
@@ -92,7 +92,7 @@ async function refresh() {
   schedule();
 }
 
-// The next re-read. `refresh_secs = 0` sets no timer (ADR-0316); a hidden page waits to be shown.
+// `refresh_secs = 0` sets no timer (ADR-0316); a hidden page waits to be shown.
 function schedule(seconds) {
   window.clearTimeout(timer);
   const every = get("menu")?.refresh_secs;
