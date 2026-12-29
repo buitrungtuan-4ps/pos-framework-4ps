@@ -56,6 +56,20 @@ pub(super) fn load_config() -> Result<CloudConfig, Box<dyn std::error::Error>> {
     Ok(config)
 }
 
+/// Brings the schema up to this binary's for a command run beside a cloud that may be starting: under the
+/// boot lock, as the cloud's own start is (ADR-0350 decision 3).
+pub(super) async fn bring_schema_up(
+    store: &PostgresStore,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let _boot = store
+        .job_leases()
+        .hold_boot_lock()
+        .await
+        .map_err(|error| error.to_string())?;
+    store.migrate().await.map_err(|error| error.to_string())?;
+    Ok(())
+}
+
 /// The PostgreSQL store, connected and migrated, and QR ordering's one switch run over it.
 ///
 /// QR ordering's one switch (ADR-0160 decision 5): once, before anything serves, every store's

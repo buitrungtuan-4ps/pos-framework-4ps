@@ -319,7 +319,7 @@ async fn store_lan_root_files(
     }
     let config = super::load_config()?;
     let store = PostgresStore::connect(&config.database_url).map_err(|error| error.to_string())?;
-    store.migrate().await.map_err(|error| error.to_string())?;
+    super::bring_schema_up(&store).await?;
     let keeper = keeper(&config)?.ok_or("cloud.toml has no usable environment key")?;
     let authority = StoreLanAuthority::new(
         keeper,
@@ -349,7 +349,7 @@ async fn store_lan_root_files(
 async fn run_command(verb: &str, args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     let config = super::load_config()?;
     let store = PostgresStore::connect(&config.database_url).map_err(|error| error.to_string())?;
-    store.migrate().await.map_err(|error| error.to_string())?;
+    super::bring_schema_up(&store).await?;
     let keys = keys(&config, &store)?.ok_or("cloud.toml has no usable integration_secret")?;
     let audit: Arc<dyn AuditRecorder> = Arc::new(pos_cloud::audit::AuditSink::new(store.audit()));
     let tenant = || -> Result<TenantId, Box<dyn std::error::Error>> {
