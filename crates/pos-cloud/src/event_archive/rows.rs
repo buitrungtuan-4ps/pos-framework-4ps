@@ -6,7 +6,6 @@
 
 use core::future::Future;
 
-use pos_ports::{EventStore, Transactional, TxContext};
 use pos_proto::envelope::{EventEnvelope, RawPayload};
 use store_postgres::{
     ArchiveMonth, ArchiveRunRow, MonthTable, PartitionEnsured, PartitionState, PostgresStore,
