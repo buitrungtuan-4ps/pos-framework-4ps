@@ -870,6 +870,12 @@ export function Settings() {
       const picked = draft();
       return typeof picked === "number" && !takes(setting(), picked);
     };
+    const rangeError = () => {
+      const limits = numberRefused() ? bounds() : null;
+      return limits
+        ? t("settings.outOfRange", { min: valueLabel(setting(), limits.min), max: valueLabel(setting(), limits.max) })
+        : undefined;
+    };
     const rangeHint = () => {
       const limits = bounds();
       if (limits === null) {
@@ -962,17 +968,8 @@ export function Settings() {
                     placeholder={here() ? undefined : t("settings.notSet")}
                     disabled={writing.saving()}
                     hint={rangeHint()}
+                    error={rangeError()}
                   />
-                  <Show when={numberRefused() ? bounds() : null}>
-                    {(limits) => (
-                      <p class="text-sm text-danger">
-                        {t("settings.outOfRange", {
-                          min: valueLabel(setting(), limits().min),
-                          max: valueLabel(setting(), limits().max),
-                        })}
-                      </p>
-                    )}
-                  </Show>
                 </Match>
                 <Match when={setting().kind === BOOL}>
                   <SwitchField

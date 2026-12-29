@@ -28,7 +28,7 @@ export function useTechnicalColumns<T>(columns: () => readonly Column<T>[]) {
       <button
         type="button"
         aria-pressed={shown()}
-        class="self-start text-xs text-ink-muted underline transition-colors hover:text-ink"
+        class="min-h-6 self-start text-xs text-ink-muted underline transition-colors hover:text-ink"
         onClick={() => setShown((now) => !now)}
       >
         {shown() ? t("table.hideTechnical") : t("table.showTechnical")}

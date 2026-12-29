@@ -474,7 +474,7 @@ export function DataTable<T>(props: {
                           <Show when={sortable(column)} fallback={<span>{column.header}</span>}>
                             <button
                               type="button"
-                              class="inline-flex items-center gap-1 font-medium transition-colors hover:text-ink"
+                              class="inline-flex min-h-6 min-w-6 items-center gap-1 font-medium transition-colors hover:text-ink"
                               onClick={() => toggleSort(column)}
                             >
                               <span>{column.header}</span>
@@ -879,12 +879,16 @@ export function TechnicalDetails(props: ParentProps<{ label: string }>) {
 
 /** A labelled control with an optional field error, wired for assistive tech via `role="alert"`. */
 export function FormField(props: ParentProps<{ label: string; error?: string }>) {
+  const labelId = createUniqueId();
+  const errorId = createUniqueId();
   return (
-    <div>
-      <span class="mb-1 block text-sm font-medium text-ink">{props.label}</span>
+    // A group, because it holds several controls with labels of their own: a screen reader says which
+    // field they belong to, and what is wrong with it, on the way in.
+    <div role="group" aria-labelledby={labelId} aria-describedby={props.error ? errorId : undefined}>
+      <span id={labelId} class="mb-1 block text-sm font-medium text-ink">{props.label}</span>
       {props.children}
       <Show when={props.error}>
-        {(message) => <p role="alert" class="mt-1 text-xs text-danger">{message()}</p>}
+        {(message) => <p id={errorId} role="alert" class="mt-1 text-xs text-danger">{message()}</p>}
       </Show>
     </div>
   );
@@ -950,7 +954,7 @@ export function ReorderList<T>(props: {
                 type="button"
                 aria-label={props.upLabel(item)}
                 disabled={index() === 0}
-                class="rounded-token text-ink-muted transition-colors hover:text-ink focus-visible:outline-2 focus-visible:outline-focus disabled:opacity-30"
+                class="min-h-6 min-w-6 rounded-token text-ink-muted transition-colors hover:text-ink focus-visible:outline-2 focus-visible:outline-focus disabled:opacity-30"
                 onClick={() => props.onReorder(index(), index() - 1)}
               >
                 <span aria-hidden="true">▲</span>
@@ -959,7 +963,7 @@ export function ReorderList<T>(props: {
                 type="button"
                 aria-label={props.downLabel(item)}
                 disabled={index() === props.items.length - 1}
-                class="rounded-token text-ink-muted transition-colors hover:text-ink focus-visible:outline-2 focus-visible:outline-focus disabled:opacity-30"
+                class="min-h-6 min-w-6 rounded-token text-ink-muted transition-colors hover:text-ink focus-visible:outline-2 focus-visible:outline-focus disabled:opacity-30"
                 onClick={() => props.onReorder(index(), index() + 1)}
               >
                 <span aria-hidden="true">▼</span>
@@ -1122,10 +1126,14 @@ export function Toolbar(props: ParentProps<{ trailing?: JSX.Element }>) {
  * — which is a table whose widest column is its verbs. Folded into a menu the row is its data
  * again, and the destructive entry can be named plainly rather than shortened to fit.
  *
+ * A disclosure and not an ARIA menu: its entries are the row's ordinary buttons and links, reached
+ * with Tab, while `role="menu"` promises entries of its own kind moved through with the arrow keys.
+ *
  * Closes on Escape and on a click outside, both of which a menu that only closes on its own button
  * fails at the moment a second row's menu is opened.
  */
 export function RowActions(props: { label: string; children: JSX.Element }) {
+  const panel = createUniqueId();
   const [open, setOpen] = createSignal(false);
   let container: HTMLDivElement | undefined;
   let trigger: HTMLButtonElement | undefined;
@@ -1150,7 +1158,8 @@ export function RowActions(props: { label: string; children: JSX.Element }) {
         size="sm"
         aria-label={props.label}
         aria-expanded={open()}
-        aria-haspopup="true"
+        aria-controls={open() ? panel : undefined}
+        data-row-actions
         onClick={() => setOpen((value) => !value)}
       >
         <span aria-hidden="true">⋯</span>
@@ -1159,7 +1168,9 @@ export function RowActions(props: { label: string; children: JSX.Element }) {
         {/* `onClick` on the panel rather than on each entry: every entry closes the menu, and a
             caller that had to remember to close it would eventually forget on one row. */}
         <div
-          role="menu"
+          id={panel}
+          role="group"
+          aria-label={props.label}
           onClick={() => setOpen(false)}
           class="absolute end-0 z-20 mt-1 flex min-w-40 flex-col items-stretch gap-1 rounded-token border border-line bg-surface p-1 shadow-overlay"
         >

@@ -264,7 +264,6 @@ function BarRow(props: {
 }) {
   return (
     <div
-      role="status"
       data-testid="pending-bar"
       class="flex min-h-10 shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-line bg-surface-raised px-4 py-1 text-sm md:h-10 md:flex-nowrap md:overflow-hidden md:whitespace-nowrap md:px-6 md:py-0"
     >
@@ -288,8 +287,9 @@ function BarRow(props: {
           </For>
         </select>
       </label>
-      <Show when={props.count > 0} fallback={<span class="text-ink-muted">{t("pending.none")}</span>}>
-        <span class="text-ink">
+      <Show when={props.count > 0} fallback={<span role="status" class="text-ink-muted">{t("pending.none")}</span>}>
+        {/* The count alone is announced when it changes, not the picker beside it with every scope in it. */}
+        <span role="status" class="text-ink">
           <span aria-hidden="true" class="text-danger">● </span>
           {t("pending.count", { count: props.count })}
         </span>
