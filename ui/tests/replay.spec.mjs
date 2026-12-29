@@ -5550,6 +5550,45 @@ test("cash paid in and out moves what the close expects, and a reload keeps it",
   }
 });
 
+// A role may void a paid bill and not reprint one: the bar offered Today and the screen showed no bill
+// to void. On a long day the bill is found by the number on the guest's receipt.
+test("a person who may only void paid bills sees them, and finds one by its number", async ({ page }) => {
+  const edge = await startEdge();
+  try {
+    await pair(page, edge);
+    await signIn(page, edge);
+    await page.route("**/api/bills/settled", (route) =>
+      route.fulfill({
+        json: Array.from({ length: 12 }, (_, at) => ({
+          bill_id: `01J00000000000000000000B${String(at + 1).padStart(2, "0")}`,
+          order_id: `01J00000000000000000000A${String(at + 1).padStart(2, "0")}`,
+          receipt_number: 1200 + at,
+          total_due: { amount_minor: 86_900, currency_code: "VND" },
+          settle_time: "2026-12-29T05:00:00Z",
+          settle_clock: "12:00",
+          copies: 0,
+          voided: false,
+        })),
+      }),
+    );
+    await aSessionThatSays(page, true, () => ["billing.bill.void_settled"]);
+    await page.reload();
+    await navigateTo(page, "/today");
+    const bills = page.locator('[data-step="chooseBill"]');
+    await expect(bills).toHaveCount(12);
+    await page.locator('[data-outcome="find-bill"]').fill("1207");
+    await expect(bills).toHaveCount(1);
+    await expect(bills).toContainText("Receipt #1207");
+    await bills.click();
+    await expect(page.locator('[data-step="askVoidPaidBill"]')).toBeVisible();
+    await expect(page.locator('[data-step="reprintReceipt"]')).toHaveCount(0);
+    await page.locator('[data-outcome="find-bill"]').fill("99");
+    await expect(page.locator('[data-outcome="bill-not-found"]')).toBeVisible();
+  } finally {
+    await edge.stop();
+  }
+});
+
 // A cash bill voided after payment leaves the drawer of the till that voided it (ADR-0184): the
 // count is the float alone and balances, and the close card says what the voids handed back.
 test("a shift whose cash bill was voided closes balanced on its float and says so", async ({

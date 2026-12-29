@@ -25,7 +25,6 @@ import { Confirm } from "./screens/Confirm";
 import { Takeaway } from "./screens/Takeaway";
 import { Tabs } from "./screens/Tabs";
 import { SignIn } from "./screens/SignIn";
-import { Today } from "./screens/Today";
 import { Records } from "./screens/Records";
 import { VersionScreen } from "./screens/VersionScreen";
 import { locked } from "./state/session";
@@ -46,6 +45,7 @@ const Kds = lazyScreen(() => import("./screens/Kds").then((module) => module.Kds
 const Pairing = lazyScreen(() => import("./screens/Pairing").then((module) => module.Pairing));
 const Setup = lazyScreen(() => import("./screens/Setup").then((module) => module.Setup));
 const Shift = lazyScreen(() => import("./screens/Shift").then((module) => module.Shift));
+const Today = lazyScreen(() => import("./screens/Today").then((module) => module.Today));
 
 // Shown when this app is newer than the store server answering it (ADR-0111). It names both
 // versions and nothing else: the operator cannot fix it, and the person who can needs the two
