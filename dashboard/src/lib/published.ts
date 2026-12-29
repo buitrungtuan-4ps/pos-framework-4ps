@@ -12,11 +12,8 @@
 // (`PublishBar`'s `editedAtMs`), and `publishState` in the kit puts them together. Neither side has
 // to learn the other's business, and no new backend read maps thirteen nodes to thirteen tables.
 
-import { createSignal } from "solid-js";
-
 import { api } from "../api/client";
-import { onScopedContext } from "./scoped";
-import { storeId, tenantId } from "../state/session";
+import { createAdminResource } from "./resource";
 import type { ConfigNode, ConfigNodes } from "../api/schemas";
 
 const EMPTY: ConfigNodes = { current_version_id: null, nodes: [] };
@@ -97,22 +94,13 @@ export type PublishedNodes = {
  * published" until the next read succeeds — and the publish itself still reports its own outcome.
  */
 export function usePublishedNodes(): PublishedNodes {
-  const [read, setRead] = createSignal<ConfigNodes>(EMPTY);
-
-  const load = async () => {
-    try {
-      setRead(await api.configNodes(tenantId(), storeId()));
-    } catch {
-      setRead(EMPTY);
-    }
-  };
-
-  onScopedContext("store", () => void load());
+  const nodes = createAdminResource((tenant, store) => api.configNodes(tenant, store), { scope: "store" });
+  const read = () => nodes.value() ?? EMPTY;
 
   return {
     publishedAtMs: (node: string) =>
       read().nodes.find((row) => row.node === node)?.at_ms ?? null,
     nodes: () => read().nodes,
-    refresh: load,
+    refresh: nodes.refetch,
   };
 }

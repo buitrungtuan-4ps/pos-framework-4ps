@@ -17,6 +17,7 @@ export function scanPart(at: {
   route: string;
   component: string;
   screenText: string;
+  registryText?: string;
   part: string;
   read: (path: string) => string | null;
 }): (Scanned & { component: string; error?: undefined }) | { error: string };

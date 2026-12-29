@@ -125,6 +125,45 @@ describe("an admin resource", () => {
     });
   });
 
+  it("shows nothing of the last store while the next one is read, and drops a read still out for it", async () => {
+    await createRoot(async (dispose) => {
+      const answers: ((rows: string[]) => void)[] = [];
+      const read = () => new Promise<string[]>((resolve) => answers.push(resolve));
+      const resource = createAdminResource((_tenant: string, _store: string) => read(), { scope: "tenant" });
+      await settle();
+      answers[0]?.(["Bến Thành's"]);
+      await settle();
+      expect(resource.value()).toEqual(["Bến Thành's"]);
+
+      // A re-read of the same store keeps its rows on screen; another store's does not.
+      void resource.refetch();
+      expect(resource.value()).toEqual(["Bến Thành's"]);
+      selectStore(OTHER_STORE, "Xuân Thủy");
+      expect(resource.state().state).toBe("loading");
+      answers[1]?.(["Bến Thành's again"]);
+      await settle();
+      expect(resource.value()).toBeNull();
+      answers[2]?.(["Xuân Thủy's"]);
+      await settle();
+      expect(resource.value()).toEqual(["Xuân Thủy's"]);
+
+      // With no store chosen there is nothing to show.
+      selectStore("", "");
+      expect(resource.value()).toBeNull();
+      dispose();
+    });
+  });
+
+  it("keeps a list of the whole organisation when only the store changes", async () => {
+    await createRoot(async (dispose) => {
+      const resource = createAdminResource((tenant) => Promise.resolve([tenant]), { scope: "tenant" });
+      await settle();
+      selectStore(OTHER_STORE, "Xuân Thủy");
+      expect(resource.value()).toEqual([TENANT]);
+      dispose();
+    });
+  });
+
   it("revalidates on focus only once the read is stale", async () => {
     await createRoot(async (dispose) => {
       const read = vi.fn().mockResolvedValue([]);

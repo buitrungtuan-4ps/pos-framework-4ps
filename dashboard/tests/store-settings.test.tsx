@@ -35,6 +35,7 @@ const COUNTRIES = [
   {
     code: "JP",
     display_name: "Japan",
+    timezone: "Asia/Tokyo",
     currency_code: "JPY",
     default_language: "ja",
     decimal_separator: ".",
@@ -50,6 +51,7 @@ const COUNTRIES = [
   {
     code: "VN",
     display_name: "Vietnam",
+    timezone: "Asia/Ho_Chi_Minh",
     currency_code: "VND",
     default_language: "vi",
     decimal_separator: ",",
@@ -176,7 +178,14 @@ describe("store settings", () => {
     configNodes.mockResolvedValue({ current_version_id: null, nodes: [] });
     await mount();
     expect(screen.getByText(/Nothing published for this store yet/)).toBeTruthy();
-    expect(field("Currency (3-letter code)")).toBe("VND");
+    // The currency and the time zone are the country's to say, so neither is one country's until then.
+    expect(field("Currency (3-letter code)")).toBe("");
+    expect(field("Timezone (IANA name)")).toBe("");
+    expect(screen.queryByText("Not a timezone this browser knows")).toBeNull();
+    // The zones offered are the country packs', so a new country brings its own.
+    const offered = [...document.querySelectorAll("datalist option")].map((option) => option.getAttribute("value"));
+    expect(offered).toContain("Asia/Tokyo");
+    expect(offered).not.toContain("Asia/Seoul");
   });
 
   it("keeps the defaults when a node holds values of the wrong shape", async () => {
@@ -186,8 +195,8 @@ describe("store settings", () => {
       locale: { currency_code: 42, timezone: null, cutoff_hour: "six", cash_denominations: "lots" },
     });
     await mount();
-    expect(field("Currency (3-letter code)")).toBe("VND");
-    expect(field("Timezone (IANA name)")).toBe("Asia/Ho_Chi_Minh");
+    expect(field("Currency (3-letter code)")).toBe("");
+    expect(field("Timezone (IANA name)")).toBe("");
     expect(field("Business-date cutoff hour")).toBe("4");
   });
 
@@ -234,6 +243,16 @@ describe("store settings", () => {
     effectiveConfig.mockRejectedValue(new Error("no answer"));
     render(() => <StoreSettings />);
     await waitFor(() => expect(screen.queryByRole("alert")).not.toBeNull());
+    expect(screen.queryByLabelText(/^Keep synced events/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Publish retention" })).toBeNull();
+  });
+
+  it("never offers one store's retention under another store's name", async () => {
+    effectiveConfig.mockResolvedValue({ ...PUBLISHED, retention: { event_log_days: 180 } });
+    await mountRetention();
+    effectiveConfig.mockReturnValue(new Promise(() => undefined));
+    selectStore("01STOREBBBBBBBBBBBBBBBBBBB", "Shibuya");
+    await waitFor(() => expect(effectiveConfig).toHaveBeenLastCalledWith(TENANT.id, "01STOREBBBBBBBBBBBBBBBBBBB"));
     expect(screen.queryByLabelText(/^Keep synced events/)).toBeNull();
     expect(screen.queryByRole("button", { name: "Publish retention" })).toBeNull();
   });

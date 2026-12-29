@@ -11,27 +11,30 @@ import { createMemo, createSignal, For, Show } from "solid-js";
 import { api } from "../api/client";
 import { t } from "../i18n";
 import { onScopedContext, RequireContext } from "../lib/scoped";
+import { createTypedGrid } from "../lib/typed-grid";
 import { tenantId } from "../state/session";
 import {
   Banner,
   Button,
   Card,
-  CellField,
   CheckboxField,
   FileButton,
   PageHeader,
   TextField,
 } from "../components/ui";
+import { GridCell } from "../components/GridCell";
 import { EmptyState, Modal } from "../components/kit";
 import { toast } from "../components/Toast";
 import { apiMessage, isStale } from "../lib/errors";
-import type { TranslationGrid, TranslationImportReport } from "../api/schemas";
+import type { TranslationImportReport } from "../api/schemas";
 
 /** The enforced fallback locale (ADR-0020) — always a column, even if the catalogue omits it. */
 const FALLBACK_LOCALE = "en";
 
 export function Translations() {
-  const [grid, setGrid] = createSignal<TranslationGrid>({});
+  // What is typed, over what was read: a row per key, a column per locale.
+  const typed = createTypedGrid();
+  const grid = typed.cells;
   const [catalogue, setCatalogue] = createSignal<string[]>([]);
   const [loaded, setLoaded] = createSignal(false);
   const [newKey, setNewKey] = createSignal("");
@@ -47,15 +50,15 @@ export function Translations() {
   // The version the grid was read at, or `null` for a tenant that has authored none yet (ADR-0095).
   const [version, setVersion] = createSignal<string | null>(null);
 
-  // A `412` means somebody else saved the grid while this one was open. The screen reloads rather
-  // than offering a retry: retrying would re-apply the overwrite the refusal exists to prevent, and
-  // the operator needs to see what actually changed before deciding again.
+  // A `412` means somebody else saved the grid while this one was open. The read lays what is typed
+  // over theirs and marks the cells both changed, so saving again is not a blind overwrite.
   const fail = async (caught: unknown) => {
     if (isStale(caught)) {
       const message = t("translations.stale");
-      setError(message);
       toast.error(message);
+      // Said after the reload, which clears the message.
       await load();
+      setError(message);
       return;
     }
     const message = apiMessage(caught);
@@ -64,14 +67,18 @@ export function Translations() {
   };
 
   const load = async () => {
+    const tenant = tenantId();
     setError("");
     setBusy(true);
     try {
       const [loadedGrid, locales] = await Promise.all([
-        api.getTranslations(tenantId()),
+        api.getTranslations(tenant),
         api.listLocales(),
       ]);
-      setGrid(loadedGrid.value);
+      if (tenant !== tenantId()) {
+        return;
+      }
+      typed.read(loadedGrid.value, tenant);
       setVersion(loadedGrid.etag);
       setCatalogue(locales);
       setLoaded(true);
@@ -122,12 +129,7 @@ export function Translations() {
       return map;
     }
     for (const code of locales()) {
-      let filled = 0;
-      for (const key of allKeys) {
-        if ((grid()[key]?.[code] ?? "").trim() !== "") {
-          filled += 1;
-        }
-      }
+      const filled = allKeys.filter((key) => cell(key, code).trim() !== "").length;
       map.set(code, Math.round((filled / allKeys.length) * 100));
     }
     return map;
@@ -135,17 +137,12 @@ export function Translations() {
 
   const completion = (locale: string): number => completionMap().get(locale) ?? 100;
 
-  const setCell = (key: string, locale: string, value: string) => {
-    const current = grid();
-    setGrid({ ...current, [key]: { ...current[key], [locale]: value } });
-  };
-
   const addKey = () => {
     const key = newKey().trim();
     if (key === "" || grid()[key] !== undefined) {
       return;
     }
-    setGrid({ ...grid(), [key]: {} });
+    typed.add(key);
     setNewKey("");
   };
 
@@ -158,7 +155,9 @@ export function Translations() {
     }
     setBusy(true);
     try {
-      await api.putTranslations(tenantId(), grid(), version());
+      const sent = grid();
+      await api.putTranslations(tenantId(), sent, version());
+      typed.saved(sent);
       // Re-read rather than trusting the save's own `ETag`: the next edit has to be made against
       // what is stored, and the reload is one request either way.
       await load();
@@ -274,10 +273,11 @@ export function Translations() {
                           <For each={locales()}>
                             {(code) => (
                               <td class="py-2 pr-4">
-                                <CellField
+                                <GridCell
                                   label={`${key} ${code}`}
                                   value={cell(key, code)}
-                                  onInput={(value) => setCell(key, code, value)}
+                                  onInput={(value) => typed.set(key, code, value)}
+                                  theirs={typed.theirs(key, code)}
                                 />
                               </td>
                             )}
