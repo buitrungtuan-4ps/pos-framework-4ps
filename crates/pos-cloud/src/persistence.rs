@@ -696,6 +696,15 @@ impl OrderQueueStore for PostgresOrderQueue {
         )
         .await
     }
+
+    async fn refusal_told(
+        &self,
+        tenant: TenantId,
+        queued_id: OrderQueueId,
+    ) -> Result<(), PortError> {
+        self.refusal_told(&tenant.to_string(), &queued_id.to_string())
+            .await
+    }
 }
 
 /// Turns one pending adapter row into the cloud's [`PendingOrder`].

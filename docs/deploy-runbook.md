@@ -206,7 +206,9 @@ curl -X POST https://<your DOMAIN>/admin/setup \
   (`qr_order_progress`, ids and times only) unchanged for as long (ADR-0317), and queued orders
   ([ADR-0367](adr/0367-a-queued-orders-content-is-dropped-once-the-store-has-answered.md)). An order's content is
   dropped as soon as its store answers. One still waiting after the window goes too, and raises the
-  `orders_unserved` alert for its store. Container logs are capped by `LOG_MAX_SIZE`
+  `orders_unserved` alert for its store. A delivery vendor's or partner's order expires long before that
+  ([ADR-0377](adr/0377-a-vendor-or-partner-order-the-store-was-not-handed-expires.md)); the `orders_expired`
+  alert counts them by store, with the refusals no vendor took. Container logs are capped by `LOG_MAX_SIZE`
   (default `10m`) and `LOG_MAX_FILES` (default `3`) in the deployment's `.env`. The audit trail is
   not swept: its retention is the ISMS owner's decision.
 - **How long events stay in PostgreSQL, and their archive** ([ADR-0308](adr/0308-events-stay-hot-for-a-configured-time-then-a-month-is-archived.md)).

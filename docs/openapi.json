@@ -15,7 +15,7 @@
         "tags": [
           "orders"
         ],
-        "summary": "`GET /v1/orders?store_id=&sales_channel=&external_reference=` — the resolution path for a caller\nwhose `submit` timed out ([ADR-0061](../../../docs/adr/0061-order-relay.md)): look up what a\nreference produced rather than resubmit. Same tenant binding as `submit`; `404` while the store\nhas not yet confirmed, or for an unknown reference.",
+        "summary": "`GET /v1/orders?store_id=&sales_channel=&external_reference=` — the resolution path for a caller\nwhose `submit` timed out ([ADR-0061](../../../docs/adr/0061-order-relay.md)): look up what a\nreference produced rather than resubmit. Same tenant binding as `submit`; `404` while the store\nhas not yet answered, or for an unknown reference, and `409` for a refused order (ADR-0377).",
         "operationId": "look_up_order",
         "parameters": [
           {
@@ -67,7 +67,10 @@
             "description": "The API key lacks the place_orders scope"
           },
           "404": {
-            "description": "No such store, or the store has not confirmed the order yet"
+            "description": "No such store or order, or the store has not answered the order yet"
+          },
+          "409": {
+            "description": "The order was refused, for good: `details` name `ORDER_EXPIRED` when the store was not handed it in time, or `ORDER_REFUSED` when the store refused it. A new order takes a new reference"
           },
           "503": {
             "description": "The intake is unreachable"
@@ -131,7 +134,7 @@
             "description": "No such store within the caller's tenant"
           },
           "409": {
-            "description": "The store rejected the order (a precondition failed)"
+            "description": "The store refused the order, or it expired before the store was handed it: `details` name `ORDER_REFUSED` or `ORDER_EXPIRED`. The same reference sent again gets the same answer"
           },
           "503": {
             "description": "The store did not confirm in time; retry the look-up"

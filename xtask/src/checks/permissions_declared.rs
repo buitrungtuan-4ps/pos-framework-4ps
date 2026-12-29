@@ -22,10 +22,15 @@
 //! list only shrinks.
 //!
 //! Every config node declares one too ([ADR-0344](../../../docs/adr/0344-each-config-node-declares-its-permission-and-every-write-path-holds-to-it.md)
-//! decision 7), read from the committed [`NODES`] snapshot, which its own test holds to the register.
+//! decision 7), read from the committed [`NODES`] snapshot, which its own test holds to the register. The
+//! register cannot say what is missing from it, so the check also reads the sources under `crates/` for
+//! the names the code gives to nodes ([`named_nodes`]), and each must be in the register.
+
+use std::path::Path;
 
 use serde_json::Value;
 
+use super::token_lint::walk;
 use super::{Error, repo_root};
 use crate::Finding;
 
@@ -154,6 +159,57 @@ pub fn undeclared_nodes(snapshot: &str) -> Vec<&str> {
         .collect()
 }
 
+/// The node names `source` gives: every `const NODE` that holds text, and every node read by its text
+/// from a store's document, by the name such a document goes by in this code, `effective`.
+#[must_use]
+pub fn named_nodes(source: &str) -> Vec<&str> {
+    let declared = source.split("const NODE:").skip(1).filter_map(|rest| {
+        let (_kind, value) = rest.split(';').next()?.split_once('=')?;
+        value.trim().strip_prefix('"')?.strip_suffix('"')
+    });
+    let read = source.split("effective").skip(1).filter_map(|rest| {
+        let rest = rest.strip_prefix("()").unwrap_or(rest);
+        let rest = rest.strip_prefix('?').unwrap_or(rest);
+        let text = rest.trim_start().strip_prefix(".get(")?.trim_start();
+        Some(text.strip_prefix('"')?.split_once('"')?.0)
+    });
+    declared.chain(read).collect()
+}
+
+/// The findings for the nodes `source` names that `snapshot` does not hold.
+#[must_use]
+pub fn unregistered_nodes(path: &str, source: &str, snapshot: &str) -> Vec<Finding> {
+    let mut names = named_nodes(source);
+    names.sort_unstable();
+    names.dedup();
+    names
+        .into_iter()
+        .filter(|name| !snapshot.lines().any(|line| line == *name))
+        .map(|name| {
+            Finding::new(
+                path,
+                RULE,
+                format!("the `{name}` node is not in the register of config nodes"),
+            )
+            .with_hint(
+                "add it, with its permission, to crates/pos-cloud-config/src/node_register.rs and \
+                 regenerate docs/snapshots/config_nodes.txt",
+            )
+        })
+        .collect()
+}
+
+/// The Rust files under each crate's `src`, relative to `root`.
+fn crate_sources(root: &Path) -> Result<Vec<String>, Error> {
+    let mut files = Vec::new();
+    walk(root, &root.join("crates"), &mut files)?;
+    files.retain(|file| {
+        file.contains("/src/") && Path::new(file).extension().is_some_and(|kind| kind == "rs")
+    });
+    files.sort();
+    Ok(files)
+}
+
 /// Runs the check over every committed document and the config nodes.
 ///
 /// # Errors
@@ -176,6 +232,10 @@ pub fn run(_args: &[String]) -> Result<Vec<Finding>, Error> {
         )
         .with_hint("give it one in crates/pos-cloud-config/src/node_register.rs")
     }));
+    for file in crate_sources(&root)? {
+        let source = std::fs::read_to_string(root.join(&file))?;
+        findings.extend(unregistered_nodes(&file, &source, &nodes));
+    }
     Ok(findings)
 }
 
@@ -183,7 +243,7 @@ pub fn run(_args: &[String]) -> Result<Vec<Finding>, Error> {
 mod tests {
     use serde_json::json;
 
-    use super::{findings_for, undeclared, undeclared_nodes};
+    use super::{findings_for, named_nodes, undeclared, undeclared_nodes, unregistered_nodes};
 
     #[test]
     fn each_way_of_declaring_passes_and_a_bare_session_fails() {
@@ -205,6 +265,21 @@ mod tests {
         let snapshot = "# head\nmenu\nmenu\torigin=authored\nmenu\tpermission=console.catalog.manage\n\
                         menu_screen\nmenu_screen\torigin=authored\n";
         assert_eq!(undeclared_nodes(snapshot), ["menu_screen"]);
+    }
+
+    #[test]
+    fn a_node_the_code_names_and_the_register_does_not_fails() {
+        let source = r#"
+            pub const NODE: &'static str = "tabs";
+            const NODE: &str = pos_proto::people::PublishedPermissions::NODE;
+            let node = effective.get("order_relay");
+            let zone = tree.effective()
+                .get("locale");
+            let qr = effective.get(PublishedQr::NODE);
+        "#;
+        assert_eq!(named_nodes(source), ["tabs", "order_relay", "locale"]);
+        let findings = unregistered_nodes("a.rs", source, "locale\ntabs\nother\torder_relay\n");
+        assert_eq!(findings.len(), 1);
     }
 
     #[test]

@@ -45,6 +45,12 @@ pub const EVENT_ARCHIVE: &str = "event_archive";
 /// ([ADR-0241](../../../docs/adr/0241-the-cloud-submits-each-issued-invoice-from-the-log-and-keeps-its-state.md)).
 pub const EINVOICE_SUBMITTER: &str = "einvoice_submitter";
 
+/// The canonical name of the job that expires queued orders
+/// ([ADR-0377](../../../docs/adr/0377-a-vendor-or-partner-order-the-store-was-not-handed-expires.md)).
+pub const ORDER_EXPIRY: &str = "order_expiry";
+/// The canonical name of the loop beside it that tells vendors of refused orders (ADR-0377 decision 4).
+pub const ORDER_REFUSALS: &str = "order_refusals";
+
 /// Builds a tick's self-describing detail. Every loop records at least `ok` (did this tick's work
 /// succeed) and `interval_secs` (its configured cadence, which the reader compares `now − last_tick`
 /// against to judge staleness); `extra` carries any per-loop counts, merged in at the top level.

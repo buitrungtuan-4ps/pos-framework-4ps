@@ -110,6 +110,8 @@ pub const NODES: &[ConfigNode] = &[
     authored("menu", ConsolePermission::ManageCatalog),
     authored("menu_screen", ConsolePermission::PublishConfig),
     authored("order_channels", ConsolePermission::PublishConfig),
+    // The cloud reads it for an order sent from outside the store (ADR-0061, ADR-0377).
+    authored("order_relay", ConsolePermission::PublishConfig),
     authored("origins", ConsolePermission::PublishConfig),
     authored("package", ConsolePermission::ManagePackages),
     // Its one setting asks the Data Protection contact's permission as well (ADR-0362).

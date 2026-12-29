@@ -22,7 +22,7 @@
 //!   (`POST /sync/stores/{id}/orders/{queued_id}/ack`) — [`orders_sync_router`], behind the
 //!   deny-by-default [`Scope::RelayOrders`].
 //!
-//! The per-store `store.order_relay.{enabled,wait_ms}` knobs are read from the config tree
+//! The per-store `order_relay` node ([`PublishedOrderRelay`]) are read from the config tree
 //! ([ADR-0033](../../../docs/adr/0033-config-tree.md)), so an operator turns intake on/off or tunes
 //! the wait for one store from the dashboard, with no deploy.
 
@@ -44,11 +44,10 @@ use pos_ports::order_in::{
 use pos_proto::determinism::ClockSource;
 use pos_proto::ids::{OrderId, StoreId, TenantId};
 use pos_proto::money::{CurrencyCode, Money};
+use pos_proto::order_relay::{DEFAULT_WAIT_MS, PublishedOrderRelay};
 use pos_proto::qr::PublishedQr;
 use pos_proto::wire_enum::Open;
 use pos_proto::{SalesChannel, Ulid};
-
-use store_postgres::ORDER_EXPIRED;
 
 use crate::auth::apikey::{ApiKeyStore, Scope};
 use crate::auth::bearer::{authenticate, require_scope, require_store};
@@ -58,8 +57,11 @@ use crate::orders::StoreDirectory;
 use crate::published_nodes::PublishedNodes;
 use crate::wake::RelayWake;
 
-/// The default the relay parks for when a store publishes no `store.order_relay.wait_ms`.
-const DEFAULT_WAIT_MS: u64 = 3000;
+mod outcome;
+
+pub(crate) use outcome::OrderRefused;
+use outcome::outcome_to_result;
+
 /// How often a waiter re-reads the queue **when no wake arrives**
 /// ([ADR-0062](../../../docs/adr/0062-the-relay-wake.md)).
 ///
@@ -341,8 +343,8 @@ pub trait OrderQueueStore: Send + Sync {
     /// Inserts a pending order if `(tenant, store, channel, reference)` is new, else returns the
     /// existing row unchanged. Idempotent: the caller's retry, and the queue's own at-least-once
     /// delivery, both converge here. With `expires_after_secs`, the order is refused as expired if no
-    /// pull has handed it to the store by then, and the same offer sent again opens it afresh
-    /// (ADR-0348).
+    /// pull has handed it to the store by then. The same offer sent again opens a guest's afresh
+    /// (ADR-0348) and answers anyone else's refusal (ADR-0377).
     ///
     /// # Errors
     ///
@@ -394,6 +396,17 @@ pub trait OrderQueueStore: Send + Sync {
         queued_id: OrderQueueId,
         outcome: &StoreOutcome,
     ) -> impl Future<Output = Result<bool, PortError>> + Send;
+
+    /// Notes that the vendor of a refused order has been told, so nobody calls it (ADR-0377 decision 4).
+    ///
+    /// # Errors
+    ///
+    /// [`PortError`] if the queue could not be written.
+    fn refusal_told(
+        &self,
+        tenant: TenantId,
+        queued_id: OrderQueueId,
+    ) -> impl Future<Output = Result<(), PortError>> + Send;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -428,6 +441,8 @@ struct RelayConfig {
     wait: Duration,
     /// How long a guest's order waits to be handed over; `None` for ever. Read for the QR channel only.
     guest_expiry_secs: Option<u32>,
+    /// The same for every other channel's order (ADR-0377 decision 1).
+    sender_expiry_secs: Option<u32>,
 }
 
 impl Default for RelayConfig {
@@ -436,6 +451,7 @@ impl Default for RelayConfig {
             enabled: true,
             wait: Duration::from_millis(DEFAULT_WAIT_MS),
             guest_expiry_secs: PublishedQr::default().queued_order_expiry_secs(),
+            sender_expiry_secs: PublishedOrderRelay::default().queued_order_expiry_secs(),
         }
     }
 }
@@ -477,7 +493,24 @@ where
         }
     }
 
-    /// Reads `store.order_relay.{enabled,wait_ms}` from the store's effective config, tolerating any
+    /// A refusal on its way back to a vendor in the answer to its webhook is one nobody has to call it
+    /// with. A failure to note that is harmless: the vendor is told the same thing again.
+    async fn told(
+        &self,
+        tenant: TenantId,
+        order: &InboundOrder,
+        queued_id: OrderQueueId,
+        result: &Result<OrderAcceptance, PortError>,
+    ) {
+        if order.vendor_id.is_some()
+            && result.is_err()
+            && let Err(error) = self.queue.refusal_told(tenant, queued_id).await
+        {
+            tracing::warn!(%queued_id, %error, "a refusal its vendor was told could not be noted");
+        }
+    }
+
+    /// Reads the `order_relay` node from the store's effective config, tolerating any
     /// shape: an absent or malformed value falls back to the default rather than failing intake.
     async fn config_for(&self, tenant: TenantId, store_id: StoreId) -> RelayConfig {
         let Some(published) = self
@@ -488,22 +521,16 @@ where
             return RelayConfig::default();
         };
         let effective = published.nodes;
-        let node = effective.get("order_relay");
-        let default = RelayConfig::default();
+        let relay = PublishedOrderRelay::of(&effective);
         RelayConfig {
-            enabled: node
-                .and_then(|relay| relay.get("enabled"))
-                .and_then(serde_json::Value::as_bool)
-                .unwrap_or(default.enabled),
-            wait: node
-                .and_then(|relay| relay.get("wait_ms"))
-                .and_then(serde_json::Value::as_u64)
-                .map_or(default.wait, Duration::from_millis),
+            enabled: relay.enabled(),
+            wait: Duration::from_millis(relay.wait_ms()),
             guest_expiry_secs: effective
                 .get(PublishedQr::NODE)
                 .and_then(PublishedQr::guardrails)
                 .unwrap_or_default()
                 .queued_order_expiry_secs(),
+            sender_expiry_secs: relay.queued_order_expiry_secs(),
         }
     }
 }
@@ -534,16 +561,20 @@ where
         let queued_id =
             OrderQueueId::new(mint_ulid(self.clock.now().as_milliseconds_since_epoch())?);
         let payload = QueuedOrderPayload::from_inbound(order);
-        // A guest can walk to the counter, so their order does not wait for a store that is away; a
-        // marketplace's does (ADR-0061, ADR-0348 decision 2).
-        let expires_after = (order.sales_channel.known() == SalesChannel::Qr)
-            .then_some(config.guest_expiry_secs)
-            .flatten();
+        // A guest can walk to the counter, so their order waits less for a store that is away than a
+        // vendor's or a partner's does (ADR-0348 decision 2, ADR-0377 decision 1).
+        let guest = order.sales_channel.known() == SalesChannel::Qr;
+        let expires_after = if guest {
+            config.guest_expiry_secs
+        } else {
+            config.sender_expiry_secs
+        };
         let record = self
             .queue
             .enqueue(tenant, queued_id, &payload, expires_after)
             .await?;
-        if let Some(result) = outcome_to_result(&record.status) {
+        if let Some(result) = outcome_to_result(&record.status, guest) {
+            self.told(tenant, order, record.queued_id, &result).await;
             return result;
         }
 
@@ -584,8 +615,9 @@ where
                 .queue
                 .outcome(tenant, order.store_id, channel, reference)
                 .await?
-                && let Some(result) = outcome_to_result(&found.status)
+                && let Some(result) = outcome_to_result(&found.status, guest)
             {
+                self.told(tenant, order, found.queued_id, &result).await;
                 return result;
             }
         }
@@ -615,45 +647,17 @@ where
             Some(OrderStatus::Reported(StoreOutcome::Accepted(record))) => {
                 Ok(record.to_acceptance())
             }
-            // Pending, rejected, or unknown all read as "no acceptance to hand back" — a rejected
-            // order was never accepted, and the caller learns that from the original submit's error.
-            _ => Ok(None),
+            // A refusal is an answer, and the only one the sender of an order its store refused after the
+            // request had ended can read (ADR-0377 decision 7).
+            Some(OrderStatus::Reported(StoreOutcome::Rejected { status, message })) => {
+                let refused = OrderRefused::of(&status);
+                Err(
+                    PortError::failed_precondition(pos_ports::PortName::OrderIn, message)
+                        .with_source(refused),
+                )
+            }
+            Some(OrderStatus::Pending) | None => Ok(None),
         }
-    }
-}
-
-/// Maps a stored status to the `submit`/park result: `Some(Ok)` accepted, `Some(Err)` rejected,
-/// `None` still pending (keep waiting).
-fn outcome_to_result(status: &OrderStatus) -> Option<Result<OrderAcceptance, PortError>> {
-    match status {
-        OrderStatus::Pending => None,
-        OrderStatus::Reported(StoreOutcome::Accepted(record)) => match record.to_acceptance() {
-            Some(acceptance) => Some(Ok(acceptance)),
-            None => Some(Err(PortError::internal(
-                pos_ports::PortName::OrderIn,
-                "the stored acceptance could not be read back",
-            ))),
-        },
-        OrderStatus::Reported(StoreOutcome::Rejected { status, message }) => {
-            Some(Err(port_error_from_wire(status, message)))
-        }
-    }
-}
-
-/// Rebuilds a [`PortError`] from a store's reported status/message so the caller sees the same class.
-fn port_error_from_wire(status: &str, message: &str) -> PortError {
-    let port = pos_ports::PortName::OrderIn;
-    let message = message.to_owned();
-    match status {
-        "invalid_argument" => PortError::invalid_argument(port, message),
-        "already_exists" => PortError::already_exists(port, message),
-        "resource_exhausted" => PortError::resource_exhausted(port, message),
-        "not_found" => PortError::not_found(port, message),
-        // The store was never handed it, so nothing was refused: as if it could not be reached.
-        ORDER_EXPIRED => PortError::unavailable(port, message),
-        // A store that refused for any other reason maps to failed_precondition (a 409) — a refusal
-        // is the store's decision, not a server fault.
-        _ => PortError::failed_precondition(port, message),
     }
 }
 
