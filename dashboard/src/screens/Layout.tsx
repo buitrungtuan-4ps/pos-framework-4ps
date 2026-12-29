@@ -40,6 +40,7 @@ import {
   ReorderList,
 } from "../components/kit";
 import { toast } from "../components/Toast";
+import { Waiting } from "../components/Region";
 import { errorMessage, isStale, StatusCell } from "./catalog/shared";
 import { CHANNEL_LABEL, SALES_CHANNELS, type KnownSalesChannel } from "../lib/channels";
 import { type Cell, LayoutGrid } from "./layout/LayoutGrid";
@@ -592,7 +593,7 @@ export function Layout(props: { embedded?: boolean } = {}) {
           >
             <Show
               when={buttons()}
-              fallback={<p class="text-sm text-ink-muted">{t("layout.loadHint")}</p>}
+              fallback={<Waiting of={layout} />}
             >
               <div class="flex flex-col gap-5">
                 <Show when={collisionCells().size > 0}>
@@ -698,7 +699,7 @@ export function Layout(props: { embedded?: boolean } = {}) {
             >
               <Show
                 when={categories()}
-                fallback={<p class="text-sm text-ink-muted">{t("layout.loadHint")}</p>}
+                fallback={<Waiting of={layout} />}
               >
                 {(loaded) => (
                   <DataTable
@@ -741,7 +742,7 @@ export function Layout(props: { embedded?: boolean } = {}) {
             >
               <Show
                 when={subcategories()}
-                fallback={<p class="text-sm text-ink-muted">{t("layout.loadHint")}</p>}
+                fallback={<Waiting of={layout} />}
               >
                 {(loaded) => (
                   <DataTable

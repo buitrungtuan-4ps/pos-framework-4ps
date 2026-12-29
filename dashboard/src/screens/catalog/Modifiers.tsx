@@ -21,6 +21,7 @@ import { actingAdmin, storeId, tenantId } from "../../state/session";
 import { Banner, Button, Card, SelectField } from "../../components/ui";
 import { type Column, DataTable, Drawer, EmptyState } from "../../components/kit";
 import { toast } from "../../components/Toast";
+import { Waiting } from "../../components/Region";
 import { SALES_CHANNELS, channelLabel } from "../../lib/channels";
 import {
   draftFromGroup,
@@ -270,7 +271,7 @@ export function CatalogModifiers() {
         </Show>
         <Show
           when={groups()}
-          fallback={<p class="text-sm text-ink-muted">{t("catalog.loadHint")}</p>}
+          fallback={<Waiting of={catalogue} />}
         >
           {(loaded) => (
             <DataTable

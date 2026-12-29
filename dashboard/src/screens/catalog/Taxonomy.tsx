@@ -15,6 +15,7 @@ import { tenantId } from "../../state/session";
 import { Banner, Button, Card, SelectField, TextField } from "../../components/ui";
 import { type Column, DataTable, Drawer, EmptyState } from "../../components/kit";
 import { toast } from "../../components/Toast";
+import { Waiting } from "../../components/Region";
 import { errorMessage, isStale, StatusCell } from "./shared";
 
 export function CatalogTaxonomy() {
@@ -282,7 +283,7 @@ export function CatalogTaxonomy() {
       >
         <Show
           when={categories()}
-          fallback={<p class="text-sm text-ink-muted">{t("catalog.loadHint")}</p>}
+          fallback={<Waiting of={taxonomy} />}
         >
           {(loaded) => (
             <DataTable
@@ -321,7 +322,7 @@ export function CatalogTaxonomy() {
       >
         <Show
           when={subcategories()}
-          fallback={<p class="text-sm text-ink-muted">{t("catalog.loadHint")}</p>}
+          fallback={<Waiting of={taxonomy} />}
         >
           {(loaded) => (
             <DataTable

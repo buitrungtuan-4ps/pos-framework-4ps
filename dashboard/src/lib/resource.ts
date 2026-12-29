@@ -69,6 +69,11 @@ export type AdminResource<T> = {
    * a form that closes only once the list behind it is true — can.
    */
   readonly refetch: () => Promise<void>;
+  /**
+   * Reads something else: the same question asked with another filter. What is on screen answers the
+   * last one, so it goes, where `refetch` keeps it until its successor is there.
+   */
+  readonly reload: () => Promise<void>;
 };
 
 export type ResourceOptions = {
@@ -111,6 +116,25 @@ export function failureOf<T>(resource: AdminResource<T>): string {
   }
   const old = resource.notRefreshed();
   return old === null ? "" : t("common.notRefreshed", { when: formatInstant(old.readAtMs), reason: old.message });
+}
+
+/** Reads again when the tab comes back to a read grown old, and on the timer, as `options` ask. */
+function keepFresh(options: ResourceOptions, refetch: () => Promise<void>, lastReadAt: () => number): void {
+  if (options.revalidateOnFocus) {
+    const stale = options.staleAfterMs ?? DEFAULT_STALE_AFTER_MS;
+    const onFocus = () => {
+      if (Date.now() - lastReadAt() >= stale) {
+        void refetch();
+      }
+    };
+    window.addEventListener("focus", onFocus);
+    onCleanup(() => window.removeEventListener("focus", onFocus));
+  }
+
+  if (options.intervalMs !== undefined && options.intervalMs > 0) {
+    const handle = setInterval(() => void refetch(), options.intervalMs);
+    onCleanup(() => clearInterval(handle));
+  }
 }
 
 /**
@@ -211,21 +235,13 @@ export function createAdminResource<T>(
     });
   }
 
-  if (options.revalidateOnFocus) {
-    const stale = options.staleAfterMs ?? DEFAULT_STALE_AFTER_MS;
-    const onFocus = () => {
-      if (Date.now() - lastReadAt >= stale) {
-        void refetch();
-      }
-    };
-    window.addEventListener("focus", onFocus);
-    onCleanup(() => window.removeEventListener("focus", onFocus));
-  }
+  keepFresh(options, refetch, () => lastReadAt);
 
-  if (options.intervalMs !== undefined && options.intervalMs > 0) {
-    const handle = setInterval(() => void refetch(), options.intervalMs);
-    onCleanup(() => clearInterval(handle));
-  }
+  const reload = (): Promise<void> => {
+    setNotRefreshed(null);
+    setState({ state: "loading" });
+    return refetch();
+  };
 
   return {
     state,
@@ -236,5 +252,6 @@ export function createAdminResource<T>(
     },
     loading,
     refetch,
+    reload,
   };
 }

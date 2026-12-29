@@ -41,6 +41,7 @@ import {
 import { createEditForm, formField } from "../lib/edit-form";
 import { useEntityCrud } from "../lib/entity-crud";
 import { toast } from "../components/Toast";
+import { Waiting } from "../components/Region";
 import type { Device } from "../api/schemas";
 import { technicalColumn } from "../components/technical-column";
 
@@ -305,7 +306,7 @@ export function ActivationPanel() {
           <p class="mb-3 max-w-2xl text-sm text-ink-muted">{t("activation.oneCodeHint")}</p>
           <Show
             when={devices()}
-            fallback={<p class="text-sm text-ink-muted">{t("activation.loadHint")}</p>}
+            fallback={<Waiting of={roster} />}
           >
             {(loaded) => (
               <DataTable

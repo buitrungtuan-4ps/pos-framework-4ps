@@ -42,6 +42,7 @@ import {
   RowActions,
 } from "../components/kit";
 import { toast } from "../components/Toast";
+import { Waiting } from "../components/Region";
 import { CHANNEL_LABEL, SALES_CHANNELS } from "../lib/channels";
 import { tokenLabel } from "../lib/tokens";
 import { WEEKDAY_KEYS } from "../lib/weekdays";
@@ -506,7 +507,7 @@ export function Campaigns() {
             <Show when={pageError()}>{(message) => <Banner tone="danger" message={message()} />}</Show>
             <Show
               when={campaigns()}
-              fallback={<p class="text-sm text-ink-muted">{t("campaigns.loadHint")}</p>}
+              fallback={<Waiting of={campaignState} />}
             >
               {(loaded) => (
                 <DataTable

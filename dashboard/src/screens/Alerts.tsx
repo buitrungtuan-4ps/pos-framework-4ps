@@ -186,7 +186,7 @@ export function Alerts() {
       return;
     }
     setRecent(next);
-    void list.refetch();
+    void list.reload();
   };
 
   const acknowledge = async (alert: Alert) => {

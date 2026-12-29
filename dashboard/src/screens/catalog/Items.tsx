@@ -27,6 +27,7 @@ import {
   Toolbar,
 } from "../../components/kit";
 import { toast } from "../../components/Toast";
+import { Waiting } from "../../components/Region";
 import { ImagePicker } from "../../components/ImagePicker";
 import { cleanTranslations, errorMessage, isStale, StatusCell } from "./shared";
 import type { CatalogItem, ItemCodesBody, TaxRate, ItemImportReport } from "../../api/schemas";
@@ -493,7 +494,7 @@ export function CatalogItems() {
 
         <Show
           when={items()}
-          fallback={<p class="text-sm text-ink-muted">{t("catalog.loadHint")}</p>}
+          fallback={<Waiting of={catalogue} />}
         >
           {(loaded) => (
             <DataTable
