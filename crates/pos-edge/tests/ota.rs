@@ -120,6 +120,58 @@ fn release() -> ReleaseTag {
     ReleaseTag::new(FakeCloudSync::KNOWN_RELEASE)
 }
 
+/// A store with nobody in it.
+fn quiet() -> bool {
+    true
+}
+
+/// An update waits while the store serves, with nothing written; one whose store fills up while it
+/// downloads is put off too. A failed version's rollback does not wait.
+#[tokio::test]
+async fn an_install_waits_for_a_quiet_store_and_a_rollback_does_not() {
+    let published = published(false, [1; 8]);
+    let release = release();
+    let plan = UpdatePlan {
+        published: &published,
+        release: &release,
+        revoked_keys: &[],
+    };
+    let asked = std::sync::atomic::AtomicUsize::new(0);
+    let fills_up = || asked.fetch_add(1, std::sync::atomic::Ordering::Relaxed) == 0;
+    let serving = || false;
+    let moments: [&(dyn Fn() -> bool + Sync); 2] = [&serving, &fills_up];
+    for moment in moments {
+        let installer = RecordingInstaller::new(true);
+        let probe = installer.clone();
+        let outcome = updater(installer)
+            .run(
+                &device(Ring::Lab, None),
+                &plan,
+                LeaseStanding::Active,
+                moment,
+            )
+            .await
+            .expect("run");
+        assert_eq!(outcome, UpdateOutcome::Waiting);
+        assert!(probe.calls().is_empty(), "nothing was written");
+    }
+
+    let failed = SelfTest {
+        version: ReleaseVersion::new(1, 0, 0),
+        passed: false,
+    };
+    let outcome = updater(RecordingInstaller::new(true))
+        .run(
+            &device(Ring::Lab, Some(failed)),
+            &plan,
+            LeaseStanding::Active,
+            &serving,
+        )
+        .await
+        .expect("run");
+    assert_eq!(outcome, UpdateOutcome::RolledBack);
+}
+
 #[tokio::test]
 async fn a_verified_eligible_update_installs_and_commits() {
     let installer = RecordingInstaller::new(true);
@@ -134,7 +186,12 @@ async fn a_verified_eligible_update_installs_and_commits() {
     };
 
     let outcome = updater
-        .run(&device(Ring::Lab, None), &plan, LeaseStanding::Active)
+        .run(
+            &device(Ring::Lab, None),
+            &plan,
+            LeaseStanding::Active,
+            &quiet,
+        )
         .await
         .expect("run");
 
@@ -164,7 +221,12 @@ async fn a_failed_self_test_rolls_back_and_never_commits() {
     };
 
     let outcome = updater
-        .run(&device(Ring::Lab, None), &plan, LeaseStanding::Active)
+        .run(
+            &device(Ring::Lab, None),
+            &plan,
+            LeaseStanding::Active,
+            &quiet,
+        )
         .await
         .expect("run");
 
@@ -196,7 +258,12 @@ async fn an_untrusted_key_is_refused_before_the_disk_is_touched() {
     };
 
     let error = updater
-        .run(&device(Ring::Lab, None), &plan, LeaseStanding::Active)
+        .run(
+            &device(Ring::Lab, None),
+            &plan,
+            LeaseStanding::Active,
+            &quiet,
+        )
         .await
         .expect_err("an untrusted key is refused");
 
@@ -228,7 +295,12 @@ async fn a_bad_signature_is_refused_before_the_disk_is_touched() {
     };
 
     let error = updater
-        .run(&device(Ring::Lab, None), &plan, LeaseStanding::Active)
+        .run(
+            &device(Ring::Lab, None),
+            &plan,
+            LeaseStanding::Active,
+            &quiet,
+        )
         .await
         .expect_err("a bad signature is refused");
 
@@ -253,7 +325,12 @@ async fn a_revoked_signing_key_is_refused() {
     };
 
     let outcome = updater
-        .run(&device(Ring::Lab, None), &plan, LeaseStanding::Active)
+        .run(
+            &device(Ring::Lab, None),
+            &plan,
+            LeaseStanding::Active,
+            &quiet,
+        )
         .await
         .expect("run");
 
@@ -275,7 +352,12 @@ async fn the_kill_switch_halts() {
     };
 
     let outcome = updater
-        .run(&device(Ring::Lab, None), &plan, LeaseStanding::Active)
+        .run(
+            &device(Ring::Lab, None),
+            &plan,
+            LeaseStanding::Active,
+            &quiet,
+        )
         .await
         .expect("run");
 
@@ -304,7 +386,7 @@ async fn an_already_current_version_is_skipped() {
     };
 
     let outcome = updater
-        .run(&current, &plan, LeaseStanding::Active)
+        .run(&current, &plan, LeaseStanding::Active, &quiet)
         .await
         .expect("run");
 
@@ -334,7 +416,7 @@ async fn a_device_that_failed_its_self_test_rolls_back() {
     );
 
     let outcome = updater
-        .run(&broken, &plan, LeaseStanding::Active)
+        .run(&broken, &plan, LeaseStanding::Active, &quiet)
         .await
         .expect("run");
 
@@ -356,7 +438,12 @@ async fn a_superseded_box_is_read_only_and_updates_nothing() {
     };
 
     let outcome = updater
-        .run(&device(Ring::Lab, None), &plan, LeaseStanding::Superseded)
+        .run(
+            &device(Ring::Lab, None),
+            &plan,
+            LeaseStanding::Superseded,
+            &quiet,
+        )
         .await
         .expect("run");
 

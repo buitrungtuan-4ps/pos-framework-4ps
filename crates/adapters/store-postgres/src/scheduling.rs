@@ -69,6 +69,27 @@ pub struct ScheduledPublishRow {
     pub resolved_timezone: Option<String>,
 }
 
+/// One pair of a release, without the node it publishes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReleasePairRow {
+    /// The row id.
+    pub id: String,
+    /// The store id (a ULID string).
+    pub store_id: String,
+    /// The Store-layer key.
+    pub node_key: String,
+    /// When it applies, Unix milliseconds.
+    pub effective_at_ms: i64,
+    /// The status token (`PENDING` / `APPLIED` / `CANCELLED`).
+    pub status: String,
+    /// The config version it produced, once applied.
+    pub applied_version_id: Option<String>,
+    /// Why it last failed to apply, or `None`.
+    pub failure: Option<String>,
+    /// The IANA zone this row's instant was resolved against, or `None`.
+    pub resolved_timezone: Option<String>,
+}
+
 /// The scheduled-publish store over a shared pool. Built by
 /// [`PostgresStore::scheduled_publishes`](crate::PostgresStore::scheduled_publishes).
 #[derive(Clone, Debug)]
@@ -134,22 +155,47 @@ impl PostgresScheduledPublishes {
         Ok(())
     }
 
-    /// Every pending publish whose effective time is at or before `now_ms`, across all tenants,
-    /// soonest first.
+    /// The stores, as `(tenant, store)`, with a pending publish whose effective time is at or before
+    /// `now_ms`, across all tenants, the one waiting longest first.
     ///
     /// # Errors
     ///
     /// [`PortError::unavailable`] if the database cannot be reached.
-    pub async fn due(&self, now_ms: i64) -> Result<Vec<ScheduledPublishRow>, PortError> {
+    pub async fn due_stores(&self, now_ms: i64) -> Result<Vec<(String, String)>, PortError> {
+        let connection = self.pool.get().await.map_err(pool_unavailable)?;
+        let rows = connection
+            .query(
+                "SELECT tenant_id, store_id FROM scheduled_publishes \
+                 WHERE status = 'PENDING' \
+                 AND effective_at <= to_timestamp($1::bigint::double precision / 1000.0) \
+                 GROUP BY tenant_id, store_id ORDER BY min(effective_at), store_id",
+                &[&now_ms],
+            )
+            .await
+            .map_err(unavailable)?;
+        Ok(rows.iter().map(|row| (row.get(0), row.get(1))).collect())
+    }
+
+    /// One store's pending publishes whose effective time is at or before `now_ms`, soonest first.
+    ///
+    /// # Errors
+    ///
+    /// [`PortError::unavailable`] if the database cannot be reached.
+    pub async fn due(
+        &self,
+        tenant_id: &str,
+        store_id: &str,
+        now_ms: i64,
+    ) -> Result<Vec<ScheduledPublishRow>, PortError> {
         let connection = self.pool.get().await.map_err(pool_unavailable)?;
         let query = format!(
             "SELECT {SELECT_COLUMNS} FROM scheduled_publishes \
-             WHERE status = 'PENDING' \
-             AND effective_at <= to_timestamp($1::bigint::double precision / 1000.0) \
+             WHERE tenant_id = $1 AND store_id = $2 AND status = 'PENDING' \
+             AND effective_at <= to_timestamp($3::bigint::double precision / 1000.0) \
              ORDER BY effective_at ASC"
         );
         let rows = connection
-            .query(&query, &[&now_ms])
+            .query(&query, &[&tenant_id, &store_id, &now_ms])
             .await
             .map_err(unavailable)?;
         Ok(rows.iter().map(row_from).collect())
@@ -241,7 +287,8 @@ impl PostgresScheduledPublishes {
     }
 
     /// Every pair of one release, for the node × store report — in every status, because a report
-    /// that hid the applied ones could not tell an operator how far a release had got.
+    /// that hid the applied ones could not tell an operator how far a release had got. The nodes they
+    /// publish are left out: a release holds one for every store.
     ///
     /// # Errors
     ///
@@ -250,17 +297,30 @@ impl PostgresScheduledPublishes {
         &self,
         tenant_id: &str,
         release_id: &str,
-    ) -> Result<Vec<ScheduledPublishRow>, PortError> {
+    ) -> Result<Vec<ReleasePairRow>, PortError> {
         let connection = self.pool.get().await.map_err(pool_unavailable)?;
-        let query = format!(
-            "SELECT {SELECT_COLUMNS} FROM scheduled_publishes \
-             WHERE tenant_id = $1 AND release_id = $2 \
-             ORDER BY store_id ASC, node_key ASC"
-        );
         let rows = connection
-            .query(&query, &[&tenant_id, &release_id])
+            .query(
+                "SELECT id, store_id, node_key, (extract(epoch from effective_at) * 1000)::bigint, \
+                 status, applied_version_id, failure, resolved_timezone FROM scheduled_publishes \
+                 WHERE tenant_id = $1 AND release_id = $2 \
+                 ORDER BY store_id ASC, node_key ASC",
+                &[&tenant_id, &release_id],
+            )
             .await
             .map_err(unavailable)?;
-        Ok(rows.iter().map(row_from).collect())
+        Ok(rows
+            .iter()
+            .map(|row| ReleasePairRow {
+                id: row.get(0),
+                store_id: row.get(1),
+                node_key: row.get(2),
+                effective_at_ms: row.get(3),
+                status: row.get(4),
+                applied_version_id: row.get(5),
+                failure: row.get(6),
+                resolved_timezone: row.get(7),
+            })
+            .collect())
     }
 }

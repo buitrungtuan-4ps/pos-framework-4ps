@@ -191,7 +191,7 @@ async fn a_tills_receipts_are_refused_by_name_unless_they_name_its_stores_receip
     }
 
     for (language, second, field) in [
-        ("RECEIPT_LANGUAGE_JA", none, "receipt_language"),
+        ("RECEIPT_LANGUAGE_XX", none, "receipt_language"),
         ("RECEIPT_LANGUAGE_UNSPECIFIED", none, "receipt_language"),
         (en, "RECEIPT_LANGUAGE_EN", "receipt_second_language"),
         (
@@ -725,6 +725,7 @@ async fn the_xz_report_names_each_delivery_app_from_the_vendors_node() {
             id: ConfigVersionId::new(Ulid::from_u128(0xC0F1)),
             effective: serde_json::json!({ "vendors": vendors }),
             nodes: vec!["vendors".to_owned()],
+            automatic: false,
         }],
         k: 8,
     };
@@ -808,6 +809,7 @@ async fn the_xz_report_names_the_stores_order_types_and_sources() {
             id: ConfigVersionId::new(Ulid::from_u128(0xC0F2)),
             effective: serde_json::json!({ "order_channels": lists }),
             nodes: vec!["order_channels".to_owned()],
+            automatic: false,
         }],
         k: 8,
     };

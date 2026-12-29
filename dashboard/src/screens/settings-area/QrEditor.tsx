@@ -1,5 +1,5 @@
 // The "QR ordering limits" group's editor (step 4.3; ADR-0331 decision 8): staff confirmation, the
-// per-table limit over a rate window, and optional business hours, saved as the store's draft of
+// per-table limit over a rate window, saved as the store's draft of
 // `qr` with `publish: false`. It opens on the draft where there is one, else on what the store runs,
 // else on the defaults. The switch itself is a capability flag, edited above it (`QrSwitchEditor`).
 //
@@ -20,7 +20,7 @@ import { Banner, Button, Card, CheckboxField, TextField } from "../../components
 import { t } from "../../i18n";
 import { apiMessage } from "../../lib/errors";
 import { draftOf } from "../../lib/node-groups";
-import { hoursFormOf, qrFormOf, qrGuardrailsOf, type QrHoursForm } from "../../lib/qr-guardrails";
+import { openHoursOf, qrFormOf, qrGuardrailsOf } from "../../lib/qr-guardrails";
 import { createAdminResource } from "../../lib/resource";
 import { createSeededForm } from "../../lib/seeded-form";
 import { storeId, storeName, tenantId } from "../../state/session";
@@ -36,16 +36,14 @@ export function QrEditor(props: { drafts: readonly ConfigDraft[]; onSaved: () =>
   const unread = () => read.state().state === "failed";
   const loading = () => read.state().state !== "ready" || read.loading();
   const form = createSeededForm(() => {
-    const seeded = qrFormOf((draftOf(props.drafts, "qr")?.body as PublishedQr | undefined) ?? read.value() ?? {});
-    return { qr: seeded, hours: hoursFormOf(seeded) };
+    return qrFormOf((draftOf(props.drafts, "qr")?.body as PublishedQr | undefined) ?? read.value() ?? {});
   }, () => !loading());
-  const qr = () => form.value().qr;
-  const hours = () => form.value().hours;
-  const setQr = (next: QrGuardrails) => form.set({ ...form.value(), qr: next });
-  const setHours = (next: QrHoursForm) => form.set({ ...form.value(), hours: next });
+  const qr = () => form.value();
+  const setQr = (next: QrGuardrails) => form.set(next);
+  const openHours = () => openHoursOf(read.value() ?? {});
   const save = async () => {
     setFailure("");
-    const body = qrGuardrailsOf(qr(), hours());
+    const body = qrGuardrailsOf(qr());
     if (typeof body === "string") {
       setFailure(t(body));
       return;
@@ -75,6 +73,12 @@ export function QrEditor(props: { drafts: readonly ConfigDraft[]; onSaved: () =>
             <Banner tone="danger" message={t("settings.nodes.unread")} />
           </Show>
           <Show when={failure()}>{(message) => <Banner tone="danger" message={message()} />}</Show>
+          {/* The hours are two settings of this group (ADR-0369): what they come to at this store. */}
+          <Show when={!loading()}>
+            <p class="text-sm" data-qr-hours>
+              {openHours() === null ? t("channels.qrHoursAlways") : t("channels.qrHours", openHours() ?? {})}
+            </p>
+          </Show>
           <CheckboxField
             label={t("channels.qrStaffConfirm")}
             checked={qr().staff_confirmation_required}
@@ -85,14 +89,6 @@ export function QrEditor(props: { drafts: readonly ConfigDraft[]; onSaved: () =>
             {number(t("channels.qrPerTableLimit"), String(qr().per_table_limit), (text) => setQr({ ...qr(), per_table_limit: Number(text) }))}
             {number(t("channels.qrRateWindow"), String(qr().rate_window_secs), (text) => setQr({ ...qr(), rate_window_secs: Number(text) }))}
           </div>
-          <CheckboxField label={t("channels.qrHoursOn")} checked={hours().on} disabled={loading()} onChange={(on) => setHours({ ...hours(), on })} />
-          <Show when={hours().on}>
-            <div class="grid gap-4 sm:grid-cols-3">
-              {number(t("channels.qrOpenHour"), hours().open, (open) => setHours({ ...hours(), open }))}
-              {number(t("channels.qrCloseHour"), hours().close, (close) => setHours({ ...hours(), close }))}
-              {number(t("channels.qrOffset"), hours().offset, (offset) => setHours({ ...hours(), offset }))}
-            </div>
-          </Show>
           <Button class="self-start" disabled={busy() || loading()} onClick={() => void save()} data-step="saveDraft-qr">
             {t("settings.nodes.saveDraft")}
           </Button>

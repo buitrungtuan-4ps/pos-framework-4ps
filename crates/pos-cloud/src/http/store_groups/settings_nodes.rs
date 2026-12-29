@@ -180,7 +180,7 @@ impl BatchNode for QrBatchNode {
         Box::pin(async move {
             let parsed: QrGuardrailFields = batch_arguments(self.key(), arguments)?;
             let enabled = parsed.enabled;
-            let value = qr_guardrail_node(&parsed)?;
+            let value = qr_guardrail_node(&parsed);
             Ok(SameEverywhere {
                 summary: serde_json::json!({ "enabled": enabled }),
                 nodes: vec![("qr".to_owned(), value)],

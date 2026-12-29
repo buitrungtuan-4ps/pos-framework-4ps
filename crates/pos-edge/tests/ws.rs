@@ -510,3 +510,43 @@ async fn a_device_that_names_no_position_is_served_live_exactly_as_before() {
 
     server.abort();
 }
+
+#[tokio::test]
+async fn a_quiet_link_carries_a_heartbeat_that_is_not_part_of_the_stream() {
+    // Nothing is published, so without a heartbeat the device could not tell this link from a dead
+    // one (ADR-0365).
+    let (state, token) = state_with_paired_device(11).await;
+    let fanout = state.fanout.clone();
+    let (addr, server) = serve(state).await;
+    let (mut device, _) = tokio_tungstenite::connect_async(request_with_subprotocol(addr, &token))
+        .await
+        .expect("the device connects");
+    await_subscribers(&fanout, 1).await;
+
+    let frame = tokio::time::timeout(Duration::from_secs(9), device.next())
+        .await
+        .expect("a heartbeat arrives before the device would give the link up")
+        .expect("the link stays open")
+        .expect("a frame");
+    let Message::Text(text) = frame else {
+        panic!("a text frame, not {frame:?}");
+    };
+    let heartbeat: serde_json::Value = serde_json::from_str(&text).expect("json");
+    assert_eq!(
+        heartbeat,
+        serde_json::json!({ "type": "heartbeat" }),
+        "no stream, no sequence, no event"
+    );
+
+    // It took no place in the stream: the first frame published is still the first.
+    fanout.publish(&event("sales.table.opened"));
+    let published = loop {
+        let frame = next_json(&mut device).await;
+        if frame["type"] != "heartbeat" {
+            break frame;
+        }
+    };
+    assert_eq!(published["sequence"], 1);
+
+    server.abort();
+}

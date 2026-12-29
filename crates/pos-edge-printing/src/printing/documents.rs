@@ -155,7 +155,7 @@ pub fn receipt_document(
     lines: &[ReceiptLine],
     totals: &BillTotals,
     buyer: Option<&BuyerDetails>,
-    second: Option<&SecondLanguage>,
+    second: Option<&SecondLanguage<'_>>,
 ) -> PrintDocument {
     bill_document(
         BillDocument::Receipt { receipt_number },
@@ -189,7 +189,7 @@ pub fn receipt_copy_document(
     lines: &[ReceiptLine],
     totals: &BillTotals,
     buyer: Option<&BuyerDetails>,
-    second: Option<&SecondLanguage>,
+    second: Option<&SecondLanguage<'_>>,
 ) -> PrintDocument {
     bill_document(
         BillDocument::ReceiptCopy {
@@ -300,7 +300,7 @@ pub fn pre_bill_document(
     reference: &str,
     lines: &[ReceiptLine],
     totals: &BillTotals,
-    second: Option<&SecondLanguage>,
+    second: Option<&SecondLanguage<'_>>,
 ) -> PrintDocument {
     bill_document(
         BillDocument::PreBill { reference },

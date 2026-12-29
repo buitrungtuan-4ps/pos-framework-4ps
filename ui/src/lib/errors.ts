@@ -137,6 +137,7 @@ const REASONS: Readonly<Record<string, MessageKey>> = {
   BILL_PART_PAID: "error.bill_part_paid",
   // A comp of a line already given away (ADR-0219): a line is comped at most once.
   ALREADY_COMPED: "error.already_comped",
+  RECALL_TOO_LATE: "error.recall_too_late",
   // A price override outside its bounds (ADR-0219): above zero, at most the store's multiple.
   PRICE_OUT_OF_RANGE: "error.price_out_of_range",
   // A paid bill the till may not void (ADR-0184 decisions 7 and 8): past the store's window, or
@@ -189,8 +190,17 @@ export function errorMessage(
   if (caught instanceof Unconfirmed) {
     return caught.message;
   }
-  if (!(caught instanceof ApiError)) {
+  // The edge's own request limit (`408`) is no answer either, and carries no sentence.
+  if (!(caught instanceof ApiError) || caught.status === 408) {
     return t("common.store_error");
+  }
+  // Turned away before the act began. The till asks for the PIN, or to pair, by itself (`state/turned-away.ts`);
+  // this is what the screen then says of the act.
+  if (caught.needsSignIn) {
+    return t("error.sign_in_ended");
+  }
+  if (caught.isUnauthorized && caught.reason === null) {
+    return t("error.device_not_paired");
   }
   // A step of the store's flow comes first (ADR-0192): named, so the operator can do it and a
   // manager can fix the guard. The edge's sentence carries the step's id.

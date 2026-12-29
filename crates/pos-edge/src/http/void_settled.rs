@@ -14,7 +14,6 @@ use axum::extract::{Extension, Path, State};
 use axum::response::{IntoResponse, Response};
 use serde::Serialize;
 
-use pos_core::business_date::local_time;
 use pos_core::decision::Actor;
 use pos_proto::WireEnum;
 use pos_proto::ids::BillId;
@@ -174,9 +173,7 @@ where
         other_reversed: view.other_reversed,
         reason: view.reason.clone(),
         till: view.till_name.as_ref().map(|name| name.as_str().to_owned()),
-        voided_at: local_time(view.voided_time, &session.timezone)
-            .map(|time| time.to_string())
-            .unwrap_or_default(),
+        voided_at: session.written_time(view.voided_time).unwrap_or_default(),
     };
     printers
         .print_void_slip(&session, &till, edge.store_id(), view.job_id, &slip)

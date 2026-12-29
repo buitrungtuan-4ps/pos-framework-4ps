@@ -59,6 +59,11 @@ struct LiveLineResponse {
     /// Whether a station has marked it prepared. Orthogonal to `state`: a fired line is still fired
     /// once it is made, and this is what stops a kitchen display re-showing a ticket it has bumped.
     bumped: bool,
+    /// When it was bumped, by the store server's clock, which a recall of it names (ADR-0364).
+    /// Absent while it is not bumped.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    bumped_time: Option<Timestamp>,
     /// When the line went to the kitchen. Absent while it is still on the pad, and omitted from the
     /// wire when absent, the way every other optional field on this route is.
     ///
@@ -183,6 +188,11 @@ struct LiveOrderResponse {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "openapi", schema(nullable = false))]
     vendor_name: Option<String>,
+    /// `true` when that vendor was told the order was ready and the kitchen then brought its ticket
+    /// back, so a rider may be on the way (ADR-0364). Absent otherwise.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    told_ready: Option<bool>,
     lines: Vec<LiveLineResponse>,
 }
 
@@ -254,6 +264,7 @@ fn respond(orders: Vec<crate::app::LiveOrderView>) -> Response {
             sales_channel: order.sales_channel.map(WireEnum::as_wire),
             guest_count: order.guest_count,
             vendor_name: order.vendor_name.map(|name| name.as_str().to_owned()),
+            told_ready: order.told_ready.then_some(true),
             lines: order
                 .lines
                 .into_iter()
@@ -265,6 +276,7 @@ fn respond(orders: Vec<crate::app::LiveOrderView>) -> Response {
                     line_total: line.line_total,
                     state: line.state.as_wire().to_owned(),
                     bumped: line.bumped,
+                    bumped_time: line.bumped_time,
                     fired_time: line.fired_time,
                     modifier_menu_item_ids: line
                         .modifier_menu_item_ids

@@ -284,6 +284,7 @@ kitchen.ticket.bumped	field=order_line_ids
 kitchen.ticket.bumped	field=station_id
 kitchen.ticket.bumped	schema_version=1
 kitchen.ticket.recalled	field=order_id
+kitchen.ticket.recalled	field=order_line_ids
 kitchen.ticket.recalled	field=station_id
 kitchen.ticket.recalled	schema_version=1
 promotion.voucher.redeemed	field=amount

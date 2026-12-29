@@ -133,6 +133,18 @@ impl Invoices {
         }
     }
 
+    /// Whether `bill_id` still needs its bill here: its invoice waits to be issued, or HQ was asked to
+    /// correct it and may still allow a void. Both sets have a limit.
+    pub(in crate::app) fn still_needs(&self, bill_id: BillId) -> bool {
+        self.due.contains_key(&bill_id) || self.requested_kinds.contains_key(&bill_id)
+    }
+
+    /// Forgets what was issued for each bill `kept` does not name. The sequences stay.
+    pub(in crate::app) fn forget_issued(&mut self, kept: impl Fn(BillId, u64) -> bool) {
+        self.invoiced
+            .retain(|bill_id, (_, issued_ms)| kept(*bill_id, *issued_ms));
+    }
+
     /// Whether the queue can take another deferred invoice.
     pub(in crate::app) fn has_room(&self) -> bool {
         self.pending.len() < PENDING_LIMIT

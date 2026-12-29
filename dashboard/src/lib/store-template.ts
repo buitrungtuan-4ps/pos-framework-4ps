@@ -8,11 +8,13 @@
 // credential. None of the calls below reads or writes any of those, so the rule holds by
 // construction.
 //
-// A copy also carries what would apply at once if written: the source's channels, its accepted
-// tenders, the menu it runs and its store-level settings. Those are **staged** (`lib/staged.ts`),
-// never written: they show in the pending-changes bar and apply only with Áp dụng. A setting value
-// that needs a recorded confirmation is not staged, nor `permissions.enforced`, which a new store
-// keeps on (ADR-0266).
+// A copy also carries what would apply at once if published: the source's channels, its accepted
+// tenders, the menu it runs and its store-level settings. Those are **saved and not applied**: the
+// first two as the new store's drafts (ADR-0331), the settings with `publish: false` (ADR-0323), so
+// they outlive the page and a second admin sees them. They show in the pending-changes bar and apply
+// only with Áp dụng. The menu waits in the page (`lib/copied-menu.ts`). A setting value that needs a
+// recorded confirmation is not copied, nor `permissions.enforced`, which a new store keeps on
+// (ADR-0266).
 
 import type {
   Area,
@@ -25,10 +27,10 @@ import type {
   ReasonCode,
   ReasonCodeInput,
 } from "../api/schemas";
-import type { ETag } from "../api/types";
+import type { DraftNode } from "../api/config-drafts";
+import type { ETag, Json, SettingScope } from "../api/types";
 import { type KnownSalesChannel, SALES_CHANNELS } from "./channels";
-import type { StagedSetting } from "./pending-calls";
-import type { Staged } from "./staged";
+import type { PendingNode } from "./pending";
 
 /** The calls a template makes, handed in so the rules are tested without a cloud. */
 export type TemplateApi = {
@@ -62,8 +64,8 @@ export type TemplateReport = {
   stations: number;
   areas: number;
   tables: number;
-  /** Nodes a copy staged for the bar rather than writing: channels, tender, menu, settings. */
-  staged: readonly Staged["node"][];
+  /** Nodes a copy saved for the bar to apply: channels, tender, menu, settings. */
+  staged: readonly PendingNode[];
 };
 
 const EMPTY: TemplateReport = { taxClasses: 0, taxRates: 0, reasonCodes: 0, stations: 0, areas: 0, tables: 0, staged: [] };
@@ -202,20 +204,23 @@ export async function copyFromStore(
   return report;
 }
 
-/** The reads a staged copy makes, handed in so the rules are tested without a cloud. */
-export type CopyReadApi = {
+/** The calls a copy of what a store runs makes, handed in so the rules are tested without a cloud. */
+export type CopyApi = {
   readChannels: (tenant: string, store: string) => Promise<{ enabled: KnownSalesChannel[] } | null>;
   readTender: (tenant: string, store: string) => Promise<{ accepted: string[] } | null>;
   configNodes: (tenant: string, store: string) => Promise<{ nodes: readonly { node: string; menu_id?: string }[] }>;
   listSettingValues: (tenant: string) => Promise<WrittenSetting[]>;
   settingsCatalogue: () => Promise<SettingDefinition[]>;
+  saveNodeDraft: (tenant: string, store: string, node: DraftNode, body: object) => Promise<unknown>;
+  saveSetting: (tenant: string, key: string, scope: SettingScope, scopeId: string, value: Json) => Promise<unknown>;
+  copyMenu: (store: string, menuId: string) => void;
 };
 
-/** Settings a copy never stages: a new store checks each person's permissions (ADR-0266). */
+/** Settings a copy never carries: a new store checks each person's permissions (ADR-0266). */
 const NEVER_COPIED_SETTINGS: readonly string[] = ["permissions.enforced"];
 
-/** The source's store-level setting values a copy may stage. */
-function copiableSettings(values: readonly WrittenSetting[], catalogue: readonly SettingDefinition[], source: string): StagedSetting[] {
+/** The source's store-level setting values a copy may carry. */
+function copiableSettings(values: readonly WrittenSetting[], catalogue: readonly SettingDefinition[], source: string): WrittenSetting[] {
   return values
     .filter((row) => row.scope === "SETTING_SCOPE_STORE" && row.scope_id === source)
     .filter((row) => !NEVER_COPIED_SETTINGS.includes(row.setting_key))
@@ -223,22 +228,16 @@ function copiableSettings(values: readonly WrittenSetting[], catalogue: readonly
       const definition = catalogue.find((entry) => entry.setting_key === row.setting_key);
       // Unknown here (the package pin) or a value that needs a person's recorded confirmation.
       return definition !== undefined && definition.confirm?.value !== row.value;
-    })
-    .map((row) => ({ setting_key: row.setting_key, value: row.value }));
+    });
 }
 
 /**
- * Stages for `target` what `source` runs and a write would apply at once: its channels, its
- * accepted tenders, the menu its node names and its store-level settings. Answers the nodes it
- * staged, in that order, so the wizard can name them; nothing is written.
+ * Saves for `target` what `source` runs and a publish would apply at once: its channels, its accepted
+ * tenders, the menu its node names and its store-level settings. Nothing is published. Answers the
+ * nodes it saved, in that order, so the wizard can name them. One the cloud refuses does not keep the
+ * others from being saved; its refusal is thrown once they are.
  */
-export async function stageCopy(
-  api: CopyReadApi,
-  tenant: string,
-  source: string,
-  target: string,
-  stage: (entry: Staged) => void,
-): Promise<readonly Staged["node"][]> {
+export async function copySetup(api: CopyApi, tenant: string, source: string, target: string): Promise<readonly PendingNode[]> {
   const [channels, tender, nodes, values, catalogue] = await Promise.all([
     api.readChannels(tenant, source),
     api.readTender(tenant, source),
@@ -246,21 +245,26 @@ export async function stageCopy(
     api.listSettingValues(tenant),
     api.settingsCatalogue(),
   ]);
-  const entries: Staged[] = [];
-  if (channels !== null) {
-    entries.push({ node: "channels", storeId: target, args: { enabled: channels.enabled } });
-  }
-  if (tender !== null) {
-    entries.push({ node: "tender", storeId: target, args: { accepted: tender.accepted } });
-  }
   const menuId = nodes.nodes.find((row) => row.node === "menu")?.menu_id;
-  if (menuId !== undefined) {
-    entries.push({ node: "menu", storeId: target, args: { menu_id: menuId } });
-  }
   const settings = copiableSettings(values, catalogue, source);
-  if (settings.length > 0) {
-    entries.push({ node: "settings", storeId: target, args: { values: settings } });
+  const saves: (readonly [PendingNode, () => Promise<unknown>])[] = [
+    ...(channels === null ? [] : [["channels", () => api.saveNodeDraft(tenant, target, "channels", { enabled: channels.enabled })] as const]),
+    ...(tender === null ? [] : [["tender", () => api.saveNodeDraft(tenant, target, "tender", { accepted: tender.accepted })] as const]),
+    ...(menuId === undefined ? [] : [["menu", async () => api.copyMenu(target, menuId)] as const]),
+    ...settings.map((row) => ["settings", () => api.saveSetting(tenant, row.setting_key, "SETTING_SCOPE_STORE", target, row.value)] as const),
+  ];
+  const saved = new Set<PendingNode>();
+  const refusals: unknown[] = [];
+  for (const [node, save] of saves) {
+    try {
+      await save();
+      saved.add(node);
+    } catch (caught) {
+      refusals.push(caught);
+    }
   }
-  entries.forEach(stage);
-  return entries.map((entry) => entry.node);
+  if (refusals.length > 0) {
+    throw refusals[0];
+  }
+  return [...saved];
 }

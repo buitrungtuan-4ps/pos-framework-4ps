@@ -7,6 +7,7 @@
 
 use pos_core::business_date::{StoreTimeZone, local_time};
 use pos_ports::printer::{PrintBlock, PrintDocument, TextStyle};
+use pos_proto::locale::DateFormat;
 use pos_proto::store_profile::StoreProfile;
 
 use crate::app::{ChannelLine, ShiftX, StoreX, XFigures};
@@ -31,7 +32,7 @@ pub fn x_document(
     profile: &StoreProfile,
     money: &MoneyStyle,
     labels: &PaperLabels,
-    zone: &StoreTimeZone,
+    (zone, dates): (&StoreTimeZone, &DateFormat),
     paper: XPaper<'_>,
 ) -> PrintDocument {
     let mut blocks = Vec::new();
@@ -58,6 +59,7 @@ pub fn x_document(
         }
         blocks.push(centred(short_reference(&shift.shift_id.to_string()), false));
         if let Ok(opened) = local_time(shift.opened_time, zone) {
+            let opened = opened.written(dates);
             blocks.push(text(&format!("{}: {opened}", labels.opened_at)));
         }
         figure_blocks(&mut blocks, money, labels, &shift.figures);

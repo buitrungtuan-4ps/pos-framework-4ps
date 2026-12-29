@@ -7,7 +7,8 @@
 // - **The edge confirms.** Its answer, or its event, whichever lands first, makes the change real;
 //   `confirmed` takes the answer.
 // - **A refusal rolls back,** and the caller shows the refusal's own sentence.
-// - **No answer rolls back and reads again,** because the edge may have made it: `reread` reads the
+// - **No answer rolls back and reads again,** because the edge may have made it (a `408` or
+//   a 5xx says no more than silence does, `isRefusal`): `reread` reads the
 //   act's subject. The act is never sent again by the till.
 //
 // Payment waits while any write is on its way (`writesPending`), but a print: it changes no money,
@@ -15,9 +16,9 @@
 
 import { createSignal } from "solid-js";
 
-import { ApiError } from "../api/client";
 import { afterPaint } from "../lib/after-paint";
 import type { ACTIONS } from "../../../packages/package-renderer/src/actions";
+import { isRefusal } from "./money-act";
 import { state } from "./store";
 
 /** The catalogue's edge writes: the only acts this path takes, checked when the till is built. */
@@ -61,7 +62,7 @@ export async function editWrite<T>(action: EdgeWriteId, write: EdgeWrite<T>): Pr
     return answer;
   } catch (caught) {
     undo(caught);
-    if (!(caught instanceof ApiError)) {
+    if (!isRefusal(caught)) {
       write.reread();
     }
     throw caught;

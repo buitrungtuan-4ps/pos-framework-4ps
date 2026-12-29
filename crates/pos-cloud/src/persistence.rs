@@ -93,8 +93,8 @@ use crate::releases::{
 };
 use crate::retention::{RetentionError, SubjectRecord, SubjectStore};
 use crate::scheduling::{
-    NewScheduledPublish, ScheduledPublish, ScheduledPublishError, ScheduledPublishStatus,
-    ScheduledPublishStore,
+    NewScheduledPublish, ReleasePair, ScheduledPublish, ScheduledPublishError,
+    ScheduledPublishStatus, ScheduledPublishStore,
 };
 use crate::version::{CreateOutcome, UpdateOutcome, Version, Versioned};
 // The registry's id parsers and the conditional-write translations moved to pos-cloud-config with
@@ -1425,9 +1425,33 @@ impl ScheduledPublishStore for PostgresScheduledPublishes {
             .map_err(|error| ScheduledPublishError::new(error.to_string()))
     }
 
-    async fn due(&self, now_ms: i64) -> Result<Vec<ScheduledPublish>, ScheduledPublishError> {
+    async fn due_stores(
+        &self,
+        now_ms: i64,
+    ) -> Result<Vec<(TenantId, StoreId)>, ScheduledPublishError> {
+        let stores = self
+            .due_stores(now_ms)
+            .await
+            .map_err(|error| ScheduledPublishError::new(error.to_string()))?;
+        let id = |text: &str| {
+            text.parse::<Ulid>().map_err(|_| {
+                ScheduledPublishError::new("a scheduled publish names a store that is not an id")
+            })
+        };
+        stores
+            .iter()
+            .map(|(tenant, store)| Ok((TenantId::new(id(tenant)?), StoreId::new(id(store)?))))
+            .collect()
+    }
+
+    async fn due(
+        &self,
+        tenant_id: TenantId,
+        store_id: StoreId,
+        now_ms: i64,
+    ) -> Result<Vec<ScheduledPublish>, ScheduledPublishError> {
         let rows = self
-            .due(now_ms)
+            .due(&tenant_id.to_string(), &store_id.to_string(), now_ms)
             .await
             .map_err(|error| ScheduledPublishError::new(error.to_string()))?;
         rows.into_iter().map(scheduled_from_row).collect()
@@ -1467,12 +1491,28 @@ impl ScheduledPublishStore for PostgresScheduledPublishes {
         &self,
         tenant_id: TenantId,
         release_id: &str,
-    ) -> Result<Vec<ScheduledPublish>, ScheduledPublishError> {
+    ) -> Result<Vec<ReleasePair>, ScheduledPublishError> {
         let rows = self
             .list_for_release(&tenant_id.to_string(), release_id)
             .await
             .map_err(|error| ScheduledPublishError::new(error.to_string()))?;
-        rows.into_iter().map(scheduled_from_row).collect()
+        rows.into_iter()
+            .map(|row| {
+                let store_id = row.store_id.parse::<Ulid>().map_err(|_| {
+                    ScheduledPublishError::new("a release's pair names a store that is not an id")
+                })?;
+                Ok(ReleasePair {
+                    id: row.id,
+                    store_id: StoreId::new(store_id),
+                    node_key: row.node_key,
+                    effective_at_ms: row.effective_at_ms,
+                    status: ScheduledPublishStatus::from_wire(&row.status),
+                    applied_version_id: row.applied_version_id,
+                    failure: row.failure,
+                    resolved_timezone: row.resolved_timezone,
+                })
+            })
+            .collect()
     }
 }
 

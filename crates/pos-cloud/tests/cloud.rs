@@ -9190,13 +9190,10 @@ async fn a_closed_set_refusal_names_the_field_and_a_stable_reason() {
     assert_eq!(body["error"]["details"][0]["reason"], "INVALID_ENUM_VALUE");
 }
 
-/// A range refusal about two fields names only the one actually out of range.
-///
-/// `"open_hour and close_hour must be in 0..=23"` had the same over-naming the ULID refusals did,
-/// in a different guise: it named both hours whichever one was wrong. A range is not a set, so
-/// there is no prose to generate and the message is unchanged — but `details` now says which.
+/// ADR-0369 decision 3: a body that still carries the old hours is refused, not half read. The hours
+/// are the settings `qr.open_from_minute` and `qr.open_until_minute`.
 #[tokio::test]
-async fn a_range_refusal_about_two_fields_names_only_the_one_out_of_range() {
+async fn a_qr_publish_that_carries_the_old_business_hours_is_refused() {
     let admin = provisioned_admin();
     let router = http::router(app_all(
         Cloud::new(FakeStore::new()),
@@ -9227,8 +9224,7 @@ async fn a_range_refusal_about_two_fields_names_only_the_one_out_of_range() {
                 "staff_confirmation_required": true,
                 "per_table_limit": 5,
                 "rate_window_secs": 60,
-                // A sane opening hour and an impossible closing one.
-                "business_hours": { "open_hour": 9, "close_hour": 99 },
+                "business_hours": { "open_hour": 9, "close_hour": 22 },
             }),
             &cookie,
         ))
@@ -9237,13 +9233,8 @@ async fn a_range_refusal_about_two_fields_names_only_the_one_out_of_range() {
     assert_eq!(refused.status(), StatusCode::BAD_REQUEST);
     let body = json_body(refused).await;
     assert_eq!(
-        body["error"]["details"][0]["field"], "close_hour",
-        "got {body}"
-    );
-    assert_eq!(body["error"]["details"][0]["reason"], "OUT_OF_RANGE");
-    assert!(
-        body["error"]["details"][1].is_null(),
-        "open_hour was 9, which is in range, so it is not named: {body}"
+        body["error"]["details"][0]["field"], "business_hours",
+        "the refusal names the field: {body}"
     );
 }
 
@@ -10570,8 +10561,17 @@ impl pos_cloud::scheduling::ScheduledPublishStore for FakeScheduledPublishes {
         Ok(())
     }
 
+    async fn due_stores(
+        &self,
+        _now_ms: i64,
+    ) -> Result<Vec<(TenantId, StoreId)>, pos_cloud::scheduling::ScheduledPublishError> {
+        Ok(Vec::new())
+    }
+
     async fn due(
         &self,
+        _tenant_id: TenantId,
+        _store_id: StoreId,
         _now_ms: i64,
     ) -> Result<
         Vec<pos_cloud::scheduling::ScheduledPublish>,
@@ -10628,10 +10628,8 @@ impl pos_cloud::scheduling::ScheduledPublishStore for FakeScheduledPublishes {
         &self,
         tenant_id: TenantId,
         release_id: &str,
-    ) -> Result<
-        Vec<pos_cloud::scheduling::ScheduledPublish>,
-        pos_cloud::scheduling::ScheduledPublishError,
-    > {
+    ) -> Result<Vec<pos_cloud::scheduling::ReleasePair>, pos_cloud::scheduling::ScheduledPublishError>
+    {
         Ok(self
             .rows
             .lock()
@@ -10640,7 +10638,7 @@ impl pos_cloud::scheduling::ScheduledPublishStore for FakeScheduledPublishes {
             .filter(|row| {
                 row.tenant_id == tenant_id && row.release_id.as_deref() == Some(release_id)
             })
-            .cloned()
+            .map(pos_cloud::scheduling::ReleasePair::from)
             .collect())
     }
 }

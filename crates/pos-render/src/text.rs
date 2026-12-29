@@ -206,6 +206,19 @@ impl TextRenderer {
         })
     }
 
+    /// Whether `text`, ordinary size and `size` pixels per em, is drawn on one row `dots` wide:
+    /// what [`Self::render_at`] would not wrap. A caller that may lay a line out in two ways asks
+    /// this rather than counting characters, whose widths differ by script.
+    #[must_use]
+    pub fn fits_at(&self, text: &str, dots: NonZeroU16, size: NonZeroU16) -> bool {
+        let width: i64 = self
+            .shape(text, size.get(), &mut Vec::new())
+            .iter()
+            .map(|glyph| i64::from(glyph.advance))
+            .sum();
+        width <= i64::from(dots.get()).saturating_mul(i64::from(SUBPIXEL))
+    }
+
     /// Splits `text` into runs by covering face, shapes each, and returns every glyph with its
     /// metrics already in subpixels.
     fn shape(&self, text: &str, size: u16, substituted: &mut Vec<char>) -> Vec<Placed> {
@@ -550,6 +563,28 @@ mod tests {
             bare.render("Total", TextStyle::default(), dots(EIGHTY_MM)),
             Err(RenderError::NoFonts)
         );
+    }
+
+    #[test]
+    fn a_line_fits_exactly_when_it_is_drawn_on_one_row() {
+        let Some(renderer) = on_dejavu() else { return };
+        let text = "Tạm tính / Subtotal";
+        let one_row = renderer
+            .render("T", TextStyle::default(), dots(EIGHTY_MM))
+            .expect("renders")
+            .bitmap
+            .height();
+        for (width, size) in [(100, 24), (200, 24), (EIGHTY_MM, 24), (EIGHTY_MM, 48)] {
+            let drawn = renderer
+                .render_at(text, TextStyle::default(), dots(width), dots(size))
+                .expect("renders");
+            let row = if size == 24 { one_row } else { one_row * 2 };
+            assert_eq!(
+                renderer.fits_at(text, dots(width), dots(size)),
+                drawn.bitmap.height() <= row,
+                "{width} dots at {size}"
+            );
+        }
     }
 
     #[test]

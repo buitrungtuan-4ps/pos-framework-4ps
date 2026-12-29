@@ -50,10 +50,6 @@ export function addMoney(a: Money, b: Money): Money {
   return { currency_code: a.currency_code, amount_minor: a.amount_minor + b.amount_minor };
 }
 
-export function zeroLike(m: Money): Money {
-  return { currency_code: m.currency_code, amount_minor: 0 };
-}
-
 // A percentage of an amount, in **whole** minor units.
 //
 // Not a style preference. `Money.amount_minor` is an `i64` on the wire, and the edge's deserializer

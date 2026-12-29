@@ -175,8 +175,10 @@ where
         )
         .route("/api/orders/{id}/confirm", post(qr::confirm_order::<S>))
         .route("/api/orders/{id}/reject", post(qr::reject_order::<S>))
-        // The kitchen display: bump a ticket (mark lines prepared), durable and fanned out.
+        // The kitchen display: bump a ticket (mark lines prepared) and bring one back, durable and
+        // fanned out.
         .route("/api/kds/bump", post(kds::bump_ticket::<S>))
+        .route("/api/kds/recall", post(kds::recall_ticket::<S>))
 }
 
 /// The bill: opening, settling and reprinting it, its check, voids, reductions, and split and merge.

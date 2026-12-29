@@ -18,7 +18,6 @@ import type { Country, EffectiveSetting } from "../src/api/schemas";
 import { setLocale } from "../src/i18n";
 import { applyLocale, fillPackSettings, type PackFillApi, type PackOutcome } from "../src/lib/country-pack";
 import { type PendingApi, publishPair } from "../src/lib/pending-calls";
-import { clearStaged, stage } from "../src/lib/staged";
 import { selectStore, selectTenant, setActingAdmin } from "../src/state/session";
 import { CountryDefaultsOffer } from "../src/screens/settings-area/CountryDefaultsOffer";
 import { DraftReview } from "../src/screens/settings-area/DraftReview";
@@ -105,18 +104,16 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
-  clearStaged();
   setActingAdmin(null);
 });
 
 describe("the bar applying a locale", () => {
-  it("fills the pack after a body memory holds: each setting saved unpublished, then one publish", async () => {
+  it("fills the pack after the store's draft: each setting saved unpublished, then one publish", async () => {
     const calls = fakeCalls(null);
-    stage({ node: "locale", storeId: STORE, args: LOCALE });
     const heard: PackOutcome[] = [];
     await publishPair(calls as unknown as PendingApi, TENANT, "locale", STORE, (outcome) => heard.push(outcome));
-    expect(calls.publishLocale).toHaveBeenCalledWith(TENANT, STORE, LOCALE);
-    expect(calls.publishConfigDraft).not.toHaveBeenCalled();
+    expect(calls.publishConfigDraft).toHaveBeenCalledWith(TENANT, STORE, "locale");
+    expect(calls.publishLocale).not.toHaveBeenCalled();
     expect(calls.saveSetting).toHaveBeenCalledWith(TENANT, VARIANCE, "SETTING_SCOPE_STORE", STORE, 20000, undefined, "VN");
     expect(calls.saveSetting).toHaveBeenCalledWith(TENANT, FLOAT, "SETTING_SCOPE_STORE", STORE, 500000, undefined, "VN");
     expect(calls.publishSettings).toHaveBeenCalledTimes(1);

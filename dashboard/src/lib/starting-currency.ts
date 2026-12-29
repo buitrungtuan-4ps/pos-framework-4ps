@@ -1,4 +1,4 @@
-// The currency new money starts in: a first price, a promotion's amount, an open price.
+// The currency new money starts in: a first price, an open price.
 //
 // These forms started in đồng whichever country the chain was in, and the item form had nowhere to
 // change it, so the first price of an item in Japan was written in VND and refused later, by the
@@ -45,9 +45,9 @@ export function useStartingCurrency(): Accessor<string> {
   return currency;
 }
 
-/** A form's currency: `first`, or the one chosen since; the chain's while neither says (`""`). */
-export function createCurrencyChoice(first = ""): readonly [Accessor<string>, (code: string) => void] {
+/** A form's currency: `first`, or the one chosen since; the chain's, which is also the third, while neither says (`""`). */
+export function createCurrencyChoice(first = ""): readonly [Accessor<string>, (code: string) => void, Accessor<string>] {
   const [chosen, setChosen] = createSignal(first);
   const chain = useStartingCurrency();
-  return [() => chosen() || chain(), (code: string) => setChosen(code)];
+  return [() => chosen() || chain(), (code: string) => setChosen(code), chain];
 }

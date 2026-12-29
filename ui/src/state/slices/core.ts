@@ -256,8 +256,16 @@ export interface StoreShape {
   // not happened", which is why the control that opens one is disabled rather than opening blank.
   reasonCodes: ReasonCodeEntry[];
   // Lines a station has marked prepared (`kitchen.ticket.bumped`). Folded from the fan-out, not held
-  // per-screen, so every KDS agrees a ticket is done (#44).
-  bumped: Record<string, boolean>;
+  // per-screen, so every KDS agrees a ticket is done (#44). Each holds the time of its bump by the
+  // store server's clock, which a recall names (ADR-0364), and "" while a bump this device sent is
+  // not yet confirmed.
+  bumped: Record<string, string>;
+  // How long after a bump its ticket can be brought back, in seconds, from `GET /api/floor`. 0 until
+  // it is read, and on a store that brings none back: no board offers it.
+  recallSeconds: number;
+  // The delivery orders whose vendor was told they were ready before the kitchen brought their ticket
+  // back: their ticket says a rider may be on the way (ADR-0364 decision 10).
+  toldReady: Record<string, boolean>;
   // The number the guest was given for each counter order on a kitchen board or the pass, keyed by
   // order id. Read from the counter list (`GET /api/orders/open`), the one read that carries it:
   // the live orders do not. Kept only for orders with a ticket still on a board, so it is never
@@ -351,6 +359,8 @@ const [state, setState] = createStore<StoreShape>({
   numberFormat: null,
   reasonCodes: [],
   bumped: {},
+  recallSeconds: 0,
+  toldReady: {},
   queueNumbers: {},
   liveOrders: {},
   kitchenOrders: {},

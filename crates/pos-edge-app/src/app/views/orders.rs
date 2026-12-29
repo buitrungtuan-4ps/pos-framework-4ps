@@ -193,6 +193,16 @@ pub struct BumpView {
     pub order_line_ids: Vec<OrderLineId>,
 }
 
+/// What a recall looks like to a caller: the order, and the lines asked for, none of them still
+/// under the bump the recall named (ADR-0364).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RecallView {
+    /// The order whose ticket came back.
+    pub order_id: OrderId,
+    /// The lines the recall named.
+    pub order_line_ids: Vec<OrderLineId>,
+}
+
 /// One line of a counter order, as the counter list shows it.
 ///
 /// Enough for a cashier to recognise the order a customer is collecting: what it is and how many.
@@ -259,6 +269,8 @@ pub struct LiveOrderLine {
     /// Whether a station has marked it prepared (`kitchen.ticket.bumped`). Orthogonal to `state`,
     /// and the reason a kitchen display coming online does not re-show tickets already made.
     pub bumped: bool,
+    /// When it was bumped, which a recall of it names (ADR-0364). `None` while it is not.
+    pub bumped_time: Option<Timestamp>,
     /// When the line went to the kitchen, or `None` while it is still on the pad.
     pub fired_time: Option<Timestamp>,
     /// What was chosen for the line (ADR-0127). Ids; the caller names them from its own price book,
@@ -337,6 +349,9 @@ pub struct LiveOrderView {
     /// ([ADR-0248](../../../../../docs/adr/0248-a-delivery-order-is-priced-paid-and-reconciled-as-the-app-sold-it.md)
     /// decision 5). `None` for any other order, or a vendor the store no longer lists.
     pub vendor_name: Option<DisplayName>,
+    /// Whether its delivery vendor was told it was ready before the kitchen brought its ticket back,
+    /// so a rider may be on the way to food not made (ADR-0364 decision 10).
+    pub told_ready: bool,
     /// Its lines, in id order.
     pub lines: Vec<LiveOrderLine>,
 }

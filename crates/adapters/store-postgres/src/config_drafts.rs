@@ -95,6 +95,31 @@ impl PostgresConfigDrafts {
         Ok(removed > 0)
     }
 
+    /// Removes one node's draft while it is still `doc_json`, and says whether it did. A draft saved over it
+    /// since stays.
+    ///
+    /// # Errors
+    ///
+    /// [`PortError::unavailable`] if the database cannot be reached.
+    pub async fn delete_saved(
+        &self,
+        tenant_id: &str,
+        store_id: &str,
+        node: &str,
+        doc_json: &str,
+    ) -> Result<bool, PortError> {
+        let connection = self.pool.get().await.map_err(pool_unavailable)?;
+        let removed = connection
+            .execute(
+                "DELETE FROM config_node_drafts \
+                 WHERE tenant_id = $1 AND store_id = $2 AND node = $3 AND doc = $4::text::jsonb",
+                &[&tenant_id, &store_id, &node, &doc_json],
+            )
+            .await
+            .map_err(unavailable)?;
+        Ok(removed > 0)
+    }
+
     /// Removes every draft of a store, and says how many there were.
     ///
     /// # Errors
