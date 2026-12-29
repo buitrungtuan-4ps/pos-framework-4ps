@@ -27,10 +27,11 @@ use pos_cloud::guest_progress::ProgressObserver;
 use pos_cloud::http::CloudApp;
 use pos_cloud::release_source::GithubReleases;
 use pos_cloud::sold_out::SoldOutObserver;
+use pos_cloud::wake::{RelayWake as _, SharedWake};
 use pos_cloud::{Cloud, CloudConfig, ReleaseToken};
 use store_postgres::{
-    PostgresAdmin, PostgresApiKeys, PostgresConfigTrees, PostgresRollups, PostgresStore,
-    PostgresWebhooks,
+    ConfigSaved, PostgresAdmin, PostgresApiKeys, PostgresConfigTrees, PostgresRollups,
+    PostgresStore, PostgresWebhooks,
 };
 
 /// The HTTP application state `run` serves, over the store's PostgreSQL views.
@@ -82,8 +83,12 @@ pub(super) struct Stores {
 /// QR ordering's one switch (ADR-0160 decision 5): once, before anything serves, every store's
 /// switch is published from what it did. A store that could not be set is logged by id where it
 /// failed; the run aborts the boot only when the stores cannot be listed or the run recorded.
+///
+/// Every committed save of a store's configuration raises `held`, which answers the order request
+/// that store holds open to this node (ADR-0376).
 pub(super) async fn open_store(
     config: &CloudConfig,
+    held: &SharedWake,
 ) -> Result<(Stores, Option<WakeQueue>), Box<dyn std::error::Error>> {
     // Over a pool of its own with no limits: a node waits for another's boot, and a schema file takes as
     // long as it takes.
@@ -104,17 +109,26 @@ pub(super) async fn open_store(
         requests: connect(config.database.requests())?,
         jobs: connect(config.database.jobs())?,
     };
-    // Installed before the stores are shared: from here every committed
-    // config-tree save queues a wake for its store, and a cloud with no `[nats]` sends none (ADR-0195).
-    if config.nats.is_none() {
-        return Ok((stores, None));
-    }
-    let (wakes, queue) = ConfigWakes::channel();
-    let stores = Stores {
-        requests: stores.requests.with_config_saved(wakes.hook()),
-        jobs: stores.jobs.with_config_saved(wakes.hook()),
+    // Installed before the stores are shared. A cloud with `[nats]` also queues a wake for the bus
+    // (ADR-0195).
+    let (bus, queue) = if config.nats.is_some() {
+        let (wakes, queue) = ConfigWakes::channel();
+        (Some(wakes.hook()), Some(queue))
+    } else {
+        (None, None)
     };
-    Ok((stores, Some(queue)))
+    let held = held.clone();
+    let saved = ConfigSaved::new(move |tenant, store, version| {
+        held.queued(tenant, store);
+        if let Some(bus) = &bus {
+            bus.notify(tenant, store, version);
+        }
+    });
+    let stores = Stores {
+        requests: stores.requests.with_config_saved(saved.clone()),
+        jobs: stores.jobs.with_config_saved(saved),
+    };
+    Ok((stores, queue))
 }
 
 /// The cloud's application layer over the store's one pool, with the store registry ingest stamps

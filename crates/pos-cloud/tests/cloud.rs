@@ -116,6 +116,8 @@ mod gateway_calls;
 mod gateway_endpoints;
 #[path = "cloud/grants_fake.rs"]
 mod grants_fake;
+#[path = "cloud/held_request.rs"]
+mod held_request;
 #[path = "cloud/hq_rollups.rs"]
 mod hq_rollups;
 #[path = "cloud/integration_health.rs"]

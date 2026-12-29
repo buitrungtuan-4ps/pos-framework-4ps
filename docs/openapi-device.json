@@ -1387,11 +1387,28 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "told_config_version_id",
+            "in": "query",
+            "description": "The configuration version the store was last told of, a ULID, or empty when it was told of none. The request then also ends when the store has another. Left out, the request says nothing of the configuration (ADR-0376)",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
           "200": {
-            "description": "The store's pending relayed orders, each with its `queued_id` and the `order`. Held open for a bounded wait while there are none, and empty if none arrives",
+            "description": "The store's pending relayed orders, each with its `queued_id` and the `order`. Held open for a bounded wait while there are none, and empty if none arrives, or as soon as the store's configuration has a version it was not told of",
+            "headers": {
+              "pos-config-version-id": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "The store's newest configuration version, or empty when it has none. Sent when `told_config_version_id` was"
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
@@ -1404,7 +1421,7 @@
             }
           },
           "400": {
-            "description": "store_id is not a ULID",
+            "description": "store_id or told_config_version_id is not a ULID",
             "content": {
               "application/json": {
                 "schema": {

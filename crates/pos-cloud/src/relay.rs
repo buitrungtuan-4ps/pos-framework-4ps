@@ -22,6 +22,9 @@
 //!   (`POST /sync/stores/{id}/orders/{queued_id}/ack`) — [`orders_sync_router`], behind the
 //!   deny-by-default [`Scope::RelayOrders`].
 //!
+//! The same held request tells the store that its configuration changed ([`config_news`]), whether or
+//! not the store takes orders this way.
+//!
 //! The per-store `store.order_relay.{enabled,wait_ms}` knobs are read from the config tree
 //! ([ADR-0033](../../../docs/adr/0033-config-tree.md)), so an operator turns intake on/off or tunes
 //! the wait for one store from the dashboard, with no deploy.
@@ -31,7 +34,7 @@ use core::time::Duration;
 
 use axum::Json;
 use axum::Router;
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
@@ -42,7 +45,7 @@ use pos_ports::order_in::{
     ExternalReference, InboundOrder, InboundOrderLine, OrderAcceptance, OrderIn,
 };
 use pos_proto::determinism::ClockSource;
-use pos_proto::ids::{OrderId, StoreId, TenantId};
+use pos_proto::ids::{ConfigVersionId, OrderId, StoreId, TenantId};
 use pos_proto::money::{CurrencyCode, Money};
 use pos_proto::qr::PublishedQr;
 use pos_proto::wire_enum::Open;
@@ -57,6 +60,10 @@ use crate::http::{api_error, parse_ulid_fields};
 use crate::orders::StoreDirectory;
 use crate::published_nodes::PublishedNodes;
 use crate::wake::RelayWake;
+
+pub mod config_news;
+
+use config_news::{CONFIG_VERSION_HEADER, ConfigNews};
 
 /// The default the relay parks for when a store publishes no `store.order_relay.wait_ms`.
 const DEFAULT_WAIT_MS: u64 = 3000;
@@ -683,6 +690,8 @@ struct SyncState<Q, K, C, W> {
     /// The signal this router waits on for an enqueue, and raises on an ack
     /// ([ADR-0062](../../../docs/adr/0062-the-relay-wake.md)).
     wake: W,
+    /// What a held request says of the store's configuration (ADR-0376); `None` says nothing.
+    news: Option<ConfigNews>,
 }
 
 impl<Q: Clone, K: Clone, C: Clone, W: Clone> Clone for SyncState<Q, K, C, W> {
@@ -693,24 +702,39 @@ impl<Q: Clone, K: Clone, C: Clone, W: Clone> Clone for SyncState<Q, K, C, W> {
             clock: self.clock.clone(),
             longpoll_cap: self.longpoll_cap,
             wake: self.wake.clone(),
+            news: self.news.clone(),
         }
     }
 }
 
 /// Builds the store-facing order sync router: pull pending orders, ack an outcome. Store-initiated
 /// and scoped by [`Scope::RelayOrders`]; merged into the app router, so the `CloudApp` generics do not
-/// grow.
-pub fn orders_sync_router<Q, K, C, W>(queue: Q, keys: K, clock: C, wake: W) -> Router
+/// grow. `news` is what a held request tells the store of its configuration.
+pub fn orders_sync_router<Q, K, C, W>(
+    queue: Q,
+    keys: K,
+    clock: C,
+    wake: W,
+    news: ConfigNews,
+) -> Router
 where
     Q: OrderQueueStore + Clone + Send + Sync + 'static,
     K: ApiKeyStore + Clone + Send + Sync + 'static,
     C: ClockSource + Clone + Send + Sync + 'static,
     W: RelayWake + Clone + 'static,
 {
-    orders_sync_router_with_cap(queue, keys, clock, wake, LONGPOLL_CAP)
+    routes(SyncState {
+        queue,
+        keys,
+        clock,
+        longpoll_cap: LONGPOLL_CAP,
+        wake,
+        news: Some(news),
+    })
 }
 
-/// [`orders_sync_router`] with an explicit long-poll cap (tests pass zero for an immediate answer).
+/// [`orders_sync_router`] with an explicit long-poll cap (tests pass zero for an immediate answer),
+/// and nothing said of the configuration.
 pub fn orders_sync_router_with_cap<Q, K, C, W>(
     queue: Q,
     keys: K,
@@ -718,6 +742,24 @@ pub fn orders_sync_router_with_cap<Q, K, C, W>(
     wake: W,
     longpoll_cap: Duration,
 ) -> Router
+where
+    Q: OrderQueueStore + Clone + Send + Sync + 'static,
+    K: ApiKeyStore + Clone + Send + Sync + 'static,
+    C: ClockSource + Clone + Send + Sync + 'static,
+    W: RelayWake + Clone + 'static,
+{
+    routes(SyncState {
+        queue,
+        keys,
+        clock,
+        longpoll_cap,
+        wake,
+        news: None,
+    })
+}
+
+/// The two routes over `state`.
+fn routes<Q, K, C, W>(state: SyncState<Q, K, C, W>) -> Router
 where
     Q: OrderQueueStore + Clone + Send + Sync + 'static,
     K: ApiKeyStore + Clone + Send + Sync + 'static,
@@ -733,13 +775,32 @@ where
             "/sync/stores/{store_id}/orders/{queued_id}/ack",
             post(ack_order::<Q, K, C, W>),
         )
-        .with_state(SyncState {
-            queue,
-            keys,
-            clock,
-            longpoll_cap,
-            wake,
-        })
+        .with_state(state)
+}
+
+/// What a store may say with its pull.
+#[derive(Debug, Deserialize)]
+struct PullQuery {
+    /// The configuration version it was last told of (ADR-0376), empty for none. Absent from an older
+    /// store.
+    #[serde(default)]
+    told_config_version_id: Option<String>,
+}
+
+impl PullQuery {
+    /// What the store was told, or `None` when it does not ask to hear of its configuration.
+    #[expect(
+        clippy::result_large_err,
+        reason = "the refusal is the response itself"
+    )]
+    fn told(&self) -> Result<Option<config_news::Told>, Response> {
+        match self.told_config_version_id.as_deref() {
+            None => Ok(None),
+            Some("") => Ok(Some(None)),
+            Some(id) => parse_ulid_fields([("told_config_version_id", id)])
+                .map(|[id]| Some(Some(ConfigVersionId::new(id)))),
+        }
+    }
 }
 
 /// One pending order on the wire, for the pull response.
@@ -760,12 +821,19 @@ struct PendingOrderDto {
     security(("device_credential" = ["relay_orders"])),
     params(
         ("store_id" = String, Path, description = "The store, a ULID. It must be the credential's own"),
+        ("told_config_version_id" = Option<String>, Query, description = "The configuration version the store was last told of, a ULID, or empty \
+                                      when it was told of none. The request then also ends when the store has \
+                                      another. Left out, the request says nothing of the configuration (ADR-0376)"),
     ),
     responses(
-        (status = 200, body = [PendingOrderDto], description = "The store's pending relayed orders, each with its `queued_id` and the \
+        (status = 200, body = [PendingOrderDto], headers(
+            ("pos-config-version-id" = String, description = "The store's newest configuration version, or empty when it has none. Sent \
+                                      when `told_config_version_id` was"),
+        ), description = "The store's pending relayed orders, each with its `queued_id` and the \
                                       `order`. Held open for a bounded wait while there are none, and empty \
-                                      if none arrives"),
-        (status = 400, description = "store_id is not a ULID", body = pos_cloud_api::error_schema::ErrorResponse),
+                                      if none arrives, or as soon as the store's configuration has a version \
+                                      it was not told of"),
+        (status = 400, description = "store_id or told_config_version_id is not a ULID", body = pos_cloud_api::error_schema::ErrorResponse),
         (status = 401, description = "No credential, or one the cloud does not accept: one answer for every \
                                       credential problem", body = pos_cloud_api::error_schema::ErrorResponse),
         (status = 403, description = "The credential lacks the `relay_orders` scope, or belongs to another \
@@ -782,6 +850,7 @@ async fn pull_orders<Q, K, C, W>(
     State(state): State<SyncState<Q, K, C, W>>,
     headers: HeaderMap,
     Path(store_id): Path<String>,
+    Query(query): Query<PullQuery>,
 ) -> Response
 where
     Q: OrderQueueStore + Clone + Send + Sync + 'static,
@@ -803,6 +872,11 @@ where
     if let Err(forbidden) = require_store(&grant, store_id) {
         return forbidden.into_response();
     }
+    let told = match query.told() {
+        Ok(told) => told,
+        Err(refusal) => return refusal,
+    };
+    let news = state.news.as_ref().zip(told);
 
     // Answer immediately if anything is pending; otherwise hold the request open, re-checking, until
     // the cap. The store still initiated the connection — this is its own outbound wait, not a push.
@@ -812,12 +886,27 @@ where
     let mut parked = state.wake.subscribe_queued(grant.tenant(), store_id);
     loop {
         let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
-        match state
+        let look = match news {
+            Some((news, told)) => Some(news.look(grant.tenant(), store_id, told).await),
+            None => None,
+        };
+        let pending = state
             .queue
             .pull_pending(grant.tenant(), store_id, PULL_BATCH)
-            .await
-        {
-            Ok(pending) if !pending.is_empty() || remaining.is_zero() => {
+            .await;
+        // An order goes at once; a new version alone waits for the store's spacing.
+        let to_tell = match (&pending, news, &look) {
+            (Ok(pending), Some((news, _)), Some(look)) if pending.is_empty() && look.news => {
+                Some(news.wait_to_tell(store_id))
+            }
+            _ => None,
+        };
+        match pending {
+            Ok(pending)
+                if !pending.is_empty()
+                    || remaining.is_zero()
+                    || to_tell == Some(Duration::ZERO) =>
+            {
                 let body: Vec<PendingOrderDto> = pending
                     .into_iter()
                     .map(|order| PendingOrderDto {
@@ -826,14 +915,23 @@ where
                         late: order.late,
                     })
                     .collect();
-                return (StatusCode::OK, Json(body)).into_response();
+                let mut response = (StatusCode::OK, Json(body)).into_response();
+                if let Some(named) = look.and_then(|look| look.named) {
+                    response.headers_mut().insert(CONFIG_VERSION_HEADER, named);
+                }
+                return response;
             }
             Ok(_) => {
                 // Wait for the wake or the fallback, whichever lands first, without ever sleeping
                 // past the hold cap this request promised the store.
                 let _woke = state
                     .wake
-                    .wait_queued(parked, FALLBACK_INTERVAL.min(remaining))
+                    .wait_queued(
+                        parked,
+                        FALLBACK_INTERVAL
+                            .min(remaining)
+                            .min(to_tell.unwrap_or(FALLBACK_INTERVAL)),
+                    )
                     .await;
                 // Re-subscribe before looping back to the read, never after: an order enqueued
                 // between that read and the next wait has to be buffered rather than missed.
