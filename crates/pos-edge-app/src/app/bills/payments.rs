@@ -98,7 +98,10 @@ impl<S: EdgeStore> Edge<S> {
     {
         let _turn = self.turn().await?;
         self.refuse_parked(bill_id)?;
-        self.take_tender(actor, scope, bill_id, (payment, None), split_ways, approval)
+        self.refuse_changed_rates(bill_id)?;
+        let by_hand = self.card_by_hand(actor, std::slice::from_ref(&payment), approval)?;
+        let paid = (payment, by_hand.as_ref());
+        self.take_tender(actor, scope, bill_id, paid, split_ways, approval)
             .await
     }
 
@@ -123,7 +126,8 @@ impl<S: EdgeStore> Edge<S> {
             .bill(bill_id)
             .ok_or(AppError::UnknownBill)?;
         let totals = self.bill_totals(bill_id)?;
-        let paid = self.paid_total(bill_id, session.currency)?;
+        let currency = totals.total_due.currency_code;
+        let paid = self.paid_total(bill_id, currency)?;
         let remaining = owed(&totals, paid)?;
         let applied = payment.applied_to_bill;
         if remaining
@@ -146,7 +150,7 @@ impl<S: EdgeStore> Edge<S> {
                 .await?;
             return Ok(PaymentTaken {
                 paid_total: totals.total_due,
-                remaining: Money::zero(session.currency),
+                remaining: Money::zero(currency),
                 open_drawer: settled.open_drawer,
                 drawer_till: settled.drawer_till,
                 settled: Some(settled),
@@ -176,7 +180,8 @@ impl<S: EdgeStore> Edge<S> {
         let captured = BillingPaymentCaptured {
             bill_id,
             payment_id: card
-                .map_or_else(|| PaymentId::new(self.next_ulid()), |card| card.payment_id),
+                .and_then(|card| card.payment_id)
+                .unwrap_or_else(|| PaymentId::new(self.next_ulid())),
             method: Open::from_known(payment.method),
             outcome: Open::from_known(PaymentOutcome::Captured),
             tendered: payment.tendered,
@@ -322,13 +327,12 @@ impl<S: EdgeStore> Edge<S> {
         let session = self.session();
         let order = self.bill_snapshot(bill, &session)?;
         let reduced = billing::assemble(&Self::bill_input(
-            &session,
             &order,
             &bill.fee_rules,
             waived,
             reductions,
         ))?;
-        let paid = self.paid_total(bill_id, session.currency)?;
+        let paid = self.paid_total(bill_id, order.terms.currency_code)?;
         if owed(&reduced, paid)?.is_negative() {
             return Err(AppError::BillPartPaid);
         }

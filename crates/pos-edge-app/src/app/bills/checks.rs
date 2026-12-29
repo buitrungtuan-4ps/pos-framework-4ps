@@ -77,14 +77,20 @@ impl<S: EdgeStore> Edge<S> {
         Ok(())
     }
 
-    /// The last check printed for the order, or for its part `bill_id`, and whether it is stale.
+    /// The last check printed for the order, or for its part `bill_id`, and whether it is stale: the
+    /// order has changed since, or no longer comes to what it showed (ADR-0355 decision 4).
     #[must_use]
     pub fn check_printed(
         &self,
         order_id: OrderId,
         bill_id: Option<BillId>,
     ) -> Option<CheckPrinted> {
-        let (mark, stale) = self.lock_projection().check_mark(order_id, bill_id)?;
+        let (mark, changed) = self.lock_projection().check_mark(order_id, bill_id)?;
+        let owed_now = match bill_id {
+            Some(bill_id) => self.bill_totals(bill_id),
+            None => self.order_totals(order_id),
+        };
+        let stale = changed || !owed_now.is_ok_and(|now| now.total_due == mark.total_due);
         Some(CheckPrinted {
             printed_time: mark.printed_time,
             total_due: mark.total_due,

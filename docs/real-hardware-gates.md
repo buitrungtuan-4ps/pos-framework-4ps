@@ -28,6 +28,36 @@ there, and they stay as they are written.
 | P16 | **Resource ceilings on the NUC** (roadmap-v3 PF3): the edge after eight hours of trading, with a till, a KDS and a kiosk attached | Edge resident memory **< 300 MB**; edge CPU **< 5 %** when idle (no tap for ten minutes); the till's JavaScript and CSS **< 250 kB gzip** (this one can be checked in CI without hardware) | Windows Performance Monitor (`Process(pos_edge)\Working Set - Private`, `% Processor Time`) sampled every minute. On Linux, `pidstat -r -u -p $(pidof pos_edge) 60` | The NUC. The bundle threshold is held in CI without hardware: `pnpm budget` (`ui/scripts/bundle-budget.mjs`, [ADR-0320](adr/0320-one-ui-standard-independent-regions-css-tokens-a-kit-grown-in-slices-and-gates.md) decision 9) fails the till's entry above 217.1 kB gzip ([ADR-0333](adr/0333-the-tills-entry-may-weigh-two-hundred-and-twelve-kilobytes-gzip-for-the-kit.md)), stricter than 250 kB; the rules WebAssembly keeps its own ceiling ([ADR-0202](adr/0202-cel-as-the-crate-and-the-spike-found-it.md)) |
 | P17 | **One edge at peak** (roadmap-v3 PF2): 30 devices on `/ws`, 200 guest QR sessions reading the menu and ordering, and delivery orders arriving through intake, for one hour on the NUC | p99 of add-line, fire and settle at most PF1's figures (30, 40 and 60 ms) at the edge; **no lost event** (the outbox and the cloud's ingest agree on the count); no edge restart | `crates/pos-edge/tests/perf_budget.rs` (`just bench`) measures the edge's own budgets in-process. The simulator's stress models (`crates/pos-simulator/src/stress.rs`) model throughput and do not drive a real edge | The guest QR sessions and delivery intake, which reach a store through the cloud: `ui/perf/load-p17.mjs` (`pnpm load:p17`) pairs the devices, holds their `/ws` sockets open and sells counter orders on each, and reports p50, p95 and p99 per act, failures and the outbox depth; run a cloud-side QR and intake load beside it on the NUC |
 
+## How to run P5, the power cut
+
+A store must keep everything it has answered ([ADR-0356](adr/0356-what-the-store-has-answered-is-on-its-disk.md)),
+and only a real power cut shows whether the disk does what it says. Two machines: the box under test,
+and another one that keeps the ledger of what the box answered.
+
+1. Build the tool for the box: `cargo build --release -p pos-simulator`. Copy it there, and turn on SSH.
+2. From the other machine, start it selling. It sells as fast as the disk lets it, and writes a line for
+   each bill opened and settled once the store has answered:
+
+   ```bash
+   ssh box pos-simulator power-cut sell p5.db > ledger-001
+   ```
+
+3. After a few seconds, cut the box's power at the socket. Not a shutdown, and not the power button.
+4. Start the box again, copy the ledger to it and check the store against it:
+
+   ```bash
+   scp ledger-001 box: && ssh box pos-simulator power-cut check p5.db ledger-001
+   ```
+
+   It says `kept` where the database is whole, the chain unbroken, the receipt numbers run with no gap and
+   no repeat, and every answer is there. Anything else fails the gate, and the disk with it.
+5. Repeat from step 2 on the same database, with a new ledger file each time, at least 100 times on each
+   box class the fleet buys.
+
+Never run it on a store's own database: it sells. That the cloud holds no event the store lacks is
+checked apart, on a store that publishes to a cloud. `crates/pos-simulator/tests/power_cut.rs` kills the
+process instead of the power, which tests the tool and not the disk.
+
 ## How to run P14 on the NUC
 
 The harness spawns its own `minimal-edge` and drives a local Chromium-based browser. Microsoft

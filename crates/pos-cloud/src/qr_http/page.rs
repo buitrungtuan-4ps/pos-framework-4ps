@@ -6,7 +6,7 @@
 //!
 //! A small front end in the repository's `guest/`, compiled into the binary and served as it is: an
 //! HTML shell, its scripts (one ES module per region and the few they share, ADR-0324 decision 1),
-//! one stylesheet and its English, Vietnamese and Japanese strings. One script is not in `guest/`:
+//! one stylesheet and its strings in each of [`LANGUAGES`]. One script is not in `guest/`:
 //! `money.js`, the integer money formatter the till and the console share, compiled in from
 //! `packages/shared/format/` and served beside the others as it is, so the page imports it as
 //! `./money.js` with no build step (ADR-0322 decision 4, ADR-0324 decision 4). It reads the menu
@@ -22,7 +22,8 @@
 //! ([ADR-0316](../../../../docs/adr/0316-the-guest-menu-knows-what-the-till-ran-out-of-and-is-revalidated-not-rebuilt.md)
 //! decision 6).
 
-use std::sync::OnceLock;
+use std::collections::BTreeMap;
+use std::sync::{LazyLock, OnceLock};
 
 use axum::Router;
 use axum::extract::Path;
@@ -32,8 +33,8 @@ use axum::routing::get;
 
 use super::cache::{entity_tag, still_fresh};
 
-/// The page's files, compiled in.
-pub(super) const INDEX: &str = include_str!("../../../../guest/index.html");
+/// The page's shell, as written: [`index`] is what is served.
+const INDEX: &str = include_str!("../../../../guest/index.html");
 /// The page's scripts, each served at `/qr/<name>`: the entry, the store and what the regions
 /// share, then one module per region, then the shared money formatter.
 const SCRIPTS: [(&str, &str); 8] = [
@@ -50,9 +51,64 @@ const SCRIPTS: [(&str, &str); 8] = [
     ),
 ];
 const STYLE: &str = include_str!("../../../../guest/style.css");
-const STRINGS_EN: &str = include_str!("../../../../guest/i18n/en.json");
-const STRINGS_VI: &str = include_str!("../../../../guest/i18n/vi.json");
-const STRINGS_JA: &str = include_str!("../../../../guest/i18n/ja.json");
+
+/// A language the page has words in: its tag, its catalogue as served, and its words, parsed once.
+struct Language {
+    tag: &'static str,
+    file: PageFile,
+    words: OnceLock<BTreeMap<String, String>>,
+}
+
+/// One [`Language`] per tag, its catalogue compiled in from `guest/i18n/<tag>.json`.
+macro_rules! languages {
+    [$($tag:literal),+ $(,)?] => {
+        vec![$(Language {
+            tag: $tag,
+            file: PageFile::new(
+                "application/json",
+                include_str!(concat!("../../../../guest/i18n/", $tag, ".json")),
+            ),
+            words: OnceLock::new(),
+        }),+]
+    };
+}
+
+/// The languages the page has words in, in the order of the register
+/// (`packages/shared/i18n/languages.json`), which `cargo xtask i18n` holds it to. The page is told of
+/// them by its shell, so a new language is its catalogue and one tag here.
+static LANGUAGES: LazyLock<Vec<Language>> = LazyLock::new(|| languages!["en", "vi", "ja"]);
+
+/// The tags of the languages the page has words in.
+pub(super) fn languages() -> impl Iterator<Item = &'static str> {
+    LANGUAGES.iter().map(|language| language.tag)
+}
+
+/// The page's words in `tag`, or in English where it has none.
+pub(super) fn words(tag: &str) -> &'static BTreeMap<String, String> {
+    static NONE: BTreeMap<String, String> = BTreeMap::new();
+    LANGUAGES
+        .iter()
+        .find(|language| language.tag == tag)
+        .or(LANGUAGES.first())
+        .map_or(&NONE, |language| {
+            language
+                .words
+                .get_or_init(|| serde_json::from_str(language.file.body).unwrap_or_default())
+        })
+}
+
+/// The shell as served: with the languages the page has words in written into it.
+pub(super) fn index() -> &'static str {
+    static SHELL: LazyLock<String> = LazyLock::new(|| {
+        let tags = languages().collect::<Vec<_>>().join(" ");
+        INDEX.replacen(
+            "data-languages=\"en\"",
+            &format!("data-languages=\"{tags}\""),
+            1,
+        )
+    });
+    &SHELL
+}
 
 /// What the page may load and where it may send: its own origin, and nothing else.
 const POLICY: &str = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; \
@@ -63,11 +119,11 @@ pub(super) fn routes<S: Clone + Send + Sync + 'static>() -> Router<S> {
     Router::new()
         .route(
             "/qr/",
-            get(|headers: HeaderMap| async move { file(&headers, &PAGE[0]) }),
+            get(|headers: HeaderMap| async move { file(&headers, &SHELL_FILE) }),
         )
         .route(
             "/qr/style.css",
-            get(|headers: HeaderMap| async move { file(&headers, &PAGE[1]) }),
+            get(|headers: HeaderMap| async move { file(&headers, &STYLE_FILE) }),
         )
         .route(
             "/qr/app.js",
@@ -125,14 +181,9 @@ impl PageFile {
     }
 }
 
-/// The shell, the stylesheet, then the strings in English, Vietnamese and Japanese.
-static PAGE: [PageFile; 5] = [
-    PageFile::new("text/html; charset=utf-8", INDEX),
-    PageFile::new("text/css; charset=utf-8", STYLE),
-    PageFile::new("application/json", STRINGS_EN),
-    PageFile::new("application/json", STRINGS_VI),
-    PageFile::new("application/json", STRINGS_JA),
-];
+static SHELL_FILE: LazyLock<PageFile> =
+    LazyLock::new(|| PageFile::new("text/html; charset=utf-8", index()));
+static STYLE_FILE: PageFile = PageFile::new("text/css; charset=utf-8", STYLE);
 
 /// The scripts, in [`SCRIPTS`]' order.
 static SCRIPT_FILES: [PageFile; 8] = {
@@ -150,21 +201,12 @@ fn script(headers: &HeaderMap, index: usize) -> Response {
     )
 }
 
-/// The page's compiled words for the language at `index` in
-/// [`PAGE_LANGUAGES`](super::menu::document::PAGE_LANGUAGES): English, Vietnamese, Japanese.
-pub(super) fn catalogue(index: usize) -> &'static str {
-    [STRINGS_EN, STRINGS_VI, STRINGS_JA]
-        .get(index)
-        .copied()
-        .unwrap_or(STRINGS_EN)
-}
-
 /// The shell with no menu drawn in it, as `/qr/` serves it: what a store address answers when the
 /// cloud draws no menu, so the page draws its own
 /// ([ADR-0330](../../../../docs/adr/0330-the-guest-menu-is-drawn-by-the-cloud-at-a-store-address-that-carries-no-table-token.md)
 /// decision 2).
 pub(super) fn shell(headers: &HeaderMap) -> Response {
-    file(headers, &PAGE[0])
+    file(headers, &SHELL_FILE)
 }
 
 /// A drawn document, with every header the page's files carry, `public, no-cache` (it carries no
@@ -205,14 +247,16 @@ fn page_headers() -> [(header::HeaderName, HeaderValue); 4] {
     ]
 }
 
-/// `GET /qr/i18n/{file}`: `en.json`, `vi.json` or `ja.json`, and nothing else.
+/// `GET /qr/i18n/{file}`: `<tag>.json` for a language of [`LANGUAGES`], and nothing else.
 async fn strings(headers: HeaderMap, Path(name): Path<String>) -> Response {
-    match name.as_str() {
-        "en.json" => file(&headers, &PAGE[2]),
-        "vi.json" => file(&headers, &PAGE[3]),
-        "ja.json" => file(&headers, &PAGE[4]),
-        _ => StatusCode::NOT_FOUND.into_response(),
-    }
+    let tag = name.strip_suffix(".json");
+    LANGUAGES
+        .iter()
+        .find(|language| Some(language.tag) == tag)
+        .map_or_else(
+            || StatusCode::NOT_FOUND.into_response(),
+            |language| file(&headers, &language.file),
+        )
 }
 
 /// One of the page's files, with the headers every one of them carries: `304` with no body when
@@ -247,11 +291,9 @@ fn file(request: &HeaderMap, page: &PageFile) -> Response {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeMap;
-
     use std::io::Write as _;
 
-    use super::{INDEX, SCRIPTS, STRINGS_EN, STRINGS_JA, STRINGS_VI, STYLE};
+    use super::{LANGUAGES, SCRIPTS, STYLE, index, languages, words};
 
     /// Every script of the page, one after the other.
     fn script() -> String {
@@ -262,26 +304,33 @@ mod tests {
             .join("\n")
     }
 
-    fn catalogue(text: &str) -> BTreeMap<String, String> {
-        serde_json::from_str(text).expect("a string catalogue is a flat JSON object")
-    }
-
     #[test]
     fn every_language_has_every_string() {
-        let en = catalogue(STRINGS_EN);
-        for other in [STRINGS_VI, STRINGS_JA] {
-            let other = catalogue(other);
+        let en = words("en");
+        assert!(!en.is_empty(), "a string catalogue is a flat JSON object");
+        for tag in languages() {
+            let other = words(tag);
             assert_eq!(
                 en.keys().collect::<Vec<_>>(),
-                other.keys().collect::<Vec<_>>()
+                other.keys().collect::<Vec<_>>(),
+                "{tag}"
             );
-            assert!(other.values().all(|text| !text.trim().is_empty()));
+            assert!(other.values().all(|text| !text.trim().is_empty()), "{tag}");
         }
+    }
+
+    /// The page reads its languages from the shell, so it needs no list of its own.
+    #[test]
+    fn the_shell_names_every_language_the_page_has_words_in() {
+        let tags = languages().collect::<Vec<_>>().join(" ");
+        assert!(tags.starts_with("en "), "English first: the fallback");
+        assert!(index().contains(&format!("data-languages=\"{tags}\"")));
+        assert_eq!(words("fr"), words("en"));
     }
 
     #[test]
     fn every_key_the_page_names_is_in_its_strings() {
-        let en = catalogue(STRINGS_EN);
+        let en = words("en");
         let mut named = 0;
         let script = script();
         for piece in script.split("\"guest.").skip(1) {
@@ -327,7 +376,7 @@ mod tests {
             encoder.write_all(body.as_bytes()).expect("compress");
             encoder.finish().expect("compress").len()
         };
-        let total: usize = [INDEX, STYLE]
+        let total: usize = [index(), STYLE]
             .into_iter()
             .chain(SCRIPTS.iter().map(|(_, body)| *body))
             .map(gzip)
@@ -352,12 +401,9 @@ mod tests {
             encoder.write_all(body.as_bytes()).expect("compress");
             encoder.finish().expect("compress").len()
         };
-        for (name, body) in [
-            ("en.json", STRINGS_EN),
-            ("vi.json", STRINGS_VI),
-            ("ja.json", STRINGS_JA),
-        ] {
-            let size = gzip(body);
+        for language in LANGUAGES.iter() {
+            let name = language.tag;
+            let size = gzip(language.file.body);
             assert!(
                 size <= ONE_LANGUAGE_GZIP_MAX,
                 "{name} is {size} bytes gzip, over {ONE_LANGUAGE_GZIP_MAX}"
@@ -369,7 +415,7 @@ mod tests {
     #[test]
     fn every_module_imported_is_served() {
         let served: Vec<&str> = SCRIPTS.iter().map(|(name, _)| *name).collect();
-        assert!(INDEX.contains("src=\"/qr/app.js\""));
+        assert!(index().contains("src=\"/qr/app.js\""));
         for (name, body) in SCRIPTS {
             for piece in body.split("from \"./").skip(1) {
                 let module = piece.split('"').next().unwrap_or_default();

@@ -37,6 +37,7 @@ export {
   linesForTable,
   unfiredLinesForTable,
   noteLost,
+  choiceRowsOf,
   modifierNames,
   lineChoiceRows,
   setSoldOut,

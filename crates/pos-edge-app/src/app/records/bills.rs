@@ -6,6 +6,7 @@
 
 use pos_core::billing::{BillTotals, FeeLine, FeeWhole, MergingBill, TaxComponentLine, TaxLine};
 use pos_proto::BillState;
+use pos_proto::events::BillTaxTerms;
 use pos_proto::events::{BillFeeLine, BillTaxComponent, BillTaxLine, BillingBillSettled};
 use pos_proto::fees::FrozenFee;
 use pos_proto::ids::{FeeId, OrderId, OrderLineId, ShiftId, SubjectId, TableId};
@@ -143,6 +144,9 @@ pub(in crate::app) struct BillRecord {
     /// from `billing.fee.waived`, a part of a split's taken from its source, and a merged bill's
     /// from every bill merged. The bill is computed as though their rules were not there.
     pub(in crate::app) waived_fee_ids: Vec<FeeId>,
+    /// The rates, price posture, rounding and currency it opened under, which it is computed from until it
+    /// settles ([ADR-0355](../../../../../docs/adr/0355-a-bill-keeps-the-terms-it-opened-with.md)).
+    pub(in crate::app) tax_terms: BillTaxTerms,
 }
 
 impl BillRecord {

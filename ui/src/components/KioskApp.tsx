@@ -12,6 +12,7 @@ import { ApiError, api } from "../api/client";
 import { adoptStoreLanguage, t } from "../i18n";
 import { abandon, card, choosing, loadKioskReasons, phase, readKioskMenu } from "../state/kiosk";
 import { applyLocale } from "../state/store";
+import { ApproverFields } from "./ApproverFields";
 import { KioskCart, KioskDone, KioskMenu } from "./Kiosk";
 import { ReloadOffer } from "./ReloadOffer";
 
@@ -45,18 +46,12 @@ function KioskExit(props: { onCancel: () => void }) {
   return (
     <form class="mx-auto max-w-sm space-y-3 p-6" data-outcome="kiosk-exit" onSubmit={(event) => void submit(event)}>
       <h2 class="text-lg font-semibold">{t("kiosk.exit_title")}</h2>
-      <label class="block">
-        <span class="block text-sm">{t("kiosk.exit_code")}</span>
-        <input id="kiosk-exit-code" class="w-full rounded-token border border-line p-2" value={code()} onInput={(event) => setCode(event.currentTarget.value)} />
-      </label>
-      <label class="block">
-        <span class="block text-sm">{t("kiosk.exit_pin")}</span>
-        <input id="kiosk-exit-pin" type="password" inputmode="numeric" class="w-full rounded-token border border-line p-2" value={pin()} onInput={(event) => setPin(event.currentTarget.value)} />
-      </label>
+      {/* With the till's own keys under the fields: a kiosk seldom has a keyboard of any kind. */}
+      <ApproverFields id="kiosk-exit" code={code()} pin={pin()} onCode={setCode} onPin={setPin} codeLabel={t("kiosk.exit_code")} pinLabel={t("kiosk.exit_pin")} />
       <Show when={said()}>{(text) => <p role="alert" class="text-danger">{text()}</p>}</Show>
       <div class="flex gap-2">
-        <button type="submit" class="min-h-11 flex-1 rounded-token bg-primary font-semibold text-primary-ink" data-step="kioskExitSubmit">{t("kiosk.exit_submit")}</button>
-        <button type="button" class="min-h-11 flex-1 rounded-token border border-line" onClick={() => props.onCancel()}>{t("kiosk.exit_cancel")}</button>
+        <button type="submit" class="min-h-touch flex-1 rounded-token bg-primary font-semibold text-primary-ink" data-step="kioskExitSubmit">{t("kiosk.exit_submit")}</button>
+        <button type="button" class="min-h-touch flex-1 rounded-token border border-line" onClick={() => props.onCancel()}>{t("kiosk.exit_cancel")}</button>
       </div>
     </form>
   );
@@ -68,7 +63,7 @@ function KioskBody(props: { onExit: () => void }) {
     <>
       <div class="mb-3 flex items-center justify-between">
         <h1 class="text-2xl font-semibold">{t("kiosk.title")}</h1>
-        <button type="button" class="min-h-11 rounded-token border border-line px-3 text-sm" data-step="kioskExit" onClick={() => props.onExit()}>
+        <button type="button" class="min-h-touch rounded-token border border-line px-3 text-sm" data-step="kioskExit" onClick={() => props.onExit()}>
           {t("kiosk.staff")}
         </button>
       </div>

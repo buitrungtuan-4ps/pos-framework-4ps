@@ -25,27 +25,26 @@ import { Confirm } from "./screens/Confirm";
 import { Takeaway } from "./screens/Takeaway";
 import { Tabs } from "./screens/Tabs";
 import { SignIn } from "./screens/SignIn";
-import { Today } from "./screens/Today";
-import { Records } from "./screens/Records";
 import { VersionScreen } from "./screens/VersionScreen";
 import { locked } from "./state/session";
 import { StoreGate, StoreDataBanner } from "./components/StoreData";
-import { prime, readAgain, storeLoaded } from "./state/engine";
+import { bootAnswered, bootFailed, prime, readAgain, storeLoaded } from "./state/engine";
 import { loadConfiguration, loadStore } from "./state/registry";
 import { SCREENS, SCREEN_IDS, type ScreenId } from "./state/screens";
 import { fold, setLink } from "./state/store";
 
 // The screens a till opens rarely, each its own chunk loaded when first opened (migration plan step
 // 6.2, `./components/LazyScreen.tsx`): what the boot measurement
-// (`docs/metrics/till-boot-2026-12-phase-6.md`) showed was worth taking out of the entry. Records stays in it: the order screen's fields draw with
-// its inputs (`./components/ObjectFields.tsx`).
+// (`docs/metrics/till-boot-2026-12-phase-6.md`) showed was worth taking out of the entry.
 const Claim = lazyScreen(() => import("./screens/Claim").then((module) => module.Claim));
 const Devices = lazyScreen(() => import("./screens/Devices").then((module) => module.Devices));
 const Expo = lazyScreen(() => import("./screens/Expo").then((module) => module.Expo));
 const Kds = lazyScreen(() => import("./screens/Kds").then((module) => module.Kds));
 const Pairing = lazyScreen(() => import("./screens/Pairing").then((module) => module.Pairing));
+const Records = lazyScreen(() => import("./screens/Records").then((module) => module.Records));
 const Setup = lazyScreen(() => import("./screens/Setup").then((module) => module.Setup));
 const Shift = lazyScreen(() => import("./screens/Shift").then((module) => module.Shift));
+const Today = lazyScreen(() => import("./screens/Today").then((module) => module.Today));
 
 // Shown when this app is newer than the store server answering it (ADR-0111). It names both
 // versions and nothing else: the operator cannot fix it, and the person who can needs the two
@@ -200,6 +199,7 @@ export function App() {
   if (window.location.pathname.startsWith("/claim")) {
     return (
       <main class="flex h-full flex-col" data-outcome="claim">
+        <LanguageNotice />
         <Claim />
       </main>
     );
@@ -252,6 +252,7 @@ export function App() {
     void api
       .session()
       .then((session) => {
+        bootAnswered();
         // A kiosk runs its own screen until a person who may leave it signs in.
         if (session.device_class === "DEVICE_CLASS_KIOSK" && !(session.permissions ?? []).includes("admin.kiosk.exit")) {
           sendTo("/kiosk");
@@ -273,8 +274,11 @@ export function App() {
       })
       .catch((caught) => {
         if (caught instanceof ApiError && caught.isUnauthorized) {
+          bootAnswered();
           sendTo("/pair");
+          return;
         }
+        bootFailed(caught, routeSignedIn);
       });
   };
 
