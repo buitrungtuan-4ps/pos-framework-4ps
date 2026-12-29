@@ -182,7 +182,11 @@ language; its decision 1 is superseded by ADR-0273:
    without it.
 5. The cloud's list, `languages!` in `crates/pos-cloud/src/catalogues.rs`.
 6. The words paper prints: a `PaperLabels` table, listed in `TABLES`
-   (`crates/pos-edge-printing/src/paper_labels.rs`).
+   (`crates/pos-edge-printing/src/paper_labels.rs`), and the language in `paper_languages!`
+   (`crates/pos-proto/src/printing.rs`), which makes it a choice for receipts and tickets
+   ([ADR-0371](adr/0371-paper-prints-in-any-language-it-has-labels-in.md)); a test holds the two together. Its
+   choices need words in each console catalogue, `settings.value.RECEIPT_LANGUAGE_<TAG>` and
+   `settings.value.RECEIPT_SECOND_LANGUAGE_<TAG>`, and the settings snapshot is regenerated.
 7. The chosen words in `packages/shared/i18n/terms.json` and the glossary, and the retired names in
    `xtask/src/checks/i18n_names.rs`. No check asks for these.
 8. For a script the till's own fonts lack, a font and its budget

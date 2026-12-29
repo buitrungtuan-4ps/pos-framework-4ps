@@ -15,7 +15,7 @@ use pos_country::CountryRegistry;
 use pos_proto::ErrorStatus;
 use pos_proto::determinism::ClockSource;
 use pos_proto::ids::{StoreId, TenantId};
-use pos_proto::locale::{CountryCode, NumberFormat};
+use pos_proto::locale::{CountryCode, DateFormat, NumberFormat};
 use pos_proto::money::CurrencyCode;
 use serde::{Deserialize, Serialize};
 
@@ -74,6 +74,8 @@ pub(in crate::http) struct PackedFacts {
     /// of the place, not of the money. Vietnam writes `1.234.567,50` whether the amount is in đồng
     /// or in dollars.
     pub(in crate::http) number_formats: std::collections::BTreeMap<CountryCode, NumberFormat>,
+    /// How each country writes a date (ADR-0370).
+    pub(in crate::http) date_formats: std::collections::BTreeMap<CountryCode, DateFormat>,
     /// The language each country's pack starts a store in, as a BCP 47 tag, which a receipt set to
     /// `RECEIPT_LANGUAGE_COUNTRY` prints in
     /// ([ADR-0160](../../../docs/adr/0160-everything-a-store-runs-differently-is-published-configuration.md)).
@@ -104,6 +106,9 @@ pub(in crate::http) fn packed_facts(registry: &CountryRegistry) -> PackedFacts {
         facts
             .number_formats
             .insert(module.country_code(), pack.number_format.clone());
+        facts
+            .date_formats
+            .insert(module.country_code(), pack.date_format);
         facts.languages.insert(
             module.country_code(),
             pack.default_language.as_str().to_owned(),

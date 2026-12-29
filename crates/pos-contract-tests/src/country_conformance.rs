@@ -296,6 +296,7 @@ mod tests {
                 TaxRate::from_percent(10),
             ),
             number_format: NumberFormat::default(),
+            date_format: pos_proto::locale::DateFormat::ISO,
             default_language: TranslationKey::new("en"),
             default_retention_days: 365,
             prices_include_tax: false,

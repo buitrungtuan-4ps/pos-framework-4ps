@@ -21,6 +21,7 @@ use pos_proto::billing::PublishedBilling;
 use pos_proto::einvoice::PublishedEInvoice;
 use pos_proto::kiosk::PublishedKiosk;
 use pos_proto::kitchen::PublishedKitchen;
+use pos_proto::locale::{DateFormat, PublishedDateFormat};
 use pos_proto::menu_screen::PublishedMenuScreen;
 use pos_proto::order_channels::PublishedOrderChannels;
 use pos_proto::receipt::PublishedReceipt;
@@ -597,6 +598,16 @@ pub(super) fn apply_qr_and_retention(session: &mut EdgeSession, document: &serde
     }
 }
 
+/// How `locale`'s country dates paper. A node that names no form, or one this release cannot write,
+/// dates it as every store did before a country could say (ADR-0370).
+fn date_format_of(locale: &PublishedLocale) -> DateFormat {
+    locale
+        .date_format
+        .as_ref()
+        .and_then(PublishedDateFormat::validate)
+        .unwrap_or_default()
+}
+
 /// The `locale` node and its settings (ADR-0074, ADR-0160).
 pub(super) fn apply_locale(session: &mut EdgeSession, document: &serde_json::Value) {
     // The `locale` node the locale publish writes (ADR-0074, Track M4): the store's currency, timezone,
@@ -662,6 +673,7 @@ pub(super) fn apply_locale(session: &mut EdgeSession, document: &serde_json::Val
         {
             session.number_format = format;
         }
+        session.date_format = date_format_of(&locale);
         // Applied as stated, absent included: a locale that names no country language leaves a
         // country receipt nothing to follow but the display language, whatever an earlier one said.
         session.country_language = locale

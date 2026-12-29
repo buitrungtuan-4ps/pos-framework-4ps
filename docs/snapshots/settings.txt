@@ -507,6 +507,7 @@ printing.receipt_language	since=0.14.1
 printing.receipt_language	value=RECEIPT_LANGUAGE_COUNTRY
 printing.receipt_language	value=RECEIPT_LANGUAGE_DISPLAY
 printing.receipt_language	value=RECEIPT_LANGUAGE_EN
+printing.receipt_language	value=RECEIPT_LANGUAGE_JA
 printing.receipt_language	value=RECEIPT_LANGUAGE_VI
 printing.receipt_printed_on_settle
 printing.receipt_printed_on_settle	default=true
@@ -529,6 +530,7 @@ printing.receipt_second_language	scope=SETTING_SCOPE_STORE_GROUP
 printing.receipt_second_language	scope=SETTING_SCOPE_TENANT
 printing.receipt_second_language	since=0.14.1
 printing.receipt_second_language	value=RECEIPT_SECOND_LANGUAGE_EN
+printing.receipt_second_language	value=RECEIPT_SECOND_LANGUAGE_JA
 printing.receipt_second_language	value=RECEIPT_SECOND_LANGUAGE_NONE
 printing.receipt_second_language	value=RECEIPT_SECOND_LANGUAGE_VI
 printing.receipt_tax_components
@@ -625,6 +627,30 @@ qr.offline_after_secs	scope=SETTING_SCOPE_STORE_GROUP
 qr.offline_after_secs	scope=SETTING_SCOPE_TENANT
 qr.offline_after_secs	since=0.0.0
 qr.offline_after_secs	unit=SETTING_UNIT_SECONDS
+qr.open_from_minute
+qr.open_from_minute	default=0
+qr.open_from_minute	kind=SETTING_KIND_INT
+qr.open_from_minute	max=1439
+qr.open_from_minute	min=0
+qr.open_from_minute	scope=SETTING_SCOPE_BRAND
+qr.open_from_minute	scope=SETTING_SCOPE_COUNTRY
+qr.open_from_minute	scope=SETTING_SCOPE_STORE
+qr.open_from_minute	scope=SETTING_SCOPE_STORE_GROUP
+qr.open_from_minute	scope=SETTING_SCOPE_TENANT
+qr.open_from_minute	since=0.0.0
+qr.open_from_minute	unit=SETTING_UNIT_MINUTES
+qr.open_until_minute
+qr.open_until_minute	default=0
+qr.open_until_minute	kind=SETTING_KIND_INT
+qr.open_until_minute	max=1439
+qr.open_until_minute	min=0
+qr.open_until_minute	scope=SETTING_SCOPE_BRAND
+qr.open_until_minute	scope=SETTING_SCOPE_COUNTRY
+qr.open_until_minute	scope=SETTING_SCOPE_STORE
+qr.open_until_minute	scope=SETTING_SCOPE_STORE_GROUP
+qr.open_until_minute	scope=SETTING_SCOPE_TENANT
+qr.open_until_minute	since=0.0.0
+qr.open_until_minute	unit=SETTING_UNIT_MINUTES
 qr.queued_order_expiry_secs
 qr.queued_order_expiry_secs	default=60
 qr.queued_order_expiry_secs	kind=SETTING_KIND_INT

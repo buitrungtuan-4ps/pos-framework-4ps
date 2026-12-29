@@ -12,7 +12,9 @@ use pos_proto::fees::PublishedFees;
 use pos_proto::ids::MenuItemId;
 use pos_proto::menu::{MenuCatalog, MenuEntry};
 use pos_proto::money::{CurrencyCode, Money};
-use pos_proto::printing::{PublishedPrinting, ReceiptLanguage, ReceiptSecondLanguage};
+use pos_proto::printing::{
+    PaperLanguage, PublishedPrinting, ReceiptLanguage, ReceiptSecondLanguage,
+};
 use pos_proto::text::DisplayName;
 use pos_proto::ulid::Ulid;
 use pos_proto::wire_enum::Open;
@@ -311,7 +313,7 @@ async fn a_bilingual_receipt_draws_what_its_printer_cannot_spell_and_sends_the_r
     let Some((printers, recorder)) = recorder_with_fonts(true) else {
         return;
     };
-    let session = a_bilingual_store(ReceiptSecondLanguage::English, "vi");
+    let session = a_bilingual_store(ReceiptSecondLanguage::In(PaperLanguage::EN), "vi");
     let (lines, totals) = a_bilingual_bill();
     let outcome = printers
         .print_receipt(
@@ -349,7 +351,7 @@ async fn a_box_with_no_fonts_prints_a_bilingual_store_s_receipt_in_one_language_
     let totals = totals_of(vnd(50_000));
     let mut written = Vec::new();
     for second in [
-        ReceiptSecondLanguage::Vietnamese,
+        ReceiptSecondLanguage::In(PaperLanguage::VI),
         ReceiptSecondLanguage::None,
     ] {
         let (printers, recorder) = recorder(true);
@@ -444,7 +446,7 @@ async fn a_58_mm_printer_is_sent_a_384_dot_raster_and_a_bilingual_label_wrapped_
         let session = EdgeSession {
             devices: PublishedDevices::new(vec![on_paper(paper, None)]),
             fees: rules.clone(),
-            ..a_bilingual_store(ReceiptSecondLanguage::English, "vi")
+            ..a_bilingual_store(ReceiptSecondLanguage::In(PaperLanguage::EN), "vi")
         };
         let outcome = printers
             .print_receipt(

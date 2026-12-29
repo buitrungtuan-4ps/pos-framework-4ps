@@ -14,6 +14,14 @@ export function formatCount(value: number): string {
 }
 
 /**
+ * A date formatter in the reader's language and always the Gregorian calendar (ADR-0370 decision 4).
+ * A browser left to choose writes a Thai reader's year in the Buddhist one, beside a field that takes
+ * the other.
+ */
+export const dateFormat = (options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat =>
+  new Intl.DateTimeFormat(locale(), { calendar: "gregory", ...options });
+
+/**
  * An absolute instant, as a date and a time the reader's locale writes (e.g. `23 Sep 2026, 14:05`).
  *
  * The one way the console prints a timestamp. It had three, and the third was the defect: three
@@ -45,9 +53,7 @@ export function formatCount(value: number): string {
  */
 export function formatInstant(atMs: number): string {
   try {
-    return new Intl.DateTimeFormat(locale(), { dateStyle: "medium", timeStyle: "short" }).format(
-      atMs,
-    );
+    return dateFormat({ dateStyle: "medium", timeStyle: "short" }).format(atMs);
   } catch {
     return String(atMs);
   }
@@ -78,7 +84,7 @@ export function formatInstantIn(atMs: number, zone: string | null): string {
     return formatInstant(atMs);
   }
   try {
-    const drawn = new Intl.DateTimeFormat(locale(), {
+    const drawn = dateFormat({
       dateStyle: "medium",
       timeStyle: "short",
       timeZone: zone,
