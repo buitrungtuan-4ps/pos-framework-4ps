@@ -45,6 +45,7 @@ use pos_proto::ids::{StoreId, SubjectId};
 
 use crate::config_client::{ConfigTransport, ConfigTransportError, SyncedConfig};
 use crate::heartbeat_client::{HeartbeatError, HeartbeatReport, HeartbeatTransport};
+use crate::held_request::{CONFIG_VERSION_HEADER, HeldRequest};
 use crate::relay_client::{PendingOrderDto, RelayTransport, RelayTransportError, StoreOutcome};
 
 /// How long any one request may take, end to end (resolve → connect → handshake → send → read). A
@@ -76,7 +77,7 @@ impl CloudHttpError {
 /// One response from the store's cloud: the status, the body, and the headers as `(name, value)`
 /// with names lowercased.
 ///
-/// Private, because only [`OtaHttpTransport`] needs the headers and it converts straight into
+/// Private: [`RelayHttpTransport`] reads one header, and [`OtaHttpTransport`] converts straight into
 /// `cloud-sync-http`'s own `HttpResponse` — which is the type the artifact parser reads them
 /// through.
 #[derive(Debug)]
@@ -656,36 +657,56 @@ impl HeartbeatTransport for HeartbeatHttpTransport {
 pub struct RelayHttpTransport {
     client: CloudHttpClient,
     store_id: StoreId,
+    /// What each pull says of the configuration, and who hears its answer (ADR-0376).
+    held: HeldRequest,
 }
 
 impl RelayHttpTransport {
     /// Builds a relay transport over `client` for `store_id`, lengthening the client's timeout to
-    /// outlast the cloud's park.
+    /// outlast the cloud's park. `held` hears what each pull's answer says of the configuration.
     #[must_use]
-    pub fn new(client: CloudHttpClient, store_id: StoreId) -> Self {
+    pub fn new(client: CloudHttpClient, store_id: StoreId, held: HeldRequest) -> Self {
         Self {
             client: client.with_timeout(RELAY_REQUEST_TIMEOUT),
             store_id,
+            held,
+        }
+    }
+
+    /// One pull, whatever it says of the configuration.
+    async fn pull_once(&self) -> Result<CloudResponse, RelayTransportError> {
+        let path = relay_pull_path(self.store_id);
+        let query = self.held.query();
+        let response = self
+            .client
+            .request_full(&hyper::Method::GET, &path, Some(&query), Vec::new())
+            .await
+            .map_err(|error| RelayTransportError::new(error.to_string()))?;
+        match response.status {
+            200 => Ok(response),
+            other => Err(RelayTransportError::new(format!(
+                "the cloud refused the order pull with status {other}"
+            ))),
         }
     }
 }
 
 impl RelayTransport for RelayHttpTransport {
     async fn pull(&self) -> Result<Vec<PendingOrderDto>, RelayTransportError> {
-        let path = relay_pull_path(self.store_id);
-        let (status, body) = self
-            .client
-            .request(&hyper::Method::GET, &path, None, Vec::new())
+        let response = self
+            .pull_once()
             .await
-            .map_err(|error| RelayTransportError::new(error.to_string()))?;
-        match status {
-            200 => serde_json::from_slice::<Vec<PendingOrderDto>>(&body).map_err(|error| {
-                RelayTransportError::new(format!("the pull response did not parse: {error}"))
-            }),
-            other => Err(RelayTransportError::new(format!(
-                "the cloud refused the order pull with status {other}"
-            ))),
-        }
+            .inspect_err(|_error| self.held.lost())?;
+        self.held.answered(
+            response
+                .headers
+                .iter()
+                .find(|(name, _)| name == CONFIG_VERSION_HEADER)
+                .map(|(_, value)| value.as_str()),
+        );
+        serde_json::from_slice::<Vec<PendingOrderDto>>(&response.body).map_err(|error| {
+            RelayTransportError::new(format!("the pull response did not parse: {error}"))
+        })
     }
 
     async fn ack(
@@ -952,7 +973,11 @@ mod tests {
         // The regression this guards: the ordinary 15s timeout is shorter than the cloud's 20s park,
         // so a relay built on an unmodified client would time out every poll on a quiet store and
         // never see an order (ADR-0087).
-        let transport = RelayHttpTransport::new(client(), StoreId::new(Ulid::from_u128(1)));
+        let transport = RelayHttpTransport::new(
+            client(),
+            StoreId::new(Ulid::from_u128(1)),
+            crate::held_request::HeldRequest::default(),
+        );
         assert_eq!(transport.client.timeout, RELAY_REQUEST_TIMEOUT);
         assert!(
             RELAY_REQUEST_TIMEOUT > Duration::from_secs(20),
