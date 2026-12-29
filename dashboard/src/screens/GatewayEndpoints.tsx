@@ -18,11 +18,12 @@ import {
   updateGatewayEndpoint,
 } from "../api/gateway";
 import type { GatewayEndpoint } from "../api/schemas";
-import { t } from "../i18n";
+import { t, type MessageKey } from "../i18n";
 import { withStaleReload } from "../lib/errors";
 import { fieldsFromText, fieldsToText, headersFromText } from "../lib/gateway-fields";
 import { type AdminResource, createAdminResource, failureOf } from "../lib/resource";
 import { RequireContext } from "../lib/scoped";
+import { createEditForm, type FormField, formField } from "../lib/edit-form";
 import { useEntityCrud } from "../lib/entity-crud";
 import { tenantId } from "../state/session";
 import {
@@ -192,16 +193,34 @@ function EndpointTable(props: {
   );
 }
 
+/** The draft's fields, each beside what a saved endpoint holds. The secrets are not among them: a row never shows one. */
+function endpointFields(draft: () => Draft, setDraft: (next: Draft) => void): FormField<GatewayEndpoint>[] {
+  const held = <K extends keyof Draft>(label: MessageKey, key: K, words?: (value: Draft[K]) => string) =>
+    formField<GatewayEndpoint, Draft[K]>(label, () => draft()[key], (value) => setDraft({ ...draft(), [key]: value }), (row) => draftOf(row)[key], words);
+  return [
+    held("gateway.name", "name"),
+    held("gateway.url", "url"),
+    held("gateway.method", "method", (value) => METHODS.find((method) => method.value === value)?.label ?? value),
+    held("gateway.deadline", "deadline"),
+    held("gateway.idempotent", "idempotent"),
+    held("gateway.enabledLabel", "enabled"),
+    held("gateway.requestFields", "requestFields", () => ""),
+    held("gateway.responseFields", "responseFields", () => ""),
+  ];
+}
+
 export function GatewayEndpoints() {
   const endpoints = createAdminResource((tenant) => listGatewayEndpoints(tenant), { scope: "tenant" });
   const editor = useEntityCrud<GatewayEndpoint>();
   const deletion = useEntityCrud<GatewayEndpoint>();
   const [draft, setDraft] = createSignal<Draft>(draftOf(null));
 
+  const form = createEditForm(editor, endpointFields(draft, setDraft));
+
   const open = (row: GatewayEndpoint | null) => {
     setDraft(draftOf(row));
     if (row) {
-      editor.edit(row);
+      form.open(row);
     } else {
       editor.create();
     }
@@ -210,7 +229,7 @@ export function GatewayEndpoints() {
   // An edit is conditional on the version it was read at (ADR-0094): somebody else saving first is
   // a `412`, answered with a sentence and a reload.
   const conditional = <T,>(write: () => Promise<T>) =>
-    withStaleReload(write, () => endpoints.refetch(), t("gateway.stale"));
+    withStaleReload(write, form.reload(endpoints.refetch, endpoints.value, (row) => row.gateway_endpoint_id), t("gateway.stale"));
 
   const save = () => {
     const input = inputOf(draft());

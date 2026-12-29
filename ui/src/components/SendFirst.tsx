@@ -12,6 +12,7 @@ import { createSignal, Show } from "solid-js";
 
 import { t } from "../i18n";
 import { errorMessage } from "../lib/errors";
+import { takeFocus } from "../lib/take-focus";
 import { can } from "../state/permissions";
 import type { SendFirstGate } from "../state/unsent";
 
@@ -35,6 +36,7 @@ export function SendFirst(props: { readonly gate: SendFirstGate }) {
     <Show when={props.gate.asking()}>
       {(key) => (
         <div
+          ref={takeFocus}
           class="mt-3 rounded-token border border-line bg-surface p-3"
           role="alertdialog"
           aria-labelledby="send-first-title"

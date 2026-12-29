@@ -30,6 +30,7 @@ use pos_ports::subject_store::SubjectStore;
 use crate::delivery_answers::DeliveryAnswers;
 use pos_edge_app::store::EdgeStore;
 use pos_proto::ids::{OrderId, ReasonCodeId};
+use pos_proto::menu::ModifierChoice;
 use pos_proto::money::Money;
 use pos_proto::quantity::Quantity;
 use pos_proto::reason_codes::ReasonAction;
@@ -44,6 +45,19 @@ struct WaitingLineResponse {
     display_name: String,
     quantity: Quantity,
     line_total: Money,
+    /// The options chosen, as ids, as a live order's line carries them. Omitted when empty.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    modifier_menu_item_ids: Vec<String>,
+    /// The options as a tree (ADR-0291). Omitted when empty.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    modifier_choices: Vec<ModifierChoice>,
+    /// Whether the guest wrote a note for the line. `true` with no `note` is a note the edge lost to a
+    /// restart, which a screen must say rather than hide (ADR-0157).
+    note_present: bool,
+    /// The guest's note while the edge holds it. Omitted when absent.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    note: Option<String>,
 }
 
 /// One reason the till may offer for a refusal — id to send back, name to show.
@@ -106,7 +120,8 @@ pub(crate) struct RejectRequest {
     security(("till_session" = [])),
     extensions(("x-any-signed-in-person" = json!("guest orders waiting for staff, which every till on the floor shows"))),
     responses(
-        (status = 200, body = WaitingResponse, description = "The guest orders waiting for staff, each with its table, lines and \
+        (status = 200, body = WaitingResponse, description = "The guest orders waiting for staff, each with its table, its lines with their \
+                                      options and notes, and its \
                                       total, and `reject_reasons`: the reasons a refusal may cite, in the \
                                       store's display language"),
         (status = 401, description = "This device is not paired: no token, or one the edge does not accept"),
@@ -151,6 +166,14 @@ where
                         display_name: line.display_name,
                         quantity: line.quantity,
                         line_total: line.line_total,
+                        modifier_menu_item_ids: line
+                            .modifier_menu_item_ids
+                            .iter()
+                            .map(ToString::to_string)
+                            .collect(),
+                        modifier_choices: line.modifier_choices,
+                        note_present: line.note_present,
+                        note: line.note.map(|note| note.as_str().to_owned()),
                     })
                     .collect(),
                 total,

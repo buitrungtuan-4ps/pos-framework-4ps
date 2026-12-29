@@ -135,6 +135,9 @@ pub enum AppError {
     /// so bills on two tables keep [`Self::BillsOnDifferentTables`].
     #[error("bills on different orders cannot be merged")]
     BillsOnDifferentOrders,
+    /// Bills computed under different rates or rounding cannot become one (ADR-0355 decision 3).
+    #[error("the bills were opened under different tax terms")]
+    BillTermsDiffer,
     /// A command named a shift the edge does not know.
     #[error("no such shift")]
     UnknownShift,

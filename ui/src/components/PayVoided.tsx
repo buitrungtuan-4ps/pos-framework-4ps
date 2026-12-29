@@ -5,6 +5,7 @@
 import { useNavigate } from "@solidjs/router";
 
 import { t } from "../i18n";
+import { takeFocus } from "../lib/take-focus";
 
 export function PayVoided(props: {
   /** What voiding a part-paid bill gave back (ADR-0220 decision 4), or null where nothing was paid. */
@@ -13,8 +14,8 @@ export function PayVoided(props: {
 }) {
   const navigate = useNavigate();
   return (
-    <div class="mt-6 rounded-token border border-line bg-surface p-4" data-outcome="bill-voided">
-      <p class="text-lg font-semibold">{t("pay.void_done")}</p>
+    <div ref={takeFocus} role="region" aria-labelledby="voided-title" class="mt-6 rounded-token border border-line bg-surface p-4" data-outcome="bill-voided">
+      <p id="voided-title" class="text-lg font-semibold">{t("pay.void_done")}</p>
       <p class="mt-1 text-sm text-ink-muted" data-outcome={props.givenBack === null ? undefined : "void-gave-back"}>
         {props.givenBack ?? t("pay.void_done_hint")}
       </p>
