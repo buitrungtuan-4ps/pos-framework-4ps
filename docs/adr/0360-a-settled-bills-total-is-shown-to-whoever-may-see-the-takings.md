@@ -1,6 +1,6 @@
 # ADR-0360 — A settled bill's total is shown to whoever may see the takings
 
-**Status** Proposed · **Owner** @maintainers-edge · **Date** 2026-12-29 · Amends
+**Status** Accepted 2026-12-29 by the owner · **Owner** @maintainers-edge · **Date** 2026-12-29 · Amends
 [ADR-0294](0294-one-role-catalogue-scoped-grants-and-a-denial-that-names-the-missing-permission.md) decision 3 for one route · Relates to
 [ADR-0164](0164-a-receipt-is-reprinted-as-a-marked-copy-and-every-reprint-is-counted.md),
 [ADR-0184](0184-a-settled-bill-is-voided-whole-not-refunded.md)

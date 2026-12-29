@@ -1,6 +1,6 @@
 # ADR-0362 — What is kept of a person who has left
 
-**Status** Proposed · **Owner** @maintainers-cloud · **Date** 2026-12-29 · Extends
+**Status** Accepted 2026-12-29 by the owner · **Owner** @maintainers-cloud · **Date** 2026-12-29 · Extends
 [ADR-0035](0035-retention-and-pii-masking.md) and [ADR-0070](0070-people-and-access.md) to staff · Relates to
 [ADR-0306](0306-config-history-lives-in-its-own-table-and-an-up-to-date-poll-reads-only-the-head.md),
 [ADR-0344](0344-each-config-node-declares-its-permission-and-every-write-path-holds-to-it.md)
