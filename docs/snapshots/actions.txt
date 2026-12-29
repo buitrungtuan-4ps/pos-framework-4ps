@@ -69,6 +69,13 @@ billing.bill.open	refusal=NOTHING_TO_BILL
 billing.bill.open	route=POST /api/orders/{id}/bill
 billing.bill.open	route=POST /api/tables/{id}/bill
 billing.bill.open	since=0.14.1
+billing.bill.retax
+billing.bill.retax	effect=ACTION_EFFECT_MONEY
+billing.bill.retax	frequency=ACTION_FREQUENCY_RARE
+billing.bill.retax	param=bill_id:ACTION_PARAM_KIND_ID:required
+billing.bill.retax	permission=billing.bill.open
+billing.bill.retax	route=POST /api/bills/{id}/retax
+billing.bill.retax	since=0.14.1
 billing.bill.settle
 billing.bill.settle	effect=ACTION_EFFECT_MONEY
 billing.bill.settle	frequency=ACTION_FREQUENCY_RARE

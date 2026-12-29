@@ -6,18 +6,16 @@
 // has grown by the amount since a read taken just before the request. The shift then shows the
 // edge's totals; what the drawer did is not known from a read, so it is not said.
 //
-// The drawer opened without a sale changes nothing a read can show. With no answer it is not rolled
-// back and not sent again: the till says it is unconfirmed and the cashier, who can see the drawer,
-// dismisses it (ADR-0204 decision 5).
-
-import { createSignal } from "solid-js";
+// The drawer opened without a sale changes nothing a read can show, so where the edge no longer has its
+// answer the till says it is unconfirmed, and the cashier, who can see the drawer, dismisses it
+// (ADR-0204 decision 5).
 
 import { api } from "../api/client";
 import type { ApproverRequest, CountBreakdown, DrawerOutcome, ShiftResponse } from "../api/schemas";
 import { t } from "../i18n";
-import { errorMessage, reasonMessage } from "../lib/errors";
+import { reasonMessage } from "../lib/errors";
 import { PRECHECKED } from "../package/prechecks";
-import { type MoneyPhase, type Recheck, isRefusal, useMoneyAct } from "./money-act";
+import { type Keyed, type MoneyPhase, type Recheck, useMoneyAct } from "./money-act";
 import { recordSafeDrop } from "./safe-drop";
 import { addsUp } from "./shift-acts";
 import { applyShift, openDrawerNoSale, recordCashMovement, state } from "./store";
@@ -78,10 +76,12 @@ export function useMovementAct(onMoved: (moved: Moved) => void) {
     recheck: (shiftId) => recheckMovement(shiftId, sent),
     committed: onMoved,
   });
-  const send = async (shiftId: string, request: () => Promise<DrawerOutcome | undefined>): Promise<Moved> => {
-    const current = await api.currentShift();
-    sent.before = current?.shift_id === shiftId ? totalOf(current, sent.kind) : null;
-    return { kind: sent.kind, minor: sent.minor, drawer: (await request()) ?? null };
+  const send = async (shiftId: string, request: () => Promise<DrawerOutcome | undefined>, keyed: Keyed): Promise<Moved> => {
+    if (sent.before === null) {
+      const current = await api.currentShift();
+      sent.before = current?.shift_id === shiftId ? totalOf(current, sent.kind) : null;
+    }
+    return { kind: sent.kind, minor: sent.minor, drawer: (await keyed(request)) ?? null };
   };
   return {
     ...act,
@@ -93,7 +93,7 @@ export function useMovementAct(onMoved: (moved: Moved) => void) {
       void act.run(
         shiftId,
         () => movementRefusal(sent.kind, minor),
-        () => send(shiftId, () => recordCashMovement(shiftId, way, minor, reasonCodeId)),
+        (keyed) => send(shiftId, () => recordCashMovement(shiftId, way, minor, reasonCodeId), keyed),
       );
     },
     /** A drop of `minor` to the safe, counted note by note where `breakdown` says so. */
@@ -102,28 +102,24 @@ export function useMovementAct(onMoved: (moved: Moved) => void) {
       void act.run(
         shiftId,
         () => movementRefusal("safe_drop", minor, breakdown),
-        () => send(shiftId, () => recordSafeDrop(shiftId, minor, breakdown, reasonCodeId)),
+        (keyed) => send(shiftId, () => recordSafeDrop(shiftId, minor, breakdown, reasonCodeId), keyed),
       );
     },
   };
 }
 
-/** The drawer opened without a sale: the edge's refusal in place, and no answer said unconfirmed. */
+/** The drawer opened without a sale. */
 export function useNoSaleAct(onOpened: (outcome: DrawerOutcome) => void) {
-  const [sending, setSending] = createSignal(false);
-  const [refusal, setRefusal] = createSignal<string | null>(null);
-  const open = async (reasonCodeId: string, approval: ApproverRequest | undefined) => {
-    if (sending() || refusal() !== null) {
-      return;
-    }
-    setSending(true);
-    try {
-      onOpened(await openDrawerNoSale(reasonCodeId, approval));
-    } catch (caught) {
-      setRefusal(isRefusal(caught) ? errorMessage(caught) : t("shift.no_sale_unconfirmed"));
-    } finally {
-      setSending(false);
-    }
+  const act = useMoneyAct<DrawerOutcome>({
+    act: "no_sale",
+    recheck: async () => ({ refused: t("shift.no_sale_unconfirmed") }),
+    committed: onOpened,
+  });
+  return {
+    sending: () => act.phase() !== "idle",
+    refusal: act.refusal,
+    dismiss: act.dismiss,
+    open: (reasonCodeId: string, approval: ApproverRequest | undefined) =>
+      act.run("no_sale", () => null, () => openDrawerNoSale(reasonCodeId, approval)),
   };
-  return { sending, refusal, dismiss: () => setRefusal(null), open };
 }

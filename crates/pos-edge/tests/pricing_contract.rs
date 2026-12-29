@@ -134,6 +134,7 @@ async fn send(
         .method("POST")
         .uri(uri)
         .header("content-type", "application/json")
+        .header("idempotency-key", pos_fakes::fresh_request_key())
         .header("authorization", format!("Bearer {token}"))
         .body(body.map_or_else(Body::empty, |value| Body::from(value.to_string())))
         .expect("request builds");

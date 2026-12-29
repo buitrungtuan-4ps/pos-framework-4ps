@@ -89,7 +89,8 @@ convention the cloud actually implements.
 
 | Header | Purpose |
 |---|---|
-| `idempotency-key` | Deduplicate creates (industry standard) |
+| `idempotency-key` | Deduplicate creates (industry standard). On a store server's `/api/*` routes that change something: 16 to 64 of `A–Z a–z 0–9 _ -`, minted by the device once for each act a person starts. The same request with the same key, from the same person and device, is carried out once and answered the same for 24 hours. Refusals: `REQUEST_IN_PROGRESS` (`409`, the first is still running), `REQUEST_DONE_ANSWER_NOT_KEPT` (`409`, read what it acted on) and `IDEMPOTENCY_KEY_REUSED` (`422`). A request that wrote nothing leaves its key free. **Required** on every money act's route and on the creates (an order, a line, a bill, a custom record, a gateway call), where a request without one answers `IDEMPOTENCY_KEY_REQUIRED` (`400`); `docs/openapi-edge.json` names the header on each. Not read on pairing, sign-in or the print agent ([ADR-0354](adr/0354-a-money-or-create-request-carries-a-key-and-is-carried-out-once.md)) |
+| `idempotency-replayed` | **Response** header, `true` on an edge answer that is an earlier request's, given again |
 | `pos-signature` | Webhook HMAC-SHA256, as `v1=<hex>` |
 | `pos-signature-time` | Signing timestamp, Unix seconds (replay window ±5 minutes) |
 | `pos-delivery-id` | Webhook idempotency key: the page being delivered, stable across retries |
@@ -290,7 +291,7 @@ The cloud **must** understand at least the two most recent protocol versions, be
 
 ## 13. Machine enforcement
 
-1. **Naming linter** over the OpenAPI document, SQL migrations, and the event/permission registries: rejects camelCase, `created_at`, bare `id` columns, unlisted abbreviations, and enums missing `*_UNSPECIFIED`.
+1. **Review**, for the names themselves in the OpenAPI documents, SQL migrations, and the event and permission registries: no camelCase, `created_at`, bare `id` column, unlisted abbreviation, or enum missing `*_UNSPECIFIED`. No linter checks this; a name that gets through is published and stays.
 2. **Snapshots** of the public API, the event schema, the permission catalogue, and the edge's published `/api/*` routes ([`docs/snapshots/routes.txt`](snapshots/routes.txt), [ADR-0111](adr/0111-a-second-origin-may-address-the-edge.md)): any change is a visible diff in the pull request; removals are rejected.
 3. **Name-parity test**: database column names must equal JSON field names for core business tables.
 4. **OpenAPI is generated from code**, never hand-written, so documentation and wire format cannot drift.
