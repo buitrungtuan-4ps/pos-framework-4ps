@@ -3,6 +3,7 @@
 **Status** Accepted · **Owner** @maintainers-cloud · **Last reviewed** 2026-09-05
 **Relates to** [ADR-0056](0056-public-order-intake.md) · [ADR-0026](0026-port-shapes.md) · [ADR-0001](0001-offline-first-store-autonomy.md) · [ADR-0033](0033-config-tree.md) · [ADR-0037](0037-api-keys.md) · [ADR-0039](0039-config-delivery.md)
 **Amended by** [ADR-0062](0062-the-relay-wake.md) — the reserved number is written, and it declines the live mode rather than adding it. `MessageLink` stays one-directional permanently; the two 100 ms poll loops this ADR shipped are replaced by a wake, and `store.order_relay.mode` is not added because there is no mode to select. See Amendment 1 below.
+**Amended by** [ADR-0377](0377-a-vendor-or-partner-order-the-store-was-not-handed-expires.md) — a vendor's or partner's order no longer waits without end.
 
 **Context.** [ADR-0056](0056-public-order-intake.md) built the public intake *library* — `POST /v1/orders`
 mapping a request to an [`InboundOrder`], binding the store to the caller's tenant, and calling the

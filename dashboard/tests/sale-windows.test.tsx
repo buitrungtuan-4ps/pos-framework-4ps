@@ -126,7 +126,6 @@ describe("the placement editor's sale windows", () => {
         menuId="01M2219MENU000000000000000"
         items={[{ menu_item_id: ITEM_ID, name: "Breakfast pizza (demo)", name_translations: {} }]}
         sections={[]}
-        currencies={["VND"]}
         busy={false}
         setBusy={() => undefined}
         onClose={() => undefined}

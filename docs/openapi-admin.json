@@ -25811,7 +25811,7 @@
         "tags": [
           "config"
         ],
-        "summary": "Rolls a store's config back to a past version (super-admin only). Append-only: the chosen version's\neffective document is re-published as a *new* current version, so nothing in the history is altered\nor removed and the store pulls the restored config on its next sync. The setting values the\nrestored version runs differently from what the settings give the store are written back as the\nstore's own, so a later settings publish keeps them (ADR-0246 decision 1), except a setting\nneeding a console permission of its own the role lacks (ADR-0294 decision 3). A rollback restores\nchoices: the nodes the cloud compiles from its own records and the software rollout keep their\ncurrent value and are named in the answer (ADR-0344 decision 5). The action is audited\nas `config.rollback` ([ADR-0069](../../../docs/adr/0069-audit-trail.md)) with the settings held\nand those not held. `404` if the store or the named version is unknown.",
+        "summary": "Rolls a store's config back to a past version (super-admin only). Append-only: the chosen version's\neffective document is re-published as a *new* current version, so nothing in the history is altered\nor removed and the store pulls the restored config on its next sync. The setting values the\nrestored version runs differently from what the settings give the store are written back as the\nstore's own, so a later settings publish keeps them (ADR-0246 decision 1), except a setting\nneeding a console permission of its own the role lacks (ADR-0294 decision 3). A rollback restores\nchoices: the nodes the cloud compiles from its own records, the software rollout, the fields the\ncloud writes on the `einvoice` node, its symbols among them, and the settings that need a recorded\nconfirmation (ADR-0169) keep their current value and are named in the answer (ADR-0344 decision 5 and amendment 1). The action is audited\nas `config.rollback` ([ADR-0069](../../../docs/adr/0069-audit-trail.md)) with the settings held\nand those not held. `404` if the store or the named version is unknown.",
         "operationId": "admin_config_rollback",
         "parameters": [
           {
@@ -25865,7 +25865,7 @@
             }
           },
           "400": {
-            "description": "An id is absent or not a ULID; If-Match is absent or malformed; or the restored version runs a value that needs a recorded confirmation first (ADR-0169)",
+            "description": "An id is absent or not a ULID; If-Match is absent or malformed",
             "content": {
               "application/json": {
                 "schema": {
@@ -41454,7 +41454,7 @@
             "items": {
               "type": "string"
             },
-            "description": "The nodes the restored version held differently and the rollback left as they were: what the\ncloud compiles from its own records, and the software rollout (ADR-0344 decision 5)."
+            "description": "What the restored version held differently and the rollback left as it was: the nodes the cloud\ncompiles from its own records and the software rollout, by key, and, as `node.field`, the fields the\ncloud writes on a node HQ authors and the settings that need a confirmation (ADR-0344 decision 5 and amendment 1)."
           }
         }
       },

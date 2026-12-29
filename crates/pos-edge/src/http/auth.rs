@@ -310,6 +310,10 @@ pub(crate) struct SessionState {
     /// `kiosk` node ([ADR-0224](../../../../docs/adr/0224-self-order-is-a-guest-page-and-a-kiosk.md)
     /// decision 5). A store fact like the idle lock; only a kiosk's till reads it.
     kiosk_abandon_seconds: u32,
+    /// How many seconds the store gives its card terminal to answer, from its `billing` node
+    /// ([ADR-0353](../../../../docs/adr/0353-a-card-attempt-is-recorded-before-the-terminal-is-asked-and-holds-its-bill.md)
+    /// decision 4). A till and a kiosk wait for a card a little longer than this, and no longer.
+    card_answer_wait_seconds: i64,
     /// The float the Shift screen fills in when a shift opens, in the store currency's minor unit,
     /// from the store's `shift` node (ADR-0160 decision 2); `0` fills in nothing. A store fact like
     /// the idle lock, sent whoever is signed in. The cashier may change it, and the shift opens with
@@ -541,6 +545,7 @@ where
     let permissions_enforced = session.permissions_enforced;
     let idle_lock_seconds = session.session_settings.idle_lock_seconds();
     let kiosk_abandon_seconds = session.kiosk.abandon_seconds();
+    let card_answer_wait_seconds = session.billing.card_answer_wait_seconds();
     let opening_float_minor = session.shift.opening_float_minor();
     let display_language = session.display_language.clone();
     let device_class = device_class_of(&session.devices, printers.as_deref(), device_id)
@@ -576,6 +581,7 @@ where
             ),
             idle_lock_seconds,
             kiosk_abandon_seconds,
+            card_answer_wait_seconds,
             opening_float_minor,
             display_language,
             device_class,
@@ -592,6 +598,7 @@ where
             discount_ceiling: None,
             idle_lock_seconds,
             kiosk_abandon_seconds,
+            card_answer_wait_seconds,
             opening_float_minor,
             display_language,
             device_class,

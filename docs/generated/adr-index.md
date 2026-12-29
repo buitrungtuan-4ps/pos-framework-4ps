@@ -30,6 +30,7 @@ A citation is `ADR-NNNN`, or a link to `adr/NNNN-…`, in a tracked file under `
 - [ADR-0311](../adr/0311-a-staff-phone-keeps-a-short-lived-token-in-the-os-key-store-and-is-issued-through-mdm.md) A staff phone keeps a short-lived token in the OS key store, and is issued through MDM
 - [ADR-0338](../adr/0338-making-one-setting-live-takes-five-clicks-the-fifth-is-the-review.md) Making one setting live takes five clicks, and the fifth is the review
 - [ADR-0375](../adr/0375-a-new-stores-starter-content-comes-from-its-country-pack.md) A new store's starter content comes from its country pack
+- [ADR-0377](../adr/0377-a-vendor-or-partner-order-the-store-was-not-handed-expires.md) A vendor's or partner's order the store was not handed expires, and its sender is told
 
 ## Citations of ADRs that do not exist
 

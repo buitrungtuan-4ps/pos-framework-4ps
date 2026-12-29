@@ -7,6 +7,7 @@
 import { createSignal } from "solid-js";
 
 import type { AdminIdentity } from "../api/schemas";
+import { forgetStores } from "../lib/registry";
 
 const TENANT_KEY = "pos.dashboard.tenant";
 const STORE_KEY = "pos.dashboard.store";
@@ -30,8 +31,16 @@ function save(key: string, value: string): void {
   }
 }
 
-const [authed, setAuthed] = createSignal(false);
-export { authed, setAuthed };
+const [authed, setSession] = createSignal(false);
+export { authed };
+
+/** Says whether somebody is signed in. The next person may see other stores, so the list goes with the session. */
+export function setAuthed(now: boolean): void {
+  if (!now) {
+    forgetStores();
+  }
+  setSession(now);
+}
 
 // The signed-in admin's own identity (id/email/name/role/status), fetched from `/admin/whoami` once
 // the Shell mounts (ADR-0067, Track G1). It is a display and nav-gating convenience — `null` until it

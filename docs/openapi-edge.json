@@ -11218,9 +11218,15 @@
           "role_ids",
           "idle_lock_seconds",
           "kiosk_abandon_seconds",
+          "card_answer_wait_seconds",
           "opening_float_minor"
         ],
         "properties": {
+          "card_answer_wait_seconds": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many seconds the store gives its card terminal to answer, from its `billing` node\n([ADR-0353](../../../../docs/adr/0353-a-card-attempt-is-recorded-before-the-terminal-is-asked-and-holds-its-bill.md)\ndecision 4). A till and a kiosk wait for a card a little longer than this, and no longer."
+          },
           "device_class": {
             "$ref": "#/components/schemas/OpenDeviceClass_DeviceClass",
             "description": "The class of device this one is, where the store's `devices` node names one on the\n`TERMINAL` entry the device is bound to through its print-agent binding\n([ADR-0201](../../../../docs/adr/0201-the-till-runs-on-every-device-class.md) decision 3,\n[ADR-0112](../../../../docs/adr/0112-print-agents.md)). Absent means \"read it from the\nscreen\": no terminal names a class, this device is bound to none, or the binding could not\nbe read. A fact about the device, sent whoever is signed in; the till chooses a package\nscreen's variant by it."

@@ -31,6 +31,7 @@ import {
 } from "../state/screens";
 import { Button, Skeleton } from "./ui";
 import type { Store, Tenant } from "../api/schemas";
+import { chainStores } from "../lib/registry";
 
 
 // The org switcher's search: filter each list by name as the operator types.
@@ -153,7 +154,7 @@ export function ContextPicker() {
     setBusy(true);
     setStores(null);
     try {
-      setStores(await api.listStores(forTenant));
+      setStores(await chainStores(api, forTenant));
     } catch (caught) {
       setFailed(caught instanceof ApiError || caught instanceof Error);
     } finally {

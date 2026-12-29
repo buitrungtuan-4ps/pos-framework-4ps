@@ -71,6 +71,7 @@ import { createDeviceForm, type Device, type DeviceList } from "./devices/device
 import { createTerminalClass } from "./devices/terminal-class";
 import { technicalColumn } from "../components/technical-column";
 import { HiddenNotices } from "../components/hidden-notices";
+import { chainStores } from "../lib/registry";
 
 // What each paper is called on screen (ADR-0160). 80 mm at 42 characters a line is what every
 // printer was taken to be before an operator could say, so it is what a printer nobody set shows.
@@ -210,7 +211,7 @@ export function Devices() {
     try {
       const [proposals, stores] = await Promise.all([
         api.listProposals(tenantId()),
-        api.listStores(tenantId()),
+        chainStores(api, tenantId()),
       ]);
       setNames(new Map(stores.map((store: Store) => [store.store_id, store.name])));
       setRows(proposals);
@@ -739,10 +740,7 @@ export function Devices() {
                 actionsHeader={t("common.actions")}
                 actions={(row) => (
                   <div class="flex gap-2">
-                    <Button
-                      variant="secondary"
-                      onClick={() => agentForm.open(row)}
-                    >
+                    <Button variant="secondary" onClick={() => agentForm.open(row)}>
                       {t("devices.chooseAgent")}
                     </Button>
                     <Show when={offersPaper()}>

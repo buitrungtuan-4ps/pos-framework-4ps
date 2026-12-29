@@ -11,11 +11,15 @@ import { setLocale } from "../src/i18n";
 import { joinPrices, samePrices, splitPrices, taxPercent } from "../src/lib/item-price";
 import { SALES_CHANNELS } from "../src/lib/channels";
 import { createPriceDraft, ItemPriceFields } from "../src/screens/catalog/ItemPrice";
+import { setTenantId } from "../src/state/session";
 
 const listMenus = vi.fn();
 const listPlacements = vi.fn();
 const createPlacement = vi.fn();
 const updatePlacement = vi.fn();
+const storeCountries = vi.fn();
+
+vi.mock("../src/api/country-scope", () => ({ storeCountries: () => storeCountries() }));
 
 vi.mock("../src/api/client", () => ({
   api: {
@@ -23,6 +27,7 @@ vi.mock("../src/api/client", () => ({
     listPlacements: (tenant: string, menu: string) => listPlacements(tenant, menu),
     createPlacement: (...args: unknown[]) => createPlacement(...args),
     updatePlacement: (...args: unknown[]) => updatePlacement(...args),
+    listCountries: () => Promise.resolve([{ code: "VN", currency_code: "VND" }, { code: "JP", currency_code: "JPY" }]),
   },
   ApiError: class ApiError extends Error {},
 }));
@@ -83,6 +88,8 @@ describe("a tax class's percent", () => {
 describe("the item form's price", () => {
   beforeEach(() => {
     setLocale("vi");
+    setTenantId("tenant-1");
+    storeCountries.mockResolvedValue([{ store_id: "s1", country_code: "VN" }]);
     listMenus.mockResolvedValue([
       { menu_id: "menu-1", name: "Thực đơn chính (demo)", status: "active", parent_menu_id: null },
     ]);
@@ -91,6 +98,7 @@ describe("the item form's price", () => {
   });
   afterEach(() => {
     cleanup();
+    setTenantId("");
     vi.clearAllMocks();
   });
 
@@ -135,5 +143,29 @@ describe("the item form's price", () => {
     const prices = updatePlacement.mock.calls[0]?.[4] as ChannelPrice[];
     expect(prices.find((price) => price.sales_channel === "SALES_CHANNEL_DELIVERY")?.unit_price.amount_minor).toBe(219_000);
     expect(updatePlacement.mock.calls[0]?.[3]).toBe("\"v3\"");
+  });
+
+  it("starts a first price in the currency the chain's stores share", async () => {
+    storeCountries.mockResolvedValue([{ store_id: "s1", country_code: "JP" }, { store_id: "s2", country_code: "JP" }]);
+    listPlacements.mockResolvedValue([]);
+    const draft = mount();
+    const field = await waitFor(() => screen.getByLabelText(/^Giá mặc định/));
+    fireEvent.input(field, { target: { value: "1500" } });
+    fireEvent.blur(field);
+    await draft.save();
+    const prices = createPlacement.mock.calls[0]?.[3] as ChannelPrice[];
+    expect(new Set(prices.map((price) => price.unit_price.currency_code))).toEqual(new Set(["JPY"]));
+    expect(screen.queryByLabelText("Tiền tệ")).toBeNull();
+  });
+
+  it("asks which currency when the chain sells in two, and shows no amount to type before that", async () => {
+    storeCountries.mockResolvedValue([{ store_id: "s1", country_code: "JP" }, { store_id: "s2", country_code: "VN" }]);
+    listPlacements.mockResolvedValue([]);
+    const draft = mount();
+    const currency = await waitFor(() => screen.getByLabelText("Tiền tệ"));
+    expect(screen.queryByLabelText(/^Giá mặc định/)).toBeNull();
+    fireEvent.change(currency, { target: { value: "JPY" } });
+    await waitFor(() => screen.getByLabelText(/^Giá mặc định/));
+    expect(draft.currency()).toBe("JPY");
   });
 });

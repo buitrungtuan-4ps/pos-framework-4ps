@@ -24,6 +24,7 @@ import { apiMessage } from "../lib/errors";
 import { CLIENT_PAGE_SIZE, type Column, ConfirmDialog, DataTable, EmptyState } from "./kit";
 import { toast } from "./Toast";
 import { Banner, Button, Card, Skeleton } from "./ui";
+import { chainStores } from "../lib/registry";
 
 const RULE_WORDS: Readonly<Record<string, MessageKey>> = {
   [UNION]: "grantRule.union",
@@ -49,7 +50,7 @@ interface Read {
 async function readAll(tenant: string): Promise<Read> {
   const rule = (await grantResolution(tenant)).grant_resolution;
   const target = rule === MOST_SPECIFIC ? UNION : MOST_SPECIFIC;
-  const [preview, stores] = await Promise.all([previewGrantResolution(tenant, target), api.listStores(tenant)]);
+  const [preview, stores] = await Promise.all([previewGrantResolution(tenant, target), chainStores(api, tenant)]);
   return { rule, preview, stores: new Map(stores.map((store) => [store.store_id.toUpperCase(), store.name])) };
 }
 

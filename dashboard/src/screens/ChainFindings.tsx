@@ -30,6 +30,7 @@ import { storeName, storeId } from "../state/session";
 import { Banner, Card, PageHeader, Skeleton, StatusBadge } from "../components/ui";
 import { type Column, DataTable, EmptyState } from "../components/kit";
 import type { ChainFinding, Store } from "../api/schemas";
+import { chainStores } from "../lib/registry";
 
 /** How often the findings re-read, so one arriving mid-shift shows without a manual refresh. */
 const POLL_MS = 30_000;
@@ -112,7 +113,7 @@ export function ChainFindings() {
     async (tenant, store) => {
       const [rows, stores] = await Promise.all([
         api.listChainFindings(tenant, store || undefined),
-        api.listStores(tenant),
+        chainStores(api, tenant),
       ]);
       return {
         rows,

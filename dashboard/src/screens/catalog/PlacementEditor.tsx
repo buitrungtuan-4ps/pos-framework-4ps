@@ -11,10 +11,12 @@ import type { ChannelPrice, MenuPlacement, MenuSection } from "../../api/schemas
 import { t } from "../../i18n";
 import { CheckboxField, ComboboxField, MoneyField, SelectField, Button } from "../../components/ui";
 import { Drawer } from "../../components/kit";
+import { CurrencyField } from "../../components/currency-field";
 import { toast } from "../../components/Toast";
 import { SALES_CHANNELS, channelLabel, isKnownChannel } from "../../lib/channels";
 import { listPriceDrafts, listPricesFrom, type ListPrice, type ListPriceDraft } from "../../lib/list-prices";
 import { saleWindowDrafts, saleWindowsFrom, type SaleWindow, type SaleWindowDraft } from "../../lib/sale-windows";
+import { createCurrencyChoice } from "../../lib/starting-currency";
 import { emptyPriceSheet, errorMessage, isStale } from "./shared";
 import { ListPrices } from "./ListPrices";
 import { SaleWindows } from "./SaleWindows";
@@ -42,10 +44,10 @@ function pricesFromSheet(sheet: Record<string, number | null>, currency: string)
   return prices;
 }
 
-/** The price sheet and currency a placement was read with. */
+/** The price sheet and currency a placement was read with; no currency when it has no price. */
 function sheetOf(placement: MenuPlacement | null): { sheet: Record<string, number | null>; currency: string } {
   const sheet = emptyPriceSheet();
-  let currency = "VND";
+  let currency = "";
   for (const price of placement?.prices ?? []) {
     if (price.sales_channel) {
       sheet[price.sales_channel] = price.unit_price.amount_minor;
@@ -70,7 +72,10 @@ function placementWrite(
   if ("error" in sold) {
     return sold;
   }
-  const code = currency.trim() || "VND";
+  const code = currency.trim();
+  if (code === "" && (listPrices.length > 0 || Object.values(sheet).some((amount) => amount !== null))) {
+    return { error: t("fees.pickCurrency") };
+  }
   const listed = listPricesFrom(listPrices, code);
   return listed ? { prices: pricesFromSheet(sheet, code), windows: sold.windows, listed } : { error: t("listPrices.invalid") };
 }
@@ -110,7 +115,6 @@ export function PlacementEditor(props: {
   menuId: string;
   items: readonly PlacementItem[];
   sections: readonly MenuSection[];
-  currencies: readonly string[];
   busy: boolean;
   setBusy: (busy: boolean) => void;
   onClose: () => void;
@@ -120,7 +124,7 @@ export function PlacementEditor(props: {
   const opened = props.target.placement;
   const read = sheetOf(opened);
   const [item, setItem] = createSignal(opened?.menu_item_id ?? "");
-  const [currency, setCurrency] = createSignal(read.currency);
+  const [currency, setCurrency] = createCurrencyChoice(read.currency);
   const [section, setSection] = createSignal(opened?.menu_section_id ?? "");
   const [available, setAvailable] = createSignal(opened?.available ?? true);
   const [priceSheet, setPriceSheet] = createSignal(read.sheet);
@@ -192,12 +196,7 @@ export function PlacementEditor(props: {
           // different placement, so an edit offers everything else and not this.
           disabled={opened !== null}
         />
-        <SelectField
-          label={t("catalog.currency")}
-          value={currency()}
-          options={props.currencies.map((code) => ({ value: code, label: code }))}
-          onChange={setCurrency}
-        />
+        <CurrencyField value={currency()} onChange={setCurrency} />
         <SelectField
           label={t("catalog.section")}
           value={section()}
