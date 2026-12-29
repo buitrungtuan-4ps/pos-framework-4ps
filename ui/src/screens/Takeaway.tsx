@@ -13,15 +13,11 @@ import { TipKeys } from "../components/TipKeys";
 import { VendorBadge } from "../components/VendorBadge";
 import { holdPadWhile } from "../components/ReloadOffer";
 import { t } from "../i18n";
-import { money, parseWhole, percentOf, quickCashFor, roundToIncrement } from "../lib/money";
+import { money } from "../lib/money";
 import {
-  cashDenominations,
-  cashRoundingIncrement,
-  currencyExponent,
   formatAmount,
   settle,
   tenderAccepted,
-  tipPercents,
   walkInAsks,
 } from "../state/store";
 import { errorMessage } from "../lib/errors";
@@ -36,6 +32,7 @@ import { draftWalkIn, walkInTypeName } from "../state/draft-walk-in";
 import { listsBeyondBuiltIns, type OrderRecording } from "../state/order-channels";
 import { OrderTypePicker } from "../components/OrderTypePicker";
 import { invoiceLine } from "../state/settle-act";
+import { usePayPad } from "../state/pay-pad";
 import { createPrint } from "../state/print-writes";
 import { Children } from "../../../packages/package-renderer/src/render";
 import { Button } from "../../../packages/ui-kit/src/Button";
@@ -96,14 +93,6 @@ function OrderCard(props: { readonly order: CounterOrder; readonly charge: () =>
   );
 }
 
-// The table pay screen's guard on the cash snap, kept in step with `state/pay-figures.ts` by hand
-// rather than shared: this is its second use, and `docs/design-principles.md` extracts on the third.
-// `state/pay-figures.ts` carries the reasoning. Asked of the store's own keys, in its order, so it compares each key with
-// every other rather than with the one before it.
-function distinctAndSpendable(keys: readonly number[]): boolean {
-  return keys.every((amount, index) => amount > 0 && keys.indexOf(amount) === index);
-}
-
 // The counter screen: the takeaway orders waiting to be paid for, and the pad that charges one
 // (ADR-0093).
 //
@@ -115,24 +104,8 @@ function distinctAndSpendable(keys: readonly number[]): boolean {
 // The queue number is the heading of each card because it is what staff shouted at the customer and
 // what the customer will say back. The order's ULID is never shown: an operator cannot read one, and
 // the list is what turns the id into something tappable.
-// The tip keys for a bill of `total` minor units (see `tipKeys` below).
-function tipKeysFor(total: number): number[] {
-  const exact = tipPercents().map((percent) => percentOf(total, percent));
-  const increment = cashRoundingIncrement();
-  if (increment === null) {
-    return exact;
-  }
-  const snapped = exact.map((amount) => roundToIncrement(amount, increment));
-  return distinctAndSpendable(snapped) ? snapped : exact;
-}
-
 export function Takeaway() {
   const [chosen, setChosen] = createSignal<CounterOrder | null>(null);
-  const [tender, setTender] = createSignal<number | null>(null);
-  // "Other amount", as on the table pay screen: the figure the guest handed over, typed on the pad.
-  const [typing, setTyping] = createSignal(false);
-  const [typedText, setTypedText] = createSignal("");
-  const [tip, setTip] = createSignal(0);
   const [done, setDone] = createSignal<BillResponse | null>(null);
   // A settle is out: every tender waits for its answer, so a second tap sends nothing.
   const [paying, setPaying] = createSignal(false);
@@ -185,55 +158,17 @@ export function Takeaway() {
   // against, so the number read to the customer and the number charged are one calculation.
   const total = () => chosen()?.total_due.amount_minor ?? 0;
   const currency = () => chosen()?.total_due.currency_code ?? "";
-  // As on the table pay screen: the tip comes out of the change, not out of the sale, so the figure
-  // shown is the one the edge records (roadmap **B1.3**).
-  const typedTender = () => parseWhole(typedText(), currencyExponent());
-  const offered = () => (typing() ? typedTender() : tender());
-  const change = () => {
-    const handed = offered();
-    const owed = total() + tip();
-    return handed !== null && handed >= owed ? handed - owed : 0;
-  };
-  const shortBy = () => {
-    const typed = typing() ? typedTender() : null;
-    const owed = total() + tip();
-    return typed !== null && typed < owed ? owed - typed : null;
-  };
-  const typedTenderInvalid = () => typing() && (typedTender() === null || shortBy() !== null);
-  // Opens the pad. A figure already typed survives a quick key closing the pad and this opening it
-  // again, so a cashier who changes their mind twice does not type it twice.
-  const typeTender = () => setTyping(true);
-  // The store's own tip keys, in its order (ADR-0160 decision 2), with the table pay screen's
-  // arithmetic, kept in step with `Pay.tsx`'s `tipKeys` by hand: whole minor units, snapped to the
-  // store's cash increment where that still leaves amounts a cashier can tell apart. This line was
-  // `(total * percent) / 100`, the float division `Pay.tsx` had already been fixed for: on an odd
-  // total the 5% key was a fraction of a đồng, and the edge refused the settle with the guest's money
-  // on the counter. It then offered 5, 10 and 15 percent at every store after the table pay screen
-  // took the store's own keys.
-  const tipKeys = () => tipKeysFor(total());
-  // The same quick-cash ladder the table pay screen offers, so a cashier's hands learn one pad —
-  // and, since roadmap **E5**, keyed on this order's own currency rather than VND's three notes.
-  // This was the fifth hardcoded-VND site: E5 named three, the audit found a fourth, and this is the
-  // one that survived the fix to `Pay.tsx` because it was written the same way one file over.
-  const quickCash = () => {
-    const owed = total() + tip();
-    return [owed, ...quickCashFor(cashDenominations(), owed)];
-  };
-
-  // What the last guest chose on the pad, the tip included, never reaches the next order's.
-  const clearPad = () => {
-    setTender(null);
-    setTyping(false);
-    setTypedText("");
-    setTip(0);
-  };
+  // The tip and what the guest hands over: the table pay screen's own pad (`../state/pay-pad`), over
+  // the whole order, since a walk-in's bill is not split.
+  const pad = usePayPad({ total, due: total, currency });
+  const { tender, typing, typedText, tip } = pad;
 
   // Back to the list. After a void it says what came of it, since the order is there to charge again.
   const [voidedNote, setVoidedNote] = createSignal(false);
   const back = (voided = false) => {
     setVoidedNote(voided);
     setChosen(null);
-    clearPad();
+    pad.clear();
     setDone(null);
     setCopy(null);
     setError(null);
@@ -254,7 +189,7 @@ export function Takeaway() {
       return;
     }
     setChosen(order);
-    clearPad();
+    pad.clear();
     if (order.bill_id !== undefined) {
       return;
     }
@@ -282,30 +217,20 @@ export function Takeaway() {
     setPaying(false);
   };
 
-  // One tender for the whole bill, the tip beside it.
-  const payWith = (method: PaymentRequest["method"], handed: number) => {
-    const of = (amount: number) => money(currency(), amount);
-    void pay([{ method, tendered: of(handed), applied_to_bill: of(total()), tip: of(tip()) }]);
-  };
-  const payCash = () => payWith("PAYMENT_METHOD_CASH", offered() ?? total() + tip());
+  const payCash = () => void pay([pad.cash()]);
 
   // Exact cash in one tap, as on the table pay screen (ADR-0321 decision 8, ADR-0336): the key for
   // exactly what is owed, the sale plus any tip, is the cash tender itself, not a choice that Take
   // cash then confirms.
-  const chooseTender = (amount: number) => {
-    setTyping(false);
-    setTender(amount);
-  };
   const payExactCash = (amount: number) => {
-    chooseTender(amount);
+    pad.choose(amount);
     payCash();
   };
 
   // A card, or a transfer to the store's QR recorded once the cashier has seen it arrive (see
-  // `Pay.tsx`): the exact amount either way, so one shape serves both.
-  const payExact = (method: PaymentRequest["method"]) => payWith(method, total() + tip());
-  const payCard = () => payExact("PAYMENT_METHOD_CARD");
-  const payQr = () => payExact("PAYMENT_METHOD_QR");
+  // `Pay.tsx`): the exact amount either way.
+  const payCard = () => void pay([pad.exactly("PAYMENT_METHOD_CARD")]);
+  const payQr = () => void pay([pad.exactly("PAYMENT_METHOD_QR")]);
 
   // The regions the default package's `counter` screen arranges (`../package/regions.tsx`).
   const regions: Regions = {
@@ -412,24 +337,24 @@ export function Takeaway() {
                 {/* The table pay screen's own tip row: the store's percentage on each key and the
                     amount it adds as its second line. With no key left to offer the row is not
                     drawn, since a lone "No tip" would offer nothing. */}
-                <TipKeys ways={null} tip={tip()} keys={tipKeys()} currency={currency()} setTip={setTip} />
+                <TipKeys ways={null} tip={tip()} keys={pad.tipKeys()} currency={currency()} setTip={pad.setTip} />
 
                 <Show when={tenderAccepted("PAYMENT_METHOD_CASH")}>
                 <h2 class="mt-6 mb-2 text-sm font-semibold text-ink-muted">{t("pay.cash")}</h2>
                 {/* The table pay screen's own cash keys: Exact takes the sale plus any tip in one
                     tap (ADR-0336), a note key chooses for Take cash, and every key waits for the
                     order's bill to be open on the edge. */}
-                <CashKeys amounts={quickCash()} due={total() + tip()} currency={currency()} tender={tender()} typing={typing()}
-                  waiting={order().bill_id === undefined} busy={paying()} setTender={chooseTender} payExact={payExactCash} typeTender={typeTender} />
+                <CashKeys amounts={pad.quickCash()} due={total() + tip()} currency={currency()} tender={tender()} typing={typing()}
+                  waiting={order().bill_id === undefined} busy={paying()} setTender={pad.choose} payExact={payExactCash} typeTender={pad.typeTender} />
                 <Show when={typing()}>
                   <p class="mt-3 text-sm text-ink-muted">{t("pay.tendered")}</p>
                   <p class="text-2xl font-semibold tabular-nums" data-outcome="typed-tender">
-                    {typedTender() === null
+                    {pad.typedTender() === null
                       ? "—"
-                      : formatAmount(money(currency(), typedTender() ?? 0))}
+                      : formatAmount(money(currency(), pad.typedTender() ?? 0))}
                   </p>
-                  <Keypad value={typedText()} onChange={setTypedText} data-step="tenderKeypad" />
-                  <Show when={shortBy()}>
+                  <Keypad value={typedText()} onChange={pad.setTypedText} data-step="tenderKeypad" />
+                  <Show when={pad.shortBy()}>
                     {(gap) => (
                       <p class="mt-2 text-sm text-danger" role="status">
                         {t("pay.short_by", { amount: formatAmount(money(currency(), gap())) })}
@@ -439,13 +364,13 @@ export function Takeaway() {
                 </Show>
                 <p class="mt-2 text-sm text-ink-muted">
                   {t("pay.change")}:{" "}
-                  <span class="tabular-nums">{formatAmount(money(currency(), change()))}</span>
+                  <span class="tabular-nums">{formatAmount(money(currency(), pad.change()))}</span>
                 </p>
                 </Show>
 
                 <div class="mt-4 flex flex-col gap-2">
                   <Show when={tenderAccepted("PAYMENT_METHOD_CASH")}>
-                    <Button kind="primary" height="money" disabled={typedTenderInvalid()} busy={paying()} data-step="payCash" onClick={() => payCash()}>
+                    <Button kind="primary" height="money" disabled={pad.invalid()} busy={paying()} data-step="payCash" onClick={() => payCash()}>
                       {t("pay.take_cash")}
                     </Button>
                   </Show>
@@ -483,8 +408,8 @@ export function Takeaway() {
                   {(line) => <p class="mt-1 text-sm tabular-nums text-ink-muted" data-outcome="einvoice">{line()}</p>}
                 </Show>
                 {/* The change is what the cashier acts on next, so it is the largest figure (UX-15). */}
-                <Show when={change() > 0}>
-                  <p class="mt-3 text-sm text-ink-muted">{t("pay.change")}<span class="block text-2xl font-semibold text-ink tabular-nums" data-outcome="change-due">{formatAmount(money(currency(), change()))}</span></p>
+                <Show when={pad.change() > 0}>
+                  <p class="mt-3 text-sm text-ink-muted">{t("pay.change")}<span class="block text-2xl font-semibold text-ink tabular-nums" data-outcome="change-due">{formatAmount(money(currency(), pad.change()))}</span></p>
                 </Show>
                 <Show when={settled().drawer_open === "DRAWER_UNAVAILABLE"}>
                   <p class="mt-1 text-sm text-danger" role="status" data-outcome="drawer-unavailable">
