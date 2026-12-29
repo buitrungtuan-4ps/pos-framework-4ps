@@ -234,7 +234,11 @@ impl Projection {
 
     /// Marks lines bumped (prepared) — from a live `bump_ticket` and from the fold on rebuild.
     pub(in crate::app) fn mark_bumped(&mut self, order_line_ids: &[OrderLineId]) {
-        self.bumped_lines.extend(order_line_ids.iter().copied());
+        // Only a line held here: one already forgotten would never be dropped again.
+        let held = order_line_ids
+            .iter()
+            .filter(|line_id| self.lines.contains_key(line_id));
+        self.bumped_lines.extend(held.copied());
         // A bump can end a paid order's wait at the kitchen (ADR-0161).
         let orders: BTreeSet<OrderId> = order_line_ids
             .iter()
