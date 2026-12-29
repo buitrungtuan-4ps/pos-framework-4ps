@@ -16,9 +16,7 @@ use sha2::{Digest as _, Sha256};
 use tokio::sync::{mpsc, oneshot};
 
 use pos_ports::config_store::{ConfigSnapshot, ConfigUpdate};
-use pos_ports::event_store::{
-    ChainAnchor, CommittedEvent, LogPosition, OutboxPosition, OutboxRecord,
-};
+use pos_ports::event_store::{ChainAnchor, OutboxPosition, OutboxRecord};
 use pos_ports::subject_store::REDACTION;
 use pos_ports::{PortError, PortName};
 use pos_proto::chain::{ChainHash, ChainLink, ChainStatus};
@@ -28,10 +26,12 @@ use pos_proto::ids::{BillId, EventId, OrderId, StoreId};
 use pos_proto::time::{BusinessDate, Timestamp};
 
 use chain_walk::verify_chain_chunk;
+pub(crate) use committed::ReadCommitted;
 pub(crate) use retention::PruneChunk;
 use retention::prune_events;
 
 mod chain_walk;
+mod committed;
 mod invoice_counters;
 mod retention;
 
@@ -240,12 +240,7 @@ pub(crate) enum Command {
         reply: oneshot::Sender<Result<Vec<EventEnvelope<RawPayload>>, PortError>>,
     },
     /// Read a store's events in commit order, after an optional position.
-    ReadCommitted {
-        store_id: StoreId,
-        after: Option<LogPosition>,
-        limit: NonZeroU32,
-        reply: oneshot::Sender<Result<Vec<CommittedEvent>, PortError>>,
-    },
+    ReadCommitted(ReadCommitted),
     /// Whether a store already holds an event.
     Contains {
         store_id: StoreId,
@@ -565,14 +560,7 @@ pub(crate) fn run(mut conn: Connection, mut rx: mpsc::Receiver<Command>) {
             } => {
                 let _ = reply.send(read(&conn, store_id, after, limit));
             }
-            Command::ReadCommitted {
-                store_id,
-                after,
-                limit,
-                reply,
-            } => {
-                let _ = reply.send(read_committed(&conn, store_id, after, limit));
-            }
+            Command::ReadCommitted(asked) => asked.answer(&conn),
             Command::Contains {
                 store_id,
                 event_id,
@@ -1261,45 +1249,6 @@ fn read(
     for row in rows {
         let json = row.map_err(|error| db_error(port, error))?;
         events.push(serde_json::from_str(&json).map_err(|error| json_error(port, error))?);
-    }
-    Ok(events)
-}
-
-/// The log in commit order, which is `seq`: one event holds one, so the id never decides (ADR-0351
-/// decision 7).
-fn read_committed(
-    conn: &Connection,
-    store_id: StoreId,
-    after: Option<LogPosition>,
-    limit: NonZeroU32,
-) -> Result<Vec<CommittedEvent>, PortError> {
-    let port = PortName::EventStore;
-    let after = after.map_or(0, |after| i64::try_from(after.position).unwrap_or(i64::MAX));
-    let mut statement = conn
-        .prepare_cached(
-            "SELECT seq, envelope FROM events
-             WHERE store_id = ?1 AND seq > ?2
-             ORDER BY seq LIMIT ?3",
-        )
-        .map_err(|error| db_error(port, error))?;
-    let rows = statement
-        .query_map(
-            params![store_id.to_string(), after, i64::from(limit.get())],
-            |row| Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?)),
-        )
-        .map_err(|error| db_error(port, error))?;
-    let mut events = Vec::new();
-    for row in rows {
-        let (seq, json) = row.map_err(|error| db_error(port, error))?;
-        let envelope: EventEnvelope<RawPayload> =
-            serde_json::from_str(&json).map_err(|error| json_error(port, error))?;
-        events.push(CommittedEvent {
-            position: LogPosition {
-                position: u64::try_from(seq).unwrap_or(0),
-                event_id: envelope.event_id,
-            },
-            envelope,
-        });
     }
     Ok(events)
 }

@@ -32,7 +32,7 @@ use crate::tx::SqliteTx;
 use crate::writer::{
     self, ClaimedPrintJob, Command, DeviceSessionRow, IntakeWrite, PairedDeviceRow,
     PrintAgentBacklog, PrintAgentClaim, PrintAgentStanding, PrintEnqueue, QueuedPrintJob,
-    RegistryCommand, SelfTestRow, SubjectWrite,
+    ReadCommitted, RegistryCommand, SelfTestRow, SubjectWrite,
 };
 
 /// How many commands may queue for the writer thread before senders wait — back-pressure, so a
@@ -718,11 +718,13 @@ impl EventStore for SqliteStore {
         after: Option<LogPosition>,
         limit: NonZeroU32,
     ) -> Result<Vec<CommittedEvent>, PortError> {
-        self.ask(PortName::EventStore, move |reply| Command::ReadCommitted {
-            store_id,
-            after,
-            limit,
-            reply,
+        self.ask(PortName::EventStore, move |reply| {
+            Command::ReadCommitted(ReadCommitted {
+                store_id,
+                after,
+                limit,
+                reply,
+            })
         })
         .await
     }
