@@ -1,0 +1,62 @@
+# ADR-0383 — axe-core checks every screen in the browser suites
+
+**Status** Proposed · **Owner** @maintainers-architecture · **Date** 2026-12-29 · Extends
+[ADR-0320](0320-one-ui-standard-independent-regions-css-tokens-a-kit-grown-in-slices-and-gates.md)
+
+## Context
+
+- The till, the console and the guest page aim at WCAG 2.2 AA. Tokens' contrast, focus rings, 48 px
+  targets and a few names are held by tests of our own. Nothing looks at a whole screen as drawn.
+- Faults of that kind were found by hand this month and fixed: a button whose spoken name left out the
+  words on it, and a scroll area a keyboard could not reach. Nothing stops the first from coming back.
+- `axe-core` runs published WCAG rules on the page in the browser. It is a new third-party development
+  dependency, so it needs a record first.
+
+## What was measured
+
+axe-core 4.14.1, in a scratch install outside the repository, on the 4-core development machine while
+other work ran:
+
+- **The till:** 60 views (15 screens, terminal and phone, light and dark), **no fault reported**. One check takes
+  40 ms (28 to 75), and loading the script into a page 20 ms. The whole walk took 35 s, nearly all of it
+  reaching the screens.
+- **Planted faults, on a test page:** a button with no name, a name that leaves out the visible words, text
+  of low contrast, a field with no label, a broken ARIA value and targets under 24 px were each named. **Missed:**
+  a scroll area with nothing focusable in it, and a `div` that acts on a click.
+- **Size:** one package with no dependencies, 3.4 MB installed, 0.65 MB loaded into the page under test.
+- **Not measured:** the console, the guest page, and a CI runner.
+
+## Options considered
+
+| | Option | Against it |
+|---|---|---|
+| A | Tests of our own, a rule at a time | Each fault is found by a person first; computing names and contrast as drawn is a library's work |
+| B | **`axe-core`, called from the suites we have** | A dependency to update, whose new rules can fail an update |
+| C | `@axe-core/playwright` | The same rules behind a wrapper: a second package for a call of one line |
+| D | An audit by hand now and then | Says nothing about the change in between |
+
+## Decision
+
+1. **`axe-core` becomes a development dependency of `ui/` and `dashboard/`**, at an exact version. It is never
+   imported by `src/` and reaches no store.
+2. **Rules:** those tagged WCAG 2.0, 2.1 and 2.2, A and AA (`wcag2a`, `wcag2aa`, `wcag21a`, `wcag21aa`,
+   `wcag22aa`), 68 today. No best-practice rule: those are advice, and would fail changes on taste.
+3. **Where:** one walk per front end that opens each screen once and checks it: the till on a terminal and a
+   phone in both themes, the console and the guest page likewise. Not after every step of every replay.
+4. **Any fault fails the suite. There is no baseline.** The till starts at none; a fault the first console or
+   guest run finds is fixed before its check is turned on. A rule that is wrong here is switched off by name,
+   with its reason beside it.
+5. **It replaces nothing.** The tests of our own for 48 px targets, focus and contrast stay, as they are stricter
+   or see what axe does not.
+
+## Consequences accepted
+
+- **CI:** the till's walk adds about 35 s of browser time, spread over three shards: about 12 s each,
+  perhaps twice that on a CI runner. The console's and the guest page's are measured, and written here, in the
+  pull request that adds them. Above one minute a shard, the walk drops a theme before it drops a screen.
+- **Licence:** MPL-2.0, which our policy warns about. It is used unchanged, for tests only, and not distributed.
+- **What it does not show:** that a screen can be used with a screen reader or a keyboard. A person still checks that.
+- **Without it:** a missing name, a missing label or unreadable text ships until a person finds it, and each fix
+  holds only where someone wrote a test for it.
+- **Multi-country:** names are checked in the language the walk runs in. **Performance:** none in a store.
+- **Rollback:** remove the walk and the dependency. Nothing else depends on them.
