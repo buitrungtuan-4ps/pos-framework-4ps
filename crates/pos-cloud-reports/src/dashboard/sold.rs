@@ -123,14 +123,22 @@ pub fn fold_sold(
         }
         "billing.bill.voided" => {
             if let Ok(voided) = event.data.decode::<BillingBillVoided>() {
-                let bill_id = voided.bill_id.to_string();
-                kept.bills.remove(&bill_id);
-                if let Some((day, items)) = kept.settled.remove(&bill_id) {
-                    add(revenue, &day, &items, &BTreeMap::new(), -1);
-                }
+                void(kept, revenue, &voided.bill_id.to_string());
             }
         }
         _ => {}
+    }
+}
+
+/// Takes a bill voided after payment back out of its day's sold figures, and forgets one voided before.
+pub(super) fn void(
+    kept: &mut KeptSold,
+    revenue: &mut BTreeMap<String, DailyRevenue>,
+    bill_id: &str,
+) {
+    kept.bills.remove(bill_id);
+    if let Some((day, items)) = kept.settled.remove(bill_id) {
+        add(revenue, &day, &items, &BTreeMap::new(), -1);
     }
 }
 

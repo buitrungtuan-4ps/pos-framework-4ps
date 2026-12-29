@@ -1,8 +1,7 @@
 // Copyright (c) 2026 Pizza 4P's. All rights reserved.
 // Proprietary and confidential. Internal use only. See LICENSE.
 
-//! The rollup store over PostgreSQL: the one-blob table, read once to migrate a store, and the
-//! rows by day and by bill every pass reads and writes (ADR-0305).
+//! The rollup store over PostgreSQL: the rows by day and by bill every pass reads and writes (ADR-0305).
 
 use std::collections::BTreeMap;
 
@@ -11,59 +10,23 @@ use store_postgres::{
     RollupWriteError,
 };
 
-use pos_proto::ids::{EventId, StoreId, TenantId};
+use pos_ports::event_store::LogPosition;
+use pos_proto::ids::{StoreId, TenantId};
 
-use crate::dashboard::projection::{RollupError, RollupStore, StoredRollups};
+use crate::dashboard::projection::{RollupError, RollupStore};
 use crate::dashboard::rollup::RollupWindow;
-use crate::dashboard::rows::store::{DayColumn, HeadCursor, KeptRows, RowChanges, Select};
+use crate::dashboard::rows::store::{DayColumn, KeptRows, RowChanges, Select};
 use crate::dashboard::rows::{BillRow, DayRow, OrderRow, RollupHead, order_business_date};
 
 impl RollupStore for PostgresRollups {
-    async fn load(
-        &self,
-        tenant: TenantId,
-        store_id: StoreId,
-    ) -> Result<StoredRollups, RollupError> {
-        match self
-            .load_state(tenant, store_id)
-            .await
-            .map_err(|error| RollupError::store(error.to_string()))?
-        {
-            Some(json) => serde_json::from_str(&json).map_err(|error| {
-                RollupError::store(format!("decoding the stored rollup state failed: {error}"))
-            }),
-            // A store with no row yet reads as an empty, cursor-less rollup — the same default the
-            // projector starts from, so a first read and a first projection agree.
-            None => Ok(StoredRollups::default()),
-        }
-    }
-
-    async fn save(
-        &self,
-        tenant: TenantId,
-        store_id: StoreId,
-        rollups: &StoredRollups,
-    ) -> Result<(), RollupError> {
-        let json = serde_json::to_string(rollups).map_err(|error| {
-            RollupError::store(format!("encoding the rollup state failed: {error}"))
-        })?;
-        self.save_state(tenant, store_id, &json)
-            .await
-            .map_err(|error| RollupError::store(error.to_string()))
-    }
-
     async fn head_cursor(
         &self,
         tenant: TenantId,
         store_id: StoreId,
-    ) -> Result<HeadCursor, RollupError> {
-        let cursor = PostgresRollups::head_cursor(self, tenant, store_id)
+    ) -> Result<Option<LogPosition>, RollupError> {
+        PostgresRollups::head_cursor(self, tenant, store_id)
             .await
-            .map_err(store_error)?;
-        match cursor {
-            None => Ok(HeadCursor::NoRows),
-            Some(cursor) => Ok(HeadCursor::At(cursor.as_deref().map(event_id).transpose()?)),
-        }
+            .map_err(store_error)
     }
 
     async fn load_head(
@@ -75,7 +38,7 @@ impl RollupStore for PostgresRollups {
             .await
             .map_err(store_error)?
         {
-            Some((_, head)) => decode(&head),
+            Some(head) => decode(&head),
             None => Ok(RollupHead::default()),
         }
     }
@@ -190,6 +153,17 @@ impl RollupStore for PostgresRollups {
             .map_err(store_error)
     }
 
+    async fn reset(&self, tenant: TenantId, store_id: StoreId) -> Result<(), RollupError> {
+        if PostgresRollups::reset(self, tenant, store_id)
+            .await
+            .map_err(store_error)?
+        {
+            Ok(())
+        } else {
+            Err(RollupError::MonthOutOfLog)
+        }
+    }
+
     async fn prune_kept(
         &self,
         tenant: TenantId,
@@ -213,11 +187,6 @@ const ORDER: &str = "ORDER";
 )]
 fn store_error(error: pos_ports::PortError) -> RollupError {
     RollupError::store(error.to_string())
-}
-
-fn event_id(text: &str) -> Result<EventId, RollupError> {
-    text.parse()
-        .map_err(|_| RollupError::store("a stored rollup cursor is not an event id"))
 }
 
 fn decode<T: serde::de::DeserializeOwned>(json: &str) -> Result<T, RollupError> {
@@ -329,11 +298,8 @@ fn rows_write(changes: &RowChanges) -> Result<RollupRowsWrite, RollupError> {
     let mut kept_deleted = deleted(BILL, &changes.bills.deleted);
     kept_deleted.extend(deleted(ORDER, &changes.orders.deleted));
     Ok(RollupRowsWrite {
-        loaded_cursor: match changes.loaded_cursor {
-            HeadCursor::NoRows => None,
-            HeadCursor::At(cursor) => Some(cursor.map(|id| id.to_string())),
-        },
-        cursor: changes.cursor.map(|id| id.to_string()),
+        loaded_cursor: changes.loaded_cursor,
+        cursor: changes.cursor,
         head: encode(&changes.head)?,
         days_inserted: days(&changes.days.inserted)?,
         days_updated,
@@ -357,18 +323,8 @@ impl crate::custom_data::CustomValueStore for store_postgres::PostgresCustomValu
         &self,
         tenant: TenantId,
         store_id: StoreId,
-    ) -> Result<Option<EventId>, pos_ports::PortError> {
-        self.cursor(tenant, store_id)
-            .await?
-            .map(|text| {
-                text.parse().map_err(|_| {
-                    pos_ports::PortError::internal(
-                        pos_ports::PortName::EventStore,
-                        "a stored custom-value cursor is not an event id",
-                    )
-                })
-            })
-            .transpose()
+    ) -> Result<Option<LogPosition>, pos_ports::PortError> {
+        self.cursor(tenant, store_id).await
     }
 
     async fn apply(
@@ -376,7 +332,7 @@ impl crate::custom_data::CustomValueStore for store_postgres::PostgresCustomValu
         tenant: TenantId,
         store_id: StoreId,
         changes: &[crate::custom_data::CustomValueChange],
-        cursor: EventId,
+        cursor: LogPosition,
     ) -> Result<(), pos_ports::PortError> {
         let writes = changes
             .iter()

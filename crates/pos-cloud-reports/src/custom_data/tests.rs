@@ -7,15 +7,15 @@ use std::sync::Mutex;
 use pos_contract_tests::fixtures;
 use pos_fakes::FakeStore;
 use pos_ports::PortError;
-use pos_ports::event_store::EventStore;
+use pos_ports::event_store::{EventStore, LogPosition};
 use pos_ports::tx::{Transactional, TxContext};
 use pos_proto::envelope::{EventEnvelope, EventTypeRef, RawPayload};
 use pos_proto::events::{
     CustomFieldValue, DataCustomFieldSet, DataCustomRecordChanged, DataSubjectMasked, EventType,
 };
 use pos_proto::ids::{
-    CustomFieldId, CustomRecordId, EventId, ListEntryId, ObjectTypeId, PackageVersionId, StoreId,
-    SubjectId, TenantId,
+    CustomFieldId, CustomRecordId, ListEntryId, ObjectTypeId, PackageVersionId, StoreId, SubjectId,
+    TenantId,
 };
 use pos_proto::package::DataObject;
 use pos_proto::time::Timestamp;
@@ -187,11 +187,11 @@ fn any_other_event_or_an_undecodable_one_changes_nothing() {
 #[derive(Default)]
 struct FakeValues {
     rows: Mutex<BTreeMap<(Ulid, CustomFieldId), CustomValueRow>>,
-    cursor: Mutex<Option<EventId>>,
+    cursor: Mutex<Option<LogPosition>>,
 }
 
 impl CustomValueStore for FakeValues {
-    async fn cursor(&self, _: TenantId, _: StoreId) -> Result<Option<EventId>, PortError> {
+    async fn cursor(&self, _: TenantId, _: StoreId) -> Result<Option<LogPosition>, PortError> {
         Ok(*self.cursor.lock().expect("lock"))
     }
 
@@ -200,7 +200,7 @@ impl CustomValueStore for FakeValues {
         _: TenantId,
         _: StoreId,
         changes: &[CustomValueChange],
-        cursor: EventId,
+        cursor: LogPosition,
     ) -> Result<(), PortError> {
         let mut rows = self.rows.lock().expect("lock");
         for change in changes {
@@ -280,4 +280,24 @@ async fn a_store_is_projected_once_per_event_and_the_latest_value_wins() {
         .get(&(Ulid::from_u128(20), CustomFieldId::new(Ulid::from_u128(6))))
         .expect("the party size");
     assert_eq!(party.value.integer, Some(6));
+}
+
+/// A value that arrives after a pass is folded by the next one, though its event has a lower id than those
+/// already folded.
+#[tokio::test]
+async fn a_value_that_arrives_late_is_folded_once_and_kept() {
+    let log = FakeStore::new();
+    let values = FakeValues::default();
+    let mut read = Vec::new();
+    for event in [reservation(5, 6), reservation(2, 8), reservation(2, 8)] {
+        append(&log, &[event]).await;
+        let pass = project_custom_values(&log, &values, tenant(), store())
+            .await
+            .expect("project");
+        read.push(pass.read);
+    }
+    assert_eq!(read, [1, 1, 0]);
+    let rows = values.rows.lock().expect("lock");
+    let party = rows.values().next().expect("the party size");
+    assert_eq!(party.value.integer, Some(8));
 }

@@ -28614,7 +28614,7 @@
         "tags": [
           "reports"
         ],
-        "summary": "Resets a store's materialised rollup so the projector rebuilds it from the event log\n(super-admin only). Saving the empty default clears the per-store cursor, and the next projector\npass re-folds every event from the start — the \"reset-cursor-and-replay\" that rebuilds the cloud's\nread model from the durable log (`docs/roadmap.md` P7, [ADR-0036](../../../docs/adr/0036-materialised-rollups.md)).\n`204` regardless — a store with no rollup yet is simply reset to the same empty state.",
+        "summary": "Resets a store's materialised rollup so the projector rebuilds it from the event log\n(super-admin only). Its rows are emptied with its cursor, and the next projector pass folds every event\nfrom the start — the \"reset-cursor-and-replay\" that rebuilds the cloud's\nread model from the durable log (`docs/roadmap.md` P7, [ADR-0036](../../../docs/adr/0036-materialised-rollups.md)).\n`204` for a store with no rollup yet too; `409` while a month of its events is out of the log.",
         "operationId": "admin_rollups_reset",
         "parameters": [
           {
@@ -28662,6 +28662,16 @@
           },
           "403": {
             "description": "The role lacks console.config.publish",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A month of the store's events is archived out of the log, so a rebuild would lose its days (ADR-0357). Nothing changed",
             "content": {
               "application/json": {
                 "schema": {
@@ -46781,7 +46791,7 @@
               "string",
               "null"
             ],
-            "description": "The cursor position (an event-id ULID string), or `null` if nothing has been delivered."
+            "description": "The id of the last event delivered (a ULID string), or `null` if nothing has been delivered."
           },
           "disabled": {
             "type": "boolean",

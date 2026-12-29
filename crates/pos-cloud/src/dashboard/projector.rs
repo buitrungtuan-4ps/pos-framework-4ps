@@ -122,6 +122,8 @@ pub struct FleetReport {
     pub stores: u64,
     /// How many events were folded across the whole fleet this pass.
     pub folded: u64,
+    /// How many voids kept for a settle that never came were let go of (ADR-0358 decision 3).
+    pub voids_dropped: u64,
     /// How many stores' projections failed (logged and skipped, not fatal).
     pub failed: u64,
 }
@@ -158,6 +160,7 @@ where
             Ok(pass) => {
                 report.stores = report.stores.saturating_add(1);
                 report.folded = report.folded.saturating_add(pass.folded);
+                report.voids_dropped = report.voids_dropped.saturating_add(pass.voids_dropped);
             }
             Err(error) => {
                 report.failed = report.failed.saturating_add(1);
@@ -253,6 +256,7 @@ pub async fn run<E, R, V, Cat, C, H>(
                 tracing::info!(
                     stores = report.stores,
                     folded = report.folded,
+                    voids_dropped = report.voids_dropped,
                     failed = report.failed,
                     "rollup projector pass"
                 );
@@ -316,7 +320,7 @@ mod tests {
     use pos_proto::ids::{StoreId, TenantId};
     use pos_proto::ulid::Ulid;
 
-    use crate::dashboard::projection::{RollupError, RollupStore, StoredRollups};
+    use crate::dashboard::projection::{RollupError, StoredRollups, WholeRollup};
 
     fn store_id() -> StoreId {
         StoreId::new(Ulid::from_u128(0x0ADA))
@@ -346,7 +350,7 @@ mod tests {
         rows: Mutex<HashMap<(TenantId, StoreId), StoredRollups>>,
     }
 
-    impl RollupStore for FakeRollups {
+    impl WholeRollup for FakeRollups {
         async fn load(
             &self,
             tenant: TenantId,
@@ -399,6 +403,7 @@ mod tests {
             FleetReport {
                 stores: 1,
                 folded: 3,
+                voids_dropped: 0,
                 failed: 0
             }
         );
@@ -470,6 +475,7 @@ mod tests {
             FleetReport {
                 stores: 5,
                 folded: 10,
+                voids_dropped: 0,
                 failed: 0
             }
         );

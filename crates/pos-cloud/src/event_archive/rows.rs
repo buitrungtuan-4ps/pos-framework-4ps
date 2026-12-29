@@ -74,6 +74,10 @@ pub trait ArchiveRows: Send + Sync {
         &self,
         month: ArchiveMonth,
         hold_until: &str,
+    ) -> impl Future<Output = Result<(), String>> + Send;
+    fn stamp_restored(
+        &self,
+        month: ArchiveMonth,
         restored_time_ms: i64,
     ) -> impl Future<Output = Result<(), String>> + Send;
     fn month_hold(
@@ -167,13 +171,17 @@ impl ArchiveRows for PostgresStore {
             .await
             .map_err(text)
     }
-    async fn hold_month(
+    async fn hold_month(&self, month: ArchiveMonth, hold_until: &str) -> Result<(), String> {
+        Self::hold_month(self, month, hold_until)
+            .await
+            .map_err(text)
+    }
+    async fn stamp_restored(
         &self,
         month: ArchiveMonth,
-        hold_until: &str,
         restored_time_ms: i64,
     ) -> Result<(), String> {
-        Self::hold_month(self, month, hold_until, restored_time_ms)
+        Self::stamp_restored(self, month, restored_time_ms)
             .await
             .map_err(text)
     }
