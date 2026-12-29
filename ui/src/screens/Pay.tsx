@@ -12,7 +12,7 @@ import { PendingSettle } from "../components/PendingSettle";
 import { RefusalPanel } from "../components/RefusalPanel";
 import { ObjectFields } from "../components/ObjectFields";
 import { PreBill } from "../components/PreBill";
-import { usePayActs } from "../state/pay-acts";
+import { tenderOut, usePayActs } from "../state/pay-acts";
 import { useBuyer } from "../state/buyer";
 import { usePayPad } from "../state/pay-pad";
 import { announcePaid } from "../state/paid-toast";
@@ -259,6 +259,7 @@ export function Pay() {
     onChanged: (bill) => (bill.settled ? settled(bill.settled) : void showBill()),
     onByHand: () => cardByHand() });
   const payCard = () => void card.take();
+  const out = () => tenderOut(acts, card);
   // A card takes the sale plus whatever tip was added: there is no note to choose and no change to
   // give, so the tendered amount is the whole of what the terminal will capture.
   const cardByHand = () => record(pad.exactly("PAYMENT_METHOD_CARD"));
@@ -611,7 +612,7 @@ export function Pay() {
               tender={tender()}
               typing={typing()}
               waiting={check() === null}
-              busy={paying.busy() !== null}
+              busy={out() !== null}
               setTender={pad.choose}
               payExact={payExact}
               typeTender={pad.typeTender}
@@ -619,10 +620,10 @@ export function Pay() {
           </CashTender>
           </Show>
           </div><div class="order-4">
-          <OtherTenders card={card} waiting={check() === null} busy={paying.busy()} payCard={payCard} payQr={payQr} />
+          <OtherTenders card={card} waiting={check() === null} busy={out()} payCard={payCard} payQr={payQr} />
           </div></Show>}
             actions={<Show when={can("billing.payment.take")}><Show when={tenderAccepted("PAYMENT_METHOD_CASH")}>
-            <ActionBar class="mt-4 bg-canvas py-2"><TakeCash waiting={check() === null} invalid={pad.invalid()} busy={paying.busy()} payCash={payCash} /></ActionBar>
+            <ActionBar class="mt-4 bg-canvas py-2"><TakeCash waiting={check() === null} invalid={pad.invalid()} busy={out()} payCash={payCash} /></ActionBar>
           </Show></Show>}
           />
         </Show>
