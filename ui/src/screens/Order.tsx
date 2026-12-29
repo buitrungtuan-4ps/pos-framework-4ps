@@ -85,6 +85,7 @@ import { SellContext, askOpenPrice, askWeight, weighedLine } from "../state/sell
 import { RepriceLine } from "../components/RepriceLine";
 import { CourseSends } from "../components/CourseSends";
 import { NoteForNext } from "../components/NoteForNext";
+import { createNextNote } from "../state/next-note";
 import { createSendFirst, waitingByCourse } from "../state/unsent";
 import { DRAFT, draftChannel, eatenIn, keyToAddTo, openDraftOrder, walkInHeading } from "../state/draft-walk-in";
 import { asksApprover, can } from "../state/permissions";
@@ -464,18 +465,13 @@ export function Order() {
 
   // A guest note for the next item added (ADR-0157): typed before the tap rather than after it, so
   // adding an item stays one tap and a note costs the one tap that opens its field — typing is not
-  // a tap (§6). It goes with the next add and clears, so it can never ride on a second dish by
-  // accident.
-  const [note, setNote] = createSignal("");
-  const pendingNote = () => {
-    const trimmed = note().trim();
-    return trimmed === "" ? undefined : trimmed;
-  };
-  const addWithNote = async (item: MenuItemResponse, choices: Choice[]) => {
-    const into = await keyToAddTo(params.id, key(), (path) => navigate(path, { replace: true }));
-    await addItem(into, item, choices, pendingNote(), optionMenu());
-    setNote("");
-  };
+  // a tap (§6).
+  const { note, setNote, riding } = createNextNote();
+  const addWithNote = (item: MenuItemResponse, choices: Choice[]) =>
+    riding(async (typed) => {
+      const into = await keyToAddTo(params.id, key(), (path) => navigate(path, { replace: true }));
+      await addItem(into, item, choices, typed, optionMenu());
+    });
 
   // Tapping an item: sell it, or ask first. The question is the store's, not this screen's — an
   // item attaches groups or it does not, and the till has no opinion beyond obeying that.
@@ -497,11 +493,16 @@ export function Order() {
 
   // The confirm. The sheet calls it only once every required group is satisfied — the same
   // arithmetic the edge runs, so the refusal never reaches the screen (`../components/OptionSheet`).
-  const confirmItem = (item: MenuItemResponse) =>
-    guard(async () => {
-      await addWithNote(item, chosen());
-      closeChoosing();
-    });
+  // It closes on the tap, so a second tap has no Add to press, and opens again with its choices if the
+  // edge refuses, unless another dish is being chosen by then.
+  const confirmItem = (item: MenuItemResponse) => {
+    const choices = chosen();
+    closeChoosing();
+    void guard(() => addWithNote(item, choices).catch((caught: unknown) => {
+      if (choosing() === null) { setChosen(choices); setChoosing(item); }
+      throw caught;
+    }));
+  };
 
   // Marking items sold out (86): while it is on, a tap on an item marks it sold out on every till,
   // or brings it back, rather than selling it. A mode rather than a control on every button, so a
@@ -868,7 +869,7 @@ export function Order() {
               onChoices={setChosen}
               menu={optionMenu()}
               error={error()}
-              onConfirm={() => void confirmItem(item())}
+              onConfirm={() => confirmItem(item())}
               onCancel={closeChoosing}
             />
           )}
