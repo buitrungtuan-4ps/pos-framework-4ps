@@ -40,7 +40,8 @@ use crate::config_tree::ConfigTreeStore;
 
 /// The days a store's edge keeps a synced event when its configuration says nothing, as the edge
 /// itself assumes (ADR-0145 decision 3).
-pub const EDGE_LOG_DAYS_UNPUBLISHED: u32 = 90;
+pub const EDGE_LOG_DAYS_UNPUBLISHED: u32 =
+    pos_proto::retention::DEFAULT_EVENT_LOG_DAYS as u32;
 
 /// `[event_archive]` in `cloud.toml`: how the job runs. How long events stay is not here; it is
 /// the policy rows' to say.

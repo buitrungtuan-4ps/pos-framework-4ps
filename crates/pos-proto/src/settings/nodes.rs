@@ -26,7 +26,7 @@ use crate::weighing::PublishedWeighing;
 use crate::wire_enum::WireEnum;
 
 use super::{
-    Confirm, EVERY_RELEASE, NEXT_RELEASE, STORE_ONLY, STORE_WIDE, Setting, SettingShape,
+    Confirm, ConfirmWhen, EVERY_RELEASE, NEXT_RELEASE, STORE_ONLY, STORE_WIDE, Setting, SettingShape,
     SettingUnit, TENANT_ONLY, choices,
 };
 
@@ -195,7 +195,7 @@ fn drawer_access_setting() -> Setting {
         // ADR-0167 decision 9, as ADR-0169 decision 5 amends it: an employee's over or short is
         // personal data, so the cloud writes `ASSIGNED` only with a recorded confirmation.
         confirm: Some(Confirm {
-            value: "DRAWER_ACCESS_ASSIGNED",
+            when: ConfirmWhen::Value("DRAWER_ACCESS_ASSIGNED"),
             notice: "settings.item.shift.drawer_access.confirm",
         }),
         summary: "Whether a drawer is anybody's or one person's. `DRAWER_ACCESS_SHARED` lets \
@@ -623,7 +623,7 @@ pub(super) fn tabs_settings() -> Vec<Setting> {
         // A label is usually a guest's name: personal data, which a store records only once it has
         // confirmed its lawful basis and DPIA entry (ADR-0221, ADR-0169).
         confirm: Some(Confirm {
-            value: "GUEST_LABEL_ON",
+            when: ConfirmWhen::Value("GUEST_LABEL_ON"),
             notice: "settings.item.tabs.guest_label.confirm",
         }),
         summary: "Whether staff may type a label, up to 32 characters, beside a bar tab's number to \

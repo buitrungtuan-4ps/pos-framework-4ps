@@ -28,7 +28,8 @@ pub fn setting_refusal_response(refusal: &SettingRefusal) -> Response {
     let (field, reason) = match refusal {
         SettingRefusal::UnknownSetting(_) => ("setting_key", "UNKNOWN_SETTING"),
         SettingRefusal::ScopeNotAllowed { .. } => ("scope", "SCOPE_NOT_ALLOWED"),
-        SettingRefusal::ConfirmationRequired { .. } => {
+        SettingRefusal::ConfirmationRequired { .. }
+        | SettingRefusal::LoweringUnconfirmed { .. } => {
             ("notice_confirmed", "CONFIRMATION_REQUIRED")
         }
         SettingRefusal::ValueNotAllowed { refusal, .. } => (

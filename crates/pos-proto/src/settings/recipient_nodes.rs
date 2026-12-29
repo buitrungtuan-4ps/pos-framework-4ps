@@ -10,7 +10,7 @@ use crate::counter::{
 };
 use crate::wire_enum::WireEnum;
 
-use super::{Confirm, NEXT_RELEASE, STORE_WIDE, Setting, SettingShape, SettingUnit, choices};
+use super::{Confirm, ConfirmWhen, NEXT_RELEASE, STORE_WIDE, Setting, SettingShape, SettingUnit, choices};
 
 /// The `counter` node's delivery recipient (ADR-0265): whether staff may type it, written only with
 /// a recorded confirmation (ADR-0169), and how long the store keeps it.
@@ -31,7 +31,7 @@ pub(super) fn delivery_recipient_settings() -> Vec<Setting> {
             // A recipient is a person's name, phone and address: personal data, which a store
             // records only once it has confirmed its lawful basis, DPIA and legal review.
             confirm: Some(Confirm {
-                value: "DELIVERY_RECIPIENT_ON",
+                when: ConfirmWhen::Value("DELIVERY_RECIPIENT_ON"),
                 notice: "settings.item.counter.delivery_recipient.confirm",
             }),
             summary: "Whether staff may type a delivery order's recipient at the till: a name, a \

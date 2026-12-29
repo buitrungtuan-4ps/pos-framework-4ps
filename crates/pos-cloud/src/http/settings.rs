@@ -23,6 +23,7 @@ use pos_proto::ids::TenantId;
 use pos_proto::settings::SettingScope;
 use presets::{CountrySettingValues, admin_apply_setting_presets, country_setting_values};
 use publish::{SettingPublishResult, admin_publish_settings};
+use lowering::admin_setting_lowering;
 use values::{admin_clear_setting, admin_put_setting};
 
 use crate::audit::AuditRecorder;
@@ -44,6 +45,7 @@ mod compile;
 mod country_defaults;
 mod country_law;
 mod effective;
+mod lowering;
 mod package_pin;
 mod package_status;
 mod permissions_switch;
@@ -79,6 +81,7 @@ pub(crate) use wording_catalogue::__path_admin_till_catalogue;
 // their callers keep reaching them through `super` and `crate::http`.
 use pos_cloud_config::route::setting_scope_refusal;
 pub(in crate::http) use pos_cloud_config::route::settings_store_error_response;
+pub(crate) use lowering::__path_admin_setting_lowering;
 pub(crate) use values::{__path_admin_clear_setting, __path_admin_put_setting};
 
 // --- Settings (`/admin/settings`, ADR-0160 decision 3) -----------------------------------------
@@ -148,6 +151,10 @@ where
     Tr: TranslationStore + Send + Sync + 'static,
 {
     Router::new()
+        .route(
+            "/admin/settings/lowering",
+            get(admin_setting_lowering::<St, Rg, Grp, Cfg, A, C>),
+        )
         .route(
             "/admin/settings/catalogue",
             get(admin_settings_catalogue::<St, Rg, Grp, Cfg, A, C>),

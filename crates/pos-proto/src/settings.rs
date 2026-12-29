@@ -38,6 +38,7 @@ mod nodes;
 mod people_nodes;
 mod print_nodes;
 mod recipient_nodes;
+mod retention_nodes;
 mod store_lan_nodes;
 mod wording_nodes;
 
@@ -323,16 +324,49 @@ pub struct Setting {
 /// decision 1).
 ///
 /// For a value that records something about a person, which data protection law lets a tenant do
-/// only on a lawful basis it has told its staff about. The register says which value; the notice's
-/// wording is its translation's, so nothing here names a country.
+/// only on a lawful basis it has told its staff about, and for a number that deletes something for good
+/// when it is lowered
+/// ([ADR-0374](../../../docs/adr/0374-event-retention-is-a-setting-of-the-register.md) decision 3). The
+/// register says which; the notice's wording is its translation's, so nothing here names a country.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Confirm {
-    /// The wire token that needs confirming. Never the setting's default or its preset, so a store
-    /// runs it only after somebody confirmed it.
-    pub value: &'static str,
+    /// What needs confirming.
+    pub when: ConfirmWhen,
     /// The translation key of the sentence the person confirms,
     /// `settings.item.<node>.<field>.confirm`.
     pub notice: &'static str,
+}
+
+/// Which change of a setting needs a recorded confirmation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ConfirmWhen {
+    /// Running this wire token. Never the setting's default or its preset, so a store runs it only
+    /// after somebody confirmed it.
+    Value(&'static str),
+    /// Running a smaller whole number than before, whichever it is: a store that runs none runs the
+    /// default.
+    Lowered,
+}
+
+impl ConfirmWhen {
+    /// The one value that needs confirming, or `None` where it is a change that does.
+    #[must_use]
+    pub const fn value(self) -> Option<&'static str> {
+        match self {
+            Self::Value(value) => Some(value),
+            Self::Lowered => None,
+        }
+    }
+
+    /// The word a snapshot or a refusal names it by. No setting has a value `lowered`: a value is a wire
+    /// token, in capitals.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Value(value) => value,
+            Self::Lowered => "lowered",
+        }
+    }
 }
 
 /// The settings whose write needs a console permission beyond `console.config.publish`, which the
@@ -508,7 +542,35 @@ impl Setting {
     #[must_use]
     pub fn needs_confirming(&self, value: &serde_json::Value) -> bool {
         self.confirm
-            .is_some_and(|confirm| value.as_str() == Some(confirm.value))
+            .and_then(|confirm| confirm.when.value())
+            .is_some_and(|confirmed| value.as_str() == Some(confirmed))
+    }
+
+    /// Whether a store that ran `before` and would run `after`, each `None` for a store with no value of
+    /// its own, needs a recorded confirmation for the change: it starts running the value the setting's
+    /// [`Confirm`] names, or a number the setting confirms the lowering of goes down.
+    #[must_use]
+    pub fn change_needs_confirming(
+        &self,
+        before: Option<&serde_json::Value>,
+        after: Option<&serde_json::Value>,
+    ) -> bool {
+        match self.confirm.map(|confirm| confirm.when) {
+            None => false,
+            Some(ConfirmWhen::Value(_)) => {
+                before != after && after.is_some_and(|value| self.needs_confirming(value))
+            }
+            Some(ConfirmWhen::Lowered) => {
+                let default = self.default_value();
+                // A value that is no whole number is one no store reads, so it runs the default.
+                let runs = |value: Option<&serde_json::Value>| {
+                    value
+                        .and_then(serde_json::Value::as_i64)
+                        .or_else(|| default.as_i64())
+                };
+                runs(after) < runs(before)
+            }
+        }
     }
 
     /// What the setting takes, for the sentence a refusal says: its tokens, its bounds, or `true or
@@ -669,6 +731,7 @@ pub fn register() -> Vec<Setting> {
         nodes::tabs_settings(),
         nodes::backup_settings(),
         config_history_nodes::config_history_settings(),
+        retention_nodes::retention_settings(),
         people_nodes::people_settings(),
         nodes::billing_settings(),
         discount_nodes::discount_settings(),
@@ -773,7 +836,7 @@ fn render_snapshot_of(settings: &[Setting]) -> String {
             lines.push(format!("{key}\tscope={scope}"));
         }
         if let Some(confirm) = setting.confirm {
-            lines.push(format!("{key}\tconfirm={}", confirm.value));
+            lines.push(format!("{key}\tconfirm={}", confirm.when.as_str()));
         }
         if let Some(permission) = setting.own_permission() {
             lines.push(format!("{key}\tpermission={permission}"));
@@ -839,7 +902,7 @@ fn render_markdown_of(settings: &[Setting]) -> String {
     // Said only once a setting has such a value, so the page describes the register it prints.
     if settings.iter().any(|setting| setting.confirm.is_some()) {
         out.push_str(
-            "- A value marked **confirmed** is written only when the person writing it confirms \
+            "- A value, or a lowering, marked **confirmed** is written only when the person writing it confirms \
              a notice, and the audit trail records who confirmed it and when \
              ([ADR-0169](adr/0169-a-setting-value-can-require-a-recorded-confirmation.md)).\n",
         );
@@ -874,7 +937,10 @@ fn render_markdown_of(settings: &[Setting]) -> String {
             SettingShape::DocumentTemplates => DOCUMENT_TEMPLATES_TAKE.to_owned(),
         };
         let values = match setting.confirm {
-            Some(confirm) => format!("{values}; `{}` is confirmed", confirm.value),
+            Some(confirm) => match confirm.when {
+                ConfirmWhen::Value(value) => format!("{values}; `{value}` is confirmed"),
+                ConfirmWhen::Lowered => format!("{values}; lowering it is confirmed"),
+            },
             None => values,
         };
         let scopes = setting

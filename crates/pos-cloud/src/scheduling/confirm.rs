@@ -109,7 +109,7 @@ mod tests {
     };
     use super::super::{NewScheduledPublish, ScheduledPublishStatus, ScheduledPublishStore};
     use crate::config_tree::ConfigTreeStore;
-    use pos_proto::settings::{Confirm, Setting, SettingScope, SettingShape};
+    use pos_proto::settings::{Confirm, ConfirmWhen, Setting, SettingScope, SettingShape};
 
     /// A register with one setting whose `OWNER_ONE_PERSON` needs confirming: the fixture
     /// `pos_cloud_config::confirmed_values`' own tests build, repeated here because a dependency's
@@ -126,7 +126,7 @@ mod tests {
             scopes: &[SettingScope::Tenant, SettingScope::Store],
             since: "0.15.0",
             confirm: Some(Confirm {
-                value: "OWNER_ONE_PERSON",
+                when: ConfirmWhen::Value("OWNER_ONE_PERSON"),
                 notice: "settings.item.shift.drawer_owner.confirm",
             }),
             summary: "Whose a drawer is.",

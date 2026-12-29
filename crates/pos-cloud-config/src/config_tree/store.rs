@@ -386,6 +386,39 @@ pub trait ConfigTreeStore: Sync {
     ) -> impl Future<Output = Result<Vec<(StoreId, CountryCode)>, ConfigStoreError>> + Send {
         countries_by_loading(self, tenant, stores)
     }
+
+    /// What each of `stores` runs at `node`'s `field`, `None` where it runs none; a store with no tree is
+    /// left out. How many stores a new number lowers is counted from it (ADR-0374 decision 3).
+    ///
+    /// The default loads each tree. A store backed by a database reads the current layers alone, in one
+    /// query.
+    ///
+    /// # Errors
+    ///
+    /// [`ConfigStoreError`] if a tree could not be read.
+    fn running_field(
+        &self,
+        tenant: TenantId,
+        stores: &[StoreId],
+        (node, field): (&str, &str),
+    ) -> impl Future<Output = Result<Vec<(StoreId, Option<serde_json::Value>)>, ConfigStoreError>> + Send
+    {
+        async move {
+            let mut running = Vec::with_capacity(stores.len());
+            for store in stores {
+                if let Some(tree) = self.load(tenant, *store).await? {
+                    running.push((*store, field_of(&tree.record.effective(), node, field)));
+                }
+            }
+            Ok(running)
+        }
+    }
+}
+
+/// The value a composed document holds at `node`'s `field`.
+#[must_use]
+pub fn field_of(document: &serde_json::Value, node: &str, field: &str) -> Option<serde_json::Value> {
+    document.get(node)?.get(field).cloned()
 }
 
 /// [`ConfigTreeStore::published_countries`] by loading each store's tree in turn: right for a fake,

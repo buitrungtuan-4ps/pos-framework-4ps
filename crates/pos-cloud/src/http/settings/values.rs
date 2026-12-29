@@ -15,6 +15,7 @@ use pos_proto::settings::{SettingScope, register};
 use pos_proto::wire_enum::Open;
 use serde::Deserialize;
 
+use super::lowering::{Lowered, confirmed_lowering};
 use super::publish::SettingPublishResult;
 use super::publish::{TenantLayout, publish_settings_to};
 use super::{
@@ -98,7 +99,8 @@ const fn publish_by_default() -> bool {
         (status = 400, description = "An id is not a ULID, the scope is not a scope, the setting \
                                       is not in the register, the setting cannot be set at that \
                                       scope, the value is not one it takes, the value needs its \
-                                      notice confirmed and notice_confirmed is not true, a \
+                                      notice confirmed and notice_confirmed is not true (also for a \
+                                      number it lowers at some store; ADR-0374), a \
                                       tenant-scope value names another tenant, a wording text \
                                       names a key its catalogue lacks, drops or adds an argument \
                                       or overrides a fixed key (UNKNOWN_MESSAGE_KEY, \
@@ -182,6 +184,11 @@ where
             Ok(before) => before,
             Err(refusal) => return refusal,
         };
+    let asked = (Some(&request.value), request.notice_confirmed);
+    let lowered = match confirmed_lowering(&state, tenant_id, &layout, slot, asked).await {
+        Ok(lowered) => lowered,
+        Err(refusal) => return refusal,
+    };
     let value = crate::settings::SettingValue {
         setting_key: request.setting_key.clone(),
         scope: Open::from_known(scope),
@@ -210,7 +217,10 @@ where
         &setting_audit_id(&request.setting_key, scope, &scope_id),
         before.map(|value| serde_json::json!({ "value": value })),
         Some(held_marked(
-            settings_confirm::audit_after(&request.value, notice),
+            lowering_marked(
+                settings_confirm::audit_after(&request.value, notice),
+                lowered.as_ref(),
+            ),
             request.publish,
         )),
     )
@@ -305,6 +315,13 @@ where
     Ok(before)
 }
 
+/// What the entry of a clear records after it, if anything: a confirmed lowering, and that it was not
+/// published.
+fn cleared_after(lowered: Option<&Lowered>, publish: bool) -> Option<serde_json::Value> {
+    (lowered.is_some() || !publish)
+        .then(|| held_marked(lowering_marked(serde_json::json!({}), lowered), publish))
+}
+
 /// The value a `DELETE /admin/settings` clears.
 #[derive(Debug, Clone, Deserialize)]
 pub(super) struct ClearSettingQuery {
@@ -314,6 +331,9 @@ pub(super) struct ClearSettingQuery {
     scope_id: String,
     #[serde(default = "publish_by_default")]
     publish: bool,
+    /// Whether the person confirmed the notice of a clear that lowers a number (ADR-0374).
+    #[serde(default)]
+    notice_confirmed: bool,
 }
 
 /// Publishes the stores a write `reached`, or, when the write asked not to publish, answers each
@@ -337,6 +357,14 @@ where
     }
 }
 
+/// The audit's `after`, with the notice somebody confirmed for a lowering and at how many stores (ADR-0374).
+fn lowering_marked(after: serde_json::Value, lowered: Option<&Lowered>) -> serde_json::Value {
+    match lowered {
+        Some(lowered) => lowered.onto(Some(after)),
+        None => after,
+    }
+}
+
 /// The audit's `after`, marked `published: false` when the write saved without publishing, so the
 /// settings history can say a value was saved and not yet applied.
 fn held_marked(mut after: serde_json::Value, publish: bool) -> serde_json::Value {
@@ -357,12 +385,15 @@ fn held_marked(mut after: serde_json::Value, publish: bool) -> serde_json::Value
         ("scope" = String, Query, description = "SETTING_SCOPE_TENANT, _BRAND, _COUNTRY, _STORE_GROUP or _STORE"),
         ("scope_id" = String, Query, description = "The tenant, brand, country code, store group or store the value was written for"),
         ("publish" = Option<bool>, Query, description = "Whether the stores it reached are published in the same request (default true); false clears the value and publishes nothing, answering each store SETTING_PUBLISH_HELD (ADR-0323)"),
+        ("notice_confirmed" = Option<bool>, Query, description = "Whether the person confirmed the notice of a clear that lowers a number at some store (default false; ADR-0374)"),
     ),
     responses(
         (status = 200, body = StoresPublished<SettingPublishResult>, description = "Cleared, and every store it reached republished, with the \
                                       same per-store outcomes as a write, SETTING_PUBLISH_HELD \
                                       included"),
-        (status = 400, description = "An id is not a ULID, the scope is not a scope, or the \
+        (status = 400, description = "An id is not a ULID, the scope is not a scope, the clear lowers a \
+                                      number whose lowering needs its notice confirmed and \
+                                      notice_confirmed is not true, or the \
                                       setting is written only through its own route \
                                       (WRITTEN_THROUGH_ITS_ROUTE: permissions.enforced)", body = crate::openapi_admin::ErrorResponse),
         (status = 401, description = "No session", body = crate::openapi_admin::ErrorResponse),
@@ -432,6 +463,12 @@ where
         Ok(layout) => layout,
         Err(refusal) => return refusal,
     };
+    let slot = (query.setting_key.as_str(), scope, scope_id.as_str());
+    let asked = (None, query.notice_confirmed);
+    let lowered = match confirmed_lowering(&state, tenant_id, &layout, slot, asked).await {
+        Ok(lowered) => lowered,
+        Err(refusal) => return refusal,
+    };
     match state
         .settings
         .delete(tenant_id, &query.setting_key, scope, &scope_id)
@@ -451,7 +488,7 @@ where
         "setting",
         &setting_audit_id(&query.setting_key, scope, &scope_id),
         Some(serde_json::json!({ "value": held.value })),
-        (!query.publish).then(|| serde_json::json!({ "published": false })),
+        cleared_after(lowered.as_ref(), query.publish),
     )
     .await;
     publish_results_response(&results)

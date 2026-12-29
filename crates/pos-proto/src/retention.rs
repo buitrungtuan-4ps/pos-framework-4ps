@@ -4,7 +4,7 @@
 //! The published `retention` config node: how many days a store's edge keeps an event it has synced
 //! ([ADR-0145](../../../docs/adr/0145-the-edge-keeps-events-until-synced-and-n-days-old.md)).
 //!
-//! The cloud's `PUT /admin/config/retention` writes it, and the edge reads it. Both read it through
+//! It is the setting `retention.event_log_days`, and the edge reads it. The cloud and the edge read it through
 //! this type and its bounds, so the two cannot disagree about what a store may keep.
 //!
 //! Read field by field, as the edge always read it: a value outside [`EVENT_LOG_DAYS`], or one that
@@ -19,6 +19,9 @@ use serde::{Deserialize, Serialize};
 /// cannot have a store forget last month; ten years at most, so a stray zero cannot keep a log
 /// forever. The cloud refuses a publish outside it, and the edge ignores one that arrives anyway.
 pub const EVENT_LOG_DAYS: RangeInclusive<u16> = 30..=3650;
+
+/// The days a store keeps a synced event when nothing sets a figure (ADR-0145).
+pub const DEFAULT_EVENT_LOG_DAYS: u16 = 90;
 
 /// The `retention` node.
 ///

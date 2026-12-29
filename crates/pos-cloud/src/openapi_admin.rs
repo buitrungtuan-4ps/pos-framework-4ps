@@ -345,6 +345,7 @@ pub(crate) use pos_cloud_api::error_schema::{ErrorBody, ErrorDetail, ErrorRespon
         crate::http::admin_settings_catalogue,
         crate::http::admin_till_catalogue,
         crate::http::admin_list_settings,
+        crate::http::admin_setting_lowering,
         crate::http::admin_put_setting,
         crate::http::admin_clear_setting,
         crate::http::admin_effective_settings,

@@ -260,3 +260,83 @@ async fn the_settings_preview_refuses_a_store_the_tenant_does_not_have() {
         .expect("route the preview");
     assert_eq!(answered.status(), StatusCode::NOT_FOUND);
 }
+
+/// Lowering how long stores keep their events is counted, refused until its notice is confirmed, and
+/// recorded with how many stores it reaches; raising it is a plain write, and a clear that lowers it is a
+/// lowering (ADR-0374 decision 3).
+#[tokio::test]
+async fn lowering_event_retention_is_counted_confirmed_and_recorded() {
+    const KEY: &str = "retention.event_log_days";
+    let audit = FakeAudit::default();
+    let (router, _, _) = settings_app_with(Arc::new(AuditSink::new(audit.clone())));
+    let cookie = admin_cookie(&router).await;
+    let [first, ..] = settings_stores();
+    let every = ("SETTING_SCOPE_TENANT", tenant().to_string());
+    let own = ("SETTING_SCOPE_STORE", first.to_string());
+    let answer = async |request| {
+        let response = router.clone().oneshot(request).await.expect("route");
+        (response.status(), json_body(response).await)
+    };
+    let put = |(scope, scope_id): &(&str, String), days: i64, confirmed: bool, publish: bool| {
+        let body = serde_json::json!({
+            "tenant_id": tenant().to_string(), "setting_key": KEY, "scope": scope,
+            "scope_id": scope_id, "value": days, "notice_confirmed": confirmed, "publish": publish,
+        });
+        put_with_cookie("/admin/settings", &body, &cookie)
+    };
+    let place = |(scope, scope_id): &(&str, String)| {
+        format!(
+            "tenant_id={}&setting_key={KEY}&scope={scope}&scope_id={scope_id}",
+            tenant()
+        )
+    };
+    let lowering = |at: &(&str, String), value: &str| {
+        crate::get_with_cookie(
+            &format!("/admin/settings/lowering?{}{value}", place(at)),
+            &cookie,
+        )
+    };
+
+    // Raised for all three, then for one of them more, with no notice.
+    assert_eq!(answer(put(&every, 120, false, true)).await.0, StatusCode::OK);
+    assert_eq!(answer(put(&own, 365, false, true)).await.0, StatusCode::OK);
+    assert_eq!(answer(lowering(&every, "&value=119")).await.1["stores"], 2);
+    assert_eq!(answer(lowering(&every, "&value=120")).await.1["stores"], 0);
+    assert_eq!(answer(lowering(&own, "")).await.1["stores"], 1, "a clear");
+    let elsewhere = answer(lowering(&every, "&value=29")).await.0;
+    assert_eq!(elsewhere, StatusCode::BAD_REQUEST, "out of range");
+
+    let (status, body) = answer(put(&every, 60, false, true)).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(body["error"]["details"][0]["field"], "notice_confirmed");
+    assert_eq!(
+        body["error"]["details"][0]["reason"],
+        "CONFIRMATION_REQUIRED"
+    );
+    let clear = |confirmed: bool| {
+        let uri = format!("/admin/settings?{}&notice_confirmed={confirmed}", place(&own));
+        delete_with_cookie(&uri, &cookie)
+    };
+    assert_eq!(answer(clear(false)).await.0, StatusCode::BAD_REQUEST);
+    assert_eq!(audit.list(None, 10).await.expect("list").len(), 2);
+
+    // Saved and not applied: it has deleted nothing, so the next write is still a lowering.
+    assert_eq!(answer(put(&every, 60, true, false)).await.0, StatusCode::OK);
+    assert_eq!(answer(lowering(&every, "&value=61")).await.1["stores"], 2);
+    assert_eq!(answer(clear(true)).await.0, StatusCode::OK);
+    let entries = audit.list(None, 10).await.expect("list");
+    let notice = "settings.item.retention.event_log_days.confirm";
+    let after: Vec<_> = entries.iter().take(2).map(|entry| &entry.after).collect();
+    assert_eq!(
+        after,
+        [
+            &Some(serde_json::json!({
+                "notice_confirmed": true, "notice": notice, "stores_lowered": 1,
+            })),
+            &Some(serde_json::json!({
+                "value": 60, "notice_confirmed": true, "notice": notice, "stores_lowered": 2,
+                "published": false,
+            })),
+        ]
+    );
+}

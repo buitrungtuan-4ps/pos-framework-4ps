@@ -305,8 +305,13 @@ mod tests {
             let Some(confirm) = setting.confirm else {
                 continue;
             };
-            let with = |value: &str| json!({ setting.node: { setting.field: value } });
-            for (now, older) in [("OTHER", confirm.value), (confirm.value, "OTHER")] {
+            let with = |value: &serde_json::Value| json!({ setting.node: { setting.field: value } });
+            // A number confirmed when lowered is kept in either direction too (ADR-0374).
+            let (one, other) = match confirm.when.value() {
+                Some(value) => (json!(value), json!("OTHER")),
+                None => (json!(60), json!(365)),
+            };
+            for (now, older) in [(&one, &other), (&other, &one)] {
                 let mut document = with(older);
                 let kept = keep_current(&mut document, &with(now));
                 assert_eq!(kept, [format!("{}.{}", setting.node, setting.field)]);
