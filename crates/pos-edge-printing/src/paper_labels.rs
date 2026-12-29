@@ -492,6 +492,17 @@ mod tests {
         assert_eq!(tables, choices);
     }
 
+    /// The languages stores launch with, which every release prints. Before one joins them, HQ needs a
+    /// way to hide it from a store whose release has no words for it (ADR-0371 decision 4).
+    #[test]
+    fn no_language_is_added_before_an_older_store_can_be_spared_it() {
+        let tags: Vec<_> = PaperLanguage::ALL
+            .iter()
+            .map(|language| language.tag())
+            .collect();
+        assert_eq!(tags, ["vi", "en", "ja"]);
+    }
+
     #[test]
     fn a_vietnamese_store_prints_vietnamese_only_where_the_box_can_draw_it() {
         assert_eq!(PaperLabels::for_store(Some("vi"), true), &VIETNAMESE);
