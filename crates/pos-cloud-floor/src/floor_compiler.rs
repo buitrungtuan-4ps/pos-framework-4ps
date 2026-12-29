@@ -134,7 +134,7 @@ mod tests {
     use super::{compile_floor, compile_stations};
 
     use pos_proto::ids::{AreaId, CourseId, MenuItemId, StationId, StoreId, TableId, TenantId};
-    use pos_proto::printing::ReceiptLanguage;
+    use pos_proto::printing::{PaperLanguage, ReceiptLanguage};
     use pos_proto::ulid::Ulid;
 
     use crate::floorplan::{Area, RoutingRule, RoutingRuleId, Station, Table};
@@ -365,7 +365,10 @@ mod tests {
         let oven = plan
             .station(StationId::new(Ulid::from_u128(1)))
             .expect("the oven");
-        assert_eq!(oven.ticket_language(), ReceiptLanguage::English);
+        assert_eq!(
+            oven.ticket_language(),
+            ReceiptLanguage::In(PaperLanguage::EN)
+        );
         let node = serde_json::to_value(&plan).expect("serialise");
         assert_eq!(
             node["stations"][0]["ticket_language"],

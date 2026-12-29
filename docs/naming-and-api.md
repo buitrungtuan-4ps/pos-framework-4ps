@@ -93,7 +93,7 @@ convention the cloud actually implements.
 | `idempotency-replayed` | **Response** header, `true` on an edge answer that is an earlier request's, given again |
 | `pos-signature` | Webhook HMAC-SHA256, as `v1=<hex>` |
 | `pos-signature-time` | Signing timestamp, Unix seconds (replay window ±5 minutes) |
-| `pos-delivery-id` | Webhook idempotency key: the page being delivered, stable across retries |
+| `pos-delivery-id` | Webhook idempotency key: the events being delivered, `{store_id}.{first_event_id}.{last_event_id}`, the same on every retry of them |
 | `pos-table-token` | **Request** header on the guest reads `GET /v1/qr/menu` and `GET /v1/qr/order_status`: the signed table token, read before the deprecated `table_token` query parameter; the answers carry `Vary: pos-table-token`. The status stream keeps the query, as `EventSource` sends no header ([ADR-0324](adr/0324-the-guest-page-is-independent-regions-on-a-static-shell.md) decision 5) |
 | `pos-guest-address` | **Request** header the guest page at `/qr/` sends on `GET /v1/qr/menu`, `table`: the code it was opened from is an old one, so the console's QR sheet can name the table to print again. Not a credential, and never logged with the token ([ADR-0332](adr/0332-the-guest-pages-own-files-may-weigh-eighteen-and-a-half-kilobytes-gzip-for-hydration.md) decision 3) |
 | `pos-edge-version` | **Response** header on every edge `/api/*` answer: the release that replied ([ADR-0111](adr/0111-a-second-origin-may-address-the-edge.md)). Not `PROTOCOL_VERSION`, which is the edge↔cloud wire language and is §11's axis — an app is not on that wire |
@@ -113,10 +113,11 @@ roadmap **Q5**, and neither existed:
   It stays removed.
 - **`pos-delivery-id`** was removed with it, and has since come back as the real addition Q5 said it
   would have to be (production-readiness **R6**). It names the **page**, not one event: a failed
-  delivery leaves the cursor where it was, so the retry re-reads the identical page and re-signs it
+  delivery leaves the cursor where it was, so the retry re-reads the page and re-signs it
   with a fresh timestamp — meaning the signature differs on every attempt and the two are otherwise
-  indistinguishable except by hashing the body. The value is `{store_id}.{first_event_id}`, which is
-  stable for as long as the page is (every retry of it) and changes the moment the cursor advances.
+  indistinguishable except by hashing the body. The value is `{store_id}.{first_event_id}.{last_event_id}`,
+  the same on every retry of the same events. A page that was not full may have grown by the retry; it then
+  has another value, and a receiver dedupes its events by `event_id`.
   It is **absent, never empty**, on a body that is not a cursor page — an alert notification carries
   no page and so keys on nothing.
 - **`pos-api-version`** was an optional minor-version pin that nothing read. Every route ignored it,

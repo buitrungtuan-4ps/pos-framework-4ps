@@ -173,6 +173,7 @@ export function ImagePicker(props: {
         title={t("media.pickTitle")}
         closeLabel={t("action.close")}
         onClose={() => setOpen(false)}
+        asks={false}
       >
         <div class="flex flex-col gap-4">
           <div class="flex flex-col gap-1 text-sm">

@@ -222,6 +222,7 @@ fn document(
             "cash_count_denominations": locale.cash_count_denominations,
             "default_retention_days": locale.default_retention_days,
             "number_format": locale.number_format,
+            "date_format": locale.date_format,
         },
         "tax": locale.tax_rate_table,
         "menu": menu,

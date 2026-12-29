@@ -2,9 +2,9 @@
 // decision 2).
 //
 // Every kitchen ticket printed in the store's display language. Each station now says which of the
-// receipt language's four choices its cooks read. What these pin:
+// receipt language's choices its cooks read. What these pin:
 //
-//   * the form offers exactly the four choices the receipt language setting offers, in its words;
+//   * the form offers the choices the cloud serves for the receipt language setting, in its words;
 //   * a station nobody has set shows the display language, in the list and in the form, because
 //     that is what it prints in, and saving it leaves it unset rather than writing a choice nobody
 //     made;
@@ -42,6 +42,13 @@ const updateStation = vi.fn();
 vi.mock("../src/api/client", () => ({
   api: {
     listStations: (...args: unknown[]) => listStations(...args),
+    settingsCatalogue: () =>
+      Promise.resolve([
+        {
+          setting_key: "printing.receipt_language",
+          values: ["RECEIPT_LANGUAGE_DISPLAY", "RECEIPT_LANGUAGE_COUNTRY", "RECEIPT_LANGUAGE_VI", "RECEIPT_LANGUAGE_EN", "RECEIPT_LANGUAGE_JA"],
+        },
+      ]),
     listRoutingRules: () => Promise.resolve([]),
     listItems: () => Promise.resolve([]),
     configNodes: () => Promise.resolve({ current_version_id: null, nodes: [] }),
@@ -89,7 +96,7 @@ describe("the language a station's tickets print in", () => {
     setActingAdmin(null);
   });
 
-  it("offers the receipt language's four choices, and saves the one chosen", async () => {
+  it("offers the languages the cloud serves, and saves the one chosen", async () => {
     listStations.mockResolvedValue([GRILL]);
     render(() => <Stations />);
     expect(await screen.findByText("The store's display language")).toBeTruthy();
@@ -97,11 +104,13 @@ describe("the language a station's tickets print in", () => {
     const panel = await openEditor();
     const field = languageField(panel);
     expect(field.value).toBe("RECEIPT_LANGUAGE_DISPLAY");
+    await waitFor(() => expect(field.options).toHaveLength(5));
     expect(Array.from(field.options).map((option) => option.textContent)).toEqual([
       "The store's display language",
       "The language of the store's country",
       "Vietnamese",
       "English",
+      "Japanese",
     ]);
 
     fireEvent.change(field, { target: { value: "RECEIPT_LANGUAGE_EN" } });
@@ -140,9 +149,9 @@ describe("the language a station's tickets print in", () => {
   });
 
   it("shows a language from a newer cloud by its token, and keeps it when archiving", async () => {
-    listStations.mockResolvedValue([{ ...GRILL, ticket_language: "RECEIPT_LANGUAGE_JA" }]);
+    listStations.mockResolvedValue([{ ...GRILL, ticket_language: "RECEIPT_LANGUAGE_XX" }]);
     render(() => <Stations />);
-    expect(await screen.findByText("RECEIPT_LANGUAGE_JA")).toBeTruthy();
+    expect(await screen.findByText("RECEIPT_LANGUAGE_XX")).toBeTruthy();
 
     fireEvent.click(await screen.findByRole("button", { name: "Archive" }));
     const dialog = await screen.findByRole("dialog");
@@ -150,7 +159,7 @@ describe("the language a station's tickets print in", () => {
 
     await waitFor(() => expect(updateStation).toHaveBeenCalledTimes(1));
     expect(updateStation.mock.calls[0]?.[2]).toMatchObject({
-      ticketLanguage: "RECEIPT_LANGUAGE_JA",
+      ticketLanguage: "RECEIPT_LANGUAGE_XX",
       status: "archived",
     });
   });

@@ -10,14 +10,13 @@
 //! (UTC) and the window is six hours: both the recommended reading, **to be confirmed by legal or
 //! the accountant**. A rejected invoice counts, because it too is not with the provider.
 
-use std::collections::BTreeMap;
-
 use pos_proto::ids::TenantId;
 use serde_json::json;
-use store_postgres::SubmissionRow;
+use store_postgres::OverdueStore;
 
 use super::model::{AlertKind, FiringAlert};
-use crate::einvoice::feed::{STATE_SUBMITTED, SubmissionStore};
+use crate::einvoice::corrections::utc_date;
+use crate::einvoice::feed::SubmissionStore;
 
 /// How long before its deadline an unsubmitted invoice alerts, in milliseconds.
 pub const WARNING_WINDOW_MS: i64 = 6 * 60 * 60 * 1_000;
@@ -42,38 +41,29 @@ pub fn deadline_ms(issued_on: &str) -> Option<i64> {
     days.checked_add(2)?.checked_mul(DAY_MS)
 }
 
-/// The firing alerts for one tenant's unsubmitted invoices at `now_ms`. Pure.
+/// The newest invoice date whose deadline is at or before `by_ms`: [`deadline_ms`], turned round.
 #[must_use]
-pub fn overdue_alerts(tenant: TenantId, rows: &[SubmissionRow], now_ms: i64) -> Vec<FiringAlert> {
-    let mut stores: BTreeMap<&str, (u64, u64, i64)> = BTreeMap::new();
-    for row in rows.iter().filter(|row| row.state != STATE_SUBMITTED) {
-        let Some(deadline) = deadline_ms(&row.issued_on) else {
-            continue;
-        };
-        if now_ms < deadline.saturating_sub(WARNING_WINDOW_MS) {
-            continue;
-        }
-        let entry = stores
-            .entry(row.store_id.as_str())
-            .or_insert((0, 0, deadline));
-        entry.0 += 1;
-        if now_ms >= deadline {
-            entry.1 += 1;
-        }
-        entry.2 = entry.2.min(deadline);
-    }
-    stores
-        .into_iter()
-        .map(|(store, (near, past, earliest))| {
-            FiringAlert::new(
-                AlertKind::EInvoiceOverdue,
-                Some(tenant),
-                store,
-                format!("{near} e-invoice(s) not with the provider near or past their deadline"),
-                json!({ "store_id": store, "invoices": near, "past_deadline": past, "earliest_deadline_ms": earliest }),
-            )
-        })
-        .collect()
+pub fn due_by(by_ms: i64) -> String {
+    utc_date(by_ms.saturating_sub(2 * DAY_MS))
+}
+
+/// The alert of one store of `tenant` with invoices near or past their deadline.
+fn overdue_alert(tenant: TenantId, store: &OverdueStore) -> FiringAlert {
+    FiringAlert::new(
+        AlertKind::EInvoiceOverdue,
+        Some(tenant),
+        store.store_id.clone(),
+        format!(
+            "{} e-invoice(s) not with the provider near or past their deadline",
+            store.near
+        ),
+        json!({
+            "store_id": store.store_id,
+            "invoices": store.near,
+            "past_deadline": store.past,
+            "earliest_deadline_ms": deadline_ms(&store.earliest_issued_on),
+        }),
+    )
 }
 
 /// The overdue alerts for `tenants`, read from `submissions`. A tenant whose submissions cannot be
@@ -88,8 +78,9 @@ pub async fn einvoice_alerts(
     };
     let mut firing = Vec::new();
     for &tenant in tenants {
-        match submissions.list(tenant, None, true).await {
-            Ok(rows) => firing.extend(overdue_alerts(tenant, &rows, now_ms)),
+        let near = due_by(now_ms.saturating_add(WARNING_WINDOW_MS));
+        match submissions.overdue(tenant, near, due_by(now_ms)).await {
+            Ok(stores) => firing.extend(stores.iter().map(|store| overdue_alert(tenant, store))),
             Err(error) => {
                 tracing::warn!(%tenant, %error, "could not read the e-invoice submissions; their alert is not evaluated this pass");
             }
@@ -104,15 +95,20 @@ mod tests {
     use pos_proto::ulid::Ulid;
     use store_postgres::SubmissionRow;
 
-    use super::{WARNING_WINDOW_MS, deadline_ms, overdue_alerts};
+    use super::{DAY_MS, WARNING_WINDOW_MS, deadline_ms, due_by, einvoice_alerts};
+    use crate::einvoice::feed::{InMemorySubmissions, SubmissionStore as _};
+
+    fn tenant() -> TenantId {
+        TenantId::new(Ulid::from_u128(1))
+    }
 
     fn row(store: &str, issued_on: &str, state: &str) -> SubmissionRow {
         SubmissionRow {
-            tenant_id: "t".to_owned(),
+            tenant_id: tenant().to_string(),
             invoice_id: format!("{store}{issued_on}{state}"),
             store_id: store.to_owned(),
             bill_id: "b".to_owned(),
-            invoice_number: "1C26MAA/00000001".to_owned(),
+            invoice_number: format!("{store}{issued_on}{state}"),
             kind: "ORIGINAL".to_owned(),
             issued_on: issued_on.to_owned(),
             total_minor: 100,
@@ -141,21 +137,34 @@ mod tests {
     }
 
     #[test]
-    fn a_store_alerts_inside_the_window_and_a_submitted_invoice_never_does() {
-        let tenant = TenantId::new(Ulid::from_u128(1));
+    fn the_newest_date_due_by_a_time_is_the_deadline_turned_round() {
         let deadline = deadline_ms("2026-11-25").expect("a date");
-        let rows = [
+        assert_eq!(due_by(deadline), "2026-11-25");
+        assert_eq!(due_by(deadline - 1), "2026-11-24");
+        assert_eq!(due_by(deadline + DAY_MS - 1), "2026-11-25");
+    }
+
+    #[tokio::test]
+    async fn a_store_alerts_inside_the_window_and_a_submitted_invoice_never_does() {
+        let submissions = InMemorySubmissions::default();
+        for row in [
             row("s1", "2026-11-25", "PENDING"),
             row("s1", "2026-11-25", "REJECTED"),
             row("s2", "2026-11-25", "SUBMITTED"),
-        ];
-        assert!(overdue_alerts(tenant, &rows, deadline - WARNING_WINDOW_MS - 1).is_empty());
-        let near = overdue_alerts(tenant, &rows, deadline - 1);
+        ] {
+            submissions.record(row).await.expect("records");
+        }
+        let tenants = [tenant()];
+        let at = |now_ms| einvoice_alerts(Some(&submissions), &tenants, now_ms);
+        let deadline = deadline_ms("2026-11-25").expect("a date");
+        assert!(at(deadline - WARNING_WINDOW_MS - 1).await.is_empty());
+        let near = at(deadline - 1).await;
         assert_eq!(near.len(), 1);
         assert_eq!(near[0].dedup_key, "s1");
         assert_eq!(near[0].detail["invoices"], 2);
         assert_eq!(near[0].detail["past_deadline"], 0);
-        let past = overdue_alerts(tenant, &rows, deadline);
+        let past = at(deadline).await;
         assert_eq!(past[0].detail["past_deadline"], 2);
+        assert_eq!(past[0].detail["earliest_deadline_ms"], deadline);
     }
 }

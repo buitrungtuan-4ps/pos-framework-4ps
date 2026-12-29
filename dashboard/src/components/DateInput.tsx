@@ -6,6 +6,7 @@
 import { createSignal, For, Show } from "solid-js";
 
 import { locale, t } from "../i18n";
+import { dateFormat } from "../lib/format";
 import {
   type DatePattern,
   formatDate,
@@ -139,14 +140,14 @@ export function DateInput(props: {
 
 /** The month a calendar shows, as a name in the console's language. */
 function monthName(year: number, month: number): string {
-  return new Intl.DateTimeFormat(locale(), { month: "long", year: "numeric", timeZone: "UTC" }).format(
+  return dateFormat({ month: "long", year: "numeric", timeZone: "UTC" }).format(
     new Date(Date.UTC(year, month - 1, 1)),
   );
 }
 
 /** Monday to Sunday, short, in the console's language. */
 function weekdays(): string[] {
-  const format = new Intl.DateTimeFormat(locale(), { weekday: "short", timeZone: "UTC" });
+  const format = dateFormat({ weekday: "short", timeZone: "UTC" });
   // 2024-01-01 was a Monday.
   return Array.from({ length: 7 }, (_, index) => format.format(new Date(Date.UTC(2024, 0, 1 + index))));
 }
@@ -169,7 +170,13 @@ function Calendar(props: {
       id={props.id}
       role="dialog"
       aria-label={monthName(at().year, at().month)}
-      onKeyDown={(event) => event.key === "Escape" && props.onClose()}
+      onKeyDown={(event) => {
+        if (event.key === "Escape") {
+          // The calendar's own, not the drawer's it may be in.
+          event.preventDefault();
+          props.onClose();
+        }
+      }}
       class="absolute start-0 z-20 mt-1 rounded-token border border-line bg-surface p-2 shadow-overlay"
     >
       <div class="mb-2 flex items-center justify-between gap-2">

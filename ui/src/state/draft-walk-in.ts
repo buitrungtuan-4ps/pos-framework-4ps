@@ -14,9 +14,9 @@
 
 import { createSignal } from "solid-js";
 
-import { ApiError } from "../api/client";
 import { t, type MessageKey } from "../i18n";
 import { Unconfirmed } from "../lib/errors";
+import { isRefusal } from "./money-act";
 import { offeredTypes, type OrderRecording, typeLabel } from "./order-channels";
 import { queueNumberFor, refreshQueueNumbers } from "./queue-numbers";
 import { DINE_IN, startWalkIn, walkInEatenIn, walkInKey, walkInOrderChannel, walkInSalesChannel } from "./store";
@@ -77,7 +77,7 @@ export async function keyToAddTo(
   try {
     opened = await tried;
   } catch (caught) {
-    if (caught instanceof ApiError) {
+    if (isRefusal(caught)) {
       // Refused: nothing opened, so the next tap may ask again.
       if (opening === tried) {
         opening = null;

@@ -34,6 +34,7 @@ pub trait ArchiveRows: Send + Sync {
     fn ensure_month_partition(
         &self,
         month: ArchiveMonth,
+        lock_timeout_ms: u32,
     ) -> impl Future<Output = Result<PartitionEnsured, String>> + Send;
     fn detach_month_partition(
         &self,
@@ -114,8 +115,9 @@ impl ArchiveRows for PostgresStore {
     async fn ensure_month_partition(
         &self,
         month: ArchiveMonth,
+        lock_timeout_ms: u32,
     ) -> Result<PartitionEnsured, String> {
-        Self::ensure_month_partition(self, month)
+        Self::ensure_month_partition(self, month, lock_timeout_ms)
             .await
             .map_err(text)
     }

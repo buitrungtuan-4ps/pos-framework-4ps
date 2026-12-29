@@ -29,6 +29,7 @@ import { formatInstant } from "../../lib/format";
 import { RequireContext } from "../../lib/scoped";
 import { createAdminResource, failureOf } from "../../lib/resource";
 import { usePublishedNodes } from "../../lib/published";
+import { useUnsaved } from "../../lib/unsaved";
 import { storeId, storeName, tenantId } from "../../state/session";
 import {
   Banner,
@@ -266,6 +267,7 @@ function describeLocale(state: PublishState, at: number | null): string {
 function createEditedFlag() {
   let edited = false;
   createEffect(on(storeId, () => (edited = false), { defer: true }));
+  useUnsaved(() => edited);
   return {
     held: () => edited,
     mark: () => {

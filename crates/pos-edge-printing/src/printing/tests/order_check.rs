@@ -7,7 +7,7 @@
 use pos_ports::printer::{PrintBlock, PrintDocument};
 use pos_proto::enums::SalesChannel;
 use pos_proto::events::EventType;
-use pos_proto::printing::ReceiptLanguage;
+use pos_proto::printing::{PaperLanguage, ReceiptLanguage};
 use pos_proto::quantity::Quantity;
 use pos_proto::receipt::PrintDocumentKind;
 
@@ -104,7 +104,11 @@ fn an_order_check_lists_the_whole_fire_under_each_station_with_no_price() {
 
 #[test]
 fn an_order_with_no_table_leads_with_its_reference_in_english() {
-    let session = a_kitchen(None, ReceiptLanguage::English, ReceiptLanguage::English);
+    let session = a_kitchen(
+        None,
+        ReceiptLanguage::In(PaperLanguage::EN),
+        ReceiptLanguage::In(PaperLanguage::EN),
+    );
     let (fired, _) = a_fire();
     let stations = order_check_stations(&session, &[(&fired[1], None)], Some("en"));
     let document = order_check_document("K2Q9XZ", None, &stations, &ENGLISH);
@@ -132,7 +136,11 @@ fn a_japanese_order_check_is_headed_in_japanese() {
 
 #[test]
 fn a_station_the_plan_does_not_name_prints_its_identifier() {
-    let session = a_kitchen(None, ReceiptLanguage::English, ReceiptLanguage::English);
+    let session = a_kitchen(
+        None,
+        ReceiptLanguage::In(PaperLanguage::EN),
+        ReceiptLanguage::In(PaperLanguage::EN),
+    );
     let unknown = station(9);
     let fired = fired_at(unknown, Vec::new());
     let stations = order_check_stations(&session, &[(&fired, None)], None);
@@ -155,7 +163,11 @@ fn a_store_with_no_binding_plans_no_order_check() {
 /// A kitchen in English whose store binds `value`, with a counter printer (device 9) beside the
 /// oven's.
 fn bound(value: Value) -> EdgeSession {
-    let mut session = a_kitchen(None, ReceiptLanguage::English, ReceiptLanguage::English);
+    let mut session = a_kitchen(
+        None,
+        ReceiptLanguage::In(PaperLanguage::EN),
+        ReceiptLanguage::In(PaperLanguage::EN),
+    );
     session.receipt.print_bindings = serde_json::from_value(value).expect("bindings");
     let mut devices = session.devices.devices().to_vec();
     devices.push(device(9, DeviceKind::Printer, None));

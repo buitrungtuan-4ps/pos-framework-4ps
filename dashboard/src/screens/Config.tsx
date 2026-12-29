@@ -38,6 +38,7 @@ import {
 import { ConfirmDialog, EmptyState } from "../components/kit";
 import { MovedToSettings } from "./settings-area/NodeGroup";
 import { toast } from "../components/Toast";
+import { Waiting } from "../components/Region";
 import { apiMessage, isStale } from "../lib/errors";
 import type { ConfigVersion } from "../api/schemas";
 
@@ -240,7 +241,7 @@ export function Config() {
             </Show>
             <Show
               when={read.value() !== null}
-              fallback={<p class="text-sm text-ink-muted">{t("config.loadHint")}</p>}
+              fallback={<Waiting of={read} />}
             >
               <Show
                 when={effective() !== null}

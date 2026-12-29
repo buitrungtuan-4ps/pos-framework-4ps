@@ -180,6 +180,35 @@ where
     publish_nodes(config_trees, clock, at, ConfirmCheck::Required, compose).await
 }
 
+/// [`publish_config_nodes_with`] at the Store layer, for what the cloud publishes with no person's act behind
+/// it (ADR-0368 decision 1): the version is not listed and pushes out none that a person published.
+///
+/// # Errors
+///
+/// As [`publish_config_nodes_with`].
+pub async fn publish_automatically<Cfg, C, F>(
+    config_trees: &Cfg,
+    clock: &C,
+    tenant_id: TenantId,
+    store_id: StoreId,
+    compose: F,
+) -> Result<ConfigVersionId, Response>
+where
+    Cfg: ConfigTreeStore,
+    C: ClockSource,
+    F: FnMut(Option<&ConfigTreeState>) -> Result<Vec<(String, serde_json::Value)>, Response>,
+{
+    let at = (tenant_id, store_id, ConfigLevel::Store);
+    publish_as(
+        config_trees,
+        clock,
+        at,
+        (ConfirmCheck::Required, true),
+        compose,
+    )
+    .await
+}
+
 /// [`publish_config_nodes_with`], saying whether the write takes ADR-0169 decision 3's check. Only
 /// the settings republish skips it: every value it publishes passed decision 2 when written.
 ///
@@ -189,8 +218,24 @@ where
 pub async fn publish_nodes<Cfg, C, F>(
     config_trees: &Cfg,
     clock: &C,
-    (tenant_id, store_id, level): (TenantId, StoreId, ConfigLevel),
+    at: (TenantId, StoreId, ConfigLevel),
     check: ConfirmCheck,
+    compose: F,
+) -> Result<ConfigVersionId, Response>
+where
+    Cfg: ConfigTreeStore,
+    C: ClockSource,
+    F: FnMut(Option<&ConfigTreeState>) -> Result<Vec<(String, serde_json::Value)>, Response>,
+{
+    publish_as(config_trees, clock, at, (check, false), compose).await
+}
+
+/// The publish behind each of the above, `automatic` or a person's.
+async fn publish_as<Cfg, C, F>(
+    config_trees: &Cfg,
+    clock: &C,
+    (tenant_id, store_id, level): (TenantId, StoreId, ConfigLevel),
+    (check, automatic): (ConfirmCheck, bool),
     mut compose: F,
 ) -> Result<ConfigVersionId, Response>
 where
@@ -202,7 +247,10 @@ where
     for _ in 0..CONDITIONAL_WRITE_ATTEMPTS {
         let loaded = load_tree_for_write(config_trees, tenant_id, store_id).await?;
         let nodes = compose(loaded.state.as_ref())?;
-        let (tree, id) = candidate(clock, store_id, level, check, loaded.state, nodes)?;
+        let (mut tree, id) = candidate(clock, store_id, level, check, loaded.state, nodes)?;
+        if automatic {
+            tree.mark_automatic();
+        }
         match config_trees
             .save(tenant_id, store_id, &tree.state(), loaded.version.as_ref())
             .await

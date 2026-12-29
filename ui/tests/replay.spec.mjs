@@ -610,6 +610,14 @@ const PRECONDITIONS = {
     await navigateTo(page, "/kds");
     await expect(page.locator('[data-outcome="ticket-modifiers"]').first()).toBeVisible();
   },
+  "Bring back a ticket bumped by mistake": async (page) => {
+    await seatTable(page);
+    await addItem(page);
+    await sendOrder(page);
+    await navigateTo(page, "/kds");
+    await page.locator('[data-step="onBump"]').click();
+    await expect(page.locator('[data-outcome="board-clear"]')).toBeVisible();
+  },
   "Run away a course from the expo screen": async (page) => {
     await seatTable(page);
     await addItemWithAChoice(page);
@@ -709,6 +717,8 @@ const TYPED_AFTER = {
 // What the outcome's mark cannot say by itself: a mark that was on the screen before the last tap has
 // to say something new after it.
 const REACHED = {
+  "Bring back a ticket bumped by mistake": (page) =>
+    expect(page.locator('[data-step="onBump"]')).toHaveCount(1),
   "Change the price of one line": (page) =>
     expect(page.locator('[data-outcome="line-added"]').first()).toContainText("VND 50,000"),
   "Take money off a counter order": async (page) => {
@@ -1881,6 +1891,60 @@ test("the kitchen board rings when new food arrives, once its sound is on", asyn
   }
 });
 
+// A wrong bump is brought back from any board (ADR-0364). A guest pays at the counter and the kitchen
+// brushes the card: the ticket leaves both boards and stands on the strip of each, a reload keeps it
+// there, and one tap on the pass puts it back on the kitchen's board with its allergy note, which no
+// board showed meanwhile. Once its time has passed the strip lets it go.
+test("a ticket bumped by mistake comes back to every board with its note", async ({ context }) => {
+  const edge = await startEdge();
+  try {
+    const till = await context.newPage();
+    await pair(till, edge);
+    await signIn(till, edge);
+    await startWalkIn(till);
+    await till.locator('[data-step="openNote"]').click();
+    await till.locator("#line-note").fill("No peanuts");
+    await addByName(till, "salad");
+    await sendOrder(till);
+    await navigateTo(till, "/counter");
+    await till.locator('[data-step="charge"]').first().click();
+    await till.locator('[data-step="payExact"]').click();
+    await expect(till.locator('[data-outcome="settled"]')).toBeVisible();
+
+    const board = await context.newPage();
+    await board.goto(`${edge.baseURL}/kds`);
+    const pass = await context.newPage();
+    await pass.goto(`${edge.baseURL}/expo`);
+    const card = board.locator('[data-step="onBump"]');
+    await expect(card).toContainText("! No peanuts");
+    const cardAt = await card.boundingBox();
+    await card.click();
+    await expect(card).toHaveCount(0);
+    const offered = (page) => page.locator('[data-outcome="bumped-strip"] [data-step="recall"]');
+    await expect(offered(board)).toContainText("Garden salad");
+    await expect(offered(pass)).toContainText("Garden salad");
+    await expect(board.getByText("No peanuts")).toHaveCount(0);
+
+    await board.reload();
+    await expect(offered(board)).toHaveCount(1);
+    await offered(pass).click();
+    await expect(card).toContainText("! No peanuts");
+    expect(await card.boundingBox(), "the strip kept its place").toEqual(cardAt);
+    await expect(offered(board)).toHaveCount(0);
+    await expect(offered(pass)).toHaveCount(0);
+
+    // A refusal takes the ticket off again and says why.
+    await card.click();
+    await expect(offered(board)).toHaveCount(1);
+    await refusePost(board, "**/api/kds/recall", "RECALL_TOO_LATE");
+    await offered(board).click();
+    await expect(board.locator('[data-outcome="kds-bump-refused"]')).toContainText("too late");
+    await expect(card).toHaveCount(0);
+  } finally {
+    await edge.stop();
+  }
+});
+
 // Choosing another station shows food that was already waiting, which is not news; food sent to the
 // shown station still rings.
 test("choosing another station does not ring for the food already there", async ({ context }) => {
@@ -2058,6 +2122,47 @@ test("a kitchen board that drops its link gets the food fired meanwhile, without
     expect(replayed.map((frame) => frame.event_type)).toContain("sales.order_line.fired");
     expect(replayed.some((frame) => frame.type === "resync"), "nothing was a gap").toBe(false);
     expect(link.readsSinceRestore(), "replayed, not reloaded").toBe(0);
+  } finally {
+    await edge.stop();
+  }
+});
+
+// The path dies and nothing closes the socket, as when an access point loses its power: the board used
+// to go on saying "Store connected" over an old board. Now no heartbeat arrives either, and the board
+// connects again by itself and is sent what it missed (ADR-0365).
+test("a kitchen board whose link dies without closing notices it and gets the food fired meanwhile", async ({
+  context,
+}) => {
+  const edge = await startEdge();
+  try {
+    const till = await context.newPage();
+    await pair(till, edge);
+    await signIn(till, edge);
+
+    const board = await context.newPage();
+    const sockets = [];
+    let dead = null;
+    await board.routeWebSocket(
+      (url) => url.pathname === "/ws",
+      (socket) => {
+        sockets.push(socket);
+        socket.connectToServer().onMessage((message) => {
+          if (socket !== dead) {
+            socket.send(message);
+          }
+        });
+      },
+    );
+    await board.goto(`${edge.baseURL}/kds`);
+    await expect(board.getByText("Store connected")).toBeVisible();
+    await seatTable(till);
+    await addItem(till);
+
+    dead = sockets.at(-1);
+    await sendOrder(till);
+    await expect(board.locator('[data-outcome="ticket-waiting"]').first()).toBeVisible({ timeout: 20_000 });
+    expect(sockets.at(-1)).not.toBe(dead);
+    await expect(board.getByText("Store connected")).toBeVisible();
   } finally {
     await edge.stop();
   }
@@ -9101,6 +9206,131 @@ test("a store that publishes no idle lock never locks", async ({ page }) => {
     await page.clock.fastForward(10 * 60_000);
     await expect(page.locator('[data-outcome="locked"]')).toHaveCount(0);
     expect((await page.evaluate(sessionRead)).signed_in).toBe(true);
+  } finally {
+    await edge.stop();
+  }
+});
+
+/** Ends the sign-in on the store server alone, as its own idle window does while the till sleeps. */
+const signInLapses = (page) =>
+  page.evaluate(() =>
+    fetch("/api/session/sign-out", {
+      method: "POST",
+      headers: { authorization: `Bearer ${localStorage.getItem("pos-edge.device-token")}` },
+    }).then((response) => response.ok),
+  );
+
+// A till that wakes reads everything again, the session with it, and that read is not refused: it says
+// nobody is signed in. It may be the first the till hears of it.
+test("a lapsed sign-in the session read tells of first asks for the PIN too", async ({ page }) => {
+  const edge = await startEdge();
+  try {
+    let link = null;
+    await page.routeWebSocket(
+      (url) => url.pathname === "/ws",
+      (socket) => {
+        link = socket;
+        socket.connectToServer();
+      },
+    );
+    await pair(page, edge);
+    await signIn(page, edge);
+    await expect(page.getByText("Store connected")).toBeVisible();
+    // Every other answer is held back, so none of them can be the one that says it.
+    await page.route(/\/api\/(?!session)/, () => undefined);
+    expect(await signInLapses(page)).toBe(true);
+    link.send(JSON.stringify({ type: "resync" }));
+    await expect(page.locator('[data-outcome="locked"]')).toBeVisible();
+    await page.unrouteAll({ behavior: "ignoreErrors" });
+  } finally {
+    await edge.stop();
+  }
+});
+
+// A sign-in the store server let go (ADR-0091) used to be a dead end: every tap was refused with an
+// English sentence and the till stayed where it was.
+test("a sign-in that lapsed asks for the PIN over the screen, and says the act was not done", async ({ page }) => {
+  const edge = await startEdge();
+  try {
+    await pair(page, edge);
+    await signIn(page, edge);
+    await seatTable(page);
+    const where = new URL(page.url()).pathname;
+
+    // It lapses as the tap's own request sets out, so the tap is the first thing refused.
+    await page.route(
+      "**/api/tables/*/lines",
+      async (route) => {
+        await signInLapses(page);
+        await route.continue();
+      },
+      { times: 1 },
+    );
+    await page.locator('[data-step="onItem"]').first().click();
+    const lock = page.locator('[data-outcome="locked"]');
+    await expect(lock).toBeVisible();
+
+    // What the till reads again once the PIN is taken, since what it read meanwhile was refused.
+    const read = page.waitForRequest((request) => new URL(request.url()).pathname === "/api/orders/live");
+    await page.locator("#lock-pin").fill(edge.staffPin);
+    await page.locator("#lock-submit").click();
+    await expect(lock).toHaveCount(0);
+    await read;
+    expect(new URL(page.url()).pathname).toBe(where);
+    await expect(page.getByText("Your sign-in had ended, so this was not done.")).toBeVisible();
+    await expect(page.getByText("sign in to act on this device")).toHaveCount(0);
+
+    await addItem(page);
+  } finally {
+    await edge.stop();
+  }
+});
+
+test("a lapsed sign-in never covers the kitchen board, and a bump refused there goes to sign-in", async ({
+  context,
+}) => {
+  const edge = await startEdge();
+  try {
+    const till = await context.newPage();
+    await pair(till, edge);
+    await signIn(till, edge);
+    await seatTable(till);
+    await addByName(till, "iced");
+    await sendOrder(till);
+    const board = await context.newPage();
+    await board.goto(`${edge.baseURL}/kds`);
+    const ticket = board.locator('[data-step="onBump"]');
+    // The board draws its tickets before it has asked who is signed in, and a page that finds nobody
+    // signed in as it starts goes to sign-in: this is about a board already up.
+    await untilStoreLoaded(board);
+    await expect(ticket).toHaveCount(1);
+
+    // The two pages are one device, so the sign-in lapses for both. A read refused leaves the board up.
+    expect(await signInLapses(till)).toBe(true);
+    const refused = board.waitForResponse((answer) => answer.url().endsWith("/api/sync") && answer.status() === 403);
+    await refused;
+    await expect(ticket).toHaveCount(1);
+    await expect(board.locator('[data-outcome="locked"]')).toHaveCount(0);
+
+    await ticket.click();
+    await expect(board).toHaveURL(/\/signin$/);
+  } finally {
+    await edge.stop();
+  }
+});
+
+test("a device that is no longer paired goes to the pairing screen on its next act", async ({ page }) => {
+  const edge = await startEdge();
+  try {
+    await pair(page, edge);
+    await signIn(page, edge);
+    await seatTable(page);
+    // Another manager's till retired this device: the store server no longer knows its token.
+    await page.route("**/api/tables/*/lines", (route) =>
+      route.continue({ headers: { ...route.request().headers(), authorization: `Bearer ${"0".repeat(32)}` } }),
+    );
+    await page.locator('[data-step="onItem"]').first().click();
+    await expect(page).toHaveURL(/\/pair$/);
   } finally {
     await edge.stop();
   }

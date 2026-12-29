@@ -154,6 +154,28 @@ fn the_node_tells_the_store_its_currency_symbol_where_the_pack_chose_one() {
 }
 
 #[test]
+fn the_node_tells_the_store_how_its_country_writes_a_date() {
+    // ADR-0370: read back through the type the edge reads it with.
+    let facts = packed_facts(&countries::registry());
+    for (country, currency, order) in [
+        ("VN", "VND", "DATE_ORDER_DMY"),
+        ("JP", "JPY", "DATE_ORDER_YMD"),
+    ] {
+        let node = checked_locale_node(&request(country, currency), &facts).expect("a publish");
+        let format = node.get("date_format").expect("the node names a format");
+        assert_eq!(
+            format,
+            &serde_json::json!({
+                "date_order": order, "separator": "/", "invoice_confirmed": false
+            })
+        );
+        let read: pos_proto::locale::PublishedDateFormat =
+            serde_json::from_value(format.clone()).expect("the edge's type");
+        assert!(read.validate().is_some());
+    }
+}
+
+#[test]
 fn the_node_tells_the_store_the_language_of_its_country() {
     // ADR-0160: a new store's receipts print in its country's language, which the edge has no
     // pack to look up.
@@ -221,6 +243,11 @@ fn the_node_carries_what_the_edge_reads_and_nothing_unclaimed() {
             digits_per_group: 0,
             currency_symbol: Some(String::new()),
             symbol_position: pos_proto::wire_enum::Open::default(),
+        }),
+        date_format: Some(pos_proto::locale::PublishedDateFormat {
+            date_order: pos_proto::wire_enum::Open::default(),
+            separator: String::new(),
+            invoice_confirmed: false,
         }),
         country_language: Some(String::new()),
     })

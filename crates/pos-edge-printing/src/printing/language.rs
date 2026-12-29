@@ -5,6 +5,7 @@
 //! a receipt or a ticket is printed in, and the lines and item names in it.
 
 use std::borrow::Cow;
+use std::num::NonZeroU16;
 
 use pos_core::billing::BillTotals;
 use pos_ports::printer::PrintBlock;
@@ -14,6 +15,7 @@ use pos_proto::menu::ModifierChoice;
 use pos_proto::money::Money;
 use pos_proto::printing::ReceiptLanguage;
 use pos_proto::text::DisplayName;
+use pos_render::TextRenderer;
 
 use crate::app::{EdgeSession, ReceiptLine};
 use crate::paper_labels::PaperLabels;
@@ -29,17 +31,53 @@ use crate::printing::documents::centred;
 /// Worked out from the session before a document is laid out, so the document stays a function of
 /// its arguments. A document given none prints one language, exactly as before the setting existed.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SecondLanguage {
+pub struct SecondLanguage<'a> {
     /// Its labels.
     pub(super) labels: &'static PaperLabels,
-    /// How many characters the printer fits on a line, which decides whether a label and its second
-    /// language share one.
-    pub(super) columns: usize,
+    /// How much the printer fits on a line, which decides whether a label and its second language
+    /// share one.
+    pub(super) width: LineWidth<'a>,
     /// Each row's names in it, in the rows' order.
     pub(super) rows: Vec<SecondNames>,
     /// Each fee line's name in it, in the order of the bill's fee lines.
     pub(super) fees: Vec<Option<DisplayName>>,
 }
+
+/// How much fits on one line of a printer's paper.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct LineWidth<'a> {
+    /// How many characters, in the printer's own font.
+    pub columns: usize,
+    /// What draws a line that font has no letters for, the paper's width in dots and the size it is
+    /// drawn at; `None` on a box that draws none.
+    pub drawn: Option<(&'a TextRenderer, NonZeroU16, NonZeroU16)>,
+}
+
+impl LineWidth<'_> {
+    /// Whether `line` prints on one line: counted where the printer spells it, and measured as
+    /// drawn where it is drawn, since a Japanese character is as wide as two Latin ones and a Thai
+    /// vowel mark takes no width.
+    pub(super) fn fits(self, line: &str) -> bool {
+        match self.drawn {
+            Some((renderer, dots, size)) if !line.is_ascii() => renderer.fits_at(line, dots, size),
+            _ => line.chars().count() <= self.columns,
+        }
+    }
+}
+
+impl PartialEq for LineWidth<'_> {
+    fn eq(&self, other: &Self) -> bool {
+        let numbers = |width: &Self| {
+            (
+                width.columns,
+                width.drawn.map(|(_, dots, size)| (dots, size)),
+            )
+        };
+        numbers(self) == numbers(other)
+    }
+}
+
+impl Eq for LineWidth<'_> {}
 
 /// One row's names in the second language: its item's, then each of its modifiers'. `None` where
 /// the menu has no name in it, or the name is the one the row already prints.
@@ -52,8 +90,8 @@ pub(super) struct SecondNames {
     pub(super) choices: Vec<Option<DisplayName>>,
 }
 
-impl SecondLanguage {
-    /// The second language `session` prints `till`'s guest's paper in on a printer `columns` wide,
+impl<'a> SecondLanguage<'a> {
+    /// The second language `session` prints `till`'s guest's paper in on a line `width` wide,
     /// or `None` for one language: none is set, the receipt's labels are in it already, or this box
     /// has no fonts to draw it with ([`PaperLabels::for_store`]).
     ///
@@ -64,7 +102,7 @@ impl SecondLanguage {
         till: &TillPrinting,
         first: &PaperLabels,
         can_rasterise: bool,
-        columns: u16,
+        width: LineWidth<'a>,
         captured: &[ReceiptLine],
         printed: &[ReceiptLine],
         totals: &BillTotals,
@@ -137,7 +175,7 @@ impl SecondLanguage {
             .collect();
         Some(Self {
             labels,
-            columns: usize::from(columns),
+            width,
             rows,
             fees,
         })
@@ -163,7 +201,7 @@ type Label = fn(&PaperLabels) -> &'static str;
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Words<'a> {
     pub(super) labels: &'a PaperLabels,
-    pub(super) second: Option<&'a SecondLanguage>,
+    pub(super) second: Option<&'a SecondLanguage<'a>>,
 }
 
 impl Words<'_> {
@@ -176,7 +214,7 @@ impl Words<'_> {
         rest: &str,
     ) -> (String, Option<String>) {
         match (self.second, second) {
-            (Some(language), Some(second)) => bilingual(first, second, rest, language.columns),
+            (Some(language), Some(second)) => bilingual(first, second, rest, language.width),
             _ => (format!("{first}{rest}"), None),
         }
     }
@@ -210,16 +248,21 @@ impl Words<'_> {
     }
 }
 
-/// `first / second` and `rest` on one line where it fits `columns` characters, as `Tạm tính /
+/// `first / second` and `rest` on one line where it fits `width`, as `Tạm tính /
 /// Subtotal  VND 10.000`. Otherwise the line a receipt in one language prints, `first` and `rest`,
 /// and `second` to print on a line of its own. A second that reads as the first prints once.
-fn bilingual(first: &str, second: &str, rest: &str, columns: usize) -> (String, Option<String>) {
+fn bilingual(
+    first: &str,
+    second: &str,
+    rest: &str,
+    width: LineWidth<'_>,
+) -> (String, Option<String>) {
     let single = format!("{first}{rest}");
     if second == first {
         return (single, None);
     }
     let joined = format!("{first} / {second}{rest}");
-    if joined.chars().count() <= columns {
+    if width.fits(&joined) {
         (joined, None)
     } else {
         (single, Some(second.to_owned()))
@@ -266,9 +309,7 @@ fn paper_language(session: &EdgeSession, chosen: ReceiptLanguage) -> Option<Stri
             .clone()
             .filter(|language| PaperLabels::in_language(language).is_some())
             .or_else(|| session.display_language.clone()),
-        named @ (ReceiptLanguage::Vietnamese | ReceiptLanguage::English) => {
-            named.tag().map(str::to_owned)
-        }
+        ReceiptLanguage::In(language) => Some(language.tag().to_owned()),
     }
 }
 

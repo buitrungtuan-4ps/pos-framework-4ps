@@ -9,7 +9,9 @@ use pos_proto::fees::PublishedFees;
 use pos_proto::ids::MenuItemId;
 use pos_proto::menu::{MenuCatalog, MenuEntry, ModifierChoice};
 use pos_proto::money::{CurrencyCode, Money};
-use pos_proto::printing::{PublishedPrinting, ReceiptLanguage, ReceiptSecondLanguage};
+use pos_proto::printing::{
+    PaperLanguage, PublishedPrinting, ReceiptLanguage, ReceiptSecondLanguage,
+};
 use pos_proto::store_profile::StoreProfile;
 use pos_proto::text::DisplayName;
 use pos_proto::ulid::Ulid;
@@ -17,6 +19,7 @@ use pos_proto::wire_enum::Open;
 
 use crate::app::{EdgeSession, ReceiptLine};
 use crate::paper_labels::{ENGLISH, VIETNAMESE};
+use crate::printing::language::LineWidth;
 use crate::printing::tests::receipts::{a_fee, sold};
 use crate::printing::tests::{STORE, lines_of, style, totals_of};
 use crate::printing::{
@@ -57,11 +60,19 @@ pub(super) fn a_bilingual_bill() -> ([ReceiptLine; 2], BillTotals) {
     (lines, totals)
 }
 
+/// A line `columns` characters wide, on a box that draws none.
+pub(super) fn characters(columns: usize) -> LineWidth<'static> {
+    LineWidth {
+        columns,
+        drawn: None,
+    }
+}
+
 /// English as [`a_bilingual_bill`]'s second language, on paper `columns` characters wide.
-fn in_english(columns: usize) -> SecondLanguage {
+fn in_english(columns: usize) -> SecondLanguage<'static> {
     SecondLanguage {
         labels: &ENGLISH,
-        columns,
+        width: characters(columns),
         rows: vec![
             SecondNames {
                 item: Some(DisplayName::new("Beef pho")),
@@ -217,14 +228,21 @@ fn a_second_language_names_what_the_menu_and_the_fees_rule_translate_and_nothing
             .with(entry(2, "Trà đá", None))
             .with(entry(3, "Thêm trứng", Some("Egg"))),
         fees: rules,
-        printing: second_in(ReceiptSecondLanguage::English),
+        printing: second_in(ReceiptSecondLanguage::In(PaperLanguage::EN)),
         ..EdgeSession::bootstrap()
     };
     let (lines, totals) = a_bilingual_bill();
     // At the store's own choices, on paper 42 characters wide.
     let second = |session: &EdgeSession, first, rasterise, printed: &[ReceiptLine]| {
         SecondLanguage::for_receipt(
-            session, &STORE, first, rasterise, 42, &lines, printed, &totals,
+            session,
+            &STORE,
+            first,
+            rasterise,
+            characters(42),
+            &lines,
+            printed,
+            &totals,
         )
     };
     let english = second(&session, &VIETNAMESE, true, &lines).expect("a bilingual receipt");
@@ -246,8 +264,8 @@ fn a_second_language_names_what_the_menu_and_the_fees_rule_translate_and_nothing
     // those are its Vietnamese names, printed where the English differs from them.
     let session = EdgeSession {
         printing: PublishedPrinting {
-            receipt_language: Open::from_known(ReceiptLanguage::English),
-            ..second_in(ReceiptSecondLanguage::Vietnamese)
+            receipt_language: Open::from_known(ReceiptLanguage::In(PaperLanguage::EN)),
+            ..second_in(ReceiptSecondLanguage::In(PaperLanguage::VI))
         },
         ..session
     };
@@ -274,7 +292,7 @@ fn a_second_language_names_what_the_menu_and_the_fees_rule_translate_and_nothing
     // second language is the receipt's own; and where none is set.
     assert_eq!(second(&session, &ENGLISH, false, &printed), None);
     let same = EdgeSession {
-        printing: second_in(ReceiptSecondLanguage::Vietnamese),
+        printing: second_in(ReceiptSecondLanguage::In(PaperLanguage::VI)),
         ..session.clone()
     };
     assert_eq!(second(&same, &VIETNAMESE, true, &lines), None);

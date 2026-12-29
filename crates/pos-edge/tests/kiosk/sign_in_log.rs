@@ -39,6 +39,10 @@ async fn the_log_names_the_device_and_never_the_person() {
         .with_ansi(false)
         .with_writer(move || writer.clone())
         .finish();
+    // With one subscriber alive, `tracing` asks only the thread that first reaches a log line whether
+    // anybody listens, and remembers the answer: a test beside this one, which has none, would silence
+    // the line here. With two it asks every subscriber.
+    let _second = tracing::Dispatch::new(tracing_subscriber::registry());
     let _capturing = tracing::subscriber::set_default(subscriber);
 
     let mut manager = String::new();

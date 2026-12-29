@@ -57,6 +57,9 @@ kds_enabled	permission=console.config.publish
 kiosk
 kiosk	origin=authored
 kiosk	permission=console.config.publish
+kitchen
+kitchen	origin=authored
+kitchen	permission=console.config.publish
 layout
 layout	origin=authored
 layout	permission=console.catalog.manage

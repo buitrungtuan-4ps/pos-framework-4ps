@@ -659,6 +659,7 @@ pub(crate) fn error_reason(error: &AppError) -> &'static str {
         AppError::BillPartPaid => "BILL_PART_PAID",
         AppError::BillRatesChanged => "BILL_RATES_CHANGED",
         AppError::AlreadyComped => "ALREADY_COMPED",
+        AppError::RecallTooLate => "RECALL_TOO_LATE",
         AppError::UnroutableLine => "UNROUTABLE_LINE",
         AppError::UnknownOrder => "UNKNOWN_ORDER",
         AppError::BillAlreadyOpen => "BILL_ALREADY_OPEN",
@@ -797,6 +798,7 @@ pub(crate) fn error_response(error: &AppError) -> Response {
         | AppError::BillPartPaid
         | AppError::BillRatesChanged
         | AppError::AlreadyComped
+        | AppError::RecallTooLate
         | AppError::UnroutableLine
         | AppError::UnknownOrder
         | AppError::BillAlreadyOpen

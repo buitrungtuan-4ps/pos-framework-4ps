@@ -56,7 +56,13 @@ mod tests {
         assert_eq!(applied, 0);
         let tree = config_trees.load(tenant(), store()).await.expect("load");
         assert!(tree.is_none(), "nothing reached the store");
-        assert!(scheduled.due(5_000).await.expect("due").is_empty());
+        assert!(
+            scheduled
+                .due(tenant(), store(), 5_000)
+                .await
+                .expect("due")
+                .is_empty()
+        );
         let rows = scheduled
             .list_for_store(tenant(), store())
             .await

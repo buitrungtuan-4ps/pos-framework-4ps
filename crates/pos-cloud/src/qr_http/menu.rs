@@ -43,6 +43,8 @@ use super::{
     MAX_GUEST_LINE_QUANTITY, MAX_GUEST_LINES, QrState, admit_read, table_token, varies_on_token,
 };
 use crate::config_tree::ConfigTreeStore;
+use crate::http::service_unavailable;
+use crate::published_nodes::document;
 
 mod categories;
 pub(super) mod document;
@@ -220,20 +222,29 @@ where
         });
     let now = state.clock.now();
     let language = query.lang.filter(|tag| well_formed(tag));
-    let key = MenuKey {
+    let key = |version| MenuKey {
         tenant: table.tenant_id,
         store: table.store_id,
-        version: admitted.version,
+        version,
         language: language.clone(),
         sold_out: sold_out.iter().copied().collect(),
         minute: now.as_milliseconds_since_epoch().div_euclid(60_000),
     };
-    let document = admitted.effective.unwrap_or_default();
-    let built = state.menu_cache.get_or_build(key, || {
-        let menu = guest_menu(&document, language.as_deref(), now, &sold_out);
-        // A menu always serialises; an empty body would read as no menu rather than a wrong one.
-        Built::new(serde_json::to_vec(&menu).unwrap_or_default())
-    });
+    let built = if let Some(built) = state.menu_cache.get(&key(admitted.published.version)) {
+        built
+    } else {
+        // The whole document is read only to build a menu, which is held under the version it is: a publish
+        // that landed meanwhile is a newer one.
+        let read = document(&state.config_trees, table.tenant_id, table.store_id).await;
+        let Some((version, document)) = read else {
+            return varies_on_token(service_unavailable("menu"));
+        };
+        state.menu_cache.get_or_build(key(version), || {
+            let menu = guest_menu(&document, language.as_deref(), now, &sold_out);
+            // A menu always serialises; an empty body would read as no menu rather than a wrong one.
+            Built::new(serde_json::to_vec(&menu).unwrap_or_default())
+        })
+    };
     varies_on_token(built.respond(&headers, "application/json"))
 }
 

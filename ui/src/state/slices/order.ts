@@ -220,6 +220,9 @@ export function applyLiveOrders(read: LiveOrdersRead): void {
       if (kitchen !== null) {
         draft.kitchenOrders = Object.fromEntries(waiting.map((order) => [order.order_id, true]));
       }
+      draft.toldReady = Object.fromEntries(
+        [...orders, ...waiting].flatMap((order) => (order.told_ready === true ? [[order.order_id, true]] : [])),
+      );
       for (const order of [...orders, ...waiting]) {
         // Every part still open on a split table, or on an edge older than that list, the one bill
         // it names.
@@ -262,7 +265,11 @@ export function applyLiveOrders(read: LiveOrdersRead): void {
             note: line.note ?? undefined,
           });
           if (line.bumped) {
-            draft.bumped[line.order_line_id] = true;
+            draft.bumped[line.order_line_id] = line.bumped_time ?? "";
+          } else if (draft.bumped[line.order_line_id] !== "") {
+            // Brought back while this device was not listening. A bump of its own still on the way
+            // stays painted.
+            delete draft.bumped[line.order_line_id];
           }
         }
       }

@@ -8,6 +8,7 @@
 
 use axum::response::Response;
 use pos_cloud_api::response::{api_error_with_details, permission_denied_at};
+use pos_proto::einvoice::PublishedEInvoice;
 use pos_proto::error::ErrorStatus;
 use pos_proto::ids::ConfigVersionId;
 use serde_json::{Map, Value};
@@ -18,6 +19,9 @@ use crate::auth::console_rbac::role_grants;
 use crate::config_tree::{CapabilityValidator, ConfigTree, PublishedVersion};
 use pos_cloud_config::node_register::{ConfigNode, NODES, NodeKind, is_withdrawn, node};
 use pos_cloud_config::publish::not_applied;
+
+/// The field of the `einvoice` node the cloud writes the vendors' numbers in (ADR-0251 decision 4).
+const VENDOR_NUMBERS: &str = "vendor_numbers";
 
 /// A layer as it is to be stored, and the nodes it changes.
 #[derive(Debug)]
@@ -112,6 +116,7 @@ pub(in crate::http) fn restore_choices(
     let mut kept = Vec::new();
     let new_id = tree.restore_version(restored, new_version_id, |document| {
         kept = keep_current(document, &before);
+        keep_learned_numbers(document, &before);
     });
     let changed = rollback_write(role, &before, tree.current_effective().unwrap_or(&before))?;
     Ok(RestoredNodes {
@@ -144,6 +149,35 @@ fn keep_current(restored: &mut Value, current: &Value) -> Vec<String> {
         };
     }
     kept
+}
+
+/// Puts back into `restored` the numbers vendors gave the store's invoices, which the cloud wrote on a node HQ
+/// otherwise chooses (ADR-0368 decision 3): the store may not have read them yet.
+fn keep_learned_numbers(restored: &mut Value, current: &Value) {
+    let Some(document) = restored.as_object_mut() else {
+        return;
+    };
+    let now = current
+        .get(PublishedEInvoice::NODE)
+        .and_then(|node| node.get(VENDOR_NUMBERS));
+    match now {
+        Some(numbers) => {
+            let node = document
+                .entry(PublishedEInvoice::NODE)
+                .or_insert_with(|| Value::Object(Map::new()));
+            if let Some(node) = node.as_object_mut() {
+                node.insert(VENDOR_NUMBERS.to_owned(), numbers.clone());
+            }
+        }
+        None => {
+            if let Some(node) = document
+                .get_mut(PublishedEInvoice::NODE)
+                .and_then(Value::as_object_mut)
+            {
+                node.remove(VENDOR_NUMBERS);
+            }
+        }
+    }
 }
 
 /// The nodes a rollback from `current` to `restored` changes, or the refusal the first one `role` may
@@ -211,7 +245,7 @@ mod tests {
     use axum::http::StatusCode;
     use serde_json::json;
 
-    use super::{keep_current, layer_write, rollback_write};
+    use super::{keep_current, keep_learned_numbers, layer_write, rollback_write};
     use crate::auth::admin::AdminRole;
 
     fn stored() -> serde_json::Value {
@@ -220,6 +254,30 @@ mod tests {
             "menu": { "items": ["a"] },
             "permissions": { "staff": [{ "id": "01J", "name": "Demo", "code": "9", "pin_phc": "hash" }] },
         })
+    }
+
+    /// ADR-0368 decision 3: a rollback brings HQ's choices on the `einvoice` node back, and leaves the numbers
+    /// vendors gave as they are.
+    #[test]
+    fn a_rollback_keeps_the_numbers_vendors_gave() {
+        let now = json!({ "einvoice": { "symbol": "B", "vendor_numbers": [{ "bill_id": "2" }] } });
+        for (restored, expected) in [
+            (
+                json!({ "einvoice": { "symbol": "A", "vendor_numbers": [{ "bill_id": "1" }] } }),
+                json!({ "einvoice": { "symbol": "A", "vendor_numbers": [{ "bill_id": "2" }] } }),
+            ),
+            (
+                json!({}),
+                json!({ "einvoice": { "vendor_numbers": [{ "bill_id": "2" }] } }),
+            ),
+        ] {
+            let mut document = restored;
+            keep_learned_numbers(&mut document, &now);
+            assert_eq!(document, expected);
+        }
+        let mut document = json!({ "einvoice": { "symbol": "A", "vendor_numbers": [] } });
+        keep_learned_numbers(&mut document, &json!({}));
+        assert_eq!(document, json!({ "einvoice": { "symbol": "A" } }));
     }
 
     #[test]
