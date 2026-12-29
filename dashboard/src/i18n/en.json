@@ -318,6 +318,7 @@
   "campaigns.currency": "Currency",
   "campaigns.currencyInvalid": "The currency must be a three-letter code, for example VND.",
   "campaigns.currencyPlaceholder": "VND",
+  "campaigns.days": "Days",
   "campaigns.daysRequired": "Choose at least one day for the window.",
   "campaigns.deleteMessage": "This removes the campaign from authoring. Publish again to update the stores that hold it.",
   "campaigns.deleteTitle": "Delete campaign",

@@ -318,6 +318,7 @@
   "campaigns.currency": "通貨",
   "campaigns.currencyInvalid": "通貨は3文字のコードで入力してください（例: VND）。",
   "campaigns.currencyPlaceholder": "VND",
+  "campaigns.days": "曜日",
   "campaigns.daysRequired": "期間の曜日を1つ以上選んでください。",
   "campaigns.deleteMessage": "キャンペーンを作成画面から削除します。保持している店舗を更新するには、もう一度適用してください。",
   "campaigns.deleteTitle": "キャンペーンを削除",

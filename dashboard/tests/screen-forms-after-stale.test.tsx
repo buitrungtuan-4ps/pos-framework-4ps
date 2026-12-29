@@ -8,6 +8,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@solidjs/te
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import en from "../src/i18n/en.json";
+import { Campaigns } from "../src/screens/Campaigns";
 import { Floor } from "../src/screens/Floor";
 import { Inventory } from "../src/screens/Inventory";
 import { Stations } from "../src/screens/Stations";
@@ -22,6 +23,7 @@ const AREA = { ...base, area_id: "01AREAAAAAAAAAAAAAAAAAAAAA", name: "Hall", par
 const TABLE = { ...base, table_id: "01TABLEAAAAAAAAAAAAAAAAAAA", area_id: AREA.area_id, label: "Before", seats: 4, position: null };
 const STATION = { ...base, station_id: "01STATIONAAAAAAAAAAAAAAAAA", name: "Before", backup_station_id: null, is_default: false, late_after_seconds: null, ticket_language: null };
 const SUPPLIER = { ...base, id: "01SUPPLIERAAAAAAAAAAAAAAAA", name: "Before" };
+const CAMPAIGN = { ...base, id: "01CAMPAIGNAAAAAAAAAAAAAAAA", name: "Before", kind: "bill_level", priority: 0, action: { type: "percentage", rate: { numerator: 1000, denominator: 10_000 } } };
 const FLOUR = { ...base, id: "01FLOURAAAAAAAAAAAAAAAAAAA", name: "Flour", unit: "UNIT_OF_MEASURE_GRAM" };
 
 const answer = () => vi.fn<(...args: unknown[]) => Promise<unknown>>();
@@ -52,6 +54,7 @@ const SCREENS = [
   { name: "a station", component: Stations, list: "listStations", row: STATION, theirs: { name: "Theirs" }, update: "updateStation", label: "stations.name", view: null },
   { name: "a table", component: Floor, list: "listTables", row: TABLE, theirs: { label: "Theirs" }, update: "updateTable", label: "floor.label", view: "floor.listView" },
   { name: "a supplier", component: Inventory, list: "listSuppliers", row: SUPPLIER, theirs: { name: "Theirs" }, update: "updateSupplier", label: "inventory.name", view: null },
+  { name: "a campaign", component: Campaigns, list: "listCampaigns", row: CAMPAIGN, theirs: { name: "Theirs" }, update: "updateCampaign", label: "campaigns.name", view: null },
 ] as const;
 
 describe("a back-of-house form overtaken by somebody else's save", () => {
