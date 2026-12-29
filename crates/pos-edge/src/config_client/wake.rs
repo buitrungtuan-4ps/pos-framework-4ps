@@ -24,11 +24,11 @@
 
 use pos_edge_app::app::ConfigDelivery;
 use pos_ports::config_store::ConfigStore;
-use pos_ports::event_store::EventStore;
 use pos_ports::store_wake::{StoreWake, WakeSignal};
 use tokio::time::{Duration, Instant};
 
 use super::{ConfigClient, ConfigTransport, RETRY_BACKOFF};
+use pos_edge_app::store::EdgeStore;
 
 /// The shortest gap between two wake-driven pulls.
 pub const WAKE_PULL_SPACING: Duration = Duration::from_secs(1);
@@ -56,7 +56,7 @@ struct Bus {
 impl<T, S> ConfigClient<T, S>
 where
     T: ConfigTransport,
-    S: EventStore + ConfigStore,
+    S: EdgeStore + ConfigStore,
 {
     /// Runs the config-pull loop with `wake` until `shutdown` resolves: [`Self::run`]'s poll, and a
     /// pull as soon as the cloud wakes this store or the bus (re)connects.

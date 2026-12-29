@@ -12,9 +12,8 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use pos_ports::event_store::EventStore;
-
 use crate::app::Edge;
+use pos_edge_app::store::EdgeStore;
 
 /// How often the store looks for invoices that have fallen due.
 pub const ISSUE_TICK: Duration = Duration::from_secs(60);
@@ -24,7 +23,7 @@ pub fn spawn_invoice_issuing<S>(
     edge: &Arc<Edge<S>>,
     shutdown_rx: &tokio::sync::watch::Receiver<bool>,
 ) where
-    S: EventStore + Send + Sync + 'static,
+    S: EdgeStore + Send + Sync + 'static,
 {
     let edge = Arc::clone(edge);
     let mut shutdown = shutdown_rx.clone();
@@ -49,7 +48,7 @@ pub fn spawn_invoice_issuing<S>(
 /// pending" (ADR-0251), then HQ's correction decisions (ADR-0250), each
 /// recorded once whether it arrived before a restart or after. Counts only: no bill or buyer is
 /// named in a log.
-async fn tick<S: EventStore>(edge: &Edge<S>) {
+async fn tick<S: EdgeStore>(edge: &Edge<S>) {
     match edge.issue_due_invoices().await {
         Ok(0) => {}
         Ok(issued) => tracing::info!(issued, "issued deferred e-invoices"),

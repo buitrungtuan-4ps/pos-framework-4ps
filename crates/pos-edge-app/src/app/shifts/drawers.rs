@@ -5,15 +5,15 @@
 
 use pos_core::billing::Payment;
 use pos_core::decision::DecisionCtx;
-use pos_ports::event_store::EventStore;
 use pos_proto::ids::{DeviceId, ShiftId};
 use pos_proto::shift::{DrawerModel, NoShiftSelling};
 use pos_proto::{PaymentMethod, ShiftState};
 
 use crate::app::records::is_till;
 use crate::app::{AppError, Approval, Edge, SettleDrawer, TillScope};
+use crate::store::EdgeStore;
 
-impl<S: EventStore> Edge<S> {
+impl<S: EdgeStore> Edge<S> {
     /// The shift of the drawer the device `scope` says acts at, trading or counted: the store's
     /// one drawer's, or where the store keeps one per till the device's own till's, which a device
     /// that is no till has none of. A payment taken there is stamped with it (ADR-0167 decision 5).

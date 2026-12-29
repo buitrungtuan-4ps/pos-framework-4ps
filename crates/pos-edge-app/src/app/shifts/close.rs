@@ -8,7 +8,6 @@ use pos_core::billing;
 use pos_core::decision::{Actor, DecisionCtx, Effect, ShiftCommand, decide_shift};
 use pos_core::error::DomainError;
 use pos_core::permission::Permission;
-use pos_ports::event_store::EventStore;
 use pos_proto::envelope::{EventEnvelope, RawPayload};
 use pos_proto::events::{CashShiftClosed, StoreChainAnchored};
 use pos_proto::ids::{EmployeeId, ReasonCodeId, ShiftId};
@@ -22,8 +21,9 @@ use crate::app::{
     ShiftReport, ShiftView, TillScope,
 };
 use crate::fanout::ServerMessage;
+use crate::store::EdgeStore;
 
-impl<S: EventStore> Edge<S> {
+impl<S: EdgeStore> Edge<S> {
     /// Closes a counted shift (`cash.shift.closed`), revealing the expected amount and the variance.
     ///
     /// The expectation is the shift's cash roll-up — opening float plus the cash its bills took — and

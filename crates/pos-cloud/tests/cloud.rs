@@ -233,9 +233,8 @@ use pos_cloud::auth::apikey::{
     ApiKeyAdminStore, ApiKeyId, ApiKeyStore, ApiKeyStoreError, ApiKeySummary, Scope, StoredApiKey,
     issue,
 };
-use pos_cloud::auth::password::hash_password;
-use pos_cloud::auth::rate_limit::SlidingRateLimiter;
 use pos_cloud::auth::totp::{DIGITS, TotpSecret, code_at};
+use pos_cloud::auth::{password::hash_password, rate_limit::SlidingRateLimiter};
 use pos_cloud::campaigns::{CampaignStore, CampaignStoreError};
 use pos_cloud::catalog::{
     CatalogItem, CatalogStore, CatalogStoreError, Course, DisplayCategory, DisplaySubcategory,
@@ -246,7 +245,7 @@ use pos_cloud::config_tree::{
     CapabilityValidator, ConfigLevel, ConfigStoreError, ConfigTree, ConfigTreeState,
     ConfigTreeStore, PublishedVersion, TreeHead,
 };
-use pos_cloud::dashboard::{RollupError, RollupStore, StoredRollups, project};
+use pos_cloud::dashboard::{RollupError, StoredRollups, WholeRollup, project};
 use pos_cloud::data_migrations::{DataMigrations, InMemoryDataMigrations};
 use pos_cloud::devices::{
     DeviceKind, DeviceProposalError, DeviceProposalId, DeviceProposalStatus, DeviceProposalStore,
@@ -277,8 +276,6 @@ use pos_cloud::people::{
     RoleTemplateStore, RoleTemplateStoreError, RoleTemplateUpdate,
 };
 use pos_cloud::qr::{TableTokenSecret, mint_table_token};
-use pos_cloud::qr_http::qr_router;
-use pos_cloud::qr_ordering;
 use pos_cloud::reason_codes::{ReasonCodeStore, ReasonCodeStoreError};
 use pos_cloud::reconcile::{ReconcileError, ReconcileRun, ReconcileRunStore, ReconcileStore};
 use pos_cloud::registry::{
@@ -300,6 +297,7 @@ use pos_cloud::webhook::{
     PersistedWebhook, WebhookEndpointId, WebhookEndpointStore, WebhookStoreError, WebhookSummary,
 };
 use pos_cloud::{Cloud, IngestOutcome, StoreOwner, StoreOwners, http};
+use pos_cloud::{qr_http::qr_router, qr_ordering};
 use pos_contract_tests::fixtures;
 use pos_core::activation::{ActivationCode, CodeStatus};
 use pos_fakes::vendors::{known_menu_item, unknown_menu_item};
@@ -312,17 +310,15 @@ use pos_proto::devices::{DeviceConnection, PaperWidth};
 use pos_proto::display::GridPosition;
 use pos_proto::enums::{EdgePlacement, SalesChannel};
 use pos_proto::envelope::{EventEnvelope, RawPayload};
-use pos_proto::ids::CampaignId;
 use pos_proto::ids::{
-    AreaId, BrandId, ConfigVersionId, CourseId, DeviceId, EventId, IngredientId, MenuItemId,
-    ReasonCodeId, StationId, StoreId, SupplierId, TableId, TenantId,
+    AreaId, BrandId, CampaignId, ConfigVersionId, CourseId, DeviceId, EventId, IngredientId,
+    MenuItemId, ReasonCodeId, StationId, StoreId, SupplierId, TableId, TenantId,
 };
 use pos_proto::inventory::{PublishedIngredient, PublishedRecipe, PublishedSupplier};
 use pos_proto::printing::{ReceiptLanguage, ReceiptSecondLanguage};
 use pos_proto::reason_codes::PublishedReasonCode;
-use pos_proto::time::Timestamp;
-use pos_proto::ulid::Ulid;
 use pos_proto::wire_enum::{Open, WireEnum as _};
+use pos_proto::{time::Timestamp, ulid::Ulid};
 use sha2::Sha256;
 
 /// A fixed 16-byte salt, so a hashed fixture is deterministic. Never used in production.
@@ -376,7 +372,7 @@ struct FakeRollups {
     rows: Arc<Mutex<HashMap<(TenantId, StoreId), StoredRollups>>>,
 }
 
-impl RollupStore for FakeRollups {
+impl WholeRollup for FakeRollups {
     async fn load(&self, tenant: TenantId, store: StoreId) -> Result<StoredRollups, RollupError> {
         Ok(self
             .rows
@@ -2443,7 +2439,10 @@ async fn rollups_reset_clears_the_cursor_so_the_projector_replays() {
     // A rollup seeded with an advanced cursor and a day of activity.
     let rollups = FakeRollups::default();
     let seeded = StoredRollups {
-        cursor: Some(EventId::new(Ulid::from_u128(0x00C0_FFEE))),
+        cursor: Some(LogPosition {
+            position: 9,
+            event_id: EventId::new(Ulid::from_u128(0x00C0_FFEE)),
+        }),
         ..StoredRollups::default()
     };
     rollups

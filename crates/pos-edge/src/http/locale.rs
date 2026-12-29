@@ -25,10 +25,10 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use serde::Serialize;
 
-use pos_ports::event_store::EventStore;
 use pos_proto::locale::NumberFormat;
 
 use crate::app::Edge;
+use pos_edge_app::store::EdgeStore;
 
 /// The store's money settings, as the in-store UI reads them.
 #[derive(Debug, Serialize)]
@@ -102,7 +102,7 @@ pub(crate) struct LocaleResponse {
 /// `GET /api/locale` — the store's published money settings, read from the live session.
 pub(crate) async fn locale_settings<S>(State(edge): State<Arc<Edge<S>>>) -> Response
 where
-    S: EventStore + Send + Sync + 'static,
+    S: EdgeStore + Send + Sync + 'static,
 {
     let session = edge.session();
     (

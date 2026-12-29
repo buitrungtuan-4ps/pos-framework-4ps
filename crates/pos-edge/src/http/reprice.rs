@@ -14,12 +14,12 @@ use axum::response::{IntoResponse, Response};
 use serde::{Deserialize, Serialize};
 
 use pos_core::decision::Actor;
-use pos_ports::event_store::EventStore;
 use pos_proto::ids::{OrderId, OrderLineId, ReasonCodeId};
 use pos_proto::money::Money;
 
 use crate::app::{Approval, Edge};
 use crate::http::{bad_request, error_response, parse_ulid};
+use pos_edge_app::store::EdgeStore;
 
 /// A price override as a till asks for it: the new price of one, why, and the badge and PIN of
 /// somebody who holds `billing.price.override` where the person acting needs one.
@@ -96,7 +96,7 @@ pub(crate) async fn reprice_line<S>(
     Json(request): Json<RepriceRequest>,
 ) -> Response
 where
-    S: EventStore + Send + Sync + 'static,
+    S: EdgeStore + Send + Sync + 'static,
 {
     let Some(order_line_id) = parse_ulid(&id).map(OrderLineId::new) else {
         return bad_request("an order line id is a ULID");

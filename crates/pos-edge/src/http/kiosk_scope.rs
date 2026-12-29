@@ -22,10 +22,10 @@ use axum::middleware::Next;
 use axum::response::Response;
 
 use pos_core::decision::Actor;
-use pos_ports::event_store::EventStore;
 use pos_proto::ids::{BillId, EmployeeId, OrderId, OrderLineId};
 
 use crate::app::Edge;
+use pos_edge_app::store::EdgeStore;
 
 /// What the gate asks of the store, so it can sit over routers of any state type.
 pub(crate) trait KioskScope: Send + Sync {
@@ -39,7 +39,7 @@ pub(crate) trait KioskScope: Send + Sync {
     fn order_of_bill(&self, bill_id: BillId) -> Option<OrderId>;
 }
 
-impl<S: EventStore + Send + Sync> KioskScope for Edge<S> {
+impl<S: EdgeStore + Send + Sync> KioskScope for Edge<S> {
     fn is_kiosk(&self, employee_id: EmployeeId) -> bool {
         Self::is_kiosk(self, employee_id)
     }

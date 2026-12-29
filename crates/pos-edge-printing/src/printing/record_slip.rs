@@ -11,7 +11,7 @@
 
 use pos_core::decision::Actor;
 use pos_edge_app::app::{Edge, PrintedObjects, RecordSlipCopy};
-use pos_ports::event_store::EventStore;
+use pos_edge_app::store::EdgeStore;
 use pos_ports::printer::{PrintBlock, PrintDocument, PrintJob, TextStyle};
 use pos_ports::subject_store::SubjectStore;
 use pos_proto::ids::CustomRecordId;
@@ -65,7 +65,7 @@ impl Printers {
         printed_at: &str,
     ) -> Option<PrintOutcome>
     where
-        S: EventStore + SubjectStore,
+        S: EdgeStore + SubjectStore,
     {
         let session = edge.session();
         let till = self.till_for(&session, actor.device_id).await;

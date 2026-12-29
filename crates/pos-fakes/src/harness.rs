@@ -18,8 +18,8 @@ use pos_contract_tests::harness::{
     DeliveryVendorHarness, DeviceRegistryHarness, ErpSinkHarness, EventStoreHarness,
     FiscalizationHarness, HarnessError, IdGeneratorHarness, IntakeLedgerHarness, KeyKeeperHarness,
     KeyVaultHarness, MessageLinkHarness, MetricsSinkHarness, OrderInHarness,
-    PaymentTerminalHarness, PrinterDriverHarness, ScaleHarness, Setup, ShippingDispatchHarness,
-    SignerHarness, StoreWakeHarness, SubjectStoreHarness,
+    PaymentTerminalHarness, PrinterDriverHarness, RequestLedgerHarness, ScaleHarness, Setup,
+    ShippingDispatchHarness, SignerHarness, StoreWakeHarness, SubjectStoreHarness,
 };
 use pos_ports::{
     AccountCode, BusyMode, CourierJobRef, MetricSample, PrinterCapabilities, PublicKey, Signature,
@@ -105,6 +105,18 @@ impl ConfigStoreHarness for StoreHarness {
 }
 
 impl IntakeLedgerHarness for StoreHarness {
+    type Ledger = FakeStore;
+
+    async fn fresh(&self) -> Setup<Self::Ledger> {
+        Ok(FakeStore::new())
+    }
+
+    fn store_id(&self) -> StoreId {
+        store_id()
+    }
+}
+
+impl RequestLedgerHarness for StoreHarness {
     type Ledger = FakeStore;
 
     async fn fresh(&self) -> Setup<Self::Ledger> {
