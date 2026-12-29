@@ -78,6 +78,8 @@ Open a shift with a starting float; every transaction attaches to it. **One open
 
 ## 7. Pricing and promotions
 
+*Built so far: HQ writes campaigns and publishes them, a store receives them, and `pos_core::campaign::evaluate` prices them as below. **The till does not apply them yet**: a published happy hour, combo price or voucher changes no bill until [ADR-0077](adr/0077-campaigns-and-scheduling.md)'s pricing step is wired into the order and the payment. A manual discount (§5) works.*
+
 One model covers happy hours, item and category discounts, combos, vouchers, and manual reductions:
 
 ```
