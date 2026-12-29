@@ -28,6 +28,7 @@ A citation is `ADR-NNNN`, or a link to `adr/NNNN-…`, in a tracked file under `
 - [ADR-0338](../adr/0338-making-one-setting-live-takes-five-clicks-the-fifth-is-the-review.md) Making one setting live takes five clicks, and the fifth is the review
 - [ADR-0352](../adr/0352-what-is-published-starts-at-launch-and-code-for-earlier-data-is-removed.md) What is published starts at launch, and code for earlier data is removed
 - [ADR-0355](../adr/0355-a-bill-keeps-the-terms-it-opened-with.md) A bill keeps the terms it opened with, and a setting says whether its rates may be taken again
+- [ADR-0363](../adr/0363-events-reach-the-cloud-over-https-only-and-a-cell-runs-no-bus.md) Events reach the cloud over HTTPS only, and a cell runs no bus
 
 ## Citations of ADRs that do not exist
 
