@@ -13,11 +13,13 @@ use pos_core::capability::{Capability, CapabilityContext};
 use pos_core::inventory::{RecipeBook, StockProjection};
 use pos_core::kitchen_hours::release_at;
 use pos_core::permission::{Permission, PermissionSet};
+use pos_proto::Open;
 use pos_proto::backup::PublishedBackup;
 use pos_proto::billing::PublishedBilling;
 use pos_proto::counter::PublishedCounter;
 use pos_proto::devices::PublishedDevices;
 use pos_proto::display::DisplayPlan;
+use pos_proto::events::{BillTaxRate, BillTaxTerms};
 use pos_proto::fees::PublishedFees;
 use pos_proto::floor::{FloorPlan, StationPlan};
 use pos_proto::ids::{
@@ -109,6 +111,7 @@ impl EdgeSession {
             // Half-up until the `locale` node says otherwise, as every bill was before the setting.
             tax_rounding: TaxRounding::HalfUp,
             tax_rounding_scope: pos_proto::locale::TaxRoundingScope::PerClass,
+            tax_point: pos_proto::locale::TaxPoint::Settled,
             combo_tax_mode: pos_proto::locale::ComboTaxMode::AllocateByStandalonePrice,
             combo_component_void: pos_proto::locale::ComboComponentVoid::Refuse,
             // A year, matching `LocalePack::default` — chosen rather than left unbounded, because
@@ -286,6 +289,21 @@ impl EdgeSession {
             .iter()
             .find(|rule| rule.fee_id == fee_id)
             .and_then(|rule| rule.display_name_translations.get(language))
+    }
+
+    /// What a bill opening now on `sales_channel` is computed under until it settles
+    /// ([ADR-0355](../../../../../docs/adr/0355-a-bill-keeps-the-terms-it-opened-with.md) decision 1).
+    #[must_use]
+    pub fn tax_terms(&self, sales_channel: SalesChannel) -> BillTaxTerms {
+        BillTaxTerms {
+            currency_code: self.currency,
+            tax_rates: BillTaxRate::on_channel(&self.tax_rates, sales_channel),
+            prices_include_tax: self.prices_include_tax,
+            cash_rounding_increment: self.cash_rounding_increment,
+            tax_rounding: Open::from_known(self.tax_rounding),
+            tax_rounding_scope: Open::from_known(self.tax_rounding_scope),
+            tax_point: Open::from_known(self.tax_point),
+        }
     }
 
     /// Installs a channel-keyed tax table, for a test or the example.

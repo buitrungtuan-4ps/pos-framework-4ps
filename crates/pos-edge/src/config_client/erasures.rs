@@ -98,7 +98,8 @@ pub(super) async fn apply(
     };
     let node = match Erasures::read(document) {
         Ok(Some(node)) => node,
-        Ok(None) => return true,
+        // No node asks for nobody, which lets the store forget its answers to earlier requests.
+        Ok(None) => Erasures::default(),
         Err(refusal) => {
             // Published configuration, never personal: a subject id is not personal data.
             tracing::warn!(%refusal, "a published erasures node was refused whole");

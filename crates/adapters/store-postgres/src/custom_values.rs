@@ -55,13 +55,33 @@ pub enum CustomValueWrite {
         /// When the store first named it, in Unix milliseconds.
         first_time_ms: i64,
     },
-    /// The store confirmed it masked this subject: its row's `masked_time`, if not set already.
-    SubjectMasked {
+    /// The store answered a request to erase this subject (ADR-0359): its row's answer, and its
+    /// `masked_time` where the store masked it, if not set already.
+    SubjectAnswered {
         /// The subject's id.
         subject_id: String,
-        /// When the store masked it, in Unix milliseconds.
-        masked_time_ms: i64,
+        /// What the store did, as its wire token, or `None` where it did not say.
+        answer: Option<String>,
+        /// Whether a record is masked at the store.
+        masked: bool,
+        /// When the store answered, or masked the record, in Unix milliseconds.
+        time_ms: i64,
     },
+}
+
+/// One store's row for one subject.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SubjectHolderRow {
+    /// The store.
+    pub store_id: String,
+    /// When it masked the subject, in Unix milliseconds, or `None` while it has not.
+    pub masked_time_ms: Option<i64>,
+    /// Whether anything but a request names the subject at this store.
+    pub named: bool,
+    /// What the store last answered, as its wire token, if it said.
+    pub answer: Option<String>,
+    /// When it last answered, in Unix milliseconds, or `None` while a request waits or none was made.
+    pub answer_time_ms: Option<i64>,
 }
 
 /// The most stores [`PostgresCustomValues::subject_holders`] returns for one subject.
@@ -159,7 +179,7 @@ impl PostgresCustomValues {
                         .await
                         .map_err(unavailable)?;
                 }
-                CustomValueWrite::Subject { .. } | CustomValueWrite::SubjectMasked { .. } => {
+                CustomValueWrite::Subject { .. } | CustomValueWrite::SubjectAnswered { .. } => {
                     write_subject(&transaction, &tenant, &store, write).await?;
                 }
                 CustomValueWrite::Delete {
@@ -190,9 +210,9 @@ impl PostgresCustomValues {
         transaction.commit().await.map_err(unavailable)
     }
 
-    /// The stores whose events name `subject_id`, and the store the cloud kept it for (a delivery
-    /// order's recipient, ADR-0215), each with when it confirmed masking it in Unix milliseconds,
-    /// or `None` while it has not. At most [`SUBJECT_HOLDERS_MAX`], by store id.
+    /// The stores whose events name `subject_id`, the store the cloud kept it for (a delivery order's
+    /// recipient, ADR-0215), and those asked by name to erase it (ADR-0359), each with its answer. At
+    /// most [`SUBJECT_HOLDERS_MAX`], by store id.
     ///
     /// # Errors
     ///
@@ -201,14 +221,16 @@ impl PostgresCustomValues {
         &self,
         tenant: TenantId,
         subject_id: &str,
-    ) -> Result<Vec<(String, Option<i64>)>, PortError> {
+    ) -> Result<Vec<SubjectHolderRow>, PortError> {
         let connection = self.pool.get().await.map_err(pool_unavailable)?;
         let rows = connection
             .query(
-                "SELECT store_id, (extract(epoch FROM masked_time) * 1000)::bigint \
+                "SELECT store_id, (extract(epoch FROM masked_time) * 1000)::bigint, named, answer, \
+                 (extract(epoch FROM answer_time) * 1000)::bigint \
                  FROM custom_subjects WHERE tenant_id = $1 AND subject_id = $2 \
                  UNION \
-                 SELECT kept.store_id, NULL::bigint FROM subjects kept \
+                 SELECT kept.store_id, NULL::bigint, true, NULL::text, NULL::bigint \
+                 FROM subjects kept \
                  WHERE kept.tenant_id = $1 AND kept.subject_id = $2 \
                  AND kept.store_id IS NOT NULL AND NOT EXISTS ( \
                      SELECT 1 FROM custom_subjects held WHERE held.tenant_id = $1 \
@@ -218,15 +240,65 @@ impl PostgresCustomValues {
             )
             .await
             .map_err(unavailable)?;
-        Ok(rows.iter().map(|row| (row.get(0), row.get(1))).collect())
+        Ok(rows
+            .iter()
+            .map(|row| SubjectHolderRow {
+                store_id: row.get(0),
+                masked_time_ms: row.get(1),
+                named: row.get(2),
+                answer: row.get(3),
+                answer_time_ms: row.get(4),
+            })
+            .collect())
     }
 
-    /// Which of `subject_ids` one store has confirmed masking.
+    /// Records that a store of the tenant is asked to erase `subject_id`, and drops what it answered
+    /// to an earlier request (ADR-0359 decision 2). A store the subject is masked at keeps its answer.
+    /// Returns whether the tenant has the store; nothing is written where it does not.
     ///
     /// # Errors
     ///
     /// [`PortError::unavailable`] if the database cannot be reached.
-    pub async fn masked_among(
+    pub async fn request_erasure(
+        &self,
+        tenant: TenantId,
+        store_id: StoreId,
+        subject_id: &str,
+        asked_ms: i64,
+    ) -> Result<bool, PortError> {
+        let connection = self.pool.get().await.map_err(pool_unavailable)?;
+        let (tenant, store) = (tenant.to_string(), store_id.to_string());
+        let known = connection
+            .query_opt(
+                "SELECT 1 FROM stores WHERE tenant_id = $1 AND store_id = $2",
+                &[&tenant, &store],
+            )
+            .await
+            .map_err(unavailable)?;
+        if known.is_none() {
+            return Ok(false);
+        }
+        connection
+            .execute(
+                "INSERT INTO custom_subjects AS asked (tenant_id, store_id, subject_id, first_time, \
+                 named) SELECT $1, $2, $3, to_timestamp($4::bigint::double precision / 1000.0), \
+                 EXISTS (SELECT 1 FROM subjects WHERE tenant_id = $1 AND store_id = $2 \
+                 AND subject_id = $3) \
+                 ON CONFLICT (tenant_id, store_id, subject_id) \
+                 DO UPDATE SET answer = NULL, answer_time = NULL WHERE asked.masked_time IS NULL",
+                &[&tenant, &store, &subject_id, &asked_ms],
+            )
+            .await
+            .map_err(unavailable)?;
+        Ok(true)
+    }
+
+    /// Which of `subject_ids` one store has answered for, and no request waits on.
+    ///
+    /// # Errors
+    ///
+    /// [`PortError::unavailable`] if the database cannot be reached.
+    pub async fn answered_among(
         &self,
         tenant: TenantId,
         store_id: StoreId,
@@ -236,7 +308,7 @@ impl PostgresCustomValues {
         let rows = connection
             .query(
                 "SELECT subject_id FROM custom_subjects WHERE tenant_id = $1 AND store_id = $2 \
-                 AND subject_id = ANY($3) AND masked_time IS NOT NULL",
+                 AND subject_id = ANY($3) AND answer_time IS NOT NULL",
                 &[&tenant.to_string(), &store_id.to_string(), &subject_ids],
             )
             .await
@@ -307,39 +379,28 @@ async fn write_subject(
                     "INSERT INTO custom_subjects (tenant_id, store_id, subject_id, \
                      first_time) VALUES ($1, $2, $3, \
                      to_timestamp($4::bigint::double precision / 1000.0)) \
-                     ON CONFLICT (tenant_id, store_id, subject_id) DO NOTHING",
+                     ON CONFLICT (tenant_id, store_id, subject_id) DO UPDATE SET named = true",
                     &[tenant, store, subject_id, first_time_ms],
                 )
                 .await
                 .map_err(unavailable)?;
         }
-        CustomValueWrite::SubjectMasked {
+        CustomValueWrite::SubjectAnswered {
             subject_id,
-            masked_time_ms,
+            answer,
+            masked,
+            time_ms,
         } => {
-            // An update, never an insert: a confirmation for a subject this store's events
-            // never named makes no row, so it cannot read as one the store held.
+            // An update, never an insert: an answer about a subject nothing names and nobody asked for
+            // makes no row, so it cannot read as one the store held.
             transaction
                 .execute(
-                    "UPDATE custom_subjects SET masked_time = COALESCE(masked_time, \
-                     to_timestamp($4::bigint::double precision / 1000.0)) \
+                    "UPDATE custom_subjects SET answer = $4, \
+                     answer_time = to_timestamp($5::bigint::double precision / 1000.0), \
+                     masked_time = CASE WHEN $6 THEN COALESCE(masked_time, \
+                     to_timestamp($5::bigint::double precision / 1000.0)) ELSE masked_time END \
                      WHERE tenant_id = $1 AND store_id = $2 AND subject_id = $3",
-                    &[tenant, store, subject_id, masked_time_ms],
-                )
-                .await
-                .map_err(unavailable)?;
-            // The one insert: a subject the cloud kept for this very store (a delivery order's
-            // recipient, migration 0101, ADR-0215), which the store holds a copy of by design.
-            transaction
-                .execute(
-                    "INSERT INTO custom_subjects (tenant_id, store_id, subject_id, first_time, \
-                     masked_time) SELECT $1, $2, $3, \
-                     to_timestamp($4::bigint::double precision / 1000.0), \
-                     to_timestamp($4::bigint::double precision / 1000.0) \
-                     WHERE EXISTS (SELECT 1 FROM subjects WHERE tenant_id = $1 \
-                     AND store_id = $2 AND subject_id = $3) \
-                     ON CONFLICT (tenant_id, store_id, subject_id) DO NOTHING",
-                    &[tenant, store, subject_id, masked_time_ms],
+                    &[tenant, store, subject_id, answer, time_ms, masked],
                 )
                 .await
                 .map_err(unavailable)?;

@@ -52,6 +52,8 @@ export type EntityCrud<T> = {
   readonly edit: (row: T) => void;
   /** Opens the confirmation for `row`. */
   readonly confirm: (row: T) => void;
+  /** Moves whatever is open onto `row`, the same entity as it is now: its message and form stay. */
+  readonly follow: (row: T) => void;
   /** Closes whatever is open and forgets the last error. */
   readonly close: () => void;
   /** Replaces the shown message without opening or closing anything — for a client-side refusal. */
@@ -85,6 +87,7 @@ export function useEntityCrud<T>(): EntityCrud<T> {
     create: () => open("creating", null),
     edit: (row: T) => open("editing", row),
     confirm: (row: T) => open("confirming", row),
+    follow: (row: T) => setSubject(() => row),
     close: () => {
       setError("");
       setSubject(() => null);

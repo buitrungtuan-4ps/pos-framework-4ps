@@ -175,6 +175,7 @@ impl<S: EdgeStore> Edge<S> {
             device_reads: super::DeviceReads::default(),
             labels: RwLock::new(Arc::new(crate::labels::LabelGrid::default())),
             fresh_slips: Mutex::new(super::record_slip::FreshSlips::default()),
+            requests: super::requests::Requests::new()?,
             turns: super::turn::Turns::default(),
             issue_limit: RwLock::new(None),
             scale: Arc::new(super::orders::NoScale),
