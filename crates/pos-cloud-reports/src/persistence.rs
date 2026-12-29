@@ -11,7 +11,7 @@ use store_postgres::{
 };
 
 use pos_ports::event_store::LogPosition;
-use pos_proto::ids::{EventId, StoreId, TenantId};
+use pos_proto::ids::{StoreId, TenantId};
 
 use crate::dashboard::projection::{RollupError, RollupStore};
 use crate::dashboard::rollup::RollupWindow;
@@ -23,13 +23,10 @@ impl RollupStore for PostgresRollups {
         &self,
         tenant: TenantId,
         store_id: StoreId,
-    ) -> Result<Option<EventId>, RollupError> {
+    ) -> Result<Option<LogPosition>, RollupError> {
         PostgresRollups::head_cursor(self, tenant, store_id)
             .await
-            .map_err(store_error)?
-            .as_deref()
-            .map(event_id)
-            .transpose()
+            .map_err(store_error)
     }
 
     async fn load_head(
@@ -41,7 +38,7 @@ impl RollupStore for PostgresRollups {
             .await
             .map_err(store_error)?
         {
-            Some((_, head)) => decode(&head),
+            Some(head) => decode(&head),
             None => Ok(RollupHead::default()),
         }
     }
@@ -192,11 +189,6 @@ fn store_error(error: pos_ports::PortError) -> RollupError {
     RollupError::store(error.to_string())
 }
 
-fn event_id(text: &str) -> Result<EventId, RollupError> {
-    text.parse()
-        .map_err(|_| RollupError::store("a stored rollup cursor is not an event id"))
-}
-
 fn decode<T: serde::de::DeserializeOwned>(json: &str) -> Result<T, RollupError> {
     serde_json::from_str(json).map_err(|error| {
         RollupError::store(format!("decoding a stored rollup row failed: {error}"))
@@ -306,8 +298,8 @@ fn rows_write(changes: &RowChanges) -> Result<RollupRowsWrite, RollupError> {
     let mut kept_deleted = deleted(BILL, &changes.bills.deleted);
     kept_deleted.extend(deleted(ORDER, &changes.orders.deleted));
     Ok(RollupRowsWrite {
-        loaded_cursor: changes.loaded_cursor.map(|id| id.to_string()),
-        cursor: changes.cursor.to_string(),
+        loaded_cursor: changes.loaded_cursor,
+        cursor: changes.cursor,
         head: encode(&changes.head)?,
         days_inserted: days(&changes.days.inserted)?,
         days_updated,

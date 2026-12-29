@@ -2443,7 +2443,10 @@ async fn rollups_reset_clears_the_cursor_so_the_projector_replays() {
     // A rollup seeded with an advanced cursor and a day of activity.
     let rollups = FakeRollups::default();
     let seeded = StoredRollups {
-        cursor: Some(EventId::new(Ulid::from_u128(0x00C0_FFEE))),
+        cursor: Some(LogPosition {
+            position: 9,
+            event_id: EventId::new(Ulid::from_u128(0x00C0_FFEE)),
+        }),
         ..StoredRollups::default()
     };
     rollups
