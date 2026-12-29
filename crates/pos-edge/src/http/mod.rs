@@ -83,7 +83,6 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use tower_http::compression::CompressionLayer;
 use tower_http::compression::predicate::{NotForContentType, Predicate as _, SizeAbove};
-use tower_http::timeout::TimeoutLayer;
 use tower_http::trace::TraceLayer;
 
 use pos_core::error::DomainError;
@@ -327,24 +326,67 @@ pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
 /// unaffected — asserted in `tests/request_timeout.rs` rather than reasoned about, because a layer
 /// that quietly severed every display at thirty seconds would be a far worse bug than the one this
 /// fixes.
-pub fn time_out(app: Router) -> Router {
-    time_out_for(app, REQUEST_TIMEOUT)
+///
+/// **A card has a limit of its own** ([`CARD_GRACE`]): `card_wait` is what the store gives its terminal,
+/// read for each request, so a newly published value is followed at once.
+pub fn time_out<W>(app: Router, card_wait: W) -> Router
+where
+    W: Fn() -> Duration + Clone + Send + Sync + 'static,
+{
+    time_out_for(app, REQUEST_TIMEOUT, card_wait)
 }
 
-/// [`time_out`] with the budget named, for a test that cannot wait thirty seconds to watch a
-/// deadline pass.
+/// How much longer than the store gives its terminal (`billing.card_answer_wait_seconds`) the request
+/// that takes a card may last, so the store's own answer, that the result is not known, comes before the
+/// deadline. The till waits 5 s more again (`ui/src/api/client.ts`).
+pub const CARD_GRACE: Duration = Duration::from_secs(10);
+
+/// [`time_out`] with the budget named, for a test that cannot wait a minute to watch a deadline pass.
 ///
-/// Separate so the suite exercises *this* function rather than building its own layer and proving
-/// only that `tower-http` works. The shipped call is [`time_out`] and there is deliberately no way
-/// to configure the budget from outside the binary — see [`REQUEST_TIMEOUT`].
-pub fn time_out_for(app: Router, budget: Duration) -> Router {
-    // `408`, named rather than defaulted. It is what a request that outran its own deadline is —
-    // the caller took too long, not the store — and it is what a proxy or a client library knows how
-    // to retry. `TimeoutLayer::new` picks the same status and is deprecated in favour of saying so.
-    app.layer(TimeoutLayer::with_status_code(
-        StatusCode::REQUEST_TIMEOUT,
-        budget,
+/// Separate so the suite exercises *this* function rather than building its own layer. The shipped
+/// call is [`time_out`] and there is deliberately no way to configure the budget from outside the
+/// binary — see [`REQUEST_TIMEOUT`].
+pub fn time_out_for<W>(app: Router, budget: Duration, card_wait: W) -> Router
+where
+    W: Fn() -> Duration + Clone + Send + Sync + 'static,
+{
+    app.layer(axum::middleware::from_fn(
+        move |request: Request, next: Next| {
+            let limit = if takes_a_card(request.method(), request.uri().path()) {
+                card_wait().saturating_add(CARD_GRACE)
+            } else {
+                budget
+            };
+            async move {
+                // `408`: what a request that outran its own deadline is, and what a proxy or a client
+                // library knows how to retry.
+                tokio::time::timeout(limit, next.run(request))
+                    .await
+                    .unwrap_or_else(|_| StatusCode::REQUEST_TIMEOUT.into_response())
+            }
+        },
     ))
+}
+
+/// How long the store gives its card terminal to answer, as its `billing` node says it now.
+pub fn card_wait_of<S: Send + Sync + 'static>(
+    edge: &Arc<Edge<S>>,
+) -> impl Fn() -> Duration + Clone + Send + Sync + 'static {
+    let edge = Arc::clone(edge);
+    move || {
+        let seconds = edge.session().billing.card_answer_wait_seconds();
+        Duration::from_secs(u64::try_from(seconds).unwrap_or(0))
+    }
+}
+
+/// Whether this is `POST /api/bills/{id}/card`, the one request that waits for a guest at the terminal.
+/// Resolving a parked card asks the acquirer and nobody, so it keeps the general limit.
+fn takes_a_card(method: &axum::http::Method, path: &str) -> bool {
+    method == axum::http::Method::POST
+        && path
+            .strip_prefix("/api/bills/")
+            .and_then(|rest| rest.split_once('/'))
+            .is_some_and(|(_, rest)| rest == "card")
 }
 
 /// The smallest body worth compressing, in bytes. Below this a refusal or a one-line answer gains

@@ -227,23 +227,31 @@ export const READ_LIMIT_MS = 10_000;
 // Longer than the 20 s a command waits its turn on the edge (ADR-0346), so its "busy, nothing was
 // changed" still arrives and is not taken for no answer.
 export const WRITE_LIMIT_MS = 25_000;
-// An activation waits for the cloud. Just past the edge's own 60 s limit, so the edge's answer comes
+// An activation waits for the cloud, and resolving a parked card for the acquirer. Just past the edge's own 60 s limit, so the edge's answer comes
 // first where there is one.
-export const ACTIVATION_LIMIT_MS = 65_000;
-// A card waits for its guest: past the 120 s a terminal is given unless the store says otherwise
-// (ADR-0353), so a guest still at the terminal is not told the result is unknown.
-export const CARD_LIMIT_MS = 130_000;
-const CARD = /^\/api\/bills\/[^/]+\/card(\/|$)/;
+export const SLOW_WRITE_LIMIT_MS = 65_000;
+const SLOW_WRITE = /^\/api\/(activate|bills\/[^/]+\/card\/[^/]+\/resolve)$/;
+// A card waits for its guest, for as long as the store gives its terminal
+// (`billing.card_answer_wait_seconds`) and 15 s more: the edge answers within 10 of it, so its answer
+// comes first. Until the session read says, the longest a store may set.
+const CARD_GRACE_SECONDS = 15;
+let cardWaitSeconds = 300;
+const TAKES_A_CARD = /^\/api\/bills\/[^/]+\/card$/;
+
+/** Takes how long the store gives its card terminal, as a session read says it. */
+export function cardAnswerWaitIs(seconds: number): void {
+  cardWaitSeconds = seconds;
+}
 
 /** Gives a request up at its limit. The edge finishes a command it has started all the same (ADR-0346). */
 function timeLimit(method: EdgeMethod, path: string): AbortSignal {
   if (method === "GET") {
     return AbortSignal.timeout(READ_LIMIT_MS);
   }
-  if (CARD.test(path)) {
-    return AbortSignal.timeout(CARD_LIMIT_MS);
+  if (TAKES_A_CARD.test(path)) {
+    return AbortSignal.timeout((cardWaitSeconds + CARD_GRACE_SECONDS) * 1_000);
   }
-  return AbortSignal.timeout(path === "/api/activate" ? ACTIVATION_LIMIT_MS : WRITE_LIMIT_MS);
+  return AbortSignal.timeout(SLOW_WRITE.test(path) ? SLOW_WRITE_LIMIT_MS : WRITE_LIMIT_MS);
 }
 
 // What a read that may be revalidated answered: nothing new, or a body and the tag it carries.
@@ -403,6 +411,9 @@ export interface SessionState {
   // How many seconds an untouched kiosk order waits before the kiosk gives it up, from the store's
   // `kiosk.abandon_seconds` (ADR-0224). Absent from an edge too old to send it: two minutes.
   kiosk_abandon_seconds?: number;
+  // How many seconds the store gives its card terminal to answer, from its
+  // `billing.card_answer_wait_seconds` (ADR-0353). Absent from an edge too old to send it.
+  card_answer_wait_seconds?: number;
 }
 
 // The outcome of a sign-in attempt: the signed-in employee, or a refusal the screen can explain

@@ -1029,7 +1029,11 @@ where
         https_plan = https_bits.demo_plan();
     }
 
-    let app = finished(https.with_routes(app), standing);
+    let app = finished(
+        https.with_routes(app),
+        standing,
+        crate::http::card_wait_of(&config_edge),
+    );
     let app = https.serve(&app, https_plan, mode_of(&config_edge), shutdown_rx);
 
     Ok(Composed {
@@ -1043,7 +1047,11 @@ where
 }
 
 /// The last layers on the application, once every route it serves exists.
-fn finished(app: axum::Router, standing: Arc<crate::lease_state::CurrentStanding>) -> axum::Router {
+fn finished(
+    app: axum::Router,
+    standing: Arc<crate::lease_state::CurrentStanding>,
+    card_wait: impl Fn() -> Duration + Clone + Send + Sync + 'static,
+) -> axum::Router {
     // Every route this binary serves now exists, so the stamp can reach all of them (ADR-0111,
     // ADR-0123). Here rather than in the cloud branch of [`compose`], because a LAN-only box merges no
     // activation router and would otherwise be the one deployment that answers without a version.
@@ -1057,7 +1065,7 @@ fn finished(app: axum::Router, standing: Arc<crate::lease_state::CurrentStanding
     // request the deadline cut off still gets an answer, and that answer should still say what this
     // box is running. A layer added below this line would sit inside the deadline rather than
     // covering it (see [`crate::http::time_out`]).
-    crate::http::time_out(app)
+    crate::http::time_out(app, card_wait)
 }
 
 /// The store's `store_lan_tls` mode as its published node says it.
