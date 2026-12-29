@@ -1,7 +1,7 @@
 # ADR-0370 — A country says how a date is written
 
-**Status** Proposed · **Owner** @maintainers-architecture · **Date** 2026-12-29 · Adds a value to the country
-pack and to the published `locale` node (`pos-proto`), which waits for the owner's review · Relates to
+**Status** Accepted 2026-12-29 (design review, delegated by the owner) · **Owner** @maintainers-architecture · **Date** 2026-12-29 · Adds a value to the country
+pack and to the published `locale` node (`pos-proto`) · Relates to
 [ADR-0105](0105-a-country-pack-is-values.md),
 [ADR-0136](0136-a-store-publishes-how-it-writes-numbers.md),
 [ADR-0322](0322-the-currency-symbol-and-its-position-join-the-published-number-format.md)
@@ -19,15 +19,15 @@ field that takes 2026.
 |---|---|---|
 | A | Only fix the calendar the browsers use | Paper stays as it is |
 | B | A pattern string in the pack, such as `dd/MM/yyyy` | A small language to parse in Rust and in JavaScript, and easy to write wrong |
-| C | **Three values in the pack: order, separator, calendar** | Cannot write a month's name |
+| C | **Two values in the pack: order and separator** | Cannot write a month's name or another calendar |
 
 **C.** It is what `number_format` is for money, and it is checked as easily.
 
 ## Decision
 
-1. **The pack gains `date_format`**: `date_order` (`DATE_ORDER_YMD`, `DATE_ORDER_DMY`, `DATE_ORDER_MDY`), a
-   one-character `separator`, and `calendar` (`CALENDAR_GREGORIAN`, `CALENDAR_BUDDHIST`, which adds 543 to the
-   year). Days and months have two digits and years four. The time stays `HH:MM`, 24 hours.
+1. **The pack gains `date_format`**: `date_order` (`DATE_ORDER_YMD`, `DATE_ORDER_DMY`, `DATE_ORDER_MDY`) and a
+   `separator`, one of `/`, `-` and `.`; any other is refused. Days and months have two digits and years four, in
+   the Gregorian calendar. The time stays `HH:MM`, 24 hours.
 2. **It is published on `locale` beside `number_format`** and may be set there per store in the same way. Absent,
    or a value a release does not know, reads as today's `YYYY-MM-DD`.
 3. **What a store shows uses it**: paper, the till and the guest page. One shared formatter in
@@ -37,6 +37,8 @@ field that takes 2026.
 5. **Nothing stored changes.** Events, the API, exports and file names keep ISO 8601 and the Gregorian year. A
    typed date is sent in that form whatever was shown.
 6. **Values proposed**: Vietnam and India `DMY` with `/`, Japan `YMD` with `/`, the template today's form.
+   A pack's value is marked unconfirmed until the country's accountant has answered. Until then a tax invoice
+   keeps today's form, and other paper uses the value.
 
 ## Configuration
 
@@ -46,5 +48,6 @@ field that takes 2026.
 
 - Receipts change their look where a pack sets the value. Whether each form is right on a tax invoice is **to
   be confirmed by the accountant for each country**.
-- Japanese era years and month names are not covered. Either is a later value of `calendar` or a later record.
+- A reprint after a pack changes shows the new form on an old receipt.
+- Another calendar, Japanese era years and month names are not covered. Each needs a later record.
 - The till's entry grows by a few hundred bytes, inside its ceiling (ADR-0333).

@@ -1,7 +1,8 @@
 # ADR-0371 — Paper prints in any language it has labels in
 
-**Status** Proposed · **Owner** @maintainers-architecture · **Date** 2026-12-29 · Widens two values of the
-published `printing`, `stations` and `devices` nodes (`pos-proto`), which waits for the owner's review · Extends
+**Status** Accepted 2026-12-29 (design review, delegated by the owner) · **Owner** @maintainers-architecture · **Date** 2026-12-29 · Widens the
+paper language in the published `printing`, `stations` and `devices` nodes, and the second one in `printing` and
+`devices` (`pos-proto`) · Extends
 [ADR-0160](0160-everything-a-store-runs-differently-is-published-configuration.md) decision 2 · Relates to
 [ADR-0273](0273-a-language-may-ship-ai-drafted-and-hq-corrects-its-wording.md)
 
@@ -29,11 +30,13 @@ register, the API documents and a list the console keeps by hand.
    test in the edge fails when a language on it has no label table, or a table is not on it.
 2. **Both types accept a token for each language on the list**, such as `RECEIPT_LANGUAGE_JA`, beside `RECEIPT_LANGUAGE_DISPLAY` and
    `RECEIPT_LANGUAGE_COUNTRY`, and `RECEIPT_SECOND_LANGUAGE_NONE` where that applies. The types hold a language
-   from the list, not a variant for each.
+   from the list, not a variant for each. A hyphen in the tag is written as an underscore. `DISPLAY`,
+   `COUNTRY`, `NONE` and `UNSPECIFIED` are read first, and a test fails if a tag on the list spells one of them.
 3. **The settings register takes its choices from the list**, and the console draws the choices the cloud
    serves. It keeps no list of its own.
-4. **The cloud refuses a language that is not on the list.** A store server that does not know one yet reads it
-   as the default, as ADR-0160 decision 5 says.
+4. **The cloud refuses a language that is not on the list.** A language is not offered to a store whose
+   release has no label table for it (ADR-0160 decision 5). If one arrives anyway, the store reads it as the
+   default.
 
 ## Configuration
 
