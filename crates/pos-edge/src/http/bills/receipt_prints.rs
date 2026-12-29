@@ -8,7 +8,6 @@ use std::sync::Arc;
 
 use serde::Serialize;
 
-use pos_ports::event_store::EventStore;
 use pos_ports::subject_store::SubjectStore;
 use pos_proto::ClockSource;
 use pos_proto::ids::{DeviceId, EventId};
@@ -17,6 +16,7 @@ use super::BillResponse;
 use crate::app::{BillView, BuyerDetails, Edge, PrintedObjects};
 use crate::clock::SystemClock;
 use crate::printing::{PlannedOutcome, PrintOutcome, Printers, SettledReceipt};
+use pos_edge_app::store::EdgeStore;
 
 /// One paper of a settle's receipt, as the store's print bindings planned it (ADR-0297).
 #[derive(Debug, Serialize)]
@@ -68,7 +68,7 @@ pub(crate) async fn print_receipt_for<S>(
     buyer: Option<&BuyerDetails>,
 ) -> Vec<PlannedOutcome>
 where
-    S: EventStore + SubjectStore + Send + Sync + 'static,
+    S: EdgeStore + SubjectStore + Send + Sync + 'static,
 {
     let (Some(printers), Some(receipt_number), Some(totals)) =
         (printers, view.receipt_number, view.totals.as_ref())

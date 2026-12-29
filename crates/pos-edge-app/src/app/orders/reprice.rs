@@ -9,7 +9,6 @@ use pos_core::decision::Actor;
 use pos_core::decision::reprice::{Reprice, decide_reprice, reprice_bounds};
 use pos_core::error::DomainError;
 use pos_core::permission::Permission;
-use pos_ports::event_store::EventStore;
 use pos_proto::OrderLineState;
 use pos_proto::events::SalesOrderLineRepriced;
 use pos_proto::ids::{OrderLineId, ReasonCodeId};
@@ -17,8 +16,9 @@ use pos_proto::money::{Money, Rounding};
 use pos_proto::reason_codes::ReasonAction;
 
 use crate::app::{AppError, Approval, Edge};
+use crate::store::EdgeStore;
 
-impl<S: EventStore> Edge<S> {
+impl<S: EdgeStore> Edge<S> {
     /// Overrides one line's price of one, before its bill opens (ADR-0219 decision 2), and answers
     /// with what it recorded.
     ///

@@ -26,7 +26,6 @@ use serde::{Deserialize, Serialize};
 
 use pos_core::decision::Actor;
 use pos_core::menu::RequestedChoice;
-use pos_ports::event_store::EventStore;
 use pos_proto::WireEnum;
 use pos_proto::ids::{
     CourseId, DeviceId, MenuItemId, OrderId, OrderLineId, ReasonCodeId, StationId, TableId,
@@ -42,6 +41,7 @@ use crate::app::{Approval, Edge, LineDraft, LineView};
 use crate::http::{bad_request, error_response, parse_ulid};
 use crate::line_notes::NoteText;
 use crate::printing::{PrintOutcome, Printers};
+use pos_edge_app::store::EdgeStore;
 
 pub(crate) mod order_checks;
 
@@ -228,7 +228,7 @@ pub(crate) async fn add_table_line<S>(
     Json(request): Json<LineRequest>,
 ) -> Response
 where
-    S: EventStore + Send + Sync + 'static,
+    S: EdgeStore + Send + Sync + 'static,
 {
     let Some(table_id) = parse_ulid(&id).map(TableId::new) else {
         return bad_request("a table id is a ULID");
@@ -281,7 +281,7 @@ pub(crate) async fn fire_line<S>(
     Json(request): Json<FireRequest>,
 ) -> Response
 where
-    S: EventStore + Send + Sync + 'static,
+    S: EdgeStore + Send + Sync + 'static,
 {
     let Some(order_line_id) = parse_ulid(&id).map(OrderLineId::new) else {
         return bad_request("an order line id is a ULID");
@@ -365,7 +365,7 @@ pub(crate) async fn set_quantity<S>(
     Json(request): Json<QuantityRequest>,
 ) -> Response
 where
-    S: EventStore + Send + Sync + 'static,
+    S: EdgeStore + Send + Sync + 'static,
 {
     let Some(order_line_id) = parse_ulid(&id).map(OrderLineId::new) else {
         return bad_request("an order line id is a ULID");
@@ -425,7 +425,7 @@ pub(crate) async fn fire_order<S>(
     Json(request): Json<FireRequest>,
 ) -> Response
 where
-    S: EventStore + Send + Sync + 'static,
+    S: EdgeStore + Send + Sync + 'static,
 {
     let Some(order_id) = parse_ulid(&id).map(OrderId::new) else {
         return bad_request("an order id is a ULID");
@@ -452,7 +452,7 @@ pub(super) async fn fired_with_tickets<S>(
     views: Vec<LineView>,
 ) -> Vec<LineResponse>
 where
-    S: EventStore + Send + Sync + 'static,
+    S: EdgeStore + Send + Sync + 'static,
 {
     let mut body = Vec::with_capacity(views.len());
     for view in &views {
@@ -526,7 +526,7 @@ pub(crate) async fn fire_course<S>(
     Json(request): Json<FireRequest>,
 ) -> Response
 where
-    S: EventStore + Send + Sync + 'static,
+    S: EdgeStore + Send + Sync + 'static,
 {
     let Some(order_id) = parse_ulid(&id).map(OrderId::new) else {
         return bad_request("an order id is a ULID");
@@ -555,7 +555,7 @@ async fn print_ticket_for<S>(
     fired: &crate::app::FiredLine,
 ) -> PrintOutcome
 where
-    S: EventStore + Send + Sync + 'static,
+    S: EdgeStore + Send + Sync + 'static,
 {
     let Some(printers) = printers else {
         return PrintOutcome::NoPrinter;
@@ -659,7 +659,7 @@ pub(crate) async fn void_line<S>(
     Json(request): Json<VoidLineRequest>,
 ) -> Response
 where
-    S: EventStore + Send + Sync + 'static,
+    S: EdgeStore + Send + Sync + 'static,
 {
     let Some(order_line_id) = parse_ulid(&id).map(OrderLineId::new) else {
         return bad_request("an order line id is a ULID");
@@ -728,7 +728,7 @@ pub(crate) async fn void_combo_component<S>(
     Json(request): Json<VoidComponentRequest>,
 ) -> Response
 where
-    S: EventStore + Send + Sync + 'static,
+    S: EdgeStore + Send + Sync + 'static,
 {
     let Some(order_line_id) = parse_ulid(&id).map(OrderLineId::new) else {
         return bad_request("an order line id is a ULID");
@@ -778,7 +778,7 @@ pub(crate) async fn remove_line<S>(
     Path(id): Path<String>,
 ) -> Response
 where
-    S: EventStore + Send + Sync + 'static,
+    S: EdgeStore + Send + Sync + 'static,
 {
     let Some(order_line_id) = parse_ulid(&id).map(OrderLineId::new) else {
         return bad_request("an order line id is a ULID");

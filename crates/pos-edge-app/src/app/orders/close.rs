@@ -10,15 +10,15 @@
 
 use pos_core::decision::Actor;
 use pos_core::permission::Permission;
-use pos_ports::event_store::EventStore;
 use pos_proto::BillState;
 use pos_proto::events::SalesOrderClosed;
 use pos_proto::ids::{OrderId, ReasonCodeId};
 use pos_proto::reason_codes::ReasonAction;
 
 use crate::app::{AppError, Edge};
+use crate::store::EdgeStore;
 
-impl<S: EventStore> Edge<S> {
+impl<S: EdgeStore> Edge<S> {
     /// Closes an open tableless order with nothing sold on it (`sales.order.closed`, with the
     /// reason given), which drops it from the counter's and the tabs' lists.
     ///

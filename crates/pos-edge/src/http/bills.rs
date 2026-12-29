@@ -20,7 +20,6 @@ use serde::{Deserialize, Serialize};
 
 use pos_core::billing::Payment;
 use pos_core::decision::Actor;
-use pos_ports::event_store::EventStore;
 use pos_ports::subject_store::SubjectStore;
 use pos_proto::WireEnum;
 use pos_proto::ids::{BillId, FeeId, OrderId, OrderLineId, ReasonCodeId, TableId};
@@ -31,6 +30,7 @@ use crate::app::{Approval, BillView, BuyerDetails, DiscountAsked, Edge, TillScop
 use crate::http::check::{CheckFeeLine, CheckResponse, check_fee_lines, manual_discount_total};
 use crate::http::{bad_request, cash_movements, error_response, parse_ulid, shifts};
 use crate::printing::{PrintOutcome, Printers};
+use pos_edge_app::store::EdgeStore;
 
 mod receipt_prints;
 
@@ -250,7 +250,7 @@ pub(crate) async fn open_table_bill<S>(
     Path(id): Path<String>,
 ) -> Response
 where
-    S: EventStore + Send + Sync + 'static,
+    S: EdgeStore + Send + Sync + 'static,
 {
     let Some(table_id) = parse_ulid(&id).map(TableId::new) else {
         return bad_request("a table id is a ULID");
@@ -294,7 +294,7 @@ pub(crate) async fn open_for_order<S>(
     Path(id): Path<String>,
 ) -> Response
 where
-    S: EventStore + Send + Sync + 'static,
+    S: EdgeStore + Send + Sync + 'static,
 {
     let Some(order_id) = parse_ulid(&id).map(OrderId::new) else {
         return bad_request("an order id is a ULID");
@@ -346,7 +346,7 @@ pub(crate) async fn settle_bill<S>(
     Json(request): Json<SettleRequest>,
 ) -> Response
 where
-    S: EventStore + SubjectStore + Send + Sync + 'static,
+    S: EdgeStore + SubjectStore + Send + Sync + 'static,
 {
     let Some(bill_id) = parse_ulid(&id).map(BillId::new) else {
         return bad_request("a bill id is a ULID");
@@ -485,7 +485,7 @@ pub(crate) async fn reprint_receipt<S>(
     Path(id): Path<String>,
 ) -> Response
 where
-    S: EventStore + SubjectStore + Send + Sync + 'static,
+    S: EdgeStore + SubjectStore + Send + Sync + 'static,
 {
     let Some(bill_id) = parse_ulid(&id).map(BillId::new) else {
         return bad_request("a bill id is a ULID");
@@ -623,7 +623,7 @@ pub(crate) async fn waive_fee<S>(
     Json(request): Json<WaiveFeeRequest>,
 ) -> Response
 where
-    S: EventStore + Send + Sync + 'static,
+    S: EdgeStore + Send + Sync + 'static,
 {
     let Some(bill_id) = parse_ulid(&id).map(BillId::new) else {
         return bad_request("a bill id is a ULID");
@@ -765,7 +765,7 @@ pub(crate) async fn discount_bill<S>(
     Json(request): Json<DiscountRequest>,
 ) -> Response
 where
-    S: EventStore + Send + Sync + 'static,
+    S: EdgeStore + Send + Sync + 'static,
 {
     let Some(bill_id) = parse_ulid(&id).map(BillId::new) else {
         return bad_request("a bill id is a ULID");
@@ -856,7 +856,7 @@ pub(crate) async fn split_bill<S>(
     Json(request): Json<SplitRequest>,
 ) -> Response
 where
-    S: EventStore + Send + Sync + 'static,
+    S: EdgeStore + Send + Sync + 'static,
 {
     let Some(bill_id) = parse_ulid(&id).map(BillId::new) else {
         return bad_request("a bill id is a ULID");
@@ -928,7 +928,7 @@ pub(crate) async fn merge_bills<S>(
     Json(request): Json<MergeRequest>,
 ) -> Response
 where
-    S: EventStore + Send + Sync + 'static,
+    S: EdgeStore + Send + Sync + 'static,
 {
     let Some(bill_id) = parse_ulid(&id).map(BillId::new) else {
         return bad_request("a bill id is a ULID");

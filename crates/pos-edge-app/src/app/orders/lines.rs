@@ -11,7 +11,6 @@ use pos_core::menu::{
 };
 use pos_core::permission::Permission;
 use pos_core::weighing::check_source;
-use pos_ports::event_store::EventStore;
 use pos_proto::OrderLineState;
 use pos_proto::events::SalesOrderLineAdded;
 use pos_proto::ids::{MenuItemId, OrderId, OrderLineId, TableId};
@@ -25,8 +24,9 @@ use super::combo::{PricedBy, record_combo};
 use crate::app::records::attach_note;
 use crate::app::{AppError, Edge, LineDraft, LineRecord, LineView, OrderLineChoice, StaffDecision};
 use crate::line_notes::NoteText;
+use crate::store::EdgeStore;
 
-impl<S: EventStore> Edge<S> {
+impl<S: EdgeStore> Edge<S> {
     /// The current state of a line, if the edge knows it.
     #[must_use]
     pub fn line_state(&self, order_line_id: OrderLineId) -> Option<OrderLineState> {

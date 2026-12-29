@@ -86,7 +86,6 @@ use tower_http::trace::TraceLayer;
 
 use pos_core::error::DomainError;
 use pos_core::weighing::WeighError;
-use pos_ports::event_store::EventStore;
 use pos_ports::subject_store::SubjectStore;
 use pos_proto::ulid::Ulid;
 
@@ -97,6 +96,7 @@ use crate::auth::Sessions;
 use crate::lease_state::CurrentStanding;
 use crate::pairing::Pairing;
 use crate::state::AppState;
+use pos_edge_app::store::EdgeStore;
 
 /// The header every `/api/*` response carries: the edge's release version
 /// ([ADR-0111](../../../../docs/adr/0111-a-second-origin-may-address-the-edge.md)).
@@ -426,7 +426,7 @@ pub fn domain_router<S, Q, A, J, W>(
     origins: &Arc<crate::origins::Origins>,
 ) -> Router
 where
-    S: EventStore + SubjectStore + Send + Sync + 'static,
+    S: EdgeStore + SubjectStore + Send + Sync + 'static,
     Q: crate::queue::QueueNumberAuthority + 'static,
     A: crate::print_agent::PrintAgents + Clone + 'static,
     J: crate::print_queue::PrintQueue + 'static,
@@ -510,7 +510,7 @@ where
 /// The store, as the kiosk gate asks it.
 fn scope_of<S>(edge: &Arc<Edge<S>>) -> Arc<dyn kiosk_scope::KioskScope>
 where
-    S: EventStore + Send + Sync + 'static,
+    S: EdgeStore + Send + Sync + 'static,
 {
     Arc::clone(edge) as Arc<dyn kiosk_scope::KioskScope>
 }
@@ -519,7 +519,7 @@ where
 /// not the signed-in one.
 fn session_routes<S>(edge: Arc<Edge<S>>, sessions: Arc<Sessions>) -> Router
 where
-    S: EventStore + SubjectStore + Send + Sync + 'static,
+    S: EdgeStore + SubjectStore + Send + Sync + 'static,
 {
     let lockout = edge.pin_lockout();
     Router::new()
@@ -539,7 +539,7 @@ where
 /// signed-in gate as the rest of the domain surface, and the paired gate over it.
 fn counter_routes<S, Q>(edge: Arc<Edge<S>>, queue: Q, sessions: Arc<Sessions>) -> Router
 where
-    S: EventStore + SubjectStore + Send + Sync + 'static,
+    S: EdgeStore + SubjectStore + Send + Sync + 'static,
     Q: crate::queue::QueueNumberAuthority + 'static,
 {
     let scope = scope_of(&edge);
@@ -552,7 +552,7 @@ where
 /// is checked in the handler, over the published roster.
 fn binding_routes<S, A>(edge: Arc<Edge<S>>, agents: A, sessions: Arc<Sessions>) -> Router
 where
-    S: EventStore + Send + Sync + 'static,
+    S: EdgeStore + Send + Sync + 'static,
     A: crate::print_agent::PrintAgents + 'static,
 {
     let scope = scope_of(&edge);
@@ -566,7 +566,7 @@ where
 /// stronger acts than holding a token.
 fn code_routes<S>(edge: Arc<Edge<S>>, pairing: Arc<Pairing>, sessions: Arc<Sessions>) -> Router
 where
-    S: EventStore + Send + Sync + 'static,
+    S: EdgeStore + Send + Sync + 'static,
 {
     let scope = scope_of(&edge);
     signed_in(pair::manager_routes(edge, pairing), sessions, scope)

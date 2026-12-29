@@ -7,7 +7,6 @@
 
 use pos_core::decision::DecisionCtx;
 use pos_ports::TxContext;
-use pos_ports::event_store::EventStore;
 use pos_proto::envelope::{EventEnvelope, EventPayload, EventTypeRef, RawPayload};
 use pos_proto::ids::{DeviceId, OrderId, OrderLineId, ShiftId};
 use pos_proto::time::{BusinessDate, Timestamp};
@@ -17,12 +16,13 @@ use pos_proto::{ClockSource, IdGenerator, OrderLineState};
 use crate::app::{AppError, Edge, Projection};
 use crate::fanout::ServerMessage;
 use crate::line_notes::{LineNotes, NoteText};
+use crate::store::EdgeStore;
 
 /// How far ahead of the clock the log's last id may be before a start reports it: five minutes, more
 /// than a clock's ordinary correction.
 const IDS_AHEAD_ALARM_MS: u64 = 300_000;
 
-impl<S: EventStore> Edge<S> {
+impl<S: EdgeStore> Edge<S> {
     /// The commit-and-publish half of a single-event command: write the event in one transaction,
     /// then — and only then — tell every device. In that order, so a rolled-back write is never seen.
     /// Updating the projection is the caller's, done after this returns for the same reason.

@@ -16,7 +16,6 @@ use axum::response::{IntoResponse, Response};
 use axum::{Extension, Json};
 use serde::Serialize;
 
-use pos_ports::event_store::EventStore;
 use pos_proto::ClockSource as _;
 use pos_proto::flow::Flow;
 use pos_proto::ids::DeviceId;
@@ -26,6 +25,7 @@ use pos_proto::screen::Screen;
 
 use crate::app::Edge;
 use crate::clock::SystemClock;
+use pos_edge_app::store::EdgeStore;
 
 /// The store's package, as the edge runs it.
 #[derive(Debug, Serialize)]
@@ -114,7 +114,7 @@ pub(crate) async fn package_standing<S>(
     device: Option<Extension<DeviceId>>,
 ) -> Response
 where
-    S: EventStore + Send + Sync + 'static,
+    S: EdgeStore + Send + Sync + 'static,
 {
     if let Some(Extension(device_id)) = device {
         let version = edge

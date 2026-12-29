@@ -26,7 +26,6 @@ use serde::{Deserialize, Serialize};
 use pos_core::business_date::local_time;
 use pos_core::decision::Actor;
 use pos_core::package::{EnteredValue, Entry, PersonalText};
-use pos_ports::event_store::EventStore;
 use pos_ports::subject_store::SubjectStore;
 use pos_proto::events::CustomFieldValue;
 use pos_proto::ids::{
@@ -43,6 +42,7 @@ use crate::app::{AppError, CustomDataView, Edge};
 use crate::clock::SystemClock;
 use crate::http::{bad_request, error_response, parse_ulid};
 use crate::printing::{PrintOutcome, Printers};
+use pos_edge_app::store::EdgeStore;
 
 /// The most records `GET /api/custom-records` returns.
 const RECORDS_LISTED_MAX: usize = 200;
@@ -262,7 +262,7 @@ pub(crate) async fn set_custom_fields<S>(
     Json(request): Json<FieldsRequest>,
 ) -> Response
 where
-    S: EventStore + SubjectStore + Send + Sync + 'static,
+    S: EdgeStore + SubjectStore + Send + Sync + 'static,
 {
     let Ok(object) = request.object.require() else {
         return bad_request("object is not a known DATA_OBJECT");
@@ -302,7 +302,7 @@ pub(crate) async fn object_custom_fields<S>(
     query: Result<Query<ObjectQuery>, QueryRejection>,
 ) -> Response
 where
-    S: EventStore + SubjectStore + Send + Sync + 'static,
+    S: EdgeStore + SubjectStore + Send + Sync + 'static,
 {
     let Ok(Query(query)) = query else {
         return bad_request("object and object_id are required");
@@ -348,7 +348,7 @@ pub(crate) async fn create_custom_record<S>(
     Json(request): Json<NewRecordRequest>,
 ) -> Response
 where
-    S: EventStore + SubjectStore + Send + Sync + 'static,
+    S: EdgeStore + SubjectStore + Send + Sync + 'static,
 {
     let object_type_id = request.object_type_id;
     let consented = request.consented_purpose_keys;
@@ -382,7 +382,7 @@ pub(crate) async fn list_custom_records<S>(
     query: Result<Query<RecordsQuery>, QueryRejection>,
 ) -> Response
 where
-    S: EventStore + SubjectStore + Send + Sync + 'static,
+    S: EdgeStore + SubjectStore + Send + Sync + 'static,
 {
     let Some(object_type_id) = query
         .ok()
@@ -419,7 +419,7 @@ pub(crate) async fn custom_record<S>(
     Path(id): Path<String>,
 ) -> Response
 where
-    S: EventStore + SubjectStore + Send + Sync + 'static,
+    S: EdgeStore + SubjectStore + Send + Sync + 'static,
 {
     let Some(id) = parse_ulid(&id) else {
         return bad_request("the record id is not a ULID");
@@ -462,7 +462,7 @@ pub(crate) async fn change_custom_record<S>(
     Json(request): Json<NewRecordRequest>,
 ) -> Response
 where
-    S: EventStore + SubjectStore + Send + Sync + 'static,
+    S: EdgeStore + SubjectStore + Send + Sync + 'static,
 {
     let Some(id) = parse_ulid(&id) else {
         return bad_request("the record id is not a ULID");
@@ -521,7 +521,7 @@ pub(crate) async fn print_record_slip<S>(
     Path(id): Path<String>,
 ) -> Response
 where
-    S: EventStore + SubjectStore + Send + Sync + 'static,
+    S: EdgeStore + SubjectStore + Send + Sync + 'static,
 {
     let Some(custom_record_id) = parse_ulid(&id).map(CustomRecordId::new) else {
         return bad_request("the record id is not a ULID");
@@ -580,7 +580,7 @@ pub(crate) async fn read_subject<S>(
     Path(subject_id): Path<String>,
 ) -> Response
 where
-    S: EventStore + SubjectStore + Send + Sync + 'static,
+    S: EdgeStore + SubjectStore + Send + Sync + 'static,
 {
     let Some(subject_id) = parse_ulid(&subject_id).map(SubjectId::new) else {
         return bad_request("the subject id is not a ULID");

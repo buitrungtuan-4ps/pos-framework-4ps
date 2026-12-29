@@ -18,7 +18,6 @@ use serde::{Deserialize, Serialize};
 
 use pos_core::cash_count::CountBreakdown;
 use pos_core::decision::Actor;
-use pos_ports::event_store::EventStore;
 use pos_proto::events::DenominationCount;
 use pos_proto::ids::{DeviceId, ReasonCodeId, ShiftId};
 use pos_proto::money::Money;
@@ -27,6 +26,7 @@ use crate::app::{Approval, CashMovement, Edge};
 use crate::http::shifts::{ShiftResponse, approval, till_scope};
 use crate::http::{bad_request, error_response, parse_ulid};
 use crate::printing::{DrawerOutcome, Printers};
+use pos_edge_app::store::EdgeStore;
 
 /// A paid in or a paid out: how much, in minor units, and why (ADR-0165 decision 1), and the
 /// approver for a drawer assigned to somebody else.
@@ -148,7 +148,7 @@ pub(crate) async fn record_paid_in<S>(
     Json(request): Json<MovementRequest>,
 ) -> Response
 where
-    S: EventStore + Send + Sync + 'static,
+    S: EdgeStore + Send + Sync + 'static,
 {
     movement(&edge, actor, printers, &id, CashMovement::PaidIn, request).await
 }
@@ -193,7 +193,7 @@ pub(crate) async fn record_paid_out<S>(
     Json(request): Json<MovementRequest>,
 ) -> Response
 where
-    S: EventStore + Send + Sync + 'static,
+    S: EdgeStore + Send + Sync + 'static,
 {
     movement(&edge, actor, printers, &id, CashMovement::PaidOut, request).await
 }
@@ -243,7 +243,7 @@ pub(crate) async fn record_safe_drop<S>(
     Json(request): Json<DropRequest>,
 ) -> Response
 where
-    S: EventStore + Send + Sync + 'static,
+    S: EdgeStore + Send + Sync + 'static,
 {
     let Some(shift_id) = parse_ulid(&id).map(ShiftId::new) else {
         return bad_request("a shift id is a ULID");
@@ -297,7 +297,7 @@ async fn movement<S>(
     request: MovementRequest,
 ) -> Response
 where
-    S: EventStore + Send + Sync + 'static,
+    S: EdgeStore + Send + Sync + 'static,
 {
     let Some(shift_id) = parse_ulid(id).map(ShiftId::new) else {
         return bad_request("a shift id is a ULID");
@@ -369,7 +369,7 @@ pub(crate) async fn open_drawer<S>(
     Json(request): Json<OpenDrawerRequest>,
 ) -> Response
 where
-    S: EventStore + Send + Sync + 'static,
+    S: EdgeStore + Send + Sync + 'static,
 {
     let approval = request.approval();
     let scope = match till_scope(&edge, printers.as_deref(), actor, None).await {
@@ -399,7 +399,7 @@ pub(crate) async fn open_drawer_through<S>(
     till: Option<DeviceId>,
 ) -> DrawerOutcome
 where
-    S: EventStore + Send + Sync + 'static,
+    S: EdgeStore + Send + Sync + 'static,
 {
     match printers {
         Some(printers) => {

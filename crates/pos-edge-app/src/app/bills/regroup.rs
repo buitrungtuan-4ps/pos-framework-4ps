@@ -6,14 +6,14 @@
 use pos_core::billing;
 use pos_core::billing::BillLine;
 use pos_core::decision::{Actor, BillCommand, decide_bill};
-use pos_ports::event_store::EventStore;
 use pos_proto::BillState;
 use pos_proto::events::{BillingBillMerged, BillingBillOpened, BillingBillSplit};
 use pos_proto::ids::{BillId, OrderId, OrderLineId};
 
 use crate::app::{AppError, BillRecord, Edge, LineRecord};
+use crate::store::EdgeStore;
 
-impl<S: EventStore> Edge<S> {
+impl<S: EdgeStore> Edge<S> {
     /// Partitions a bill's lines into two or more new bills
     /// ([ADR-0128](../../../../../docs/adr/0128-a-bill-splits-and-merges.md)).
     ///

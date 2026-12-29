@@ -16,15 +16,15 @@ use pos_core::billing::Payment;
 use pos_core::business_date::derive_business_date;
 use pos_core::decision::{Actor, DecisionCtx};
 use pos_core::permission::{Permission, PermissionSet};
-use pos_ports::event_store::EventStore;
 use pos_ports::subject_store::SubjectStore;
 use pos_proto::ids::{DeviceId, EmployeeId, OrderId};
 use pos_proto::vendors::VendorPayment;
 use pos_proto::{BillState, ClockSource, PaymentMethod};
 
 use crate::app::{AppError, BillView, Edge, TillScope};
+use crate::store::EdgeStore;
 
-impl<S: EventStore> Edge<S> {
+impl<S: EdgeStore> Edge<S> {
     /// Settles `order_id` with [`PaymentMethod::Vendor`] for its whole total, where it came through
     /// a vendor whose guest pays in the app, opening its bill first. `Ok(None)` for any other order,
     /// and for one already settled, so calling it again does nothing.

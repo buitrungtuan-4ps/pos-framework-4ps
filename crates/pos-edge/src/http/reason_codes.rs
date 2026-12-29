@@ -38,10 +38,10 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use serde::Serialize;
 
-use pos_ports::event_store::EventStore;
 use pos_proto::WireEnum;
 
 use crate::app::Edge;
+use pos_edge_app::store::EdgeStore;
 
 /// One entry a picker may offer: the id an event carries, the code a report groups by, the name in
 /// the store's display language, and the actions it may be cited for.
@@ -85,7 +85,7 @@ pub(crate) struct ReasonCodesResponse {
 /// session.
 pub(crate) async fn list_reason_codes<S>(State(edge): State<Arc<Edge<S>>>) -> Response
 where
-    S: EventStore + Send + Sync + 'static,
+    S: EdgeStore + Send + Sync + 'static,
 {
     let session = edge.session();
     let language = session.display_language.clone().unwrap_or_default();
