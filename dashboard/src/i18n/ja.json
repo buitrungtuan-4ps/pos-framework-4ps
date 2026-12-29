@@ -3801,6 +3801,8 @@
   "settings.item.qr.status_shows_reason.help": "スタッフがお客様のQR注文を断ったとき、お客様のページに理由リストの理由名をお客様の言語で表示します。オフの場合は、注文が断られたことと、スタッフに声をかけるよう伝えるだけです。人の名前やメモは表示しません。",
   "settings.item.qr.offline_after_secs.title": "店舗と連絡が取れないとき注文を断る（秒）",
   "settings.item.qr.offline_after_secs.help": "店舗サーバーと連絡が取れない状態がこの時間続くと、お客様にスタッフへの注文を案内します。0 なら断りません。",
+  "settings.item.qr.queued_order_expiry_secs.title": "店舗に届かない注文を取りやめるまで（秒）",
+  "settings.item.qr.queued_order_expiry_secs.help": "お客様の注文を店舗サーバーが受け取るまで待つ時間です。過ぎるとスタッフへの注文を案内します。0 なら店舗が戻るまで待ちます。",
   "settings.item.qr.status_poll_secs.title": "お客様の注文状況の確認間隔（秒）",
   "settings.item.qr.status_poll_secs.help": "お客様のページが注文状況を追っている間、状況を再確認する間隔です。短いほど変化が早く表示され、確認回数が増えます。",
   "settings.item.qr.status_stream_idle_secs.title": "注文状況: 変化のない接続を閉じるまで（秒）",

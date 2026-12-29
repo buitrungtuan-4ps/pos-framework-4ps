@@ -12,8 +12,8 @@
 //! because `pos-cloud`'s own impls use them too.
 
 use store_postgres::{
-    BrandRow, DeviceRow, PostgresConfigTrees, PostgresDataMigrations, PostgresRegistry,
-    PostgresSettings, RowUpdate, SettingSlot, StoreRow, TenantRow,
+    BrandRow, DeviceRow, PostgresConfigTrees, PostgresRegistry, PostgresSettings, RowUpdate,
+    SettingSlot, StoreRow, TenantRow,
 };
 
 use pos_ports::PortError;
@@ -718,33 +718,6 @@ impl SettingsStore for PostgresSettings {
         PostgresSettings::delete(self, &tenant_id.to_string(), slot)
             .await
             .map_err(|error| SettingsStoreError::new(error.to_string()))
-    }
-}
-
-impl crate::data_migrations::DataMigrations for PostgresDataMigrations {
-    async fn recorded_time(
-        &self,
-        name: &str,
-    ) -> Result<Option<Timestamp>, crate::data_migrations::DataMigrationError> {
-        let unavailable = |error: String| crate::data_migrations::DataMigrationError::new(error);
-        Self::recorded_time(self, name)
-            .await
-            .map_err(|error| unavailable(error.to_string()))?
-            .map(|ms| {
-                Timestamp::from_milliseconds_since_epoch(ms)
-                    .map_err(|error| unavailable(error.to_string()))
-            })
-            .transpose()
-    }
-
-    async fn record(
-        &self,
-        name: &str,
-        at: Timestamp,
-    ) -> Result<(), crate::data_migrations::DataMigrationError> {
-        Self::record(self, name, at.as_milliseconds_since_epoch())
-            .await
-            .map_err(|error| crate::data_migrations::DataMigrationError::new(error.to_string()))
     }
 }
 

@@ -17,7 +17,7 @@ import { Button } from "../../../packages/ui-kit/src/Button";
 import { type MessageKey, t } from "../i18n";
 import { tableStateKey } from "../i18n/labels";
 import { printOutcomeKey } from "../lib/print";
-import { asksApprover, can, holdsOwn } from "../state/permissions";
+import { asksApprover, can, canAny, holdsOwn } from "../state/permissions";
 import { retryable } from "../state/engine";
 import { createScreenRead } from "../state/screen-read";
 import {
@@ -264,11 +264,54 @@ function VoidedFigures(props: { voided: VoidSettledResponse }) {
   );
 }
 
+// A list this long is searched rather than scrolled: a guest comes back with a receipt in hand.
+const FIND_FROM = 10;
+
+/** The bills whose receipt number holds the digits typed; all of them while nothing is. */
+function numbered(bills: SettledBill[], digits: string): SettledBill[] {
+  return digits === "" ? bills : bills.filter((bill) => String(bill.receipt_number).includes(digits));
+}
+
+function FindBill(props: { count: number; number: string; onNumber: (digits: string) => void }) {
+  return (
+    <Show when={props.count >= FIND_FROM}>
+      <input
+        class="mb-2 min-h-touch w-full rounded-token border border-line px-3 tabular-nums"
+        inputmode="numeric"
+        aria-label={t("today.find")}
+        placeholder={t("today.find")}
+        value={props.number}
+        onInput={(event) => props.onNumber(event.currentTarget.value.replace(/\D/g, ""))}
+        data-outcome="find-bill"
+      />
+    </Show>
+  );
+}
+
+/** The chosen bill's Reprint, for somebody who may, and what came of the copy. */
+function ReprintReceipt(props: { printing: boolean; copy: ReprintResponse | null; onPrint: () => void }) {
+  return (
+    <Show when={can("billing.receipt.reprint")}>
+      <Button kind="primary" class="mt-2 w-full" data-step="reprintReceipt" disabled={props.printing} onClick={() => props.onPrint()}>
+        {t(props.printing ? "common.sending" : "today.reprint")}
+      </Button>
+      <Show when={props.copy}>
+        {(printed) => (
+          <p class="mt-1 text-sm text-ink-muted" role="status" data-outcome="receipt-reprinted">
+            {t(printOutcomeKey(printed().receipt_print, "pay.copy_printed"), { number: printed().copy_number })}
+          </p>
+        )}
+      </Show>
+    </Show>
+  );
+}
+
 export function Today() {
   // Read when the screen opens. A bill paid while it is open shows at the next visit, which is soon
   // enough for a list somebody opens because a guest asked.
   const [bills, setBills] = createSignal<SettledBill[] | null>(null);
   const [chosen, setChosen] = createSignal<string | null>(null);
+  const [number, setNumber] = createSignal("");
   const [copy, setCopy] = createSignal<ReprintResponse | null>(null);
   // The copies printed from this screen, over the count the list was read with. Kept apart from the
   // list so a press does not redraw the row the operator is looking at.
@@ -326,8 +369,9 @@ export function Today() {
     today_body: () => <>
     <Tiles takings={takings()} />
 
-    {/* The list is there to reprint from (`billing.receipt.reprint`, ADR-0158). */}
-    <Show when={can("billing.receipt.reprint")}>
+    {/* The list is there to reprint from and to void from, so either permission shows it, and each
+        button asks for its own (ADR-0158). */}
+    <Show when={canAny(["billing.receipt.reprint", "billing.bill.void_settled"])}>
     <h2 class="mt-6 mb-2 text-sm font-semibold text-ink-muted">{t("today.recent_bills")}</h2>
     <Show when={error()}>
       {(message) => (
@@ -343,8 +387,12 @@ export function Today() {
           when={listed().length > 0}
           fallback={<p class="text-sm text-ink-muted">{t("today.no_recent_bills")}</p>}
         >
+          <FindBill count={listed().length} number={number()} onNumber={setNumber} />
+          <Show when={numbered(listed(), number()).length === 0}>
+            <p class="text-sm text-ink-muted" data-outcome="bill-not-found">{t("today.find_none", { number: number() })}</p>
+          </Show>
           <ul class="flex flex-col gap-2">
-            <For each={listed()}>
+            <For each={numbered(listed(), number())}>
               {(bill) => (
                 <li>
                   <button
@@ -373,22 +421,7 @@ export function Today() {
                     </p>
                   </Show>
                   <Show when={chosen() === bill.bill_id}>
-                    <Button kind="primary" class="mt-2 w-full" data-step="reprintReceipt" disabled={print.printing()} onClick={() => void reprintReceipt()}>
-                      {t(print.printing() ? "common.sending" : "today.reprint")}
-                    </Button>
-                    <Show when={copy()}>
-                      {(printed) => (
-                        <p
-                          class="mt-1 text-sm text-ink-muted"
-                          role="status"
-                          data-outcome="receipt-reprinted"
-                        >
-                          {t(printOutcomeKey(printed().receipt_print, "pay.copy_printed"), {
-                            number: printed().copy_number,
-                          })}
-                        </p>
-                      )}
-                    </Show>
+                    <ReprintReceipt printing={print.printing()} copy={copy()} onPrint={() => void reprintReceipt()} />
                     <Show when={bill.bill_id in voidedHere()}>
                       <VoidedOutcome voided={voidedHere()[bill.bill_id] ?? null} />
                     </Show>

@@ -629,6 +629,7 @@ impl OrderQueueStore for PostgresOrderQueue {
         tenant: TenantId,
         queued_id: OrderQueueId,
         payload: &QueuedOrderPayload,
+        expires_after_secs: Option<u32>,
     ) -> Result<OrderRecord, PortError> {
         let json = serde_json::to_value(payload).map_err(|error| {
             PortError::internal(pos_ports::PortName::OrderIn, error.to_string())
@@ -641,6 +642,7 @@ impl OrderQueueStore for PostgresOrderQueue {
                 &payload.external_reference,
                 &queued_id.to_string(),
                 &json,
+                expires_after_secs,
             )
             .await?;
         order_record(&row)
@@ -701,7 +703,11 @@ fn pending_order(row: PendingOrderRow) -> Result<PendingOrder, PortError> {
     let queued_id = parse_queued_id(&row.queued_id)?;
     let payload: QueuedOrderPayload = serde_json::from_value(row.payload)
         .map_err(|error| PortError::internal(pos_ports::PortName::OrderIn, error.to_string()))?;
-    Ok(PendingOrder { queued_id, payload })
+    Ok(PendingOrder {
+        queued_id,
+        payload,
+        late: row.late,
+    })
 }
 
 impl StoreOwners for PostgresStoreDirectory {
