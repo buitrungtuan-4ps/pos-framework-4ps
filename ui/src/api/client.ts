@@ -209,17 +209,23 @@ export const READ_LIMIT_MS = 10_000;
 // Longer than the 20 s a command waits its turn on the edge (ADR-0346), so its "busy, nothing was
 // changed" still arrives and is not taken for no answer.
 export const WRITE_LIMIT_MS = 25_000;
-// A card waits for its guest and an activation for the cloud. Just past the edge's own 60 s limit, so
-// the edge's answer comes first where there is one.
-export const SLOW_WRITE_LIMIT_MS = 65_000;
-const SLOW_WRITE = /^\/api\/(activate$|bills\/[^/]+\/card(\/|$))/;
+// An activation waits for the cloud. Just past the edge's own 60 s limit, so the edge's answer comes
+// first where there is one.
+export const ACTIVATION_LIMIT_MS = 65_000;
+// A card waits for its guest: past the 120 s a terminal is given unless the store says otherwise
+// (ADR-0353), so a guest still at the terminal is not told the result is unknown.
+export const CARD_LIMIT_MS = 130_000;
+const CARD = /^\/api\/bills\/[^/]+\/card(\/|$)/;
 
 /** Gives a request up at its limit. The edge finishes a command it has started all the same (ADR-0346). */
 function timeLimit(method: EdgeMethod, path: string): AbortSignal {
   if (method === "GET") {
     return AbortSignal.timeout(READ_LIMIT_MS);
   }
-  return AbortSignal.timeout(SLOW_WRITE.test(path) ? SLOW_WRITE_LIMIT_MS : WRITE_LIMIT_MS);
+  if (CARD.test(path)) {
+    return AbortSignal.timeout(CARD_LIMIT_MS);
+  }
+  return AbortSignal.timeout(path === "/api/activate" ? ACTIVATION_LIMIT_MS : WRITE_LIMIT_MS);
 }
 
 // What a read that may be revalidated answered: nothing new, or a body and the tag it carries.
