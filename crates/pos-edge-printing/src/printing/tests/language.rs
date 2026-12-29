@@ -17,6 +17,7 @@ use pos_proto::wire_enum::Open;
 
 use crate::app::{EdgeSession, ReceiptLine};
 use crate::paper_labels::{ENGLISH, VIETNAMESE};
+use crate::printing::language::LineWidth;
 use crate::printing::tests::receipts::{a_fee, sold};
 use crate::printing::tests::{STORE, lines_of, style, totals_of};
 use crate::printing::{
@@ -57,11 +58,19 @@ pub(super) fn a_bilingual_bill() -> ([ReceiptLine; 2], BillTotals) {
     (lines, totals)
 }
 
+/// A line `columns` characters wide, on a box that draws none.
+pub(super) fn characters(columns: usize) -> LineWidth<'static> {
+    LineWidth {
+        columns,
+        drawn: None,
+    }
+}
+
 /// English as [`a_bilingual_bill`]'s second language, on paper `columns` characters wide.
-fn in_english(columns: usize) -> SecondLanguage {
+fn in_english(columns: usize) -> SecondLanguage<'static> {
     SecondLanguage {
         labels: &ENGLISH,
-        columns,
+        width: characters(columns),
         rows: vec![
             SecondNames {
                 item: Some(DisplayName::new("Beef pho")),
@@ -224,7 +233,14 @@ fn a_second_language_names_what_the_menu_and_the_fees_rule_translate_and_nothing
     // At the store's own choices, on paper 42 characters wide.
     let second = |session: &EdgeSession, first, rasterise, printed: &[ReceiptLine]| {
         SecondLanguage::for_receipt(
-            session, &STORE, first, rasterise, 42, &lines, printed, &totals,
+            session,
+            &STORE,
+            first,
+            rasterise,
+            characters(42),
+            &lines,
+            printed,
+            &totals,
         )
     };
     let english = second(&session, &VIETNAMESE, true, &lines).expect("a bilingual receipt");
