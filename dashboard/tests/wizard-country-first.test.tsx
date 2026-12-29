@@ -13,6 +13,7 @@ import { t } from "../src/i18n";
 import { usesSymbols } from "../src/screens/EInvoices";
 import { countryFacts } from "../src/screens/new-store/CountryFacts";
 import { STARTER, StepOne } from "../src/screens/new-store/StepOne";
+import { openPlaces } from "./pick-place";
 
 const BASE = {
   display_name: "",
@@ -122,6 +123,7 @@ describe("step 1", () => {
 
   it("offers a starter only where the pack states one, and lets it go when the country changes", () => {
     const { setCountry, template } = mount("VN");
+    openPlaces(t("wizard.copyFrom"));
     expect(screen.getByRole("option", { name: /Vietnam starter/ })).toBeTruthy();
     expect(screen.getByTestId("country-facts").textContent).toContain("MST");
     setCountry("JP");

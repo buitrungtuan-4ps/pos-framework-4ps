@@ -12,6 +12,7 @@ import { setLocale, t } from "../src/i18n";
 import { useCountryFromLink } from "../src/lib/country-from-link";
 import { NewStore } from "../src/screens/NewStore";
 import { selectTenant } from "../src/state/session";
+import { openPlaces } from "./pick-place";
 
 vi.mock("../src/api/client", () => ({
   api: {
@@ -55,8 +56,7 @@ describe("the wizard's first step", () => {
     await waitFor(() => expect(country.textContent).toContain("Vietnam"));
     expect(country.textContent).toContain("Japan");
     expect(country.textContent).not.toContain("ZZ");
-    const copy = screen.getByLabelText(new RegExp(`^${t("wizard.copyFrom")}`)) as HTMLSelectElement;
-    expect(copy.disabled).toBe(false);
+    const copy = openPlaces(t("wizard.copyFrom"));
     await waitFor(() => expect(copy.textContent).toContain("Copy the setup of Bến Thành (demo)"));
     // The starter is the country's pack's (ADR-0375): offered once Vietnam is chosen, not before.
     expect(copy.textContent).not.toContain("starter");

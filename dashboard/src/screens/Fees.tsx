@@ -60,6 +60,7 @@ import { createAdminResource, failureOf } from "../lib/resource";
 import { RequireContext } from "../lib/scoped";
 import { formatAmount } from "../state/money";
 import { storeId, tenantId } from "../state/session";
+import { PlaceField } from "../components/PlaceField";
 import {
   Banner,
   Button,
@@ -1217,11 +1218,10 @@ export function Fees() {
             <p class="text-sm text-ink">{t("fees.previewAt", { store: storeName(previewStore()) })}</p>
           }
         >
-          <SelectField
-            label={t("fees.previewStore")}
-            value={previewStore()}
+          <PlaceField
+            label={t("fees.previewStore")} value={previewStore()}
             options={reached().map((row) => ({ value: row.store_id, label: row.name }))}
-            onChange={setPreviewStore}
+            onChange={setPreviewStore} placeholder={t("fees.previewStore")}
           />
         </Show>
         <SelectField
