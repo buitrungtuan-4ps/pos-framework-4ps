@@ -8,8 +8,8 @@
 //!
 //! - `PUT /admin/settings` refuses it without `notice_confirmed`, writes nothing, and with it
 //!   records the notice beside the value (decision 2);
-//! - the layer write and the rollback cannot make a store run it, and a layer that keeps it as the
-//!   store already runs it passes (decision 3);
+//! - the layer write cannot make a store run it, and a layer that keeps it as the store already runs it
+//!   passes (decision 3); a rollback leaves it as it is (ADR-0344 amendment 1);
 //! - a node publish and a release, which carry no `shift` node, still reach a store that runs it.
 //!   That they would be refused too, were one to carry it, is the check's own test with a register
 //!   of its own (`scheduling::confirm`, `http::setting_refusal`).
@@ -226,7 +226,7 @@ async fn a_layer_write_cannot_turn_it_on_and_may_keep_it_once_settings_has() {
 }
 
 #[tokio::test]
-async fn a_rollback_to_a_version_that_ran_it_waits_for_settings() {
+async fn a_rollback_to_a_version_that_ran_it_leaves_it_off() {
     let (router, config_trees, _) =
         settings_app_with(Arc::new(pos_cloud::audit::NoopAuditRecorder));
     let cookie = admin_cookie(&router).await;
@@ -271,16 +271,12 @@ async fn a_rollback_to_a_version_that_ran_it_waits_for_settings() {
         ))
         .await
         .expect("route the rollback");
-    assert_eq!(rollback.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(rollback.status(), StatusCode::OK);
     assert_eq!(
-        refused_on(&json_body(rollback).await),
-        (DRAWER_ACCESS.to_owned(), "CONFIRMATION_REQUIRED".to_owned())
+        json_body(rollback).await["kept_nodes"],
+        serde_json::json!([DRAWER_ACCESS])
     );
-    assert_eq!(
-        runs(&config_trees, store_id).await,
-        None,
-        "nothing was restored"
-    );
+    assert_eq!(runs(&config_trees, store_id).await, None);
 }
 
 #[tokio::test]
