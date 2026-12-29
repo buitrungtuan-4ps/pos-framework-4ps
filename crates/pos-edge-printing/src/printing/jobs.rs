@@ -5,7 +5,6 @@
 //! and the test page.
 
 use pos_core::billing::BillTotals;
-use pos_core::business_date::local_time;
 use pos_ports::printer::{PrintBlock, PrintDocument, PrintJob, TextStyle};
 use pos_proto::devices::PublishedDevice;
 use pos_proto::ids::{DeviceId, EventId, StoreId};
@@ -183,8 +182,8 @@ impl Printers {
     ) -> PrintOutcome {
         // An instant always reads as a local time; the empty fallback is for a timestamp outside
         // what the calendar can represent, which a copy printed now cannot have.
-        let reprinted = local_time(copy.reprinted_time, &session.timezone)
-            .map(|time| time.to_string())
+        let reprinted = session
+            .invoice_written_time(copy.reprinted_time)
             .unwrap_or_default();
         let lines = guest_lines(session, &copy.lines);
         let printed = TemplatePrint::rows(template, receipt_lines_in(session, till, &lines));
@@ -391,7 +390,7 @@ impl Printers {
             &session.profile,
             &MoneyStyle::of(session),
             self.labels_for(session),
-            &session.timezone,
+            (&session.timezone, &session.date_format),
             paper,
         );
         self.print_cash_up(session, till, store_id, job_id, document)

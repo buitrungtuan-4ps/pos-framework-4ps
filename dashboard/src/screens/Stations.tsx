@@ -15,9 +15,11 @@ import { createMemo, createSignal, Show } from "solid-js";
 import { api } from "../api/client";
 import type { RoutingRule, Station } from "../api/schemas";
 import { t, tFromServer } from "../i18n";
+import { createEditForm, formField } from "../lib/edit-form";
+import { useEntityCrud } from "../lib/entity-crud";
 import { createAdminResource, failureOf } from "../lib/resource";
+import { createPaperLanguages, languageTokens, RECEIPT_LANGUAGE } from "../lib/paper-languages";
 import { RequireContext } from "../lib/scoped";
-import { createScreenError } from "../lib/screen-error";
 import { describePublish } from "../lib/publish-copy";
 import { usePublishedNodes } from "../lib/published";
 import { actingAdmin, storeId, storeName, tenantId } from "../state/session";
@@ -37,13 +39,13 @@ import {
   CLIENT_PAGE_SIZE,
   ConfirmDialog,
   DataTable,
-  Drawer,
   EmptyState,
+  FormPanel,
   PublishBar,
 } from "../components/kit";
-import { PanelActions } from "../components/panel-parts";
 import { toast } from "../components/Toast";
-import { apiMessage, isStale } from "../lib/errors";
+import { Waiting } from "../components/Region";
+import { apiMessage, isStale, withStaleReload } from "../lib/errors";
 import { technicalColumn } from "../components/technical-column";
 
 /**
@@ -63,20 +65,13 @@ export function lateAfterSecondsFrom(minutes: string): number | null | undefined
 /** The language a station that sets none prints its tickets in, and the choice that stands for it. */
 const DISPLAY_LANGUAGE = "RECEIPT_LANGUAGE_DISPLAY";
 
-/** The four languages a station's tickets can print in: the receipt language's own choices. */
-const ticketLanguages = () => [
-  { value: DISPLAY_LANGUAGE, label: t("settings.value.RECEIPT_LANGUAGE_DISPLAY") },
-  { value: "RECEIPT_LANGUAGE_COUNTRY", label: t("settings.value.RECEIPT_LANGUAGE_COUNTRY") },
-  { value: "RECEIPT_LANGUAGE_VI", label: t("settings.value.RECEIPT_LANGUAGE_VI") },
-  { value: "RECEIPT_LANGUAGE_EN", label: t("settings.value.RECEIPT_LANGUAGE_EN") },
-];
-
 /** A station's ticket language in words, the token itself for one a newer cloud knows and this
  *  console does not. */
 const ticketLanguageName = (token: string | null) =>
   tFromServer(`settings.value.${token ?? DISPLAY_LANGUAGE}`, token ?? DISPLAY_LANGUAGE);
 
 export function Stations() {
+  const paperLanguages = createPaperLanguages();
   // The three reads in one state: stations, the rules that name them, and the items the rules point
   // at. Useless apart — a rules table with raw ULIDs where station and item names belong is worse
   // than no table — so they load and fail together.
@@ -114,7 +109,7 @@ export function Stations() {
   // The form's own refusals — a blank name, a sort that is not a number. Kept apart from the read's
   // refusal (`failureOf`) because they are different failures with different fixes: one is the
   // operator's to correct, the other is not theirs at all.
-  const { pageError, panelError, setError } = createScreenError(() => stationOpen());
+  const [error, setError] = createSignal("");
   const [busy, setBusy] = createSignal(false);
   const [savedAtMs, setSavedAtMs] = createSignal<number | null>(null);
   const published = usePublishedNodes();
@@ -125,11 +120,8 @@ export function Stations() {
     return role === "owner" || role === "admin";
   };
 
-  // Station editor (a Drawer). `stationDraftId` is "" for a new station, else the one being edited.
-  const [stationOpen, setStationOpen] = createSignal(false);
-  const [stationDraftId, setStationDraftId] = createSignal("");
-  // The version the drawer opened on (ADR-0094). Empty for a new station, which has none yet.
-  const [stationDraftEtag, setStationDraftEtag] = createSignal("");
+  // One lifecycle for the station being added or edited (ADR-0121 §3).
+  const stationCrud = useEntityCrud<Station>();
   const [stationName, setStationName] = createSignal("");
   const [stationBackup, setStationBackup] = createSignal("");
   const [stationDefault, setStationDefault] = createSignal(false);
@@ -161,76 +153,49 @@ export function Stations() {
     toast.error(message);
   };
 
-  const openNewStation = () => {
-    setStationDraftId("");
-    setStationDraftEtag("");
-    setStationName("");
-    setStationBackup("");
-    setStationDefault(false);
-    setStationLateAfter("");
-    setStationLanguage(DISPLAY_LANGUAGE);
-    setStationOpen(true);
-  };
-  const openEditStation = (station: Station) => {
-    setStationDraftId(station.station_id);
-    setStationDraftEtag(station.etag);
-    setStationName(station.name);
-    setStationBackup(station.backup_station_id ?? "");
-    setStationDefault(station.is_default);
-    setStationLateAfter(
-      station.late_after_seconds === null ? "" : String(station.late_after_seconds / 60),
-    );
-    setStationLanguage(station.ticket_language ?? DISPLAY_LANGUAGE);
-    setStationOpen(true);
-  };
+  const stationForm = createEditForm(stationCrud, [
+    formField<Station, string>("stations.name", stationName, setStationName, (row) => row.name),
+    formField<Station, string>("stations.backup", stationBackup, setStationBackup, (row) => row.backup_station_id ?? "", (id) => (id ? stationName_(id) : t("stations.noBackup"))),
+    formField<Station, string>("stations.lateAfter", stationLateAfter, setStationLateAfter, (row) => (row.late_after_seconds === null ? "" : String(row.late_after_seconds / 60))),
+    formField<Station, string>("stations.ticketLanguage", stationLanguage, setStationLanguage, (row) => row.ticket_language ?? DISPLAY_LANGUAGE, ticketLanguageName),
+    formField<Station, boolean>("stations.default", stationDefault, setStationDefault, (row) => row.is_default),
+  ]);
+  const openNewStation = () =>
+    stationForm.create(() => {
+      setStationName("");
+      setStationBackup("");
+      setStationDefault(false);
+      setStationLateAfter("");
+      setStationLanguage(DISPLAY_LANGUAGE);
+    });
 
   const saveStation = async () => {
     const name = stationName().trim();
     if (!name) {
-      setError(t("stations.nameRequired"));
+      stationCrud.refuse(t("stations.nameRequired"));
       return;
     }
     const lateAfterSeconds = lateAfterSecondsFrom(stationLateAfter());
     if (lateAfterSeconds === undefined) {
-      setError(t("stations.lateAfterInvalid"));
+      stationCrud.refuse(t("stations.lateAfterInvalid"));
       return;
     }
-    const ticketLanguage = stationLanguage() === DISPLAY_LANGUAGE ? null : stationLanguage();
-    setError("");
-    setBusy(true);
-    try {
-      if (stationDraftId()) {
-        await api.updateStation(
-          stationDraftId(),
-          tenantId(),
-          {
-            name,
-            backupStationId: stationBackup() || null,
-            isDefault: stationDefault(),
-            lateAfterSeconds,
-            ticketLanguage,
-            status: "active",
-          },
-          stationDraftEtag(),
-        );
-        toast.ok(t("stations.stationUpdated"));
-      } else {
-        await api.createStation(tenantId(), storeId(), {
-          name,
-          backupStationId: stationBackup() || null,
-          isDefault: stationDefault(),
-          lateAfterSeconds,
-          ticketLanguage,
-        });
-        toast.ok(t("stations.stationCreated"));
-      }
-      setStationOpen(false);
+    const input = {
+      name,
+      backupStationId: stationBackup() || null,
+      isDefault: stationDefault(),
+      lateAfterSeconds,
+      ticketLanguage: stationLanguage() === DISPLAY_LANGUAGE ? null : stationLanguage(),
+    };
+    const station = stationCrud.subject();
+    const write = (): Promise<unknown> =>
+      station
+        ? api.updateStation(station.station_id, tenantId(), { ...input, status: "active" }, station.etag)
+        : api.createStation(tenantId(), storeId(), input);
+    if (await stationCrud.run(() => withStaleReload(write, stationForm.reload(plan.refetch, stations, (row) => row.station_id), t("stations.stale")))) {
+      toast.ok(station ? t("stations.stationUpdated") : t("stations.stationCreated"));
       setSavedAtMs(Date.now());
       await plan.refetch();
-    } catch (caught) {
-      await fail(caught);
-    } finally {
-      setBusy(false);
     }
   };
 
@@ -401,7 +366,7 @@ export function Stations() {
           <Show when={failureOf(plan)}>
             {(message) => <Banner tone="danger" message={message()} />}
           </Show>
-          <Show when={pageError()}>{(message) => <Banner tone="danger" message={message()} />}</Show>
+          <Show when={error()}>{(message) => <Banner tone="danger" message={message()} />}</Show>
 
           <Card
             title={t("stations.stations")}
@@ -417,7 +382,7 @@ export function Stations() {
           >
             <Show
               when={stations()}
-              fallback={<p class="text-sm text-ink-muted">{t("stations.loadHint")}</p>}
+              fallback={<Waiting of={plan} />}
             >
               {(loaded) => (
                 <DataTable
@@ -433,7 +398,7 @@ export function Stations() {
                         <Button
                           variant="secondary"
                           disabled={busy()}
-                          onClick={() => openEditStation(row)}
+                          onClick={() => stationForm.open(row)}
                         >
                           {t("stations.edit")}
                         </Button>
@@ -573,13 +538,13 @@ export function Stations() {
           </Card>
         </div>
 
-        <Drawer
-          open={stationOpen()}
-          title={stationDraftId() ? t("stations.editStation") : t("stations.addStation")}
-          closeLabel={t("action.close")}
-          onClose={() => setStationOpen(false)}
-          footer={<PanelActions busy={busy()} onCancel={() => setStationOpen(false)} onSave={() => void saveStation()} />}
-          error={panelError()}
+        <FormPanel
+          crud={stationCrud}
+          createTitle={t("stations.addStation")}
+          editTitle={t("stations.editStation")}
+          submitLabel={t("action.save")}
+          onSubmit={() => void saveStation()}
+          dirty={stationForm.dirty}
         >
           <div class="flex flex-col gap-4">
             <TextField
@@ -593,7 +558,7 @@ export function Stations() {
               value={stationBackup()}
               // A station cannot be its own backup, so the one being edited is not on offer.
               options={activeStations()
-                .filter((station) => station.station_id !== stationDraftId())
+                .filter((station) => station.station_id !== stationCrud.subject()?.station_id)
                 .map((station) => ({ value: station.station_id, label: station.name }))}
               onChange={setStationBackup}
               placeholder={t("stations.noBackup")}
@@ -608,9 +573,12 @@ export function Stations() {
             <SelectField
               label={t("stations.ticketLanguage")}
               value={stationLanguage()}
-              options={ticketLanguages()}
+              options={languageTokens(paperLanguages.value(), RECEIPT_LANGUAGE, stationLanguage()).map((token) => ({
+                value: token,
+                label: ticketLanguageName(token),
+              }))}
               onChange={setStationLanguage}
-              hint={t("stations.ticketLanguageHint")}
+              hint={failureOf(paperLanguages) || t("stations.ticketLanguageHint")}
             />
             <CheckboxField
               label={t("stations.default")}
@@ -624,7 +592,7 @@ export function Stations() {
               }
             />
           </div>
-        </Drawer>
+        </FormPanel>
 
         <ConfirmDialog
           open={pendingStationArchive() !== null}

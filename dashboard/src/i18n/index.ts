@@ -191,11 +191,6 @@ export function applyWording(texts: Record<string, Record<string, string>>, revi
   cache.clear();
 }
 
-/** Whether the chain marked `code` reviewed, so its AI label no longer shows (ADR-0273 decision 3). */
-export function isReviewed(code: string): boolean {
-  return reviewed().includes(code);
-}
-
 /**
  * The text a key shows in `active`: the chain's correction, else the catalogue's (English filled in
  * at build time). The key itself only when no catalogue could be fetched at all.

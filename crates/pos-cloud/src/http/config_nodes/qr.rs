@@ -1,14 +1,15 @@
 // Copyright (c) 2026 Pizza 4P's. All rights reserved.
 // Proprietary and confidential. Internal use only. See LICENSE.
 
-//! `/admin/config/qr`: a store's QR ordering guardrails and business hours, read and publish.
+//! `/admin/config/qr`: a store's QR ordering guardrails, read and publish.
 
 use axum::extract::{Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use pos_cloud_api::console::require_permission;
-use pos_cloud_api::response::parse_ulid_fields;
+use pos_cloud_api::response::{api_error_with_details, parse_ulid_fields};
 use pos_proto::determinism::ClockSource;
+use pos_proto::error::ErrorStatus;
 use pos_proto::ids::{StoreId, TenantId};
 use serde::{Deserialize, Serialize};
 
@@ -21,18 +22,10 @@ use crate::http::config_drafts::{held_body, publish_by_default};
 use crate::http::{Json, read_store_node_as_run};
 use pos_proto::qr::PublishedQr;
 
-/// A `qr.business_hours` window in a `PUT /admin/config/qr` body.
-#[derive(Debug, Clone, Deserialize, Serialize, utoipa::ToSchema)]
-pub(in crate::http) struct QrBusinessHoursRequest {
-    pub(in crate::http) open_hour: u8,
-    pub(in crate::http) close_hour: u8,
-    #[serde(default)]
-    pub(in crate::http) tz_offset_minutes: i64,
-}
-
 /// A `PUT /admin/config/qr` body: the store and the QR guardrail settings (P11b/ADR-0057). Composed
 /// into the `qr` node the cloud's QR intake reads (`qr_http::qr_config_for`) and the edge reads for its
-/// staff-confirmation decision.
+/// staff-confirmation decision. The hours a store takes orders in are not here: they are settings of
+/// their own (ADR-0369).
 #[derive(Debug, Clone, Deserialize, Serialize, utoipa::ToSchema)]
 pub(super) struct PublishQrRequest {
     tenant_id: String,
@@ -44,8 +37,11 @@ pub(super) struct PublishQrRequest {
     staff_confirmation_required: bool,
     per_table_limit: u32,
     rate_window_secs: u64,
-    #[serde(default)]
-    business_hours: Option<QrBusinessHoursRequest>,
+    /// The hours as they were once written here. Never taken: a body that carries them is refused
+    /// rather than half read (ADR-0369 decision 3).
+    #[serde(default, skip_serializing)]
+    #[schema(ignore)]
+    business_hours: Option<serde_json::Value>,
     /// `false` saves the body as the store's draft of the node and publishes nothing (ADR-0331).
     #[serde(default = "publish_by_default")]
     publish: bool,
@@ -110,7 +106,7 @@ where
     extensions(("x-permission" = json!("console.config.publish"))),
     security(("session_cookie" = [])),
     request_body(
-        content = PublishQrRequest, description = "`tenant_id` and `store_id`, then the QR guardrails (ADR-0057): optionally `enabled`, `staff_confirmation_required`, `per_table_limit`, `rate_window_secs`, and optionally `business_hours`, an opening and closing hour, and optionally `publish` (default true; false saves a draft, ADR-0331)",
+        content = PublishQrRequest, description = "`tenant_id` and `store_id`, then the QR guardrails (ADR-0057): optionally `enabled`, `staff_confirmation_required`, `per_table_limit`, `rate_window_secs`, and optionally `publish` (default true; false saves a draft, ADR-0331)",
         content_type = "application/json",
     ),
     responses(
@@ -118,7 +114,7 @@ where
         (status = 200, body = pos_cloud_config::route::PublishedConfig, description = "Published as the store's `qr` node on its Store layer. \
                                       The body carries `config_version_id`, which the store pulls on \
                                       its next sync. Audited with the node's value"),
-        (status = 400, description = "tenant_id or store_id is not a ULID, an hour is out of range, or a value needs \
+        (status = 400, description = "tenant_id or store_id is not a ULID, the body carries `business_hours`, or a value needs \
                                       a recorded confirmation first (ADR-0169)", body = crate::openapi_admin::ErrorResponse),
         (status = 401, description = "No session", body = crate::openapi_admin::ErrorResponse),
         (status = 403, description = "The role lacks console.config.publish", body = crate::openapi_admin::ErrorResponse),
@@ -158,17 +154,20 @@ where
         Ok([tenant_id, store_id]) => (TenantId::new(tenant_id), StoreId::new(store_id)),
         Err(refusal) => return refusal,
     };
+    if request.business_hours.is_some() {
+        return api_error_with_details(
+            ErrorStatus::InvalidArgument,
+            "business_hours is not taken here: set qr.open_from_minute and qr.open_until_minute",
+            &[("business_hours", "INVALID")],
+        );
+    }
     let draft = held_body(&request, request.publish);
-    let node = match qr_guardrail_node(&QrGuardrailFields {
+    let node = qr_guardrail_node(&QrGuardrailFields {
         enabled: request.enabled,
         staff_confirmation_required: request.staff_confirmation_required,
         per_table_limit: request.per_table_limit,
         rate_window_secs: request.rate_window_secs,
-        business_hours: request.business_hours,
-    }) {
-        Ok(node) => node,
-        Err(refusal) => return refusal,
-    };
+    });
     publish_store_settings_node(
         &state,
         &context,

@@ -43,10 +43,14 @@ export interface KitchenLine {
 // an order still owing money or on a paid order with no table, which is cooked after it is paid
 // (ADR-0161).
 function onTheBoard(line: OrderLine): boolean {
+  return firedOnTheBoards(line) && state.bumped[line.orderLineId] === undefined;
+}
+
+// Fired, on an order the boards show, bumped or not.
+function firedOnTheBoards(line: OrderLine): boolean {
   return (
     line.state === "ORDER_LINE_STATE_FIRED" &&
-    (state.liveOrders[line.orderId] === true || state.kitchenOrders[line.orderId] === true) &&
-    state.bumped[line.orderLineId] !== true
+    (state.liveOrders[line.orderId] === true || state.kitchenOrders[line.orderId] === true)
   );
 }
 
@@ -130,4 +134,46 @@ export function kitchenTickets(): KitchenTicket[] {
   return [...tickets.values()]
     .map((ticket) => ({ ...ticket, lineIds: ticket.lineIds.sort() }))
     .sort((a, b) => age(a) - age(b) || a.key.localeCompare(b.key));
+}
+
+// One bump that can still be brought back (ADR-0364 decision 3): one tap's lines of one order, a card
+// or a table sent away from the pass.
+export interface BumpedTicket {
+  key: string;
+  orderId: string;
+  // The table's published label, or "" for a counter order.
+  tableLabel: string;
+  bumpedTime: string;
+  lineIds: string[];
+  // Whole seconds left to bring it back.
+  secondsLeft: number;
+}
+
+// The bumps that can still be brought back at `now` on the store server's clock, newest first; one station's, or every
+// station's for "". The edge decides again when one is.
+export function bumpedTickets(stationId: string, now: number): BumpedTicket[] {
+  const tickets = new Map<string, BumpedTicket>();
+  for (const line of Object.values(state.lines)) {
+    const bumpedTime = state.bumped[line.orderLineId];
+    if (!bumpedTime || !firedOnTheBoards(line) || (stationId !== "" && line.stationId !== stationId)) {
+      continue;
+    }
+    // Two clocks that agree to a second can read a bump as just ahead: it has its whole time left.
+    const waited = Math.max(0, now - Date.parse(bumpedTime));
+    const secondsLeft = Math.min(state.recallSeconds, Math.ceil(state.recallSeconds - waited / 1000));
+    if (secondsLeft <= 0) {
+      continue;
+    }
+    const key = `${line.orderId}|${bumpedTime}`;
+    const held = tickets.get(key);
+    if (held === undefined) {
+      const { orderId, orderLineId } = line;
+      tickets.set(key, { key, orderId, tableLabel: orderTableLabel(orderId), bumpedTime, lineIds: [orderLineId], secondsLeft });
+    } else {
+      held.lineIds.push(line.orderLineId);
+    }
+  }
+  return [...tickets.values()].sort(
+    (a, b) => Date.parse(b.bumpedTime) - Date.parse(a.bumpedTime) || a.key.localeCompare(b.key),
+  );
 }

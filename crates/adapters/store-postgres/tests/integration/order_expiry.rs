@@ -145,3 +145,94 @@ fn an_order_is_expired_or_handed_over_never_both() {
         }
     });
 }
+
+/// What the queue holds of an order's content.
+async fn content(admin: &tokio_postgres::Client, reference: &str) -> serde_json::Value {
+    let row = admin
+        .query_one(
+            "SELECT payload::text FROM order_queue WHERE external_reference = $1",
+            &[&reference],
+        )
+        .await
+        .expect("the row");
+    serde_json::from_str(row.get(0)).expect("json")
+}
+
+/// An order's content goes with its answer, the store's or an expiry's, and stays while it waits (ADR-0367
+/// decision 1). Sent again after it expired, it brings its content again.
+#[test]
+fn an_answered_order_keeps_no_content() {
+    block_on(async {
+        let (store, admin) = prepared().await.expect("prepare the database");
+        let queue = store.order_queue();
+        let nothing = serde_json::json!({});
+        send(&queue, "taken", "QUEUED00000000000000000001", None).await;
+        assert_ne!(content(&admin, "taken").await, nothing);
+        let accepted = serde_json::json!({ "outcome": "accepted" });
+        queue
+            .record_outcome(TENANT, SHOP, "QUEUED00000000000000000001", &accepted)
+            .await
+            .expect("report");
+        assert_eq!(content(&admin, "taken").await, nothing);
+
+        for (reference, id) in [
+            ("read", "QUEUED00000000000000000002"),
+            ("pulled", "QUEUED00000000000000000003"),
+        ] {
+            send(&queue, reference, id, Some(60)).await;
+            age(&admin, reference).await;
+        }
+        assert!(expired(&standing(&queue, "read").await));
+        queue.pull_pending(TENANT, SHOP, 10).await.expect("pull");
+        for reference in ["read", "pulled"] {
+            assert_eq!(content(&admin, reference).await, nothing, "{reference}");
+        }
+        send(&queue, "read", "QUEUED00000000000000000004", Some(60)).await;
+        assert_ne!(content(&admin, "read").await, nothing);
+    });
+}
+
+/// The sweep takes every order queued before the cutoff, and notes against its store the ones still waiting,
+/// but not one that expired unread (ADR-0367 decision 2).
+#[test]
+fn the_sweep_takes_old_orders_and_notes_the_ones_nobody_served() {
+    block_on(async {
+        let (store, admin) = prepared().await.expect("prepare the database");
+        let queue = store.order_queue();
+        for (reference, id, expires) in [
+            ("answered", "QUEUED00000000000000000001", None),
+            ("waiting", "QUEUED00000000000000000002", None),
+            ("overdue", "QUEUED00000000000000000003", Some(60)),
+        ] {
+            send(&queue, reference, id, expires).await;
+        }
+        age(&admin, "overdue").await;
+        let accepted = serde_json::json!({ "outcome": "accepted" });
+        queue
+            .record_outcome(TENANT, SHOP, "QUEUED00000000000000000001", &accepted)
+            .await
+            .expect("report");
+        admin
+            .batch_execute("UPDATE order_queue SET created_at = now() - interval '91 days'")
+            .await
+            .expect("age them all");
+        send(&queue, "recent", "QUEUED00000000000000000004", None).await;
+
+        let now: i64 = admin
+            .query_one("SELECT (extract(epoch FROM now()) * 1000)::bigint", &[])
+            .await
+            .expect("the time")
+            .get(0);
+        let pruned = queue.prune(now - 90 * 86_400_000).await.expect("prune");
+        assert_eq!((pruned.answered, pruned.unserved), (2, 1));
+        assert_eq!(pruned.unserved_ids, ["QUEUED00000000000000000002"]);
+        let noted = queue.unserved_since(now - 60_000).await.expect("noted");
+        let noted: Vec<_> = noted
+            .iter()
+            .map(|row| (row.store_id.as_str(), row.orders))
+            .collect();
+        assert_eq!(noted, [(SHOP, 1)]);
+        let left = queue.pull_pending(TENANT, SHOP, 10).await.expect("pull");
+        assert_eq!(left.len(), 1, "the recent one waits on");
+    });
+}

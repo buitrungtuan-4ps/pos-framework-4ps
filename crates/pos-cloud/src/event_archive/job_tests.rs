@@ -135,7 +135,11 @@ impl ArchiveRows for Cell {
             .copied()
             .unwrap_or(PartitionState::Absent))
     }
-    async fn ensure_month_partition(&self, m: ArchiveMonth) -> Result<PartitionEnsured, String> {
+    async fn ensure_month_partition(
+        &self,
+        m: ArchiveMonth,
+        _lock: u32,
+    ) -> Result<PartitionEnsured, String> {
         let mut state = self.state();
         if state.partitions.contains_key(&m) {
             return Ok(PartitionEnsured::Present);
@@ -568,7 +572,7 @@ async fn a_restored_month_comes_back_byte_for_byte_and_is_held() {
     .await
     .expect("archive");
 
-    let restored = restore_month(&cell, &blobs, month(2031, 1), "2031-07-31", 5)
+    let restored = restore_month(&cell, &blobs, month(2031, 1), "2031-07-31", 5, 100)
         .await
         .expect("restore");
     assert_eq!(
@@ -596,7 +600,7 @@ async fn a_restored_month_comes_back_byte_for_byte_and_is_held() {
         before,
         "the same envelopes, byte for byte"
     );
-    let again = restore_month(&cell, &blobs, month(2031, 1), "2031-07-31", 6)
+    let again = restore_month(&cell, &blobs, month(2031, 1), "2031-07-31", 6, 100)
         .await
         .expect("restore again");
     assert_eq!(again.events_appended, 0, "a second restore appends nothing");

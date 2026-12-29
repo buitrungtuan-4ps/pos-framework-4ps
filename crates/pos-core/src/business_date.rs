@@ -37,6 +37,7 @@
 
 use jiff::tz::{Disambiguation, TimeZone};
 
+use pos_proto::locale::{DateFormat, DateOrder};
 use pos_proto::time::{BusinessDate, TimeError, Timestamp};
 
 /// Why a clock value could not be produced. `Copy`, like the rest of pos-core's small errors.
@@ -196,6 +197,26 @@ impl LocalTime {
         // An hour is below 24 and a minute below 60, so this is at most 1439.
         (self.hour as u16) * 60 + self.minute as u16
     }
+
+    /// The reading with its date as `format` writes it and a 24-hour clock: `28/12/2026 19:05`
+    /// (ADR-0370).
+    #[must_use]
+    pub fn written(&self, format: &DateFormat) -> String {
+        let (year, month, day) = (self.year, self.month, self.day);
+        let separator = format.separator;
+        let date = match format.date_order {
+            DateOrder::DayMonthYear => {
+                format!("{day:02}{separator}{month:02}{separator}{year:04}")
+            }
+            DateOrder::MonthDayYear => {
+                format!("{month:02}{separator}{day:02}{separator}{year:04}")
+            }
+            DateOrder::Unspecified | DateOrder::YearMonthDay => {
+                format!("{year:04}{separator}{month:02}{separator}{day:02}")
+            }
+        };
+        format!("{date} {:02}:{:02}", self.hour, self.minute)
+    }
 }
 
 impl core::fmt::Display for LocalTime {
@@ -299,7 +320,8 @@ pub fn resolve_local_time(
 #[cfg(test)]
 mod tests {
     use super::{
-        ClockError, CutoffHour, StoreTimeZone, derive_business_date, local_time, resolve_local_time,
+        ClockError, CutoffHour, DateFormat, DateOrder, StoreTimeZone, derive_business_date,
+        local_time, resolve_local_time,
     };
     use pos_proto::time::Timestamp;
 
@@ -332,6 +354,26 @@ mod tests {
         let winter = local_time(at("2026-12-01T11:05:00Z"), &london).expect("in range");
         assert_eq!(summer.to_string(), "2026-07-01 12:05", "BST is UTC+1");
         assert_eq!(winter.to_string(), "2026-12-01 11:05", "GMT is UTC");
+    }
+
+    #[test]
+    fn a_date_is_written_as_its_country_writes_it() {
+        let saigon = StoreTimeZone::from_iana_name("Asia/Ho_Chi_Minh").expect("a real zone");
+        let instant = "2026-12-28T12:05:00Z".parse().expect("an instant");
+        let at = local_time(instant, &saigon).expect("a local time");
+        for (date_order, separator, written) in [
+            (DateOrder::DayMonthYear, '/', "28/12/2026 19:05"),
+            (DateOrder::YearMonthDay, '/', "2026/12/28 19:05"),
+            (DateOrder::MonthDayYear, '.', "12.28.2026 19:05"),
+        ] {
+            let format = DateFormat {
+                date_order,
+                separator,
+                invoice_confirmed: false,
+            };
+            assert_eq!(at.written(&format), written);
+        }
+        assert_eq!(at.written(&DateFormat::ISO), at.to_string());
     }
 
     #[test]

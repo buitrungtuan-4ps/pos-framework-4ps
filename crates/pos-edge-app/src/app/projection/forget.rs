@@ -109,6 +109,7 @@ impl Projection {
         self.order_vendors.remove(&order_id);
         self.order_tokens.remove(&order_id);
         self.cooking.remove(&order_id);
+        self.told_ready.remove(&order_id);
     }
 
     /// Drops the receipts, payments and invoice references of bills not held here: the bills just

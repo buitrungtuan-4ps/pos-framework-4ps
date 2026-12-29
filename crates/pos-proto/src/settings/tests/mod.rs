@@ -562,6 +562,8 @@ fn qr_read_back(document: Value, field: &str) -> Option<Value> {
     match field {
         "table_order" => Some(json!(qr.table_order().as_wire())),
         "kitchen_release" => Some(json!(qr.kitchen_release().as_wire())),
+        "open_from_minute" => Some(json!(qr.open_window().0)),
+        "open_until_minute" => Some(json!(qr.open_window().1)),
         "auto_fire_from_minute" => Some(json!(qr.auto_fire_window().0)),
         "auto_fire_until_minute" => Some(json!(qr.auto_fire_window().1)),
         "kitchen_release_outside_hours" => {
@@ -702,6 +704,7 @@ fn read_back(node: &str, field: &str, value: Option<&Value>) -> Option<Value> {
         crate::tabs::PublishedTabs::NODE
         | crate::scan::PublishedScan::NODE
         | crate::weighing::PublishedWeighing::NODE
+        | crate::kitchen::PublishedKitchen::NODE
         | crate::kiosk::PublishedKiosk::NODE => read_back_counter_tools(node, field, document),
         PublishedPackage::NODE => read_back_package(field, document),
         crate::menu_screen::PublishedMenuScreen::NODE => read_back_menu_screen(field, document),
@@ -804,8 +807,8 @@ fn read_back_receipt(field: &str, document: Value) -> Option<Value> {
 }
 
 /// [`read_back`] for the `package` node (ADR-0189): an absent id reads as `null`.
-/// What the edge reads back from the `tabs`, `scan`, `weighing` and `kiosk` nodes (ADR-0221,
-/// ADR-0222, ADR-0223, ADR-0224).
+/// What the edge reads back from the `tabs`, `scan`, `weighing`, `kitchen` and `kiosk` nodes
+/// (ADR-0221, ADR-0222, ADR-0223, ADR-0364, ADR-0224).
 fn read_back_counter_tools(node: &str, field: &str, document: Value) -> Option<Value> {
     if node == crate::tabs::PublishedTabs::NODE {
         let tabs: crate::tabs::PublishedTabs = serde_json::from_value(document).ok()?;
@@ -814,6 +817,10 @@ fn read_back_counter_tools(node: &str, field: &str, document: Value) -> Option<V
     if node == crate::kiosk::PublishedKiosk::NODE {
         let kiosk: crate::kiosk::PublishedKiosk = serde_json::from_value(document).ok()?;
         return (field == "abandon_seconds").then(|| json!(kiosk.abandon_seconds()));
+    }
+    if node == crate::kitchen::PublishedKitchen::NODE {
+        let kitchen: crate::kitchen::PublishedKitchen = serde_json::from_value(document).ok()?;
+        return (field == "recall_seconds").then(|| json!(kitchen.recall_seconds()));
     }
     if node == crate::weighing::PublishedWeighing::NODE {
         let weighing: crate::weighing::PublishedWeighing = serde_json::from_value(document).ok()?;

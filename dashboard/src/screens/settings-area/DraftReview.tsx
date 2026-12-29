@@ -26,6 +26,8 @@ type DraftProps = {
   store: string;
   node: DraftNode;
   draft: ConfigDraft | undefined;
+  /** The dry run's merge patch, where the caller has just read it: the row then reads nothing. */
+  known?: unknown;
 };
 
 /**
@@ -59,7 +61,9 @@ function createDraftDiff(props: DraftProps) {
       reads += 1;
       setLines(null);
       setFailure("");
-      if (key !== null) {
+      if (key !== null && props.known !== undefined) {
+        setLines(diffLines(props.known));
+      } else if (key !== null) {
         void review();
       }
     }),

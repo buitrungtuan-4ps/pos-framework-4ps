@@ -8,6 +8,7 @@
 use std::num::NonZeroU32;
 use std::sync::Arc;
 
+use pos_core::decision::Actor;
 use pos_edge::{
     Edge, EdgeOrderIn, EdgeSession, InMemoryQueueNumbers, InMemoryReceipts, StoreIdentity,
 };
@@ -16,7 +17,7 @@ use pos_fakes::executor::run_ready;
 use pos_ports::event_store::{EventQuery, EventStore};
 use pos_ports::order_in::{ExternalReference, InboundOrder, InboundOrderLine, OrderIn};
 use pos_proto::events::{BillingBillSettled, BillingPaymentCaptured};
-use pos_proto::ids::{DeviceId, MenuItemId, OrderId, StoreId, VendorId};
+use pos_proto::ids::{DeviceId, EmployeeId, MenuItemId, OrderId, StationId, StoreId, VendorId};
 use pos_proto::locale::{TaxRate, TaxRateTable};
 use pos_proto::menu::{MenuCatalog, MenuEntry};
 use pos_proto::money::{CurrencyCode, Money};
@@ -293,4 +294,46 @@ fn an_apps_order_takes_the_type_the_store_maps_apps_to() {
     .expect("seed the id generator");
     run_ready(rebuilt.rebuild()).expect("rebuilds");
     assert_eq!(read(&rebuilt), expected, "the same after a rebuild");
+}
+
+/// A vendor told an order is ready is not told again when the kitchen brings the ticket back and
+/// makes it, and the ticket says it was told (ADR-0364 decision 10).
+#[test]
+fn a_recalled_ticket_of_an_order_called_ready_says_so() {
+    let (edge, _log) = edge_paid("VENDOR_PAYMENT_PAY_AT_STORE");
+    let order_id = take_order(&edge);
+    let kitchen = Actor {
+        employee_id: EmployeeId::new(Ulid::from_u128(10)),
+        device_id: DeviceId::new(Ulid::from_u128(20)),
+    };
+    let station = StationId::new(Ulid::from_u128(900));
+    let lines = edge.order_line_ids(order_id);
+    let told = || {
+        edge.kitchen_orders()
+            .into_iter()
+            .any(|order| order.order_id == order_id && order.told_ready)
+    };
+    run_ready(async {
+        edge.confirm_inbound_order(kitchen, order_id)
+            .await
+            .expect("staff accept it");
+        edge.fire_line(kitchen, *lines.first().expect("its line"), Some(station))
+            .await
+            .expect("fires");
+        edge.bump_ticket(kitchen, order_id, station, lines.clone())
+            .await
+            .expect("makes it");
+        assert!(!told() && !edge.vendor_told_ready(order_id));
+        let at = edge
+            .kitchen_orders()
+            .into_iter()
+            .flat_map(|order| order.lines)
+            .find_map(|line| line.bumped_time)
+            .expect("bumped");
+        edge.recall_ticket(kitchen, order_id, station, lines.clone(), at)
+            .await
+            .expect("brings it back");
+    });
+    assert!(told(), "the ticket says a rider may be on the way");
+    assert!(edge.vendor_told_ready(order_id), "so it is told once");
 }

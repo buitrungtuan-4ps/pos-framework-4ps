@@ -34,6 +34,7 @@ fn state(versions: &[ConfigVersionId]) -> ConfigTreeState {
                 id: *id,
                 effective: serde_json::json!({}),
                 nodes: Vec::new(),
+                automatic: false,
             })
             .collect(),
         k: DEFAULT_K,

@@ -30,9 +30,9 @@ use pos_proto::erasures::{Erasures, MAX_ERASURES};
 use pos_proto::ids::{StoreId, SubjectId, TenantId};
 use pos_proto::time::Timestamp;
 
-use crate::config_tree::{ConfigLevel, ConfigTreeState, ConfigTreeStore};
+use crate::config_tree::{ConfigTreeState, ConfigTreeStore};
 use crate::dashboard::projector::ConfirmedErasures;
-use pos_cloud_config::publish::publish_config_nodes_with;
+use pos_cloud_config::publish::publish_automatically;
 
 /// One store's standing for a subject: its events name it, or it was asked to erase it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -226,18 +226,11 @@ where
     if answered.is_empty() {
         return Ok(0);
     }
-    publish_config_nodes_with(
-        config_trees,
-        clock,
-        tenant,
-        store_id,
-        ConfigLevel::Store,
-        |before| {
-            let mut ids = requested(before);
-            ids.retain(|id| !answered.contains(id));
-            Ok(vec![node(ids)])
-        },
-    )
+    publish_automatically(config_trees, clock, tenant, store_id, |before| {
+        let mut ids = requested(before);
+        ids.retain(|id| !answered.contains(id));
+        Ok(vec![node(ids)])
+    })
     .await
     .map_err(|refusal| format!("the publish was refused with {}", refusal.status()))?;
     Ok(answered.len())

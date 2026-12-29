@@ -164,14 +164,6 @@ export const SCREENS = {
     inPalette: true,
     icon: "book-open",
   },
-  campaigns: {
-    path: "/campaigns",
-    key: "nav.campaigns",
-    scope: "tenant",
-    roles: ADMIN_MANAGERS,
-    tenantScoped: true,
-    icon: "megaphone",
-  },
   inventory: {
     path: "/inventory",
     key: "nav.inventory",
@@ -555,12 +547,12 @@ export const NAV_GROUPS: readonly {
   // Opening a store: the checklist, the store itself, and the machines it runs on. The checklist
   // still leads to the e-invoice symbol a new store needs.
   { key: "nav.group.setup", items: ["openStore", "stores", "devices"] },
-  // What is sold and for how much: the chain's menu, its promotions, its tax and its fees.
-  { key: "nav.group.menu", items: ["catalog", "campaigns", "taxRates", "fees"] },
+  // What is sold and for how much: the chain's menu, its tax and its fees.
+  { key: "nav.group.menu", items: ["catalog", "taxRates", "fees"] },
   // Running one store: its settings, in one place, its floor and kitchen, and its e-invoices, whose
   // invoice list and correction requests are read every day and whose symbol is set once. Shared settings,
   // Store settings and Channels & payments are opened from the Settings area (`OPENED_FROM`, step
-  // 4.9), whose groups hold what they used to edit, so the menu is nineteen entries.
+  // 4.9), whose groups hold what they used to edit, so the menu is eighteen entries.
   { key: "nav.group.store", items: ["settingsArea", "floor", "stations", "einvoices"] },
   // The staff and the reasons they must give to override the till.
   { key: "nav.group.people", items: ["people", "reasonCodes"] },
