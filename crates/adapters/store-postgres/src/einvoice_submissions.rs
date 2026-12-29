@@ -9,7 +9,9 @@ use deadpool_postgres::Pool;
 use tokio_postgres::Row;
 
 use pos_ports::PortError;
+use pos_ports::event_store::LogPosition;
 
+use crate::log_position;
 use crate::store::{pool_unavailable, unavailable};
 
 /// One invoice's submission, as stored.
@@ -95,7 +97,7 @@ impl PostgresEInvoiceSubmissions {
         Self { pool }
     }
 
-    /// The last event of the store's log the feed has read.
+    /// Where the last event of the store's log the feed has read stands.
     ///
     /// # Errors
     ///
@@ -104,20 +106,20 @@ impl PostgresEInvoiceSubmissions {
         &self,
         tenant_id: &str,
         store_id: &str,
-    ) -> Result<Option<String>, PortError> {
+    ) -> Result<Option<LogPosition>, PortError> {
         let connection = self.pool.get().await.map_err(pool_unavailable)?;
         let row = connection
             .query_opt(
-                "SELECT last_event_id FROM einvoice_feed_cursors \
+                "SELECT position, event_id FROM einvoice_feed_cursors \
                  WHERE tenant_id = $1 AND store_id = $2",
                 &[&tenant_id, &store_id],
             )
             .await
             .map_err(unavailable)?;
-        Ok(row.map(|row| row.get(0)))
+        row.map_or(Ok(None), |row| log_position::read(row.get(0), row.get(1)))
     }
 
-    /// Moves the store's cursor to `event_id`.
+    /// Moves the store's cursor to `last`.
     ///
     /// # Errors
     ///
@@ -126,15 +128,16 @@ impl PostgresEInvoiceSubmissions {
         &self,
         tenant_id: &str,
         store_id: &str,
-        event_id: &str,
+        last: LogPosition,
     ) -> Result<(), PortError> {
+        let (position, event_id) = log_position::columns(last);
         let connection = self.pool.get().await.map_err(pool_unavailable)?;
         connection
             .execute(
-                "INSERT INTO einvoice_feed_cursors (tenant_id, store_id, last_event_id) \
-                 VALUES ($1, $2, $3) ON CONFLICT (tenant_id, store_id) \
-                 DO UPDATE SET last_event_id = EXCLUDED.last_event_id",
-                &[&tenant_id, &store_id, &event_id],
+                "INSERT INTO einvoice_feed_cursors (tenant_id, store_id, position, event_id) \
+                 VALUES ($1, $2, $3, $4) ON CONFLICT (tenant_id, store_id) \
+                 DO UPDATE SET position = EXCLUDED.position, event_id = EXCLUDED.event_id",
+                &[&tenant_id, &store_id, &position, &event_id],
             )
             .await
             .map_err(unavailable)?;
