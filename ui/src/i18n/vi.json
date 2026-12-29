@@ -579,6 +579,7 @@
   "pay.method_qr": "Chuyển khoản QR",
   "pay.next_bill": "{count, plural, other {Thanh toán hóa đơn tiếp theo (còn #)}}",
   "pay.not_taken": "Thanh toán chưa được thực hiện. Không có khoản nào bị thu.",
+  "pay.take_new_rates": "Lấy thuế suất mới",
   "pay.other_amount": "Số khác",
   "pay.part_for": "Gồm: {items}",
   "pay.part_for_seat": "Ghế {seat} · Gồm: {items}",

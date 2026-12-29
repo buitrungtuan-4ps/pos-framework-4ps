@@ -6,6 +6,8 @@ import type { BillResponse, CounterOrder, PaymentRequest, ReprintResponse } from
 import { Keypad } from "../components/Keypad";
 import { ReadFailed } from "../components/StoreData";
 import { PageHeader } from "../components/ui";
+import { BillRefusal } from "../components/BillRefusal";
+import { notingRates, ratesChanged } from "../state/retax";
 import { BillReductions } from "../components/BillReductions";
 import { CashKeys } from "../components/CashKeys";
 import { TipKeys } from "../components/TipKeys";
@@ -249,9 +251,9 @@ export function Takeaway() {
     setError(null);
     setPaying(true);
     try {
-      setDone(await settle(order.bill_id, payments));
+      setDone(await notingRates(order.bill_id, settle(order.bill_id, payments)));
     } catch (caught) {
-      explain(caught);
+      if (!ratesChanged(order.bill_id)) explain(caught);
     }
     setPaying(false);
   };
@@ -407,6 +409,7 @@ export function Takeaway() {
                     </p>
                   )}
                 </Show>
+                <BillRefusal billId={order().bill_id ?? null} message={null} onDismiss={() => undefined} onRetaxed={(totals) => setChosen({ ...order(), total_due: totals.total_due })} />
 
                 {/* The tip and the tenders are taking payment (ADR-0158). */}
                 <Show when={can("billing.payment.take")}>

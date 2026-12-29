@@ -15,6 +15,7 @@ import { errorMessage } from "../lib/errors";
 import { money } from "../lib/money";
 import { watchCard } from "../state/card-watch";
 import { isRefusal } from "../state/money-act";
+import { notingRates } from "../state/retax";
 import { recheckSettle } from "../state/settle-act";
 import { ApproverFields } from "./ApproverFields";
 
@@ -136,7 +137,8 @@ export function useCardTerminal(options: CardTerminalOptions): CardTerminal {
         // The store asks a manager to agree before a card is confirmed by hand (ADR-0243).
         setNeedsApprover(true);
         setNote(t("card.confirm_needs_manager"));
-      } else {
+      } else if (caught.reason !== "BILL_RATES_CHANGED") {
+        // Changed rates are the pay screen's own prompt (`BillRefusal`).
         setNote(errorMessage(caught));
       }
       return;
@@ -158,11 +160,14 @@ export function useCardTerminal(options: CardTerminalOptions): CardTerminal {
 
   const take = () =>
     run(() =>
-      api.takeCard(options.billId(), {
-        amount: money(options.currency(), options.amount()),
-        tip: money(options.currency(), options.tip()),
-        split_ways: options.ways() ?? undefined,
-      }),
+      notingRates(
+        options.billId(),
+        api.takeCard(options.billId(), {
+          amount: money(options.currency(), options.amount()),
+          tip: money(options.currency(), options.tip()),
+          split_ways: options.ways() ?? undefined,
+        }),
+      ),
     );
 
   const resolve = (action: Resolution) => {
