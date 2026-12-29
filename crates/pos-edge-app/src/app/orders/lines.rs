@@ -131,6 +131,7 @@ impl<S: EventStore> Edge<S> {
         choices: &[RequestedChoice],
         note: Option<NoteText>,
     ) -> Result<LineView, AppError> {
+        let _turn = self.turn().await?;
         if !choices.is_empty() {
             draft.modifier_menu_item_ids =
                 Self::expanded_choices(&draft.modifier_menu_item_ids, choices)?;
@@ -268,6 +269,7 @@ impl<S: EventStore> Edge<S> {
         choices: &[RequestedChoice],
         note: Option<NoteText>,
     ) -> Result<LineView, AppError> {
+        let _turn = self.turn().await?;
         if !choices.is_empty() {
             choice.modifier_menu_item_ids =
                 Self::expanded_choices(&choice.modifier_menu_item_ids, choices)?;

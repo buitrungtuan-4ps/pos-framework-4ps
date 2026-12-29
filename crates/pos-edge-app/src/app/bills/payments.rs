@@ -97,6 +97,7 @@ impl<S: EventStore> Edge<S> {
     where
         S: SubjectStore,
     {
+        let _turn = self.turn().await?;
         self.refuse_parked(bill_id)?;
         self.take_tender(actor, scope, bill_id, (payment, None), split_ways, approval)
             .await

@@ -34,6 +34,7 @@ impl<S: EventStore> Edge<S> {
         station_id: StationId,
         order_line_ids: Vec<OrderLineId>,
     ) -> Result<BumpView, AppError> {
+        let _turn = self.turn().await?;
         let ctx = self.decision_ctx(actor)?;
         ctx.require(Permission::BumpTicket)?;
         let payload = KitchenTicketBumped {

@@ -51,6 +51,7 @@ impl<S: EventStore> Edge<S> {
     where
         A: QueueNumberAuthority,
     {
+        let _turn = self.turn().await?;
         let (ctx, order_id) = self.begin_tableless(actor, channel)?;
         ctx.require_capability(Capability::Tabs)?;
         let tab_number = authority

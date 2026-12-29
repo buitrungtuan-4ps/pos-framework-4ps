@@ -26,7 +26,10 @@ A citation is `ADR-NNNN`, or a link to `adr/NNNN-…`, in a tracked file under `
 - [ADR-0310](../adr/0310-the-event-bus-port-opens-only-when-the-deployer-opts-in.md) The event bus's port opens only when the deployer opts in
 - [ADR-0311](../adr/0311-a-staff-phone-keeps-a-short-lived-token-in-the-os-key-store-and-is-issued-through-mdm.md) A staff phone keeps a short-lived token in the OS key store, and is issued through MDM
 - [ADR-0338](../adr/0338-making-one-setting-live-takes-five-clicks-the-fifth-is-the-review.md) Making one setting live takes five clicks, and the fifth is the review
-- [ADR-0346](../adr/0346-a-store-runs-one-command-at-a-time-and-finishes-what-it-starts.md) A store runs one command at a time, and finishes what it starts
+- [ADR-0351](../adr/0351-every-event-is-chained-and-positioned-from-the-first-one.md) Every event is chained and positioned from the first one a database holds
+- [ADR-0352](../adr/0352-what-is-published-starts-at-launch-and-code-for-earlier-data-is-removed.md) What is published starts at launch, and code for earlier data is removed
+- [ADR-0354](../adr/0354-a-money-or-create-request-carries-a-key-and-is-carried-out-once.md) A money or create request carries a key, and is carried out once
+- [ADR-0355](../adr/0355-a-bill-keeps-the-terms-it-opened-with.md) A bill keeps the terms it opened with, and a setting says whether its rates may be taken again
 
 ## Citations of ADRs that do not exist
 

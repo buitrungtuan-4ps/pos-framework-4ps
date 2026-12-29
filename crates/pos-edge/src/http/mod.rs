@@ -24,6 +24,7 @@ mod comp;
 mod correction_request;
 mod counter;
 mod custom_data;
+mod finish_writes;
 pub mod floor;
 pub mod gateway;
 mod guarded;
@@ -89,6 +90,7 @@ use pos_ports::event_store::EventStore;
 use pos_ports::subject_store::SubjectStore;
 use pos_proto::ulid::Ulid;
 
+pub use self::finish_writes::{STOP_WAITS, finish_writes, writes_finished};
 use self::revalidate::revalidated;
 use crate::app::{AppError, Edge};
 use crate::auth::Sessions;
@@ -629,6 +631,7 @@ pub(crate) fn permission_refusal(
 pub(crate) fn error_reason(error: &AppError) -> &'static str {
     match error {
         AppError::Domain(inner) => domain_reason(inner),
+        AppError::StoreBusy => "STORE_BUSY",
         AppError::NoOpenOrder => "NO_OPEN_ORDER",
         AppError::UnknownLine => "UNKNOWN_LINE",
         AppError::ComponentVoidRefused => "COMBO_COMPONENT_VOID_REFUSED",
@@ -843,6 +846,7 @@ pub(crate) fn error_response(error: &AppError) -> Response {
             refusal(StatusCode::UNPROCESSABLE_ENTITY, reason, error.to_string())
         }
         AppError::Card(card) => card::refusal_response(*card, reason),
+        AppError::StoreBusy => refusal(StatusCode::SERVICE_UNAVAILABLE, reason, error.to_string()),
         AppError::Port(_) => refusal(
             StatusCode::SERVICE_UNAVAILABLE,
             reason,
