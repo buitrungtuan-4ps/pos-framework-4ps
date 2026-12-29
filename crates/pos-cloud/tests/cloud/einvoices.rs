@@ -211,6 +211,63 @@ async fn an_invoice_is_listed_and_corrected_under_the_correction_symbol() {
     }
 }
 
+/// A correction sent again under its own id, because no answer came, is recorded once and takes one
+/// number; the same id for anything else is refused.
+#[tokio::test]
+async fn a_correction_sent_twice_under_one_id_is_recorded_once() {
+    let (router, _submissions, _admin) = app().await;
+    let cookie = admin_cookie(&router).await;
+    let correct = |total: i64, id: &str| {
+        post_with_cookie(
+            &format!("/admin/einvoices/{INVOICE}/correct"),
+            &serde_json::json!({
+                "tenant_id": tenant().to_string(), "kind": "ADJUSTMENT", "total_minor": total,
+                "correction_id": id,
+            }),
+            &cookie,
+        )
+    };
+    let id = "01KDDDDDDDDDDDDDDDDDDDDDDD";
+    let first = router
+        .clone()
+        .oneshot(correct(-50_000, id))
+        .await
+        .expect("route");
+    assert_eq!(first.status(), StatusCode::CREATED);
+    let first = json_body(first).await;
+    assert_eq!(first["invoice_id"], id);
+    let again = router
+        .clone()
+        .oneshot(correct(-50_000, id))
+        .await
+        .expect("route");
+    assert_eq!(again.status(), StatusCode::OK);
+    assert_eq!(json_body(again).await, first, "the one recorded, unchanged");
+
+    for (total, id) in [(-60_000, id), (-50_000, INVOICE)] {
+        let refused = router
+            .clone()
+            .oneshot(correct(total, id))
+            .await
+            .expect("route");
+        assert_eq!(refused.status(), StatusCode::CONFLICT, "{total} {id}");
+        assert_eq!(
+            json_body(refused).await["error"]["details"][0]["field"],
+            "correction_id"
+        );
+    }
+    let next = router
+        .clone()
+        .oneshot(correct(-50_000, "01KEEEEEEEEEEEEEEEEEEEEEEE"))
+        .await
+        .expect("route");
+    assert_eq!(
+        json_body(next).await["invoice_number"],
+        "1C23MAB/00000002",
+        "the repeats took no number"
+    );
+}
+
 /// Correcting is for the owner and the admin; ops may read the list.
 #[tokio::test]
 async fn ops_reads_the_list_and_cannot_correct() {

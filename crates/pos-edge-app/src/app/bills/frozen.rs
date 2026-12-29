@@ -33,6 +33,7 @@ impl<S: EventStore> Edge<S> {
     ///
     /// [`AppError::BillAlreadyOpen`] for a line on a paid bill, or one given away on a bill since split
     /// or merged, whose comp is shared out and can no longer be taken back alone;
+    /// [`AppError::Card`] while the bill waits on a card's result;
     /// [`AppError::BillPartPaid`] if the bill would owe less than has been paid towards it;
     /// [`AppError::Domain`] with [`DomainError::ReductionExceedsBill`] if its discounts and other comps
     /// would be more than the lines left.
@@ -53,6 +54,7 @@ impl<S: EventStore> Edge<S> {
             let comped = projection.line(order_line_id).and_then(|line| line.comped);
             (bill_id, bill, comped)
         };
+        self.refuse_parked(bill_id)?;
         let session = self.session();
         let (discount, mut comp) = bill.reductions(session.currency);
         if let Some((given_on, amount)) = comped {
