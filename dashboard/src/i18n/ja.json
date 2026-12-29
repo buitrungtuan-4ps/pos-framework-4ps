@@ -1960,6 +1960,8 @@
   "pending.partStores": "{total} 店舗のうち {checked} 店舗を確認しました。残りの店舗は、ブランド・国・グループを選ぶと確認できます。",
   "pending.result": "適用 {applied} · 未適用 {left}",
   "pending.review": "確認して適用",
+  "pending.moreLines": "ほか {count} 行",
+  "pending.showChange": "変更内容を表示",
   "pending.scope": "適用先:",
   "pending.scopeAll": "全店舗",
   "pending.scopeBrand": "ブランド {name}",

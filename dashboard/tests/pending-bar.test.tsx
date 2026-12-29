@@ -3,9 +3,10 @@
 // reason, and the others are applied.
 
 import { createMemoryHistory, MemoryRouter, Route } from "@solidjs/router";
-import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@solidjs/testing-library";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import type { ConfigDraft } from "../src/api/schemas";
 import { DRAFT_ROUTES } from "../src/api/config-drafts";
 import { PendingBar } from "../src/components/PendingBar";
 import { setLocale } from "../src/i18n";
@@ -41,6 +42,7 @@ vi.mock("../src/api/client", () => ({
     listBrands: () => Promise.resolve([{ brand_id: "brand-1", name: "Demo Pizza (demo)", status: "active" }]),
     listStoreGroups: () => Promise.resolve([]),
     listCountries: () => Promise.resolve([]),
+    listAdmins: () => Promise.resolve([{ id: "01ADMINBBBBBBBBBBBBBBBBBBB", name: "Bình (demo)", email: "b@example.test" }]),
   },
   ApiError: class ApiError extends Error {},
 }));
@@ -62,7 +64,7 @@ describe("pending pairs", () => {
       asked.push(`${store}:${node}`);
       return drafts.includes(node) ? { unchanged: false, diff: { a: 1 } } : { unchanged: true, diff: null };
     };
-    const found = await findPending(["s1", "s2"], async (store) => (store === "s1" ? drafts : ["qr"]), answer);
+    const found = await findPending(["s1", "s2"], async (store) => (store === "s1" ? drafts : ["qr"]).map((node) => ({ node }) as ConfigDraft), answer);
     expect(found.pairs.filter((pair) => pair.storeId === "s1").map((pair) => pair.node).sort()).toEqual([...drafts].sort());
     expect(asked.filter((ask) => ask.startsWith("s2:") && drafts.includes(ask.slice(3)))).toEqual(["s2:qr"]);
   });
@@ -83,9 +85,9 @@ describe("pending pairs", () => {
     });
     expect(found).toEqual({
       pairs: [
-        { node: "tax", storeId: "s1", fields: 2 },
-        { node: "floor", storeId: "s1", fields: 2 },
-        { node: "tax", storeId: "s2", fields: 2 },
+        { node: "tax", storeId: "s1", fields: 2, diff: { rates: [], version: 2 } },
+        { node: "floor", storeId: "s1", fields: 2, diff: { rates: [], version: 2 } },
+        { node: "tax", storeId: "s2", fields: 2, diff: { rates: [], version: 2 } },
       ],
       failed: 1,
       stores: ["s1", "s2"],
@@ -160,6 +162,9 @@ describe("the bar", () => {
     vi.clearAllMocks();
   });
 
+  /** The drawer's Áp dụng, which applies everything; a draft's row has one of its own above it. */
+  const applyAll = () => screen.getAllByRole("button", { name: "Áp dụng" }).at(-1)!;
+
   function mount(path = "/") {
     const history = createMemoryHistory();
     history.set({ value: path });
@@ -180,7 +185,7 @@ describe("the bar", () => {
     previewNode.mockImplementation((_t: string, _s: string, node: string) =>
       Promise.resolve(node === "floor" ? { unchanged: false, diff: { a: 1 } } : { unchanged: true, diff: null }),
     );
-    fireEvent.click(screen.getByRole("button", { name: "Áp dụng" }));
+    fireEvent.click(applyAll());
     await waitFor(() => expect(publishTax).toHaveBeenCalledWith(TENANT, STORE));
     await waitFor(() => expect(screen.getAllByText(/Một bàn trỏ tới trạm không có/).length).toBeGreaterThan(0));
     await waitFor(() => expect(screen.getByText("1 thay đổi chưa áp dụng")).toBeTruthy());
@@ -246,7 +251,7 @@ describe("the bar", () => {
     expect(screen.queryByTestId("pending-menu")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Xem & áp dụng" }));
     expect(screen.getByText("Thực đơn")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Áp dụng" }));
+    fireEvent.click(applyAll());
     await waitFor(() => expect(publishMenu).toHaveBeenCalledWith(TENANT, STORE, menuId));
   });
 
@@ -260,8 +265,28 @@ describe("the bar", () => {
     mount();
     expect(await screen.findByText("1 thay đổi chưa áp dụng")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Xem & áp dụng" }));
-    fireEvent.click(screen.getByRole("button", { name: "Áp dụng" }));
+    fireEvent.click(applyAll());
     await waitFor(() => expect(publishConfigDraft).toHaveBeenCalledWith(TENANT, STORE, "channels"));
+  });
+
+  it("shows whose draft is waiting and what it changes, and applies it alone", async () => {
+    const draft = { node: "channels", body: {}, saved_by: "01ADMINBBBBBBBBBBBBBBBBBBB", save_time: "2026-12-28T01:00:00Z", stale: false };
+    listConfigDrafts.mockResolvedValue([draft]);
+    previewDraft.mockResolvedValue({ unchanged: false, diff: { channels: { enabled: ["SALES_CHANNEL_DINE_IN"] } } });
+    publishConfigDraft.mockResolvedValue({});
+    mount();
+    fireEvent.click(await screen.findByRole("button", { name: "Xem & áp dụng" }));
+    const row = within(screen.getByTestId("pending-list")).getByText("Kênh bán").closest("li")!;
+    expect(await within(row).findByText(/Bình \(demo\)/)).toBeTruthy();
+    expect(within(row).getByText('channels.enabled: ["SALES_CHANNEL_DINE_IN"]')).toBeTruthy();
+    // The bar's own dry run is shown: the row reads no second one.
+    expect(previewDraft).toHaveBeenCalledTimes(1);
+
+    listConfigDrafts.mockResolvedValue([]);
+    fireEvent.click(within(row).getByRole("button", { name: "Áp dụng" }));
+    await waitFor(() => expect(publishConfigDraft).toHaveBeenCalledWith(TENANT, STORE, "channels", false));
+    expect(publishTax).not.toHaveBeenCalled();
+    await waitFor(() => expect(within(screen.getByTestId("pending-list")).queryByText("Kênh bán")).toBeNull());
   });
 
   it("applies to every store of a brand when the scope is the brand, naming each store", async () => {
@@ -274,7 +299,7 @@ describe("the bar", () => {
     fireEvent.click(screen.getByRole("button", { name: "Xem & áp dụng" }));
     expect(screen.getAllByText(/Thảo Điền \(demo\)/).length).toBeGreaterThan(0);
     publishFloor.mockResolvedValue({});
-    fireEvent.click(screen.getByRole("button", { name: "Áp dụng" }));
+    fireEvent.click(applyAll());
     await waitFor(() => expect(publishTax).toHaveBeenCalledTimes(2));
     expect(publishTax).toHaveBeenCalledWith(TENANT, "01STOREBBBBBBBBBBBBBBBBBBB");
   });

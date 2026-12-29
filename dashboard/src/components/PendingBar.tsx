@@ -39,6 +39,7 @@ import { menuUnknown, previewPair, publishPair } from "../lib/pending-calls";
 import { screenHref, type ScreenId, screenIdAtPath, screenPathOf } from "../state/screens";
 import { actingAdmin, storeId, storeName, tenantId } from "../state/session";
 import { Drawer } from "./kit";
+import { ChangeList } from "./pending/ChangeList";
 import { PendingSettings } from "./pending/SettingsReview";
 import { toast } from "./Toast";
 import { Banner, Button } from "./ui";
@@ -172,8 +173,7 @@ function createCheck(targets: () => readonly string[]) {
       return;
     }
     const total = targets().length;
-    const draftedAt = async (at: string) => (await listConfigDrafts(tenant, at)).map((draft) => draft.node);
-    const checked = await findPending(targets(), draftedAt, (node, at) => previewPair(calls, tenant, node, at), wanted);
+    const checked = await findPending(targets(), (at) => listConfigDrafts(tenant, at), (node, at) => previewPair(calls, tenant, node, at), wanted);
     const unknown = await bounded(checked.stores, PREVIEW_CONCURRENCY, (at) => menuUnknown(calls, tenant, at), wanted);
     // A newer check, of this scope or another, has the answer; an older one stops asking.
     if (wanted()) {
@@ -255,23 +255,14 @@ export function PendingBar() {
         <p class="mb-3 text-sm text-ink-muted">{t("pending.hint")}</p>
         <Show when={partOf(found())}>{(part) => <div class="mb-3"><Banner tone="danger" message={part()} /></div>}</Show>
         <PendingSettings tenant={tenantId()} pairs={pairs()} registry={registry()} storeName={nameOf} onApplied={notePendingChange} />
-        <ul class="flex flex-col gap-2" data-testid="pending-list">
-          <For each={pairs()}>
-            {(pair) => (
-              <li class="rounded-token border border-line p-2 text-sm">
-                <span class="font-medium text-ink">{t(NODE_NAME[pair.node])}</span>
-                <span class="text-ink-muted"> · {nameOf(pair.storeId)} · {t("pending.fields", { count: pair.fields })}</span>
-                <Show when={refusalOf(outcomes(), pair)}>
-                  {(reason) => (
-                    <div class="mt-1">
-                      <Banner tone="danger" message={reason()} />
-                    </div>
-                  )}
-                </Show>
-              </li>
-            )}
-          </For>
-        </ul>
+        <ChangeList
+          tenant={tenantId()}
+          pairs={pairs()}
+          nodeName={(pair) => t(NODE_NAME[pair.node])}
+          storeName={nameOf}
+          refusal={(pair) => refusalOf(outcomes(), pair)}
+          onChanged={() => void check()}
+        />
       </Drawer>
     </Show>
   );

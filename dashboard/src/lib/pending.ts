@@ -9,6 +9,7 @@
 // Pure, so the order and the refusal rules are tested without a cloud: the calls are handed in.
 
 import type { DraftNode } from "../api/config-drafts";
+import type { ConfigDraft } from "../api/schemas";
 
 /** A node compiled from the chain's own authoring, previewed with no arguments. */
 export type CompiledNode = "tax" | "menu" | "settings" | "reason_codes" | "inventory" | "floor" | "permissions" | "campaigns";
@@ -54,8 +55,17 @@ const NEEDS: Partial<Record<PendingNode, readonly PendingNode[]>> = { menu: ["lo
 export const PREVIEW_CONCURRENCY = 4;
 export const MAX_STORES = 50;
 
-/** One change not applied yet: a node at a store, and how many top-level fields it changes. */
-export type PendingPair = { readonly node: PendingNode; readonly storeId: string; readonly fields: number };
+/** One change not applied yet: a node at a store, and what applying it would change there. */
+export type PendingPair = {
+  readonly node: PendingNode;
+  readonly storeId: string;
+  /** How many top-level fields it changes. */
+  readonly fields: number;
+  /** The dry run's merge patch. */
+  readonly diff?: unknown;
+  /** The saved draft it comes from, for a node that waits as one. */
+  readonly draft?: ConfigDraft;
+};
 
 /** What applying one pair did. */
 export type PairOutcome =
@@ -99,32 +109,34 @@ export type PendingCheck = {
 };
 
 /**
- * The pairs pending across the first `MAX_STORES` of `stores`. `drafted` reads which nodes a store
- * holds a draft of, one request, so only those are previewed beside the compiled ones: a node with
+ * The pairs pending across the first `MAX_STORES` of `stores`. `drafted` reads the drafts a store
+ * holds, one request, so only those are previewed beside the compiled ones: a node with
  * no draft has nothing waiting. Previews run a few at a time. A preview that fails is not pending and not applied either: it is counted,
  * so nobody reads "nothing waiting" over a check that did not happen. A check that is no longer
  * `wanted` stops asking.
  */
 export async function findPending(
   stores: readonly string[],
-  drafted: (storeId: string) => Promise<readonly string[]>,
+  drafted: (storeId: string) => Promise<readonly ConfigDraft[]>,
   preview: (node: PendingNode, storeId: string) => Promise<{ unchanged: boolean; diff: unknown }>,
   wanted?: () => boolean,
 ): Promise<PendingCheck> {
   const covered = stores.slice(0, MAX_STORES);
   let failed = 0;
   const perStore = await bounded(covered, PREVIEW_CONCURRENCY, async (storeId) => {
-    const held: readonly string[] = await drafted(storeId).catch(() => {
+    const held: readonly ConfigDraft[] = await drafted(storeId).catch(() => {
       failed += 1;
       return [];
     });
-    return PENDING_NODES.filter((node) => !isDraftNode(node) || held.includes(node)).map((node) => ({ node, storeId }));
+    return PENDING_NODES.map((node) => ({ node, storeId, draft: held.find((draft) => draft.node === node) })).filter(
+      (ask) => ask.draft !== undefined || !isDraftNode(ask.node),
+    );
   }, wanted);
   const asks = perStore.flat();
-  const answers = await bounded(asks, PREVIEW_CONCURRENCY, async (ask) => {
+  const answers = await bounded(asks, PREVIEW_CONCURRENCY, async (ask): Promise<PendingPair | null> => {
     try {
       const answer = await preview(ask.node, ask.storeId);
-      return answer.unchanged ? null : { ...ask, fields: fieldsChanged(answer.diff) };
+      return answer.unchanged ? null : { ...ask, fields: fieldsChanged(answer.diff), diff: answer.diff };
     } catch {
       failed += 1;
       return null;

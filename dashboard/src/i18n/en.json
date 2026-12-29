@@ -1960,6 +1960,8 @@
   "pending.partStores": "Checked {checked} of {total} stores. Choose a brand, a country or a group to reach the others.",
   "pending.result": "Applied {applied} · {left} not applied",
   "pending.review": "Review & apply",
+  "pending.moreLines": "{count, plural, one {# more line} other {# more lines}}",
+  "pending.showChange": "Show what changes",
   "pending.scope": "Apply to:",
   "pending.scopeAll": "Every store",
   "pending.scopeBrand": "Brand {name}",

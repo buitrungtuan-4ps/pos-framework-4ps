@@ -1960,6 +1960,8 @@
   "pending.partStores": "Đã kiểm tra {checked} trong {total} cửa hàng. Chọn một thương hiệu, quốc gia hoặc nhóm để tới các cửa hàng còn lại.",
   "pending.result": "Đã áp dụng {applied} · {left} chưa áp dụng",
   "pending.review": "Xem & áp dụng",
+  "pending.moreLines": "Còn {count} dòng nữa",
+  "pending.showChange": "Xem nội dung thay đổi",
   "pending.scope": "Áp dụng cho:",
   "pending.scopeAll": "Mọi cửa hàng",
   "pending.scopeBrand": "Thương hiệu {name}",
