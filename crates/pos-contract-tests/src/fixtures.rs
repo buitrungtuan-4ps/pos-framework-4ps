@@ -32,6 +32,21 @@ use pos_proto::{BusinessDate, Timestamp, Ulid};
 /// 2026-01-01T00:00:00Z. Chosen for legibility rather than significance.
 pub const EPOCH_MILLISECONDS: i64 = 1_767_225_600_000;
 
+/// The terms of a bill in đồng with no rate, for a test of something else (ADR-0355).
+#[must_use]
+pub fn bill_tax_terms() -> pos_proto::events::BillTaxTerms {
+    pos_proto::events::BillTaxTerms {
+        currency_code: pos_proto::money::CurrencyCode::VND,
+        tax_rates: Vec::new(),
+        prices_include_tax: false,
+        cash_rounding_increment: None,
+        tax_rounding: pos_proto::Open::from_known(pos_proto::locale::TaxRounding::HalfUp),
+        tax_rounding_scope: pos_proto::Open::from_known(
+            pos_proto::locale::TaxRoundingScope::PerClass,
+        ),
+    }
+}
+
 /// The reference instant.
 ///
 /// # Panics

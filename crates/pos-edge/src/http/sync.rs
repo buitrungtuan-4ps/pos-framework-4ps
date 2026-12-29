@@ -59,10 +59,12 @@ pub(crate) struct SyncResponse {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "openapi", schema(nullable = false))]
     clock_measure_time: Option<Timestamp>,
+    /// How many guest orders wait for a member of staff (ADR-0116), which every screen's bar says.
+    guest_orders_waiting: usize,
 }
 
 impl SyncResponse {
-    fn new(report: SyncReport, clock: Option<ClockReading>) -> Self {
+    fn new(report: SyncReport, clock: Option<ClockReading>, guest_orders_waiting: usize) -> Self {
         Self {
             outbox_depth: report.outbox_depth,
             outbox_bills: report.outbox_bills,
@@ -76,6 +78,7 @@ impl SyncResponse {
             clock_drift_alarm_ms: drift_alarm_ms(),
             clock_offset_ms: clock.map(|reading| reading.offset_ms),
             clock_measure_time: clock.map(|reading| reading.measure_time),
+            guest_orders_waiting,
         }
     }
 }
@@ -87,7 +90,8 @@ impl SyncResponse {
     extensions(("x-any-signed-in-person" = json!("the sync state every till shows in its status bar"))),
     responses(
         (status = 200, body = SyncResponse, description = "The outbox depth and its level against the planned depth, the cloud link, \
-                                      when the outbox last reached the cloud, and the box's measured clock offset. \
+                                      when the outbox last reached the cloud, the box's measured clock offset, \
+                                      and how many guest orders wait for staff. \
                                       The store sells at any depth"),
         (status = 401, description = "This device is not paired: no token, or one the edge does not accept"),
         (status = 403, description = "Nobody is signed in on this device, or the sign-in lapsed"),
@@ -101,7 +105,9 @@ where
 {
     match edge.sync_report().await {
         Ok(report) => {
-            Json(SyncResponse::new(report, edge.clock_status().reading())).into_response()
+            let waiting = edge.orders_awaiting_staff_confirmation().len();
+            let clock = edge.clock_status().reading();
+            Json(SyncResponse::new(report, clock, waiting)).into_response()
         }
         Err(error) => error_response(&error),
     }
