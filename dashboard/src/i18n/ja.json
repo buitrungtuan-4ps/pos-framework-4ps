@@ -462,6 +462,7 @@
   "catalog.items": "商品",
   "catalog.itemsEmpty": "まだ商品はありません。下で作成してください。",
   "catalog.loadHint": "読み込むとこのチェーンの商品とメニューが表示されます。",
+  "catalog.localizedNames": "言語別の名前",
   "catalog.localizedNamesHint": "各言語の名前（任意）。店舗は表示言語の名前を表示し、ない場合は上の名前を表示します。",
   "catalog.codesHint": "バーコードとPLU（任意）。メニュー内で一意である必要があります。レジはスキャンまたは入力で商品を探します。",
   "catalog.barcodes": "バーコード（GTIN-8、-12、-13、-14。スペース区切り）",

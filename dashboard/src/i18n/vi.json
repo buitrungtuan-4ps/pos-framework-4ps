@@ -462,6 +462,7 @@
   "catalog.items": "Món",
   "catalog.itemsEmpty": "Chưa có món nào. Tạo một món bên dưới.",
   "catalog.loadHint": "Tải để xem món và thực đơn của chuỗi này.",
+  "catalog.localizedNames": "Tên theo ngôn ngữ",
   "catalog.localizedNamesHint": "Tên theo ngôn ngữ (tùy chọn). Cửa hàng hiển thị tên theo ngôn ngữ hiển thị của mình, nếu không có sẽ dùng tên ở trên.",
   "catalog.codesHint": "Mã vạch và PLU (tùy chọn). Mỗi mã là duy nhất trong thực đơn; quầy thu ngân quét hoặc nhập mã để tìm món.",
   "catalog.barcodes": "Mã vạch (GTIN-8, -12, -13 hoặc -14, cách nhau bằng dấu cách)",

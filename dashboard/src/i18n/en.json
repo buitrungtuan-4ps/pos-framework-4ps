@@ -462,6 +462,7 @@
   "catalog.items": "Items",
   "catalog.itemsEmpty": "No items yet. Create one below.",
   "catalog.loadHint": "Load to see this chain's items and menus.",
+  "catalog.localizedNames": "Localized names",
   "catalog.localizedNamesHint": "Localized names (optional). A store shows the one for its display language, falling back to the name above.",
   "catalog.codesHint": "Barcodes and PLU (optional). Each must be unique in the menu; a till scans or keys them to find the item.",
   "catalog.barcodes": "Barcodes (GTIN-8, -12, -13 or -14, separated by spaces)",
