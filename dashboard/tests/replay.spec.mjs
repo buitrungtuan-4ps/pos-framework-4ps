@@ -337,16 +337,6 @@ const PRECONDITIONS = {
   // wrote goes first: the seeded store has no tax rate for take-away, so its menu would be refused.
   "Apply everything that is pending": async () => {
     await clearPriceRules();
-    // A chain that wrote no reasons is told the reasons check got no answer, so it writes one.
-    await cloud.call("POST", "/admin/reason-codes", {
-      tenant_id: fixtures.tenant.tenant_id,
-      code: "REPLAY",
-      display_name: "Wrong item",
-      name_translations: {},
-      applies_to: ["REASON_ACTION_VOID_LINE"],
-      sort: 0,
-      active: true,
-    });
     await cloud.call("PUT", "/admin/settings", {
       tenant_id: fixtures.tenant.tenant_id,
       setting_key: "qr.status_shows_reason",
