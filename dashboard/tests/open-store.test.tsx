@@ -114,6 +114,9 @@ describe("the screen", () => {
     const settings = screen.getByRole("link", { name: "1. Hồ sơ cửa hàng và ngôn ngữ" });
     expect(settings.getAttribute("href")).toBe(`/t/${TENANT}/settings?store=${STORE}&node=store`);
     expect(screen.getByRole("link", { name: "3. Thực đơn có giá" }).getAttribute("href")).toBe(`/t/${TENANT}/catalog`);
+    expect(screen.getByRole("link", { name: /^4\. / }).getAttribute("href")).toBe(
+      `/t/${TENANT}/settings?store=${STORE}&node=channels`,
+    );
     expect(screen.getAllByLabelText("Đã xong")).toHaveLength(4);
     expect(screen.getAllByLabelText("Chưa xong")).toHaveLength(4);
   });

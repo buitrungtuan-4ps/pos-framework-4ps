@@ -50,6 +50,15 @@ describe("the command palette", () => {
     }
   });
 
+  it("finds the sale screen, a tab of the menu, by its own name", async () => {
+    mount();
+    openPalette();
+    await waitFor(() => expect(screen.getByRole("dialog")).toBeTruthy());
+    fireEvent.input(screen.getByRole("combobox"), { target: { value: "sale screen" } });
+    const found = screen.getAllByRole("option");
+    expect(found.map((row) => row.textContent)).toEqual(["Sale screen"]);
+  });
+
   it("navigates selection with arrow keys and updates aria-selected and aria-activedescendant", async () => {
     mount();
     openPalette();

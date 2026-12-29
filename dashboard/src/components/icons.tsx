@@ -55,7 +55,6 @@ export const ICON_NAMES = [
   "chart-column",
   "chef-hat",
   "clipboard-list",
-  "credit-card",
   "file-cog",
   "gauge",
   "history",
@@ -146,12 +145,6 @@ const GLYPHS: Record<IconName, () => JSX.Element> = {
       <path d="M12 16h4" />
       <path d="M8 11h.01" />
       <path d="M8 16h.01" />
-    </>
-  ),
-  "credit-card": () => (
-    <>
-      <rect width="20" height="14" x="2" y="5" rx="2" />
-      <line x1="2" x2="22" y1="10" y2="10" />
     </>
   ),
   "file-cog": () => (

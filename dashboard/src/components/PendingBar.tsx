@@ -107,7 +107,7 @@ export function pendingNodeName(node: PendingNode): string {
 
 /** The screens that edit configuration, where the bar is shown even with nothing pending. */
 const CONFIG_SCREENS: readonly ScreenId[] = [
-  "storeHub", "openStore", "catalog", "taxRates", "fees", "storeSettings", "channels", "settings", "settingsArea",
+  "storeHub", "openStore", "catalog", "taxRates", "fees", "storeSettings", "settings", "settingsArea",
   "floor", "stations", "people", "reasonCodes", "inventory", "config",
 ];
 
