@@ -18,7 +18,6 @@ use pos_proto::envelope::{EventEnvelope, RawPayload};
 use pos_proto::events::{BillingBillSettled, BillingPaymentCaptured};
 use pos_proto::ids::{BillId, DeviceId, EmployeeId, PaymentId, ShiftId, SubjectId, TableId};
 use pos_proto::money::Money;
-use pos_proto::text::TerminalReference;
 use pos_proto::{BillState, Open, PaymentMethod, PaymentOutcome, TableState};
 
 use super::card::CardMark;
@@ -495,8 +494,7 @@ impl<S: EventStore> Edge<S> {
                 change_given: if change.is_negative() { zero } else { change },
                 tip_amount: payment.tip,
                 split_ways,
-                terminal_reference: card
-                    .map(|card| TerminalReference::new(card.reference.as_str())),
+                terminal_reference: card.and_then(CardMark::terminal_reference),
             };
             let (envelope, message) = self.prepare_on(ctx, &captured, shift)?;
             envelopes.push(envelope);

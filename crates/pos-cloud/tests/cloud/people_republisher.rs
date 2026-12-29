@@ -196,7 +196,8 @@ async fn a_queued_store_is_published_again_under_the_system_actor_and_leaves_the
         "the version, the staff count and the reason: nothing about anyone"
     );
     assert_eq!(entry.before, None);
-    let recorded = format!("{:?} {:?}", entry.after, entry.actor);
+    // Without the version's id: its letters are random, and now and then they spell a staff code.
+    let recorded = format!("{:?} {:?}", entry.after, entry.actor).replace(&version, "");
     for personal in ["Alice", "C01", "argon2"] {
         assert!(
             !recorded.contains(personal),
