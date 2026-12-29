@@ -16,6 +16,8 @@ import { createEffect, createMemo, createSignal, on, Show } from "solid-js";
 import { api } from "../../api/client";
 import type { ModifierGroup } from "../../api/schemas";
 import { t } from "../../i18n";
+import { ArchiveButton } from "../../components/archive-button";
+import { toggleArchived } from "../../lib/archive";
 import { createAdminResource, failureOf } from "../../lib/resource";
 import { actingAdmin, storeId, tenantId } from "../../state/session";
 import { Banner, Button, Card, SelectField } from "../../components/ui";
@@ -181,12 +183,11 @@ export function CatalogModifiers() {
     }
   };
 
-  const toggleArchive = async (group: ModifierGroup) => {
-    const archiving = group.status !== "archived";
+  const writeStatus = async (group: ModifierGroup, status: "active" | "archived"): Promise<ModifierGroup | null> => {
     setBusy(true);
     try {
       // The rule and lists re-ship as they are; the ADR-0291 fields are left out, so they are kept.
-      await api.updateModifierGroup(
+      const saved = await api.updateModifierGroup(
         group.modifier_group_id,
         tenantId(),
         {
@@ -195,21 +196,28 @@ export function CatalogModifiers() {
           maxSelect: group.max_select,
           memberItemIds: group.member_item_ids,
           attachedItemIds: group.attached_item_ids,
-          status: archiving ? "archived" : "active",
+          status,
         },
         group.etag,
       );
-      toast.ok(archiving ? t("catalog.modifierGroupArchived") : t("catalog.modifierGroupRestored"));
       await catalogue.refetch();
+      return saved;
     } catch (caught) {
       toast.error(errorMessage(caught));
       if (isStale(caught)) {
         await catalogue.refetch();
       }
+      return null;
     } finally {
       setBusy(false);
     }
   };
+
+  const toggleArchive = (group: ModifierGroup) =>
+    toggleArchived(group, writeStatus, {
+      archived: t("catalog.modifierGroupArchived"),
+      restored: t("catalog.modifierGroupRestored"),
+    });
 
   const columns = (): Column<ModifierGroup>[] => [
     {
@@ -290,13 +298,7 @@ export function CatalogModifiers() {
                   >
                     {t("action.edit")}
                   </Button>
-                  <Button
-                    variant={row.status === "archived" ? "secondary" : "danger-ghost"}
-                    disabled={busy()}
-                    onClick={() => void toggleArchive(row)}
-                  >
-                    {row.status === "archived" ? t("catalog.restore") : t("catalog.archive")}
-                  </Button>
+                  <ArchiveButton row={row} busy={busy()} onToggle={() => void toggleArchive(row)} />
                 </div>
               )}
             />
