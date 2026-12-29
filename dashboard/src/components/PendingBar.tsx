@@ -314,7 +314,7 @@ function BarRow(props: {
       </Show>
       <Show when={partOf(props.found)}>
         {(part) => (
-          <span class="min-w-0 truncate text-danger" title={part()} data-testid="pending-part">
+          <span role="status" class="min-w-0 truncate text-danger" title={part()} data-testid="pending-part">
             {part()}
           </span>
         )}
