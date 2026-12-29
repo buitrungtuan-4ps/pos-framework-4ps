@@ -12,7 +12,11 @@
 //! confirms it from the terminal's slip, or cancels it on the terminal. Nothing here ever guesses: a
 //! timeout is never a decline. No card data is held, only the terminal's reference.
 
+use core::future::poll_fn;
+use core::pin::pin;
+use core::task::Poll;
 use std::sync::Arc;
+use std::time::Duration;
 
 use pos_core::StateMachine;
 use pos_core::billing::Payment;
@@ -370,6 +374,12 @@ impl<S: EventStore + SubjectStore> Edge<S> {
         self.lock_projection().parked_card(bill_id).cloned()
     }
 
+    /// Whether the terminal is being asked about `payment_id` now.
+    #[must_use]
+    pub fn card_is_asked(&self, payment_id: PaymentId) -> bool {
+        self.lock_projection().asked_cards.contains_key(&payment_id)
+    }
+
     /// Whether this edge takes cards through a terminal.
     #[must_use]
     pub fn takes_card_by_terminal(&self) -> bool {
@@ -416,12 +426,12 @@ impl<S: EventStore + SubjectStore> Edge<S> {
             amount: total,
             method: PaymentMethod::Card,
         };
-        let answered = terminal.0.authorize(&request).await;
+        let answered = self.ask_terminal(&terminal, &request).await;
 
         let turn = self.turn_to_record().await;
         let closed = asking.closed();
         let attempt = match answered {
-            Ok(attempt) if !declined(&attempt) => attempt,
+            Ok(attempt) if !attempt.as_ref().is_some_and(declined) => attempt,
             unpaid => {
                 // Declined, or never reached: no money moved.
                 if closed.is_none() {
@@ -434,16 +444,19 @@ impl<S: EventStore + SubjectStore> Edge<S> {
                 };
             }
         };
-        let reference = attempt.reference.as_str().to_owned();
+        let reference = attempt
+            .as_ref()
+            .map(|attempt| attempt.reference.as_str().to_owned());
         let card = ParkedCard {
-            reference: Some(reference.clone()),
+            reference: reference.clone(),
             ..card
         };
+        let attempt = attempt.as_ref();
         match closed {
-            None if captured_exactly(&attempt, total) => {
+            None if attempt.is_some_and(|attempt| captured_exactly(attempt, total)) => {
                 let mark = CardMark {
                     payment_id,
-                    reference: Some(reference),
+                    reference,
                     kiosk,
                     confirmed_by: None,
                 };
@@ -467,7 +480,7 @@ impl<S: EventStore + SubjectStore> Edge<S> {
                 Ok(CardOutcome::Unknown { payment_id })
             }
             // Cancelled while it was asked, and then taken.
-            Some(PaymentOutcome::Declined) if attempt.is_captured() => {
+            Some(PaymentOutcome::Declined) if attempt.is_some_and(PaymentAttempt::is_captured) => {
                 self.record_card_attempt(actor, bill_id, &card, PaymentOutcome::Unknown)
                     .await?;
                 drop(turn);
@@ -477,6 +490,30 @@ impl<S: EventStore + SubjectStore> Edge<S> {
             // A person closed it, and the terminal says nothing that contradicts them.
             Some(_) => Err(AppError::Card(CardRefusal::NotParked)),
         }
+    }
+
+    /// Asks the terminal, and waits `billing.card_answer_wait_seconds` for it. `None` is no answer in
+    /// that time: the terminal may still take the card, and a look-up by the store's id finds out
+    /// (ADR-0353 decision 4).
+    async fn ask_terminal(
+        &self,
+        terminal: &CardTerminal,
+        request: &PaymentRequest,
+    ) -> Result<Option<PaymentAttempt>, PortError> {
+        let mut answer = pin!(terminal.0.authorize(request));
+        // Polled once first, so an answer already there is taken without a timer.
+        if let Poll::Ready(answered) =
+            poll_fn(|context| Poll::Ready(answer.as_mut().poll(context))).await
+        {
+            return answered.map(Some);
+        }
+        let seconds = self.session().billing.card_answer_wait_seconds();
+        let wait = Duration::from_secs(u64::try_from(seconds).unwrap_or(0));
+        if let Ok(answered) = tokio::time::timeout(wait, answer).await {
+            return answered.map(Some);
+        }
+        tracing::warn!(payment_id = %request.payment_id, seconds, "the card terminal did not answer in time");
+        Ok(None)
     }
 
     /// Checks a card as a payment is checked, records that the terminal is about to be asked for it,
