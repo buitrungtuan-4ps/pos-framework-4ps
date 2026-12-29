@@ -6,7 +6,7 @@ import { createRoot } from "solid-js";
 import { describe, expect, it } from "vitest";
 
 import { ApiError } from "../src/api/client";
-import { isUnconfirmed, type Recheck, useMoneyAct } from "../src/state/money-act";
+import { isRefusal, isUnconfirmed, type Recheck, useMoneyAct } from "../src/state/money-act";
 
 /** A clock and timers the test moves by hand. */
 function fakeTime() {
@@ -50,7 +50,33 @@ function setup(recheck: (subject: string) => Promise<Recheck<string>>, kind?: st
   return { act, committed, time };
 }
 
+describe("an answer from the edge", () => {
+  it("is a refusal, unless the act may still be running or have been done", () => {
+    expect(isRefusal(new ApiError(409, "the bill is not open", "BILL_NOT_OPEN"))).toBe(true);
+    expect(isRefusal(new ApiError(503, "try again", "STORE_BUSY"))).toBe(true);
+    expect(isRefusal(new ApiError(408, "", null))).toBe(false);
+    expect(isRefusal(new ApiError(503, "unavailable", "STORE_UNAVAILABLE"))).toBe(false);
+    expect(isRefusal(new TypeError("Failed to fetch"))).toBe(false);
+  });
+});
+
 describe("a money act", () => {
+  it("that outlasts the edge's request limit stays pending and is read again", async () => {
+    const reads: string[] = [];
+    const { act, committed, time } = setup(async (subject) => {
+      reads.push(subject);
+      return { committed: "paid" };
+    });
+    await act.run("bill-408", () => null, async () => {
+      throw new ApiError(408, "", null);
+    });
+    expect(act.refusal()).toBeNull();
+    expect(act.phase()).toBe("checking");
+    await time.advance(2_000);
+    expect(reads).toEqual(["bill-408"]);
+    expect(committed).toEqual(["paid"]);
+  });
+
   it("refused before sending sends nothing and paints nothing", async () => {
     const { act } = setup(async () => null);
     let sent = 0;

@@ -54,6 +54,7 @@ impl<S: EventStore> Edge<S> {
 
         // A payment taken towards the bill is the bill's (ADR-0220 decision 4).
         self.refuse_part_paid(&[bill_id])?;
+        self.refuse_parked(bill_id)?;
         // What the bill covers, resolved the one way the projection resolves it — so a bill opened
         // before the line set was recorded splits on the same lines it would have been settled on.
         let covers = self.covered_lines(&bill);
@@ -176,6 +177,9 @@ impl<S: EventStore> Edge<S> {
         let _open = decide_bill(target.state, BillCommand::Merge, &ctx)?;
         // What was paid towards any of them is that bill's (ADR-0220 decision 4).
         self.refuse_part_paid(&[&[bill_id][..], &absorbed].concat())?;
+        for merged in [&[bill_id][..], &absorbed].concat() {
+            self.refuse_parked(merged)?;
+        }
 
         let mut folded = Vec::new();
         for (at, absorbed_id) in absorbed.iter().enumerate() {
