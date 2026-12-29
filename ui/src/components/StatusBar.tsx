@@ -246,14 +246,16 @@ export function StatusBar() {
         >
           {t("app.brand")}
         </A>
+        {/* On a phone the bar is one row while all is well (it took two, on every screen): a link that
+            is up is its dot, named to a screen reader, and one that is not says so in words. */}
         <span class="inline-flex shrink-0 items-center gap-2 whitespace-nowrap text-ink-muted" data-link={state.link}>
           <span class={`inline-block h-2.5 w-2.5 rounded-full ${linkColour()}`} aria-hidden="true" />
-          {t(linkKey())}
+          <span classList={{ "sr-only tablet:not-sr-only": state.link === "open" }}>{t(linkKey())}</span>
         </span>
         <Show when={cloudNotice()}>
           {(notice) => (
             <span
-              class="inline-flex shrink-0 items-center gap-2 whitespace-nowrap"
+              class="order-last inline-flex w-full shrink-0 items-center gap-2 whitespace-nowrap tablet:order-none tablet:w-auto"
               classList={{
                 "text-ink-muted": notice().tone === "muted",
                 "text-awaiting": notice().tone === "warn",

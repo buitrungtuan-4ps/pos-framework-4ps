@@ -82,7 +82,7 @@ function OptionButton(props: {
           <div class="flex items-stretch gap-1">
             <button
               type="button"
-              class="flex min-h-touch flex-1 items-center justify-between gap-2 rounded-token border border-line px-3 text-start disabled:opacity-50"
+              class="flex min-h-touch flex-1 flex-wrap items-center justify-between gap-x-2 rounded-token border border-line px-3 py-1 text-start disabled:opacity-50"
               classList={{
                 "bg-primary text-primary-ink": quantity() > 0,
                 "bg-surface text-ink": quantity() === 0,
@@ -110,10 +110,11 @@ function OptionButton(props: {
                   </span>
                 }
               >
-                {/* A free choice says nothing rather than saying zero. */}
+                {/* A free choice says nothing rather than saying zero. A price that does not fit beside the
+                    name goes under it whole: broken after its currency, it read as two things. */}
                 <Show when={(props.option.price?.amount_minor ?? 0) !== 0 && props.option.price}>
                   {(price) => (
-                    <span class="tabular-nums text-ink-muted">
+                    <span class="ms-auto whitespace-nowrap tabular-nums text-ink-muted">
                       {price().amount_minor > 0 ? "+ " : "− "}
                       {formatAmount({ ...price(), amount_minor: Math.abs(price().amount_minor) })}
                     </span>
