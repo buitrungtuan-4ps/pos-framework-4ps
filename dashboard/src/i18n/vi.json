@@ -2869,7 +2869,7 @@
   "storeSettings.tradingNameHint": "Tên trên biển hiệu, khi khác tên đăng ký. Hóa đơn in tên này trước.",
   "stores.actions": "Thao tác",
   "stores.archive": "Lưu trữ",
-  "stores.archiveMessage": "Lưu trữ cửa hàng này? Sẽ không ai đăng nhập được ở máy bán hàng của cửa hàng, nên hãy đóng ca cuối cùng trước. Cửa hàng sẽ không còn trong danh sách đang hoạt động nhưng không bị xóa. Khi khôi phục, những nhân viên đang được phân công lúc đó sẽ đăng nhập lại được.",
+  "stores.archiveMessage": "Lưu trữ cửa hàng này? Sẽ không ai đăng nhập được ở Quầy thu ngân của cửa hàng, nên hãy đóng ca cuối cùng trước. Cửa hàng sẽ không còn trong danh sách đang hoạt động nhưng không bị xóa. Khi khôi phục, những nhân viên đang được phân công lúc đó sẽ đăng nhập lại được.",
   "stores.archiveTitle": "Lưu trữ cửa hàng",
   "stores.archived": "Đã lưu trữ cửa hàng.",
   "stores.brand": "Thương hiệu",
