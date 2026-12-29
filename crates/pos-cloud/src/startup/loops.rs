@@ -153,6 +153,8 @@ pub(crate) fn einvoice_submitter(store: &PostgresStore) -> LeasedJob {
                 ledger: Arc::new(store.einvoice_symbols()),
                 // A store's correction request waits here for HQ (ADR-0250).
                 requests: Arc::new(store.einvoice_correction_requests()),
+                // A void that arrived before its bill's invoice waits for it (ADR-0349).
+                voids: Arc::new(store.einvoice_held_voids()),
                 // A vendor's number for an invoice issued "number pending" (ADR-0251).
                 numbers: Arc::new(pos_cloud::einvoice::vendor_numbers::Published {
                     trees: store.config_trees(),
@@ -414,6 +416,7 @@ async fn evaluate_alerts(
             // alert on the next tick (ADR-0073 amendment 2026-10-31).
             chain_findings: Some(Arc::new(store.chain_anchors())),
             einvoice_submissions: Some(Arc::new(store.einvoice_submissions())),
+            late_events: Some(Arc::new(store.clone())),
         },
         store.task_health(),
         store.alerts(),

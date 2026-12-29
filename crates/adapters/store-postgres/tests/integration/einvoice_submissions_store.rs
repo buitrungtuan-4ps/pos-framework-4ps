@@ -5,7 +5,10 @@
 
 use super::{TENANT_A, TENANT_B, block_on, prepared};
 
-use store_postgres::SubmissionRow;
+use pos_ports::event_store::LogPosition;
+use pos_proto::Ulid;
+use pos_proto::ids::EventId;
+use store_postgres::{HeldVoidRow, SubmissionRow};
 
 const STORE: &str = "01J0000000000000000000STR1";
 
@@ -82,21 +85,59 @@ fn a_submission_is_recorded_once_and_moves_through_its_states() {
             None
         );
         submissions
-            .advance(TENANT_A, STORE, "E1")
+            .advance(TENANT_A, STORE, at(1))
             .await
             .expect("advance");
         submissions
-            .advance(TENANT_A, STORE, "E2")
+            .advance(TENANT_A, STORE, at(2))
             .await
             .expect("advance");
         assert_eq!(
-            submissions
-                .cursor(TENANT_A, STORE)
-                .await
-                .expect("cursor")
-                .as_deref(),
-            Some("E2")
+            submissions.cursor(TENANT_A, STORE).await.expect("cursor"),
+            Some(at(2))
         );
+    });
+}
+
+/// Where the event `n` stands in the log.
+fn at(n: u32) -> LogPosition {
+    LogPosition {
+        position: u64::from(n),
+        event_id: EventId::new(Ulid::from_u128(u128::from(n))),
+    }
+}
+
+/// A held void is kept as it was first held, read by its bill in its tenant only, and let go of.
+#[test]
+fn a_held_void_waits_for_its_bill_and_is_let_go_of() {
+    block_on(async {
+        let (store, _admin) = prepared().await.expect("prepare the database");
+        let voids = store.einvoice_held_voids();
+        let row = HeldVoidRow {
+            tenant_id: TENANT_A.to_owned(),
+            store_id: STORE.to_owned(),
+            bill_id: "B1".to_owned(),
+            void_event_id: "E1".to_owned(),
+            applied_kind: Some("REPLACEMENT".to_owned()),
+            held_at_ms: 10,
+        };
+        voids.hold(&row).await.expect("hold");
+        let later = HeldVoidRow {
+            void_event_id: "E2".to_owned(),
+            ..row.clone()
+        };
+        voids.hold(&later).await.expect("hold again");
+        for (tenant, bill, held) in [
+            (TENANT_A, "B1", Some(row)),
+            (TENANT_A, "B2", None),
+            (TENANT_B, "B1", None),
+        ] {
+            let read = voids.held(tenant, STORE, bill).await.expect("held");
+            assert_eq!(read, held, "{tenant} {bill}");
+        }
+        voids.release(TENANT_A, STORE, "B1").await.expect("release");
+        let read = voids.held(TENANT_A, STORE, "B1").await.expect("held");
+        assert_eq!(read, None);
     });
 }
 

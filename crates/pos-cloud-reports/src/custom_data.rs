@@ -15,14 +15,12 @@ use core::future::Future;
 use core::num::NonZeroU32;
 
 use pos_ports::PortError;
-use pos_ports::event_store::{EventQuery, EventStore};
+use pos_ports::event_store::{EventStore, LogPosition};
 use pos_proto::envelope::{EventEnvelope, RawPayload};
 use pos_proto::events::{
     CustomFieldValue, DataCustomFieldSet, DataCustomRecordChanged, DataSubjectMasked, EventType,
 };
-use pos_proto::ids::{
-    CustomFieldId, EventId, ObjectTypeId, PackageVersionId, StoreId, SubjectId, TenantId,
-};
+use pos_proto::ids::{CustomFieldId, ObjectTypeId, PackageVersionId, StoreId, SubjectId, TenantId};
 use pos_proto::package::DataObject;
 use pos_proto::time::Timestamp;
 use pos_proto::ulid::Ulid;
@@ -177,12 +175,12 @@ const fn holds_nothing(value: &CustomFieldValue) -> bool {
 ///
 /// The seam between the projection and the database, so the fold is tested without one.
 pub trait CustomValueStore {
-    /// The last event folded for the store, or `None` before the first.
+    /// Where the last event folded for the store stands, or `None` before the first.
     fn cursor(
         &self,
         tenant: TenantId,
         store_id: StoreId,
-    ) -> impl Future<Output = Result<Option<EventId>, PortError>> + Send;
+    ) -> impl Future<Output = Result<Option<LogPosition>, PortError>> + Send;
 
     /// Applies `changes` in order and advances the store's cursor to `cursor`, together: either
     /// both land or neither, so an event is folded exactly once.
@@ -191,7 +189,7 @@ pub trait CustomValueStore {
         tenant: TenantId,
         store_id: StoreId,
         changes: &[CustomValueChange],
-        cursor: EventId,
+        cursor: LogPosition,
     ) -> impl Future<Output = Result<(), PortError>> + Send;
 }
 
@@ -205,7 +203,8 @@ pub struct CustomPass {
     pub masked: bool,
 }
 
-/// Brings one store's custom values up to date with its log, a page at a time.
+/// Brings one store's custom values up to date with its log, a page at a time, in the order the events
+/// arrived: the last value to arrive is the one kept (ADR-0349 decision 5).
 ///
 /// # Errors
 ///
@@ -226,15 +225,14 @@ where
     let mut cursor = values.cursor(tenant, store_id).await?;
     let mut pass = CustomPass::default();
     loop {
-        let mut query = EventQuery::first(store_id, page);
-        if let Some(after) = cursor {
-            query = query.after(after);
-        }
-        let batch = events.read(&query).await?;
-        let Some(last) = batch.last().map(|event| event.event_id) else {
+        let batch = events.read_committed(store_id, cursor, page).await?;
+        let Some(last) = batch.last().map(|event| event.position) else {
             break;
         };
-        let changes: Vec<CustomValueChange> = batch.iter().flat_map(fold_custom_data).collect();
+        let changes: Vec<CustomValueChange> = batch
+            .iter()
+            .flat_map(|event| fold_custom_data(&event.envelope))
+            .collect();
         values.apply(tenant, store_id, &changes, last).await?;
         pass.masked |= changes
             .iter()
