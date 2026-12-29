@@ -416,6 +416,7 @@ async fn evaluate_alerts(
             // alert on the next tick (ADR-0073 amendment 2026-10-31).
             chain_findings: Some(Arc::new(store.chain_anchors())),
             einvoice_submissions: Some(Arc::new(store.einvoice_submissions())),
+            late_events: Some(Arc::new(store.clone())),
         },
         store.task_health(),
         store.alerts(),

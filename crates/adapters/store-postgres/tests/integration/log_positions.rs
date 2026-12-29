@@ -121,3 +121,32 @@ fn a_restored_event_stands_at_position_zero() {
         assert_eq!(stored, expected);
     });
 }
+
+/// An event that arrives below the store's highest id is counted once, and the store is listed from the
+/// time it arrived; one that arrives in order, again, or from an archive is not.
+#[test]
+fn an_event_that_arrives_late_is_counted_on_its_store() {
+    block_on(async {
+        let (store, _admin) = prepared().await.expect("prepare the database");
+        let store_id = StoreId::new(Ulid::from_u128(0x9055));
+        let [low, high, higher, archived] =
+            [2, 5, 6, 1].map(|seed| fixtures::activation(store_id, seed));
+        append(&store, core::slice::from_ref(&high)).await;
+        append(&store, &[higher]).await;
+        store.restore_events(&[archived]).await.expect("restore");
+        assert_eq!(store.late_events_since(0).await.expect("read"), []);
+
+        append(&store, &[low.clone(), high]).await;
+        append(&store, &[low]).await;
+        let late = store.late_events_since(0).await.expect("read");
+        let [row] = late.as_slice() else {
+            panic!("one store: {late:?}");
+        };
+        assert_eq!(
+            (row.store_id.as_str(), row.late_events),
+            (store_id.to_string().as_str(), 1)
+        );
+        let after = store.late_events_since(row.last_late_ms + 1).await;
+        assert_eq!(after.expect("read"), []);
+    });
+}
