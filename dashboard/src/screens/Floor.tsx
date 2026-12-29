@@ -17,6 +17,7 @@ import { t } from "../i18n";
 import { useEntityCrud } from "../lib/entity-crud";
 import { createAdminResource, failureOf } from "../lib/resource";
 import { RequireContext } from "../lib/scoped";
+import { createScreenError } from "../lib/screen-error";
 import { describePublish, previewNode } from "../lib/publish-copy";
 import { usePublishedNodes } from "../lib/published";
 import { actingAdmin, storeId, storeName, tenantId } from "../state/session";
@@ -41,6 +42,7 @@ import {
   PublishBar,
   Tabs,
 } from "../components/kit";
+import { PanelActions } from "../components/panel-parts";
 import { toast } from "../components/Toast";
 import { PlanView, type Placement } from "./floor/PlanView";
 import { tableColumns } from "./floor/table-columns";
@@ -67,7 +69,7 @@ export function Floor() {
   const tables = () => plan.value()?.tables ?? [];
   // The form's own refusals — a blank area name, seats that are not a number, a grid cell out of
   // range. Separate from the read's refusal, which is not the operator's to fix.
-  const [error, setError] = createSignal("");
+  const { pageError, panelError, setError } = createScreenError(() => tableOpen());
   const [busy, setBusy] = createSignal(false);
   const [savedAtMs, setSavedAtMs] = createSignal<number | null>(null);
   const published = usePublishedNodes();
@@ -440,7 +442,7 @@ export function Floor() {
           <Show when={failureOf(plan)}>
             {(message) => <Banner tone="danger" message={message()} />}
           </Show>
-          <Show when={error()}>{(message) => <Banner tone="danger" message={message()} />}</Show>
+          <Show when={pageError()}>{(message) => <Banner tone="danger" message={message()} />}</Show>
 
           <Card
             title={t("floor.areas")}
@@ -645,16 +647,8 @@ export function Floor() {
           title={tableDraftId() ? t("floor.editTable") : t("floor.addTable")}
           closeLabel={t("action.close")}
           onClose={() => setTableOpen(false)}
-          footer={
-            <>
-              <Button variant="secondary" onClick={() => setTableOpen(false)}>
-                {t("action.cancel")}
-              </Button>
-              <Button disabled={busy()} onClick={() => void saveTable()}>
-                {t("action.save")}
-              </Button>
-            </>
-          }
+          footer={<PanelActions busy={busy()} onCancel={() => setTableOpen(false)} onSave={() => void saveTable()} />}
+          error={panelError()}
         >
           <div class="flex flex-col gap-4">
             <SelectField

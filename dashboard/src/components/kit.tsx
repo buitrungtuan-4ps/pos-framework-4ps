@@ -25,6 +25,7 @@ import { useClickOutside } from "../lib/dismiss";
 import type { EntityCrud } from "../lib/entity-crud";
 import { useEscape } from "../lib/escape";
 import { Banner, Button, TextField } from "./ui";
+import { PanelRefusal } from "./panel-parts";
 import { useTechnicalColumns } from "./technical-column";
 import type { NodePreview } from "../api/schemas";
 
@@ -535,6 +536,8 @@ export function Modal(
     closeLabel: string;
     onClose: () => void;
     footer?: JSX.Element;
+    /** Why the form was refused, drawn above the footer, where the person pressing Save looks. */
+    error?: string;
   }>,
 ) {
   // The dialog's accessible name is its title, so a screen reader announces what opened.
@@ -568,6 +571,7 @@ export function Modal(
             </button>
           </header>
           <div class="p-4">{props.children}</div>
+          <PanelRefusal message={props.error} />
           <Show when={props.footer}>
             <footer class="flex justify-end gap-2 border-t border-line px-4 py-3">
               {props.footer}
@@ -587,6 +591,8 @@ export function Drawer(
     closeLabel: string;
     onClose: () => void;
     footer?: JSX.Element;
+    /** Why the form was refused, drawn above the footer, where the person pressing Save looks. */
+    error?: string;
   }>,
 ) {
   // The dialog's accessible name is its title, so a screen reader announces what opened.
@@ -617,6 +623,7 @@ export function Drawer(
             </button>
           </header>
           <div class="flex-1 overflow-y-auto p-4">{props.children}</div>
+          <PanelRefusal message={props.error} />
           <Show when={props.footer}>
             <footer class="flex justify-end gap-2 border-t border-line px-4 py-3">
               {props.footer}
@@ -694,9 +701,6 @@ export function FormPanel<T>(
       }}
     >
       {props.children}
-      <Show when={props.crud.error()}>
-        {(message) => <Banner tone="danger" message={message()} />}
-      </Show>
       {/* A submit inside the form, so Enter in any field saves; the footer's button targets it by
           id rather than duplicating the handler, which would let the two drift. */}
       <button type="submit" class="hidden" aria-hidden="true" tabindex={-1} />
@@ -743,6 +747,7 @@ export function FormPanel<T>(
           closeLabel={t("action.close")}
           onClose={requestClose}
           footer={footer}
+          error={props.crud.error()}
         >
           {body}
         </Drawer>
@@ -754,6 +759,7 @@ export function FormPanel<T>(
         closeLabel={t("action.close")}
         onClose={requestClose}
         footer={footer}
+        error={props.crud.error()}
       >
         {body}
       </Modal>
