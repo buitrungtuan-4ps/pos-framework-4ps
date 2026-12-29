@@ -490,8 +490,7 @@ impl Printers {
         else {
             return PrintOutcome::NoPrinter;
         };
-        let document =
-            test_page_document(&session.profile, device, printed_at, self.can_rasterise());
+        let document = test_page_document(session, device, printed_at, |text| self.draws(text));
         self.dispatch(
             session,
             device,

@@ -32,7 +32,8 @@
 use crate::einvoice::{CorrectionRequest, DecidedCorrection, VendorNumber};
 use crate::envelope::{EventPayload, PayloadPart};
 use crate::events::{
-    BillFeeLine, BillTaxComponent, BillTaxLine, CustomFieldValue, DenominationCount, EventType,
+    BillFeeLine, BillTaxComponent, BillTaxLine, BillTaxRate, BillTaxRatePart, BillTaxTerms,
+    CustomFieldValue, DenominationCount, EventType,
 };
 use crate::fees::FrozenFee;
 use crate::menu::{ComboComponentShare, LineTaxPart, ModifierChoice};
@@ -66,6 +67,21 @@ const PARTS: &[(EventType, &str, &[&str])] = &[
         EventType::BillingBillOpened,
         "fee_rules[]",
         FrozenFee::FIELD_NAMES,
+    ),
+    (
+        EventType::BillingBillOpened,
+        "tax_terms",
+        BillTaxTerms::FIELD_NAMES,
+    ),
+    (
+        EventType::BillingBillOpened,
+        "tax_terms.tax_rates[]",
+        BillTaxRate::FIELD_NAMES,
+    ),
+    (
+        EventType::BillingBillOpened,
+        "tax_terms.tax_rates[].components[]",
+        BillTaxRatePart::FIELD_NAMES,
     ),
     (
         EventType::BillingBillSettled,

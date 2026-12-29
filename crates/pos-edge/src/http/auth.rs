@@ -434,14 +434,16 @@ where
             // Recorded durably before it is reported (ADR-0091): telling someone they are signed in
             // and then silently forgetting would surface mid-sale.
             if let Err(error) = deps.sessions.sign_in(device_id, employee_id, now).await {
-                tracing::error!(error = %error, %employee_id, "could not record a sign-in");
+                tracing::error!(error = %error, %device_id, "could not record a sign-in");
                 return (
                     StatusCode::SERVICE_UNAVAILABLE,
                     "could not record the sign-in",
                 )
                     .into_response();
             }
-            tracing::info!(%employee_id, "staff signed in");
+            // Which person signs in or mistypes is never logged, here or below: kept, it would be an
+            // attendance record (ADR-0117 decision 6), and journald keeps what standard output says.
+            tracing::info!(%device_id, "staff signed in");
             (
                 StatusCode::OK,
                 Json(SignedIn {
@@ -451,7 +453,7 @@ where
                 .into_response()
         }
         SignIn::Wrong { remaining } => {
-            tracing::warn!(%employee_id, remaining, "staff sign-in refused: wrong pin");
+            tracing::warn!(%device_id, remaining, "staff sign-in refused: wrong pin");
             (
                 StatusCode::UNAUTHORIZED,
                 Json(SignInRefused {
@@ -463,7 +465,7 @@ where
                 .into_response()
         }
         SignIn::LockedOut { until_ms } => {
-            tracing::warn!(%employee_id, "staff sign-in refused: locked out");
+            tracing::warn!(%device_id, "staff sign-in refused: locked out");
             (
                 StatusCode::UNAUTHORIZED,
                 Json(SignInRefused {

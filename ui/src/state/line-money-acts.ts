@@ -61,9 +61,9 @@ export function useCompAct(onComped: (totals: CheckResponse) => void): CompAct {
     void act.run(
       billId,
       () => compRefusal(asks, approval),
-      async () => {
-        before = (await api.billCheck(billId)).comp_total.amount_minor;
-        return api.compLine(billId, { order_line_id: orderLineId, reason_code_id: reasonCodeId, ...approval });
+      async (keyed) => {
+        before ??= (await api.billCheck(billId)).comp_total.amount_minor;
+        return keyed(() => api.compLine(billId, { order_line_id: orderLineId, reason_code_id: reasonCodeId, ...approval }));
       },
     );
   };

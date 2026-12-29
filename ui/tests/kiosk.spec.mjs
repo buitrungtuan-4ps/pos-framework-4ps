@@ -38,6 +38,9 @@ async function aKiosk(page, edge, { shift = true } = {}) {
   await expect(page.locator('[data-outcome="kiosk-menu"]')).toBeVisible();
 }
 
+/** The figure an element shows, as a number. */
+const digits = async (locator) => Number((await locator.innerText()).replace(/\D/g, ""));
+
 test("a kiosk signs in as itself, sends a guest's order to the counter, and a manager leaves it with a PIN", async ({
   page,
 }) => {
@@ -207,7 +210,6 @@ test("a kiosk shows what the edge says the order comes to, on the order, after s
       if (/\/api\/orders\/[^/]+\/check$/.test(new URL(response.url()).pathname)) due = (await response.json()).total_due.amount_minor;
     });
     const total = page.locator('[data-outcome="kiosk-total"]');
-    const digits = async (locator) => Number((await locator.innerText()).replace(/\D/g, ""));
     await expect(total).toHaveCount(0);
     await page.locator('[data-step="kioskItem"]').first().click();
     await expect(total).toBeVisible();
@@ -230,6 +232,49 @@ test("a kiosk shows what the edge says the order comes to, on the order, after s
     expect(await digits(page.locator('[data-step="kioskCard"]'))).toBe(two);
     await page.getByRole("button", { name: "New order" }).click();
     await expect(total).toHaveCount(0);
+  } finally {
+    await edge.stop();
+  }
+});
+
+// ADR-0355 decision 6: the kiosk takes changed tax rates by itself, and the guest sees the new total before
+// paying it. The refusal and the new figure are substituted; the edge lets a kiosk take the rates.
+test("a kiosk whose bill's tax rates changed shows the guest the new total, then takes their card", async ({ page }) => {
+  const edge = await startEdge("kiosk", { POS_DEMO_CARD: "CAPTURED" });
+  try {
+    await aKiosk(page, edge);
+    await page.locator('[data-step="kioskItem"]').first().click();
+    await page.locator('[data-step="kioskSend"]').click();
+    const card = page.locator('[data-step="kioskCard"]');
+    const before = await digits(card);
+    const asked = [];
+    await page.route("**/api/bills/*/card", async (route) => {
+      if (route.request().method() === "POST") {
+        asked.push(route.request().postDataJSON().amount.amount_minor);
+        if (asked.length === 1) {
+          await route.fulfill({ status: 409, headers: { "pos-error-reason": "BILL_RATES_CHANGED" }, body: "the tax rates have changed" });
+          return;
+        }
+        // A kiosk pays the whole of its bill, which at the edge has not changed.
+        const body = { ...route.request().postDataJSON(), amount: { currency_code: "VND", amount_minor: before } };
+        await route.continue({ postData: JSON.stringify(body) });
+        return;
+      }
+      await route.fallback();
+    });
+    await page.route("**/api/bills/*/retax", async (route) => {
+      const answer = await route.fetch();
+      expect(answer.status()).toBe(200);
+      const totals = await answer.json();
+      totals.total_due.amount_minor -= 1_000;
+      await route.fulfill({ json: totals });
+    });
+    await card.click();
+    await expect.poll(() => digits(card)).toBe(before - 1_000);
+    expect(asked).toEqual([before]);
+    await card.click();
+    await expect.poll(() => asked).toEqual([before, before - 1_000]);
+    await expect(page.locator('[data-outcome="kiosk-paid"]')).toBeVisible();
   } finally {
     await edge.stop();
   }

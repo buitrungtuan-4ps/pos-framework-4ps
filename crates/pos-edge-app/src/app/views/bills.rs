@@ -102,6 +102,13 @@ impl fmt::Debug for BuyerDetails {
 }
 
 impl BuyerDetails {
+    /// Whether a subject's record is an invoice's buyer: the one kind of record the store keeps under
+    /// `name`, which a buyer always has.
+    #[must_use]
+    pub fn is_held_in(fields: &BTreeMap<String, String>) -> bool {
+        fields.contains_key("name")
+    }
+
     /// The fields as the subject store holds them: a map of name to value, with the absent ones
     /// left out rather than stored empty.
     ///
