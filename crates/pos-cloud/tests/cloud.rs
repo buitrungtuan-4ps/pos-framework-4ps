@@ -245,6 +245,7 @@ use pos_cloud::config_tree::{
     CapabilityValidator, ConfigLevel, ConfigStoreError, ConfigTree, ConfigTreeState,
     ConfigTreeStore, TreeHead,
 };
+use pos_cloud::dashboard::{RollupError, StoredRollups, WholeRollup, project};
 use pos_cloud::devices::{
     DeviceKind, DeviceProposalError, DeviceProposalId, DeviceProposalStatus, DeviceProposalStore,
     DeviceProposalSummary, DeviceWriteOutcome, PersistedDeviceProposal,
@@ -275,7 +276,6 @@ use pos_cloud::people::{
 };
 use pos_cloud::qr::{TableTokenSecret, mint_table_token};
 use pos_cloud::qr_http::qr_router;
-use pos_cloud::qr_http::qr_router;
 use pos_cloud::reason_codes::{ReasonCodeStore, ReasonCodeStoreError};
 use pos_cloud::reconcile::{ReconcileError, ReconcileRun, ReconcileRunStore, ReconcileStore};
 use pos_cloud::registry::{
@@ -297,7 +297,6 @@ use pos_cloud::webhook::{
     PersistedWebhook, WebhookEndpointId, WebhookEndpointStore, WebhookStoreError, WebhookSummary,
 };
 use pos_cloud::{Cloud, IngestOutcome, StoreOwner, StoreOwners, http};
-use pos_cloud::{qr_http::qr_router, qr_ordering};
 use pos_contract_tests::fixtures;
 use pos_core::activation::{ActivationCode, CodeStatus};
 use pos_fakes::vendors::{known_menu_item, unknown_menu_item};
