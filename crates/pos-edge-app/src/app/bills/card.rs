@@ -428,25 +428,32 @@ impl<S: EventStore + SubjectStore> Edge<S> {
             .map_err(DomainError::from)?;
         let captured = match resolution {
             CardResolution::Confirm => true,
-            CardResolution::LookUp => match self.terminal()?.0.look_up(&reference).await {
+            CardResolution::LookUp => match self
+                .terminal()?
+                .0
+                .look_up(payment_id, Some(&reference))
+                .await
+            {
                 Ok(attempt) if captured_exactly(&attempt, total) => true,
                 Ok(attempt) if declined(&attempt) => false,
                 Ok(_) => return Ok(CardOutcome::Unknown { payment_id }),
-                // A reference the acquirer never saw: the money did not move (the port, `look_up`).
+                // An attempt the acquirer never saw: the money did not move (the port, `look_up`).
                 Err(error) if error.status() == ErrorStatus::NotFound => false,
                 Err(error) => return Err(terminal_error(&error)),
             },
-            CardResolution::Cancel => match self.terminal()?.0.void(&reference).await {
-                Ok(attempt) if attempt.is_captured() => {
-                    return Err(AppError::Card(CardRefusal::AlreadyCaptured));
+            CardResolution::Cancel => {
+                match self.terminal()?.0.void(payment_id, Some(&reference)).await {
+                    Ok(attempt) if attempt.is_captured() => {
+                        return Err(AppError::Card(CardRefusal::AlreadyCaptured));
+                    }
+                    Ok(_) => false,
+                    Err(error) if error.status() == ErrorStatus::FailedPrecondition => {
+                        return Err(AppError::Card(CardRefusal::AlreadyCaptured));
+                    }
+                    Err(error) if error.status() == ErrorStatus::NotFound => false,
+                    Err(error) => return Err(terminal_error(&error)),
                 }
-                Ok(_) => false,
-                Err(error) if error.status() == ErrorStatus::FailedPrecondition => {
-                    return Err(AppError::Card(CardRefusal::AlreadyCaptured));
-                }
-                Err(error) if error.status() == ErrorStatus::NotFound => false,
-                Err(error) => return Err(terminal_error(&error)),
-            },
+            }
         };
         // The terminal was asked with no turn held, so the park is read again: another till may have
         // resolved it meanwhile (ADR-0346 decision 2).
