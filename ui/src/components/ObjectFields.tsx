@@ -9,7 +9,7 @@ import { api } from "../api/client";
 import type { CustomField } from "../api/schemas";
 import { t, type MessageKey } from "../i18n";
 import { drafted, wire, type Drafted } from "../lib/custom-values";
-import { ConsentBoxes, FieldInput, refusalKey } from "../screens/Records";
+import { ConsentBoxes, FieldInput, refusalKey } from "./FieldInputs";
 import { customData } from "../state/custom-data";
 
 /** The fields the running package declares on `object`, not retired. */
