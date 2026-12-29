@@ -9,13 +9,16 @@ import { PageHeader } from "../components/ui";
 import { BillRefusal } from "../components/BillRefusal";
 import { notingRates, ratesChanged } from "../state/retax";
 import { BillReductions } from "../components/BillReductions";
+import { useCardTerminal } from "../components/CardTerminal";
 import { CashKeys } from "../components/CashKeys";
+import { OtherTenders } from "../components/OtherTenders";
 import { TipKeys } from "../components/TipKeys";
 import { VendorBadge } from "../components/VendorBadge";
 import { holdPadWhile } from "../components/ReloadOffer";
 import { t } from "../i18n";
 import { money, parseWhole, percentOf, quickCashFor, roundToIncrement } from "../lib/money";
 import {
+  applySettled,
   cashDenominations,
   cashRoundingIncrement,
   currencyExponent,
@@ -276,8 +279,14 @@ export function Takeaway() {
   // A card, or a transfer to the store's QR recorded once the cashier has seen it arrive (see
   // `Pay.tsx`): the exact amount either way, so one shape serves both.
   const payExact = (method: PaymentRequest["method"]) => payWith(method, total() + tip());
-  const payCard = () => payExact("PAYMENT_METHOD_CARD");
+  // The card terminal, as on the table pay screen, and by hand where the edge has none. Every tender
+  // waits for a card that is out, as it does for a settle.
+  const card = useCardTerminal({ billId: () => chosen()?.bill_id ?? "", currency, amount: total, tip, ways: () => null,
+    onChanged: (bill) => (bill.settled ? (applySettled(bill.bill_id, bill.settled), void setDone(bill.settled)) : void refresh()),
+    onByHand: () => payExact("PAYMENT_METHOD_CARD") });
   const payQr = () => payExact("PAYMENT_METHOD_QR");
+
+  const waiting = () => paying() || card.busy();
 
   // The regions the default package's `counter` screen arranges (`../package/regions.tsx`).
   const regions: Regions = {
@@ -384,7 +393,7 @@ export function Takeaway() {
       {(order) => (
         <>
           {/* Held while a settle is out: its answer belongs to this order, not to the next one opened. */}
-          <Button disabled={paying()} onClick={() => back()}>{t("counter.back")}</Button>
+          <Button disabled={waiting()} onClick={() => back()}>{t("counter.back")}</Button>
 
           <Show
             when={done()}
@@ -420,7 +429,7 @@ export function Takeaway() {
                     tap (ADR-0336), a note key chooses for Take cash, and every key waits for the
                     order's bill to be open on the edge. */}
                 <CashKeys amounts={quickCash()} due={total() + tip()} currency={currency()} tender={tender()} typing={typing()}
-                  waiting={order().bill_id === undefined} busy={paying()} setTender={chooseTender} payExact={payExactCash} typeTender={typeTender} />
+                  waiting={order().bill_id === undefined} busy={waiting()} setTender={chooseTender} payExact={payExactCash} typeTender={typeTender} />
                 <Show when={typing()}>
                   <p class="mt-3 text-sm text-ink-muted">{t("pay.tendered")}</p>
                   <p class="text-2xl font-semibold tabular-nums" data-outcome="typed-tender">
@@ -445,21 +454,11 @@ export function Takeaway() {
 
                 <div class="mt-4 flex flex-col gap-2">
                   <Show when={tenderAccepted("PAYMENT_METHOD_CASH")}>
-                    <Button kind="primary" height="money" disabled={typedTenderInvalid()} busy={paying()} data-step="payCash" onClick={() => payCash()}>
+                    <Button kind="primary" height="money" disabled={typedTenderInvalid()} busy={waiting()} data-step="payCash" onClick={() => payCash()}>
                       {t("pay.take_cash")}
                     </Button>
                   </Show>
-                  <Show when={tenderAccepted("PAYMENT_METHOD_CARD")}>
-                    <Button busy={paying()} data-step="payCard" onClick={() => payCard()}>
-                      {t("pay.card")}
-                    </Button>
-                  </Show>
-                  <Show when={tenderAccepted("PAYMENT_METHOD_QR")}>
-                    <Button busy={paying()} data-step="payQr" onClick={() => payQr()}>
-                      {t("pay.qr")}
-                    </Button>
-                    <p class="text-sm text-ink-muted">{t("pay.qr_hint")}</p>
-                  </Show>
+                  <OtherTenders card={card} waiting={false} busy={waiting() ? "" : null} payCard={() => void card.take()} payQr={payQr} />
                 </div>
                 </Show>
                 {/* Money off and the void, as on the table's pay screen (UX-10). A voided bill

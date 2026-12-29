@@ -94,6 +94,7 @@ const REASONS: Readonly<Record<string, MessageKey>> = {
   CARD_TERMINAL_UNAVAILABLE: "error.card_terminal_unavailable",
   CARD_RESULT_UNKNOWN: "error.card_result_unknown",
   CARD_IN_PROGRESS: "error.card_in_progress",
+  CARD_BY_HAND_REFUSED: "error.card_by_hand_refused",
   CARD_NOT_PARKED: "error.card_not_parked",
   CARD_ALREADY_CAPTURED: "error.card_already_captured",
   APPROVAL_REQUIRED: "error.approval_required",

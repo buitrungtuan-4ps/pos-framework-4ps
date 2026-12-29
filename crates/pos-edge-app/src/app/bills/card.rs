@@ -29,6 +29,7 @@ use pos_ports::dynamic::DynPaymentTerminal;
 use pos_ports::error::PortError;
 use pos_ports::payment::{PaymentAttempt, PaymentReference, PaymentRequest};
 use pos_ports::subject_store::SubjectStore;
+use pos_proto::billing::CardByHand;
 use pos_proto::error::ErrorStatus;
 use pos_proto::events::BillingPaymentCaptured;
 use pos_proto::ids::{BillId, PaymentId};
@@ -66,6 +67,9 @@ pub enum CardRefusal {
     /// The terminal is being asked for a card on this bill now (ADR-0353 decision 3).
     #[error("a card is being taken for this bill")]
     InProgress,
+    /// The store has a terminal, and takes no card by hand beside it (ADR-0353 decision 10).
+    #[error("this store takes a card only through its card terminal")]
+    ByHandRefused,
     /// The bill is not parked on the card named (decision 3).
     #[error("this bill is not waiting on that card")]
     NotParked,
@@ -76,7 +80,8 @@ pub enum CardRefusal {
 
 impl CardRefusal {
     /// Every refusal, for a check that the edge answers each.
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
+        Self::ByHandRefused,
         Self::TerminalNone,
         Self::TerminalUnavailable,
         Self::ResultUnknown,
@@ -93,6 +98,7 @@ impl CardRefusal {
             Self::TerminalUnavailable => "CARD_TERMINAL_UNAVAILABLE",
             Self::ResultUnknown => "CARD_RESULT_UNKNOWN",
             Self::InProgress => "CARD_IN_PROGRESS",
+            Self::ByHandRefused => "CARD_BY_HAND_REFUSED",
             Self::NotParked => "CARD_NOT_PARKED",
             Self::AlreadyCaptured => "CARD_ALREADY_CAPTURED",
         }
@@ -161,7 +167,8 @@ pub enum CardResolution {
 /// the `billing.payment.captured` that records it.
 #[derive(Debug, Clone)]
 pub(in crate::app) struct CardMark {
-    pub(in crate::app) payment_id: PaymentId,
+    /// `None` for a card recorded by hand, which no attempt was made for.
+    pub(in crate::app) payment_id: Option<PaymentId>,
     /// `None` for one confirmed by hand that the terminal never gave the store a reference for.
     pub(in crate::app) reference: Option<String>,
     /// Whether a kiosk's own record takes it, which may take this one payment and no other
@@ -455,7 +462,7 @@ impl<S: EdgeStore + SubjectStore> Edge<S> {
         match closed {
             None if attempt.is_some_and(|attempt| captured_exactly(attempt, total)) => {
                 let mark = CardMark {
-                    payment_id,
+                    payment_id: Some(payment_id),
                     reference,
                     kiosk,
                     confirmed_by: None,
@@ -723,7 +730,7 @@ impl<S: EdgeStore + SubjectStore> Edge<S> {
         }
         if captured {
             let mark = CardMark {
-                payment_id,
+                payment_id: Some(payment_id),
                 reference: parked.reference.clone(),
                 kiosk: false,
                 // The manager who agreed, written in the capture's own transaction, as a void
@@ -752,10 +759,55 @@ impl<S: EdgeStore + SubjectStore> Edge<S> {
         if resolution != CardResolution::Confirm || !manager {
             return Ok(None);
         }
+        self.manager_agrees(actor, approval)
+    }
+
+    /// The manager who agrees to money the terminal has not vouched for, as a void's approver does
+    /// (ADR-0243); `None` where the actor may agree themself.
+    fn manager_agrees(
+        &self,
+        actor: Actor,
+        approval: Option<&crate::app::Approval>,
+    ) -> Result<Option<pos_proto::ids::EmployeeId>, AppError> {
         let mut ctx = self.decision_ctx(actor)?;
         let approver = self.resolve_step_up(&mut ctx, Permission::VoidBill, approval)?;
         ctx.require(Permission::VoidBill)?;
         Ok(approver)
+    }
+
+    /// What a payment taken at the till carries where one of `payments` is a card recorded by hand beside
+    /// a terminal (ADR-0353 decision 10): the manager who agreed to it, if the store asks for one. `None`
+    /// with no card among them, and at a store with no terminal.
+    ///
+    /// # Errors
+    ///
+    /// [`CardRefusal::ByHandRefused`] where the store takes a card only through its terminal, and the
+    /// step-up's refusals where it asks for a manager.
+    pub(in crate::app) fn card_by_hand(
+        &self,
+        actor: Actor,
+        payments: &[Payment],
+        approval: Option<&crate::app::Approval>,
+    ) -> Result<Option<CardMark>, AppError> {
+        let by_hand = payments
+            .iter()
+            .any(|payment| payment.method == PaymentMethod::Card);
+        if !by_hand || !self.takes_card_by_terminal() {
+            return Ok(None);
+        }
+        let confirmed_by = match self.session().billing.card_by_hand() {
+            CardByHand::Refused => return Err(AppError::Card(CardRefusal::ByHandRefused)),
+            CardByHand::Manager | CardByHand::Unspecified => {
+                self.manager_agrees(actor, approval)?
+            }
+            CardByHand::Allowed => None,
+        };
+        Ok(Some(CardMark {
+            payment_id: None,
+            reference: None,
+            kiosk: false,
+            confirmed_by,
+        }))
     }
 
     /// Records a capture as a payment, which ends the hold.

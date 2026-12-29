@@ -4,12 +4,13 @@
 // it from the terminal's own slip, or cancel it on the terminal — and the card button gives way to
 // them until one answers. A till that reloads reads the park back from the edge, and one that finds the
 // terminal still being asked, by itself or another till, waits for it (ADR-0353). An edge with no
-// terminal says so, and the card is recorded by hand as before (`onByHand`).
+// terminal says so, and the card is recorded by hand as before (`onByHand`). Where the terminal was not
+// reached, the card may be recorded by hand beside it, as the store's `billing.card_by_hand` lets it.
 
 import { type Accessor, Show, createEffect, createSignal, on, onCleanup } from "solid-js";
 
 import { ApiError, api } from "../api/client";
-import type { CardResponse } from "../api/schemas";
+import type { ApproverRequest, CardResponse } from "../api/schemas";
 import { t } from "../i18n";
 import { errorMessage } from "../lib/errors";
 import { money } from "../lib/money";
@@ -43,9 +44,12 @@ export interface CardTerminal {
   readonly note: Accessor<string | null>;
   readonly take: () => Promise<void>;
   readonly resolve: (action: Resolution) => void;
-  /** Whether a confirm by hand waits for a manager's badge and PIN (ADR-0243). */
+  /** Whether the terminal was not reached, so the card may be recorded by hand (ADR-0353 decision 10). */
+  readonly byHand: Accessor<boolean>;
+  readonly recordByHand: () => void;
+  /** Whether a confirm or a record by hand waits for a manager's badge and PIN (ADR-0243). */
   readonly needsApprover: Accessor<boolean>;
-  /** Confirms by hand with a manager's badge and PIN. */
+  /** Confirms the parked card, or records one by hand, with a manager's badge and PIN. */
   readonly confirmWith: (code: string, pin: string) => void;
 }
 
@@ -92,12 +96,28 @@ function useCardWatch(
   return { asking, watch, settle: () => setAsking(false) };
 }
 
+/** Records the card by hand, as any payment is: a store that asks for a manager answers with that. */
+async function takeByHand(options: CardTerminalOptions, approver?: ApproverRequest): Promise<CardResponse> {
+  const of = (minor: number) => money(options.currency(), minor);
+  const [billId, amount, tip] = [options.billId(), options.amount(), options.tip()];
+  const taken = await notingRates(
+    billId,
+    api.takePayment(billId, {
+      payment: { method: "PAYMENT_METHOD_CARD", tendered: of(amount + tip), applied_to_bill: of(amount), tip: of(tip) },
+      split_ways: options.ways() ?? undefined,
+      ...approver,
+    }),
+  );
+  return { ...taken, payment_id: "", outcome: "PAYMENT_OUTCOME_CAPTURED" };
+}
+
 /** The card terminal's half of a pay screen: taking a card, and the park it may leave. */
 export function useCardTerminal(options: CardTerminalOptions): CardTerminal {
   const [busy, setBusy] = createSignal(false);
   const [parked, setParked] = createSignal<string | null>(null);
   const [note, setNote] = createSignal<string | null>(null);
   const [needsApprover, setNeedsApprover] = createSignal(false);
+  const [byHand, setByHand] = createSignal(false);
   const { asking, watch, settle } = useCardWatch(options, setParked, setNote);
 
   // The park is the edge's: read it whenever the bill on screen changes, so a reload shows it.
@@ -106,6 +126,7 @@ export function useCardTerminal(options: CardTerminalOptions): CardTerminal {
       setParked(null);
       setNote(null);
       setNeedsApprover(false);
+      setByHand(false);
       settle();
       if (billId !== "") {
         void watch(billId, false);
@@ -115,6 +136,7 @@ export function useCardTerminal(options: CardTerminalOptions): CardTerminal {
 
   const answered = (answer: CardResponse) => {
     setNeedsApprover(false);
+    setByHand(false);
     if (answer.outcome === "PAYMENT_OUTCOME_CAPTURED") {
       setParked(null);
       options.onChanged(answer);
@@ -140,6 +162,8 @@ export function useCardTerminal(options: CardTerminalOptions): CardTerminal {
       } else if (caught.reason !== "BILL_RATES_CHANGED") {
         // Changed rates are the pay screen's own prompt (`BillRefusal`).
         setNote(errorMessage(caught));
+        setByHand(caught.reason === "CARD_TERMINAL_UNAVAILABLE");
+        setNeedsApprover(needsApprover() && caught.reason !== "CARD_BY_HAND_REFUSED");
       }
       return;
     }
@@ -177,8 +201,11 @@ export function useCardTerminal(options: CardTerminalOptions): CardTerminal {
     }
   };
 
+  const recordByHand = (approver?: ApproverRequest) => void run(() => takeByHand(options, approver));
+
   const confirmWith = (code: string, pin: string) => {
     const paymentId = parked();
+    if (paymentId === null) recordByHand({ approver_code: code, approver_pin: pin });
     if (paymentId !== null) {
       void run(() =>
         api.resolveCard(options.billId(), paymentId, {
@@ -190,7 +217,7 @@ export function useCardTerminal(options: CardTerminalOptions): CardTerminal {
     }
   };
 
-  return { busy: () => busy() || asking(), asking, parked, note, take, resolve, needsApprover, confirmWith };
+  return { busy: () => busy() || asking(), asking, parked, note, take, resolve, byHand, recordByHand: () => recordByHand(), needsApprover, confirmWith };
 }
 
 /** The manager's badge and PIN a confirm by hand waits for (ADR-0243). */
@@ -246,10 +273,15 @@ export function CardParked(props: { readonly card: CardTerminal }) {
               {t("card.cancel")}
             </button>
           </div>
-          <Show when={props.card.needsApprover()}>
-            <ConfirmApprover card={props.card} />
-          </Show>
         </div>
+      </Show>
+      <Show when={props.card.byHand()}>
+        <button type="button" class={EXIT} disabled={props.card.busy()} data-step="cardByHand" onClick={() => props.card.recordByHand()}>
+          {t("card.by_hand")}
+        </button>
+      </Show>
+      <Show when={props.card.needsApprover()}>
+        <ConfirmApprover card={props.card} />
       </Show>
       <Show when={props.card.note()}>
         {(text) => (

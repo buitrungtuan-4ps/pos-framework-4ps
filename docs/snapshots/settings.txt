@@ -33,6 +33,18 @@ billing.card_answer_wait_seconds	scope=SETTING_SCOPE_STORE_GROUP
 billing.card_answer_wait_seconds	scope=SETTING_SCOPE_TENANT
 billing.card_answer_wait_seconds	since=0.14.1
 billing.card_answer_wait_seconds	unit=SETTING_UNIT_SECONDS
+billing.card_by_hand
+billing.card_by_hand	default=CARD_BY_HAND_MANAGER
+billing.card_by_hand	kind=SETTING_KIND_CHOICE
+billing.card_by_hand	scope=SETTING_SCOPE_BRAND
+billing.card_by_hand	scope=SETTING_SCOPE_COUNTRY
+billing.card_by_hand	scope=SETTING_SCOPE_STORE
+billing.card_by_hand	scope=SETTING_SCOPE_STORE_GROUP
+billing.card_by_hand	scope=SETTING_SCOPE_TENANT
+billing.card_by_hand	since=0.14.1
+billing.card_by_hand	value=CARD_BY_HAND_ALLOWED
+billing.card_by_hand	value=CARD_BY_HAND_MANAGER
+billing.card_by_hand	value=CARD_BY_HAND_REFUSED
 billing.card_confirm_approval
 billing.card_confirm_approval	default=CARD_CONFIRM_APPROVAL_MANAGER
 billing.card_confirm_approval	kind=SETTING_KIND_CHOICE
