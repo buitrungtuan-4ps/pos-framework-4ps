@@ -7,6 +7,8 @@ Relates to [ADR-0056](0056-public-order-intake.md), [ADR-0061](0061-order-relay.
 [ADR-0153](0153-a-vendor-is-a-provider-the-cloud-chooses.md) (Proposed),
 [ADR-0194](0194-custom-data-is-declared-and-personal-fields-are-kept-apart.md)
 
+**Amended by** [ADR-0377](0377-a-vendor-or-partner-order-the-store-was-not-handed-expires.md): the cloud tells the vendor of a refusal the store does not send it.
+
 ## Context
 
 Roadmap-v3 B6.3 and B6.4 are in phase 5. A connector on the cloud can already turn a vendor's

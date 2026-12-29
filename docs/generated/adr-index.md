@@ -31,6 +31,7 @@ A citation is `ADR-NNNN`, or a link to `adr/NNNN-…`, in a tracked file under `
 - [ADR-0338](../adr/0338-making-one-setting-live-takes-five-clicks-the-fifth-is-the-review.md) Making one setting live takes five clicks, and the fifth is the review
 - [ADR-0352](../adr/0352-what-is-published-starts-at-launch-and-code-for-earlier-data-is-removed.md) What is published starts at launch, and code for earlier data is removed
 - [ADR-0375](../adr/0375-a-new-stores-starter-content-comes-from-its-country-pack.md) A new store's starter content comes from its country pack
+- [ADR-0377](../adr/0377-a-vendor-or-partner-order-the-store-was-not-handed-expires.md) A vendor's or partner's order the store was not handed expires, and its sender is told
 
 ## Citations of ADRs that do not exist
 

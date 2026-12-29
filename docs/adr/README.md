@@ -368,5 +368,6 @@ A record's status says where its decision stands. **Proposed**: it waits on a de
 | [0370](0370-a-country-says-how-a-date-is-written.md) | A country says how a date is written: the pack and the `locale` node gain `date_format` (order and separator), for paper, the till and the guest page | Accepted |
 | [0371](0371-paper-prints-in-any-language-it-has-labels-in.md) | Paper prints in any language it has labels in: one list in `pos-proto` gives the tokens, the settings register's choices and the console's | Accepted |
 | [0375](0375-a-new-stores-starter-content-comes-from-its-country-pack.md) | A new store's starter content comes from its country pack: `CountryModule` states tax classes, reason codes and stations, `GET /admin/countries` answers them, and the console's own preset goes | Accepted |
+| [0377](0377-a-vendor-or-partner-order-the-store-was-not-handed-expires.md) | A vendor's or partner's order the store was not handed expires, and its sender is told | Accepted |
 
 **When a new ADR is required:** changing a port or wire protocol, adding a third-party dependency or infrastructure component, changing a security or data-retention boundary, or reversing any record above.
