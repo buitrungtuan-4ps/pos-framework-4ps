@@ -23,6 +23,14 @@ export interface ItemListFilter {
   readonly order?: "asc" | "desc";
 }
 
+/** Which rows a page holds and in what order; `sort` is one of the route's own, which it checks. */
+export interface ListFilter {
+  /** Text the row's name must hold, in any case. */
+  readonly q?: string | undefined;
+  readonly sort?: string;
+  readonly order?: "asc" | "desc";
+}
+
 /** What a caller asks of a page: how many rows, from where (ADR-0098). */
 export interface PageRequest {
   readonly limit: number;

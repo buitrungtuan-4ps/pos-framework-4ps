@@ -14,7 +14,8 @@ import { t, type MessageKey } from "../i18n";
 import { formatCount, formatRelativeAge } from "../lib/format";
 import { onlineVerdict } from "../lib/posture";
 import { ageAt } from "../lib/clock";
-import { createAdminResource, failureOf } from "../lib/resource";
+import { failureOf } from "../lib/resource";
+import { createServerTable } from "../lib/server-table";
 import { onScopedContext, RequireContext } from "../lib/scoped";
 import { storeId, storeName, tenantId } from "../state/session";
 import {
@@ -57,10 +58,10 @@ export function Ota() {
   // `createAdminResource` was written for. It owns the poll and the focus revalidation that this
   // screen used to hand-roll, and the `loading`/`ready`/`failed` split means a fleet that could not
   // be read no longer renders as a fleet with no stores in it (D5).
-  const fleet = createAdminResource((tenant) => api.listFleet(tenant), {
-    scope: "tenant",
+  const table = createServerTable<FleetStore>((tenant, page, filter) => api.listFleetPage(tenant, page, filter), {
     revalidateOnFocus: true, intervalMs: POLL_MS, rowKey: "store_id",
   });
+  const fleet = table.resource;
   const [rollout, setRollout] = createSignal<OtaRollout | null>(null);
   const [rolloutLoaded, setRolloutLoaded] = createSignal(false);
   const [placement, setPlacement] = createSignal<OtaPlacement | null>(null);
@@ -274,13 +275,13 @@ export function Ota() {
     {
       key: "name",
       header: t("ota.store"),
-      sortValue: (row) => row.name,
+      sortField: "name",
       cell: (row) => <span class="font-medium text-ink">{row.name}</span>,
     },
     {
       key: "installed",
       header: t("ota.installedVersion"),
-      sortValue: (row) => row.installed_version ?? "",
+      sortField: "installed",
       cell: (row) => (
         <span class="font-mono text-sm text-ink">{row.installed_version ?? t("ota.never")}</span>
       ),
@@ -288,13 +289,13 @@ export function Ota() {
     {
       key: "selfTest",
       header: t("ota.selfTest"),
-      sortValue: (row) => (row.self_test_ok === null ? -1 : row.self_test_ok ? 1 : 0),
+      sortField: "self_test",
       cell: (row) => selfTestBadge(row),
     },
     {
       key: "reported",
       header: t("ota.reported"),
-      sortValue: (row) => row.reported_at_ms ?? 0,
+      sortField: "reported",
       cell: (row) => (
         <span class="text-sm text-ink-muted">
           {row.reported_at_ms === null
@@ -306,7 +307,7 @@ export function Ota() {
     {
       key: "presence",
       header: t("ota.presence"),
-      sortValue: (row) => (row.online ? 1 : 0),
+      sortField: "last_seen",
       // Same posture as the hub and Fleet: a store that was never installed is not "offline".
       cell: (row) => {
         const verdict = onlineVerdict(row);
@@ -355,9 +356,10 @@ export function Ota() {
               {(loaded) => (
                 <DataTable
                   columns={columns()}
-                  rows={loaded()}
+                  rows={loaded().items}
                   searchText={(row) => row.name}
-                  pageSize={12}
+                  serverTotal={loaded().total} onPage={table.onPage}
+                  {...table.asks}
                   empty={<EmptyState title={t("ota.empty")} description={t("ota.emptyHint")} />}
                 />
               )}
