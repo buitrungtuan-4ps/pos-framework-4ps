@@ -4,7 +4,7 @@
 
 import { createSignal } from "solid-js";
 
-import type { PackageData } from "../api/schemas";
+import type { CustomField, PackageData } from "../api/schemas";
 
 const NONE: PackageData = {};
 
@@ -25,6 +25,11 @@ export function applyCustomData(body: unknown): void {
 
 /** The running package's data part. */
 export const customData = data;
+
+/** The fields the running package declares on `object`, not retired. */
+export function fieldsOn(fields: readonly CustomField[], object: string): CustomField[] {
+  return fields.filter((field) => field.object === object && field.deprecated !== true);
+}
 
 /** The object types a new record may be entered for: those not deprecated. */
 export function enterableTypes() {
