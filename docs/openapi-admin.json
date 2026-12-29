@@ -25323,7 +25323,7 @@
         "tags": [
           "registry"
         ],
-        "summary": "A super-admin renames a store, (re)assigns or clears its brand, and/or sets its status.",
+        "summary": "A super-admin renames a store, (re)assigns or clears its brand, and/or sets its status. An archived\nstore's configuration names no staff, so nobody signs in at its tills, and restoring it publishes the\nlive staff list (ADR-0362, amendment 1).",
         "operationId": "admin_update_store",
         "parameters": [
           {
@@ -25358,7 +25358,7 @@
         },
         "responses": {
           "200": {
-            "description": "Updated. The body is the record and the ETag carries its new version",
+            "description": "Updated. The body is the record and the ETag carries its new version. Archiving takes the staff out of the store's configuration, so nobody signs in there; restoring publishes the live staff list",
             "content": {
               "application/json": {
                 "schema": {

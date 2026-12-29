@@ -639,7 +639,11 @@ async fn archiving_a_store_deletes_its_drafts() {
         .expect("route archive");
     assert_eq!(archived.status(), StatusCode::OK);
     let settled = settled.0.lock().expect("lock").clone();
-    assert_eq!(settled, [store_ulid(&stores[0])], "and its people are published again");
+    assert_eq!(
+        settled,
+        [store_ulid(&stores[0])],
+        "and its people are published again"
+    );
     let left = |store| drafts.list(tenant_ulid, store_ulid(store));
     assert!(left(&stores[0]).await.expect("listed").is_empty());
     assert_eq!(left(&stores[1]).await.expect("listed").len(), 1);
