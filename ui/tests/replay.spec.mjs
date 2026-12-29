@@ -8675,6 +8675,91 @@ test("a store that publishes no idle lock never locks", async ({ page }) => {
   }
 });
 
+/** Ends the sign-in on the store server alone, as its own idle window does while the till sleeps. */
+const signInLapses = (page) =>
+  page.evaluate(() =>
+    fetch("/api/session/sign-out", {
+      method: "POST",
+      headers: { authorization: `Bearer ${localStorage.getItem("pos-edge.device-token")}` },
+    }).then((response) => response.ok),
+  );
+
+// A sign-in the store server let go (ADR-0091) used to be a dead end: every tap was refused with an
+// English sentence and the till stayed where it was.
+test("a sign-in that lapsed asks for the PIN over the screen, and says the act was not done", async ({ page }) => {
+  const edge = await startEdge();
+  try {
+    await pair(page, edge);
+    await signIn(page, edge);
+    await seatTable(page);
+    const where = new URL(page.url()).pathname;
+
+    expect(await signInLapses(page)).toBe(true);
+    await page.locator('[data-step="onItem"]').first().click();
+    const lock = page.locator('[data-outcome="locked"]');
+    await expect(lock).toBeVisible();
+
+    // What the till reads again once the PIN is taken, since what it read meanwhile was refused.
+    const read = page.waitForRequest((request) => new URL(request.url()).pathname === "/api/orders/live");
+    await page.locator("#lock-pin").fill(edge.staffPin);
+    await page.locator("#lock-submit").click();
+    await expect(lock).toHaveCount(0);
+    await read;
+    expect(new URL(page.url()).pathname).toBe(where);
+    await expect(page.getByText("Your sign-in had ended, so this was not done.")).toBeVisible();
+    await expect(page.getByText("sign in to act on this device")).toHaveCount(0);
+
+    await addItem(page);
+  } finally {
+    await edge.stop();
+  }
+});
+
+test("a lapsed sign-in never covers the kitchen board, and a bump refused there goes to sign-in", async ({
+  context,
+}) => {
+  const edge = await startEdge();
+  try {
+    const till = await context.newPage();
+    await pair(till, edge);
+    await signIn(till, edge);
+    await seatTable(till);
+    await addByName(till, "iced");
+    await sendOrder(till);
+    const board = await context.newPage();
+    await board.goto(`${edge.baseURL}/kds`);
+    const ticket = board.locator('[data-step="onBump"]');
+    await expect(ticket).toHaveCount(1);
+
+    // The two pages are one device, so the sign-in lapses for both. A read refused leaves the board up.
+    expect(await signInLapses(till)).toBe(true);
+    const refused = board.waitForResponse((answer) => answer.url().endsWith("/api/sync") && answer.status() === 403);
+    await refused;
+    await expect(ticket).toHaveCount(1);
+    await expect(board.locator('[data-outcome="locked"]')).toHaveCount(0);
+
+    await ticket.click();
+    await expect(board).toHaveURL(/\/signin$/);
+  } finally {
+    await edge.stop();
+  }
+});
+
+test("a device that is no longer paired goes to the pairing screen on its next act", async ({ page }) => {
+  const edge = await startEdge();
+  try {
+    await pair(page, edge);
+    await signIn(page, edge);
+    await seatTable(page);
+    // Another manager's till retired this device: the store server no longer knows its token.
+    await page.evaluate(() => localStorage.setItem("pos-edge.device-token", "0".repeat(32)));
+    await page.locator('[data-step="onItem"]').first().click();
+    await expect(page).toHaveURL(/\/pair$/);
+  } finally {
+    await edge.stop();
+  }
+});
+
 // The store's data loads through one engine (ADR-0173): a required piece that will not load holds
 // the till behind a Retry, a failed read is retried on its own, and an optional piece that will
 // not load leaves the till working and says what is missing and why a button waits.

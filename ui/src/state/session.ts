@@ -79,6 +79,8 @@ export function lockTill(): void {
 // A person signed out on this device: they hold nothing, and the store's configuration goes with
 // them (ADR-0173). The idle lock, which keeps the device in the same service, does not call this.
 export async function signedOut(): Promise<void> {
+  // First, so a read refused meanwhile is not taken for a sign-in that lapsed (`./turned-away.ts`).
+  setSignedIn(false);
   setRoleIds([]);
   forgetPermissions();
   await clearSnapshot();
