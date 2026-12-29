@@ -18,7 +18,7 @@ use super::{ConfigChannelsState, ConfigNodeQuery};
 use crate::auth::admin::AdminStore;
 use crate::auth::console_rbac::ConsolePermission;
 use crate::config_tree::ConfigTreeStore;
-use crate::http::{Json, read_store_node_as_run};
+use crate::http::{Json, config_store_error_response};
 use pos_proto::retention::PublishedRetention;
 
 /// A `PUT /admin/config/retention` body: how many days a store's edge keeps a synced event
@@ -82,9 +82,21 @@ where
         Ok([tenant_id, store_id]) => (TenantId::new(tenant_id), StoreId::new(store_id)),
         Err(refusal) => return refusal,
     };
-    match read_store_node_as_run(&state.config_trees, tenant_id, store_id, "retention").await {
-        Ok(value) => (StatusCode::OK, Json(value)).into_response(),
-        Err(response) => response,
+    // The value is a setting, which the shared node read leaves out of what it answers.
+    let field = (PublishedRetention::NODE, "event_log_days");
+    let running = state
+        .config_trees
+        .running_field(tenant_id, &[store_id], field)
+        .await;
+    match running {
+        Ok(running) => {
+            let days = running.into_iter().find_map(|(_, days)| days?.as_u64());
+            let node = days.map(|days| PublishedRetention {
+                event_log_days: Some(days),
+            });
+            (StatusCode::OK, Json(node)).into_response()
+        }
+        Err(error) => config_store_error_response(&error),
     }
 }
 
