@@ -288,9 +288,8 @@ impl PublishedPrinting {
     /// or `None` when the node sets no value within [`FONT_SIZE_DOTS`].
     ///
     /// `None` rather than the default, as for the sign-in idle timeout
-    /// ([`crate::session::PublishedSession::sign_in_idle_timeout_minutes`]), because a box may still
-    /// carry a size in its local file, deprecated by ADR-0160 decision 6. The edge falls back to
-    /// that, and to [`DEFAULT_FONT_SIZE_DOTS`] when the file sets none. A line the printer's own
+    /// ([`crate::session::PublishedSession::sign_in_idle_timeout_minutes`]): the edge says in its
+    /// log whether the store set it, and then runs [`DEFAULT_FONT_SIZE_DOTS`]. A line the printer's own
     /// character set covers prints in the printer's font, which this does not change, and
     /// double-size text is drawn at twice it.
     #[must_use]
@@ -344,7 +343,7 @@ mod tests {
             "each tax line's components print"
         );
         assert_eq!(node.receipt_second_language(), ReceiptSecondLanguage::None);
-        assert_eq!(node.font_size_dots(), None, "the box's own size");
+        assert_eq!(node.font_size_dots(), None, "not set");
         assert_eq!(PublishedPrinting::default(), node);
     }
 

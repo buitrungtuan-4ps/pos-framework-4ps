@@ -249,9 +249,7 @@ pub(super) fn session_settings() -> Vec<Setting> {
             confirm: None,
             summary: "A security setting: how long a signed-in device may go unused before its \
                       sign-in lapses and it asks for a PIN again, which bounds how long a till \
-                      carried off while signed in keeps trading. A store that does not set it runs \
-                      `sign_in_idle_timeout_minutes` from its local file if that sets one, which \
-                      is deprecated.",
+                      carried off while signed in keeps trading.",
         },
         Setting {
             node: PublishedSession::NODE,
@@ -449,9 +447,7 @@ fn font_size_setting() -> Setting {
                       the 203 dpi most thermal printers run at. The store server draws only such \
                       lines, Vietnamese ones among them; a line the printer's own character set \
                       covers prints in the printer's font, which this does not change. Double-size \
-                      text is drawn at twice it. A change applies from the next print. A box whose \
-                      config.toml sets font_size_dots keeps it until this is set, and this then \
-                      wins.",
+                      text is drawn at twice it. A change applies from the next print.",
     }
 }
 
@@ -744,9 +740,7 @@ pub(super) fn backup_settings() -> Vec<Setting> {
         summary: "How many hours apart a store ships a sealed archive of its database off the \
                       box, from 1 to 168: the most trading it can lose if its disk dies. A change \
                       applies from the next archive. No value switches archiving off. Only \
-                      `backup_interval_hours = 0` in a box's own config.toml does, and it wins. A \
-                      box whose config.toml sets another number keeps it until this is set, and \
-                      this then wins.",
+                      `backup_interval_hours = 0` in a box's own config.toml does, and it wins.",
     }]
 }
 

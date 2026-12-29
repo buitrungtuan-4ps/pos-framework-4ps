@@ -141,10 +141,10 @@ async fn an_ascii_line_still_goes_out_as_text_when_fonts_are_loaded() {
     );
 }
 
-/// The bytes a Vietnamese kitchen ticket goes out as, from fonts loaded at `loaded`, with `local`
-/// this box's own size and `published` the store's `printing.font_size_dots`. `None` where the
+/// The bytes a Vietnamese kitchen ticket goes out as, from fonts loaded at `loaded`, with `published`
+/// the store's `printing.font_size_dots`. `None` where the
 /// machine running the suite has no fonts.
-async fn ticket_drawn(loaded: u16, local: Option<u16>, published: Option<i64>) -> Option<Vec<u8>> {
+async fn ticket_drawn(loaded: u16, published: Option<i64>) -> Option<Vec<u8>> {
     let recorder = Arc::new(Recorder {
         written: Mutex::new(Vec::new()),
         reachable: true,
@@ -152,8 +152,7 @@ async fn ticket_drawn(loaded: u16, local: Option<u16>, published: Option<i64>) -
     let printers = Printers::over(Arc::new(Recorders {
         recorder: Arc::clone(&recorder),
     }))
-    .with_fonts(fonts_at(loaded)?)
-    .with_local_font_size(local);
+    .with_fonts(fonts_at(loaded)?);
     let session = EdgeSession {
         printing: PublishedPrinting {
             font_size_dots: published,
@@ -176,76 +175,47 @@ async fn ticket_drawn(loaded: u16, local: Option<u16>, published: Option<i64>) -
     written.first().cloned()
 }
 
-/// A store that publishes a font size has its rasterised lines drawn at it, exactly as a box
-/// whose file set that size drew them before the setting; a store that publishes none has them
-/// drawn at the box's own size, and at 24 where the box sets none; and a published size out of
-/// bounds is not read (ADR-0160 decision 6).
+/// A store that publishes a font size has its rasterised lines drawn at it, and at 24 where it
+/// publishes none or one out of bounds (ADR-0160 decision 6).
 #[tokio::test]
-async fn a_rasterised_line_is_drawn_at_the_published_size_then_the_files_then_twenty_four() {
-    // What a box printed before the setting: its fonts loaded at its file's size.
-    let Some(file_was_32) = ticket_drawn(32, None, None).await else {
+async fn a_rasterised_line_is_drawn_at_the_published_size_or_at_twenty_four() {
+    let Some(at_32) = ticket_drawn(32, None).await else {
         return;
     };
-    let file_was_30 = ticket_drawn(30, None, None).await.expect("fonts");
-    let neither = ticket_drawn(24, None, None).await.expect("fonts");
-    assert_ne!(neither, file_was_32, "the size is on the paper");
-
+    let at_24 = ticket_drawn(24, None).await.expect("fonts");
+    assert_ne!(at_24, at_32, "the size is on the paper");
     assert_eq!(
-        ticket_drawn(24, None, Some(32)).await.expect("fonts"),
-        file_was_32,
+        ticket_drawn(24, Some(32)).await.expect("fonts"),
+        at_32,
         "a published 32 draws at 32"
     );
     assert_eq!(
-        ticket_drawn(24, Some(30), Some(32)).await.expect("fonts"),
-        file_was_32,
-        "and wins over the box's own"
-    );
-    assert_eq!(
-        ticket_drawn(24, Some(30), None).await.expect("fonts"),
-        file_was_30,
-        "nothing published: the box's own size"
-    );
-    assert_eq!(
-        ticket_drawn(24, Some(30), Some(64)).await.expect("fonts"),
-        file_was_30,
+        ticket_drawn(24, Some(64)).await.expect("fonts"),
+        at_24,
         "a published size out of bounds is not read"
-    );
-    assert_eq!(
-        ticket_drawn(24, None, Some(12)).await.expect("fonts"),
-        neither,
-        "and with neither, 24"
     );
 }
 
 #[test]
-fn the_font_size_in_force_is_the_stores_then_the_boxs_then_the_default() {
+fn the_font_size_in_force_is_the_stores_then_the_default() {
     let renderer = pos_render::TextRenderer::new(
         pos_render::FontLibrary::new(),
         NonZeroU16::new(24).expect("positive"),
     );
-    let session = |published: Option<i64>| EdgeSession {
-        printing: PublishedPrinting {
-            font_size_dots: published,
-            ..PublishedPrinting::default()
-        },
-        ..EdgeSession::bootstrap()
-    };
-    let size = |local: Option<u16>, published: Option<i64>| {
-        let (dots, source) = Printers::tcp()
-            .with_local_font_size(local)
-            .font_size(&session(published), &renderer);
+    let size = |published: Option<i64>| {
+        let session = EdgeSession {
+            printing: PublishedPrinting {
+                font_size_dots: published,
+                ..PublishedPrinting::default()
+            },
+            ..EdgeSession::bootstrap()
+        };
+        let (dots, source) = Printers::font_size(&session, &renderer);
         (dots.get(), source)
     };
-    assert_eq!(size(None, Some(32)), (32, ValueSource::Published));
-    assert_eq!(size(Some(30), Some(32)), (32, ValueSource::Published));
-    assert_eq!(size(Some(30), None), (30, ValueSource::LocalFile));
-    assert_eq!(size(Some(30), Some(64)), (30, ValueSource::LocalFile));
-    assert_eq!(size(None, None), (24, ValueSource::Default));
-    assert_eq!(
-        size(Some(0), Some(12)),
-        (24, ValueSource::Default),
-        "a zero in the file draws nothing, so it is not read"
-    );
+    assert_eq!(size(Some(32)), (32, ValueSource::Published));
+    assert_eq!(size(Some(64)), (24, ValueSource::Default));
+    assert_eq!(size(None), (24, ValueSource::Default));
 }
 
 /// A receipt printer and a store printing English under its Vietnamese (ADR-0160 decision 2),

@@ -308,9 +308,8 @@ fn spawn_archiver<S>(
         ),
         store_id,
         plan.database,
-        plan.interval,
     )
-    .following(Arc::<Edge<S>>::clone(edge), plan.source);
+    .following(Arc::<Edge<S>>::clone(edge));
     tokio::spawn(archiver.run(wait_for_shutdown(shutdown_rx.clone())));
     tracing::info!("store archiving enabled");
 }

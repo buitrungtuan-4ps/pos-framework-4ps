@@ -6,10 +6,7 @@
 //! [ADR-0160](../../../docs/adr/0160-everything-a-store-runs-differently-is-published-configuration.md)
 //! decision 6).
 //!
-//! The interval was the box's own: `backup_interval_hours` in its `config.toml`. It is a setting
-//! now, and its default is the file's, a day, so a document with no `backup` node, or a node
-//! without the field, archives exactly as before. A node of its own, because no edge before the
-//! setting reads one: an older release ignores it and keeps its file's interval.
+//! A document with no `backup` node, or a node without the field, archives once a day.
 //!
 //! # No value switches archiving off
 //!
@@ -52,9 +49,8 @@ impl PublishedBackup {
     /// [`INTERVAL_HOURS`].
     ///
     /// `None` rather than the default, as for the sign-in idle timeout
-    /// ([`crate::session::PublishedSession::sign_in_idle_timeout_minutes`]), because a box may still
-    /// carry an interval in its local file, deprecated by ADR-0160 decision 6. The edge falls back
-    /// to that, and to [`DEFAULT_INTERVAL_HOURS`] when the file sets none.
+    /// ([`crate::session::PublishedSession::sign_in_idle_timeout_minutes`]): the edge says in its
+    /// log whether the store set it, and then runs [`DEFAULT_INTERVAL_HOURS`].
     #[must_use]
     pub fn interval_hours(&self) -> Option<u32> {
         self.interval_hours

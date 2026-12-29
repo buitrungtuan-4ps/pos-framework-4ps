@@ -32,12 +32,11 @@
 //!
 //! # How often
 //!
-//! The store's `backup.interval_hours` setting, when its configuration sets one, and otherwise this
-//! box's own interval: its file's deprecated `backup_interval_hours`, or a day
+//! The store's `backup.interval_hours` setting, a day unless its configuration sets one
 //! ([ADR-0160](../../../docs/adr/0160-everything-a-store-runs-differently-is-published-configuration.md)
 //! decision 6). The loop reads it each time it schedules the next archive, so a change applies from
 //! the next archive without a restart. No published value switches archiving off: a box whose file
-//! sets `0` never starts this loop.
+//! sets `backup_interval_hours = 0` never starts this loop.
 
 use core::future::Future;
 use core::time::Duration;
@@ -46,7 +45,7 @@ use std::sync::Arc;
 
 use pos_ports::cloud_sync::CloudSync;
 use pos_proto::ErrorStatus;
-use pos_proto::backup::PublishedBackup;
+use pos_proto::backup::{DEFAULT_INTERVAL_HOURS, PublishedBackup};
 use pos_proto::ids::StoreId;
 use tokio::time::Instant;
 
@@ -110,10 +109,6 @@ pub struct BackupClient<C> {
     cloud: C,
     store: StoreId,
     database: PathBuf,
-    /// This box's own interval, which applies while the store's configuration sets none.
-    interval: Duration,
-    /// Where [`Self::interval`] comes from: the file's deprecated value, or the default.
-    own: ValueSource,
     /// Where the store's published `backup` node is read from, when this follows one.
     settings: Option<Arc<dyn BackupSettingsSource>>,
 }
@@ -124,62 +119,49 @@ impl<C: core::fmt::Debug> core::fmt::Debug for BackupClient<C> {
             .field("cloud", &self.cloud)
             .field("store", &self.store)
             .field("database", &self.database)
-            .field("interval", &self.interval)
-            .field("own", &self.own)
             .field("following", &self.settings.is_some())
             .finish()
     }
 }
 
 impl<C> BackupClient<C> {
-    /// Builds a loop that archives the database at `database` for `store`, every `interval`.
+    /// Builds a loop that archives the database at `database` for `store`, once a day.
     #[must_use]
-    pub fn new(cloud: C, store: StoreId, database: PathBuf, interval: Duration) -> Self {
+    pub fn new(cloud: C, store: StoreId, database: PathBuf) -> Self {
         Self {
             cloud,
             store,
             database,
-            interval,
-            own: ValueSource::Default,
             settings: None,
         }
     }
 
     /// Points the loop at the store's `backup` node, whose interval wins when it sets one
     /// ([ADR-0160](../../../docs/adr/0160-everything-a-store-runs-differently-is-published-configuration.md)
-    /// decision 6). The interval given to [`Self::new`] applies while it sets none, and `own` says
-    /// where that one comes from — this box's file or the default — for the log.
+    /// decision 6). A day applies while it sets none.
     #[must_use]
-    pub fn following(mut self, settings: Arc<dyn BackupSettingsSource>, own: ValueSource) -> Self {
+    pub fn following(mut self, settings: Arc<dyn BackupSettingsSource>) -> Self {
         self.settings = Some(settings);
-        self.own = own;
         self
     }
 
     /// The interval in force now, and where it comes from: the store's `backup.interval_hours`
-    /// when its configuration sets one within the bounds, else this box's own.
+    /// when its configuration sets one within the bounds, else a day.
     #[must_use]
     pub fn interval_in_force(&self) -> (Duration, ValueSource) {
-        self.settings
+        let (hours, source) = self
+            .settings
             .as_ref()
             .and_then(|settings| settings.backup_settings().interval_hours())
-            .map_or((self.interval, self.own), |hours| {
-                (
-                    Duration::from_secs(u64::from(hours).saturating_mul(3600)),
-                    ValueSource::Published,
-                )
-            })
+            .map_or((DEFAULT_INTERVAL_HOURS, ValueSource::Default), |hours| {
+                (hours, ValueSource::Published)
+            });
+        (Duration::from_secs(u64::from(hours) * 3600), source)
     }
 
     /// Logs the interval in force and where it comes from (ADR-0160 decision 6).
-    fn say_interval(&self, (interval, source): (Duration, ValueSource)) {
-        log_in_force(
-            "backup.interval_hours",
-            "backup_interval_hours",
-            interval.as_secs() / 3600,
-            source,
-            self.own == ValueSource::LocalFile,
-        );
+    fn say_interval((interval, source): (Duration, ValueSource)) {
+        log_in_force("backup.interval_hours", interval.as_secs() / 3600, source);
     }
 }
 
@@ -199,7 +181,7 @@ where
     /// upload and buys the store the backup it was in the middle of taking.
     pub async fn run(self, shutdown: impl Future<Output = ()> + Send) {
         let mut in_force = self.interval_in_force();
-        self.say_interval(in_force);
+        Self::say_interval(in_force);
         let mut due = Instant::now() + SETTLE_BEFORE_FIRST_ARCHIVE;
         let mut shutdown = core::pin::pin!(shutdown);
         let mut said_no_archives = false;
@@ -211,7 +193,7 @@ where
                     // Read as the next archive is scheduled, so a published change applies from it.
                     let now_in_force = self.interval_in_force();
                     if now_in_force != in_force {
-                        self.say_interval(now_in_force);
+                        Self::say_interval(now_in_force);
                         in_force = now_in_force;
                     }
                     due = next_due(due, Instant::now(), in_force.0);
@@ -381,25 +363,20 @@ mod tests {
     }
 
     /// A loop over a box whose own interval is `own` from `source`, following `live`.
-    fn following(
-        live: &Arc<LiveBackup>,
-        own: Duration,
-        source: ValueSource,
-    ) -> BackupClient<FakeCloudSync> {
+    fn following(live: &Arc<LiveBackup>) -> BackupClient<FakeCloudSync> {
         BackupClient::new(
             FakeCloudSync::new(),
             StoreId::new(Ulid::from_u128(0xB00)),
             PathBuf::from("store.sqlite"),
-            own,
         )
-        .following(Arc::<LiveBackup>::clone(live), source)
+        .following(Arc::<LiveBackup>::clone(live))
     }
 
     #[test]
     fn a_published_interval_schedules_the_next_archive_that_many_hours_on() {
         let live = Arc::new(LiveBackup::default());
         live.publish(Some(6));
-        let client = following(&live, 24 * HOUR, ValueSource::Default);
+        let client = following(&live);
         let (interval, source) = client.interval_in_force();
         assert_eq!((interval, source), (6 * HOUR, ValueSource::Published));
 
@@ -410,18 +387,10 @@ mod tests {
     }
 
     #[test]
-    fn with_nothing_published_the_box_keeps_its_own_interval() {
+    fn with_nothing_published_the_box_archives_once_a_day() {
         let live = Arc::new(LiveBackup::default());
-        // The file's deprecated value.
-        let from_file = following(&live, 12 * HOUR, ValueSource::LocalFile);
         assert_eq!(
-            from_file.interval_in_force(),
-            (12 * HOUR, ValueSource::LocalFile)
-        );
-        // Neither: a day.
-        let neither = following(&live, 24 * HOUR, ValueSource::Default);
-        assert_eq!(
-            neither.interval_in_force(),
+            following(&live).interval_in_force(),
             (24 * HOUR, ValueSource::Default)
         );
         // A loop that follows no node at all, as before the setting.
@@ -429,7 +398,6 @@ mod tests {
             FakeCloudSync::new(),
             StoreId::new(Ulid::from_u128(0xB00)),
             PathBuf::from("store.sqlite"),
-            24 * HOUR,
         );
         assert_eq!(
             unfollowed.interval_in_force(),
@@ -438,15 +406,15 @@ mod tests {
     }
 
     #[test]
-    fn a_published_interval_out_of_bounds_falls_back_to_the_boxs_own() {
+    fn a_published_interval_out_of_bounds_is_read_as_a_day() {
         let live = Arc::new(LiveBackup::default());
-        let client = following(&live, 12 * HOUR, ValueSource::LocalFile);
+        let client = following(&live);
         // No published value switches archiving off, and none past a week is read.
         for outside in [0, -1, 169] {
             live.publish(Some(outside));
             assert_eq!(
                 client.interval_in_force(),
-                (12 * HOUR, ValueSource::LocalFile),
+                (24 * HOUR, ValueSource::Default),
                 "{outside}"
             );
         }
@@ -457,7 +425,7 @@ mod tests {
         // The loop reads the interval as it schedules each archive: a value published between two
         // archives is the one the next is scheduled with, without a restart.
         let live = Arc::new(LiveBackup::default());
-        let client = following(&live, 24 * HOUR, ValueSource::Default);
+        let client = following(&live);
         let first = Instant::now();
         let second = next_due(first, first, client.interval_in_force().0);
         assert_eq!(second, first + 24 * HOUR);

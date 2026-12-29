@@ -135,12 +135,7 @@ async fn one_round_ships_a_sealed_copy_of_the_live_store() {
     let (open_store, issued) = a_till_that_has_traded(&live).await;
 
     let cloud = StubCloud::default();
-    let client = BackupClient::new(
-        cloud.clone(),
-        this_shop(),
-        live.clone(),
-        core::time::Duration::from_secs(86_400),
-    );
+    let client = BackupClient::new(cloud.clone(), this_shop(), live.clone());
     let size = client.archive_once().await.expect("one round of archiving");
 
     let received = cloud.archives();
@@ -216,12 +211,7 @@ async fn a_cloud_that_issues_no_key_costs_no_snapshot() {
     let live = dir.path().join("store.sqlite");
     let (_store, _numbers) = a_till_that_has_traded(&live).await;
 
-    let client = BackupClient::new(
-        Refusing,
-        this_shop(),
-        live,
-        core::time::Duration::from_secs(86_400),
-    );
+    let client = BackupClient::new(Refusing, this_shop(), live);
     assert!(
         client.archive_once().await.is_err(),
         "a cloud that will not issue a key ends the round"

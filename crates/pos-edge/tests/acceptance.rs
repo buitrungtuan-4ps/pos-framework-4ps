@@ -214,16 +214,11 @@ async fn a_store_where(adjust: impl FnOnce(EdgeSession) -> EdgeSession) -> Store
         cloud_ca_file: None,
         store_path: "unused-in-memory.sqlite".into(),
         nats: None,
-        // Not set, as on a store whose window is the console's to publish (ADR-0160 decision 6).
-        sign_in_idle_timeout_minutes: None,
         // No fonts: printing is an effect this suite does not compose (ADR-0102).
         font_directories: Vec::new(),
-        // Not set, as on a store whose size is the console's to publish (ADR-0160 decision 6).
-        font_size_dots: None,
-        // No archiving: the loop only starts behind a `cloud_url`, and this store has none. The
-        // interval is left unset rather than zeroed, so the suite exercises the ordinary
-        // configuration and the `0` branch stays what an operator opts into (ADR-0124); the store's
-        // configuration sets it now (ADR-0160 decision 6).
+        // No archiving: the loop only starts behind a `cloud_url`, and this store has none. Left
+        // unset rather than zeroed, so the suite exercises the ordinary configuration and the `0`
+        // branch stays what an operator opts into (ADR-0124).
         backup_interval_hours: None,
         // Never read here: the clock probe is started by `main`, not by `compose`.
         sntp_server: String::new(),

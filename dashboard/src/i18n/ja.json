@@ -2400,7 +2400,7 @@
   "settings.fleetUnread": "各店舗が動作させているリリースを読み取れなかったため、すべての店舗を未報告として扱います: {reason}",
   "settings.group": "店舗グループ",
   "settings.hidden": "{store} では {setting} は非表示です: リリース {installed} で動作中で、この設定は {since} から反映されます。",
-  "settings.item.backup.interval_hours.help": "店舗がデータベースの封印済みバックアップをPOS Store Serverの外に送る間隔（時間）です。サーバーのディスクが故障したときに失われうる最大の営業分です。変更は次のバックアップから適用されます。値なしでバックアップはオフになります。",
+  "settings.item.backup.interval_hours.help": "店舗がデータベースの封印済みバックアップをPOS Store Serverの外に送る間隔（時間）です。サーバーのディスクが故障したときに失われうる最大の営業分です。変更は次のバックアップから適用されます。どの値を設定してもバックアップはオフになりません。",
   "settings.item.backup.interval_hours.title": "バックアップの間隔",
   "settings.item.billing.check_before_payment.help": "オンにすると、伝票が印刷され、その後注文が変更されていない場合にのみ、レジはお会計を受け付けます。オフにすると、伝票は求められたときにのみ印刷されます。",
   "settings.item.billing.check_before_payment.title": "お会計の前に伝票を印刷",

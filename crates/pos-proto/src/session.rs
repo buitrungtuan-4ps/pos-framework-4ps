@@ -115,9 +115,8 @@ impl PublishedSession {
     /// The minutes a signed-in device may sit idle before its sign-in lapses, or `None` when the node
     /// sets no value within [`SIGN_IN_IDLE_TIMEOUT_MINUTES`].
     ///
-    /// `None` rather than the default, unlike the other fields, because a store may still carry the
-    /// window in its local file, deprecated by ADR-0160 decision 6. The edge falls back to that
-    /// value, and to [`DEFAULT_SIGN_IN_IDLE_TIMEOUT_MINUTES`] when the file sets none.
+    /// `None` rather than the default, unlike the other fields, so the edge can say in its log
+    /// whether the store set it. It then runs [`DEFAULT_SIGN_IN_IDLE_TIMEOUT_MINUTES`].
     #[must_use]
     pub fn sign_in_idle_timeout_minutes(&self) -> Option<u32> {
         within(

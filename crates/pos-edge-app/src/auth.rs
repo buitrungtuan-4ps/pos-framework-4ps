@@ -239,9 +239,7 @@ impl Lockout {
 /// anyone out mid-service; short enough that a device which left the store is not still trading as
 /// that person the next day. A store sets its own window with the `session.sign_in_idle_timeout_minutes`
 /// setting ([ADR-0160](../../../docs/adr/0160-everything-a-store-runs-differently-is-published-configuration.md));
-/// one that does not runs the local file's deprecated value, if it sets one
-/// (`pos_edge::EdgeConfig::sign_in_idle_timeout`), and this
-/// otherwise. The same thirty as
+/// one that does not runs this. The same thirty as
 /// [`DEFAULT_SIGN_IN_IDLE_TIMEOUT_MINUTES`](pos_proto::session::DEFAULT_SIGN_IN_IDLE_TIMEOUT_MINUTES),
 /// which a test holds it to.
 pub const DEFAULT_SIGN_IN_IDLE_TIMEOUT: Duration = Duration::from_secs(30 * 60);
@@ -321,15 +319,13 @@ pub struct Admission {
 /// ([ADR-0160](../../../docs/adr/0160-everything-a-store-runs-differently-is-published-configuration.md)):
 /// [`Sessions::following`] points this at the live configuration, which it reads at every check, so
 /// a window the console publishes applies from the next request without a restart. A store whose
-/// node sets none runs the fallback it was built with — the local file's deprecated value or
-/// [`DEFAULT_SIGN_IN_IDLE_TIMEOUT`].
+/// node sets none runs the fallback it was built with, [`DEFAULT_SIGN_IN_IDLE_TIMEOUT`].
 ///
 /// It holds identifiers only — never a PIN or a hash.
 pub struct Sessions {
     by_device: Mutex<HashMap<DeviceId, DeviceSession>>,
     registry: Option<Arc<dyn DurableAuth>>,
-    /// How long a device may idle when the store's configuration sets no window: the local file's
-    /// deprecated value, or thirty minutes.
+    /// How long a device may idle when the store's configuration sets no window: thirty minutes.
     fallback_idle_timeout: Duration,
     /// Where the store's published `session` node is read from, when this follows one.
     settings: Option<Arc<dyn SessionSettingsSource>>,

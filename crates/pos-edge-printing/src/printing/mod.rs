@@ -248,9 +248,6 @@ pub struct Printers {
     /// The renderer that turns a line no code page covers into a raster, or `None` on a box with no
     /// font installed — which prints ASCII and refuses the rest, the behaviour before ADR-0102.
     renderer: Option<TextRenderer>,
-    /// This box's own font size, `config.toml`'s deprecated `font_size_dots`, which applies while
-    /// the store's configuration sets none (ADR-0160 decision 6).
-    local_font_size: Option<NonZeroU16>,
     /// The font size last said and where it came from, so the log says it at start-up and again
     /// only when it changes.
     font_size_said: Mutex<Option<(NonZeroU16, ValueSource)>>,
@@ -305,7 +302,6 @@ impl fmt::Debug for Printers {
             // Whether fonts are loaded, not which — the list is long and says nothing an operator
             // reading a log needs. `load_fonts` logs the faces and the script coverage at boot.
             .field("can_rasterise", &self.renderer.is_some())
-            .field("local_font_size", &self.local_font_size)
             .field("font_size_said", &self.font_size_said)
             // Whether an agent lane is composed, not what is on it: a queue holds rendered
             // documents.
@@ -336,7 +332,6 @@ impl Printers {
             transports,
             open: Mutex::new(HashMap::new()),
             renderer: None,
-            local_font_size: None,
             font_size_said: Mutex::new(None),
             agents: None,
             kicking: Mutex::new(HashSet::new()),
@@ -366,15 +361,6 @@ impl Printers {
         self
     }
 
-    /// Gives this dispatcher this box's own font size: `config.toml`'s deprecated `font_size_dots`,
-    /// which applies while the store's `printing.font_size_dots` sets none (ADR-0160 decision 6).
-    /// `None` or `0` leaves the renderer's own size, 24.
-    #[must_use]
-    pub fn with_local_font_size(mut self, dots: Option<u16>) -> Self {
-        self.local_font_size = dots.and_then(NonZeroU16::new);
-        self
-    }
-
     /// Whether this dispatcher can turn text into a raster.
     #[must_use]
     pub const fn can_rasterise(&self) -> bool {
@@ -393,17 +379,11 @@ impl Printers {
     }
 
     /// The size a rasterised line is drawn at now, and where it comes from: the store's
-    /// `printing.font_size_dots` when its configuration sets one within the bounds, else this box's
-    /// own, else the size the fonts were loaded at, 24 (ADR-0160 decision 6).
-    fn font_size(
-        &self,
-        session: &EdgeSession,
-        renderer: &TextRenderer,
-    ) -> (NonZeroU16, ValueSource) {
+    /// `printing.font_size_dots` when its configuration sets one within the bounds, else the size
+    /// the fonts were loaded at, 24 (ADR-0160 decision 6).
+    fn font_size(session: &EdgeSession, renderer: &TextRenderer) -> (NonZeroU16, ValueSource) {
         if let Some(dots) = session.printing.font_size_dots().and_then(NonZeroU16::new) {
             (dots, ValueSource::Published)
-        } else if let Some(dots) = self.local_font_size {
-            (dots, ValueSource::LocalFile)
         } else {
             (renderer.size(), ValueSource::Default)
         }
@@ -412,7 +392,7 @@ impl Printers {
     /// The size rasterised lines are drawn at now ([`Self::font_size`]), which the log says the
     /// first time and again whenever it changes.
     fn font_size_now(&self, session: &EdgeSession, renderer: &TextRenderer) -> NonZeroU16 {
-        let (size, source) = self.font_size(session, renderer);
+        let (size, source) = Self::font_size(session, renderer);
         let changed = {
             let mut said = self
                 .font_size_said
@@ -423,13 +403,7 @@ impl Printers {
             changed
         };
         if changed {
-            log_in_force(
-                "printing.font_size_dots",
-                "font_size_dots",
-                u64::from(size.get()),
-                source,
-                self.local_font_size.is_some(),
-            );
+            log_in_force("printing.font_size_dots", u64::from(size.get()), source);
         }
         size
     }
@@ -476,7 +450,7 @@ impl Printers {
         let width = LineWidth {
             columns: usize::from(capabilities.columns.get()),
             drawn: self.renderer.as_ref().map(|renderer| {
-                let (size, _) = self.font_size(session, renderer);
+                let (size, _) = Self::font_size(session, renderer);
                 (renderer, capabilities.dots_per_line, size)
             }),
         };

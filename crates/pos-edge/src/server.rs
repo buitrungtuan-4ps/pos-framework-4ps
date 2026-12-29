@@ -20,7 +20,6 @@ use pos_ports::key_vault::{KeyVault, SecretName};
 use pos_ports::subject_store::SubjectStore;
 use pos_proto::ClockSource;
 use pos_proto::ids::{DeviceId, StoreId};
-use pos_proto::session::PublishedSession;
 use tokio_rustls::rustls::pki_types::CertificateDer;
 use updater_minisign::MinisignVerifier;
 
@@ -31,7 +30,7 @@ use crate::app::{Edge, EdgeSession};
 use crate::auth::Sessions;
 use crate::clock::SystemClock;
 use crate::cloud_http::{CloudHttpClient, OtaHttpTransport};
-use crate::config::{EdgeConfig, NatsConfig, ValueSource};
+use crate::config::{EdgeConfig, NatsConfig};
 use crate::config_client::{restore_device_revocations, restore_session_from_store};
 use crate::delivery_slips::Delivery;
 use crate::device_revocations::DeviceRevocations;
@@ -842,22 +841,6 @@ where
     let lease_authority = Arc::new(lease_authority);
     let lease_watch = lease_at_boot(&edge, Arc::clone(&lease_authority), store_id).await;
     let nats = config.nats.clone();
-    // The sign-in idle window, in the order it is chosen (ADR-0160 decision 6): the store's `session`
-    // node, read live by `Sessions` below; else this file's deprecated value; else thirty minutes.
-    // The last two are the fallback the sessions are built on.
-    let fallback_idle_timeout = config.sign_in_idle_timeout();
-    let idle_window = idle_window_source(&config, &edge.session().session_settings);
-    if let (ValueSource::LocalFile, Some(minutes)) =
-        (idle_window, config.sign_in_idle_timeout_minutes)
-    {
-        tracing::warn!(
-            minutes,
-            "config.toml sets sign_in_idle_timeout_minutes, which is deprecated, and it is the sign-in \
-             idle timeout in use because the store's configuration sets none: set \
-             session.sign_in_idle_timeout_minutes in the console's shared settings, and it replaces \
-             this one (ADR-0160 decision 6)"
-        );
-    }
     // Pairing and sign-in are recorded in the store's own database, so a power blip, an OTA install
     // or a `systemctl restart` no longer unpairs every tablet in the shop (ADR-0091). The registry
     // is the edge's existing store, reached through the seam in `crate::durable_auth` — no new
@@ -883,11 +866,14 @@ where
     // Following the live configuration, so a window the console publishes applies from the next
     // request, and the restored sign-ins below are weighed against the window the store runs.
     let sessions = Arc::new(
-        Sessions::durable(Arc::clone(&registry), fallback_idle_timeout)
-            .following(Arc::<Edge<S>>::clone(&edge)),
+        Sessions::durable(
+            Arc::clone(&registry),
+            crate::auth::DEFAULT_SIGN_IN_IDLE_TIMEOUT,
+        )
+        .following(Arc::<Edge<S>>::clone(&edge)),
     );
 
-    restore_auth_tables(&pairing, &sessions, idle_window).await?;
+    restore_auth_tables(&pairing, &sessions).await?;
 
     // The deny-list the console published while this box was down (ADR-0118 §6).
     let revocations = revocations_at_boot(&edge, &pairing, registry).await;
@@ -897,9 +883,6 @@ where
     // Loaded before the configuration is handed to the application state, and logged there:
     // an operator needs to know at start-up whether tonight's tickets can print (ADR-0102).
     let fonts = load_fonts(&config, &edge.session());
-    // This box's own font size, read before `config` moves into the state: the deprecated file key
-    // the store's `printing.font_size_dots` overrides (ADR-0160 decision 6).
-    let local_font_size = config.font_size_dots;
     let state = AppState::with_fanout(config, edge.fanout().clone())
         .with_pairing(Arc::clone(&pairing))
         // The cell the commands refuse on (ADR-0123), and the node `/ws` refuses a kiosk by (ADR-0224).
@@ -943,7 +926,7 @@ where
     // printer, and every composition that omits this — the fakes-backed example, a route test —
     // reports `NO_PRINTER`, which is the truth for it rather than a silent no-op.
     let printers = Arc::new(
-        base_printers(fonts, local_font_size)
+        base_printers(fonts)
             // The lane a printer that names an agent is reached through (ADR-0112). It holds the *same*
             // three values the agent's routes hold, which is the whole point of the three `Arc::clone`s
             // above: the dispatch that writes the row and the route the agent claims it from are two
@@ -1323,11 +1306,7 @@ where
 /// [`EdgeError::DeviceRegistry`] if either table could not be read — fatal on purpose: starting with
 /// an empty pairing table would silently unpair a store that *is* paired, and an operator would then
 /// re-pair every till in the shop to fix a problem that was never theirs.
-async fn restore_auth_tables(
-    pairing: &Pairing,
-    sessions: &Sessions,
-    idle_window: ValueSource,
-) -> Result<(), EdgeError> {
+async fn restore_auth_tables(pairing: &Pairing, sessions: &Sessions) -> Result<(), EdgeError> {
     let restored_devices = pairing.load().await.map_err(EdgeError::DeviceRegistry)?;
     let restored_sessions = sessions
         .load(SystemClock.now())
@@ -1337,22 +1316,9 @@ async fn restore_auth_tables(
         devices = restored_devices,
         sign_ins = restored_sessions,
         idle_timeout_minutes = sessions.idle_timeout().as_secs() / 60,
-        idle_timeout_from = idle_window.as_str(),
         "restored device pairings and sign-ins from the store"
     );
     Ok(())
-}
-
-/// Which sign-in idle window a box with this `config` and this restored `session` node starts on,
-/// in the order the edge chooses one: the node, the file, thirty minutes.
-fn idle_window_source(config: &EdgeConfig, settings: &PublishedSession) -> ValueSource {
-    if settings.sign_in_idle_timeout_minutes().is_some() {
-        ValueSource::Published
-    } else if config.sign_in_idle_timeout_minutes.is_some() {
-        ValueSource::LocalFile
-    } else {
-        ValueSource::Default
-    }
 }
 
 /// This box's lease, weighed once **before** the socket binds
@@ -1481,7 +1447,7 @@ fn usable_env_key(value: &str) -> Option<String> {
     (!trimmed.is_empty() && !trimmed.starts_with('#')).then(|| trimmed.to_owned())
 }
 
-/// What this box archives, and how often when the store's configuration does not say
+/// What this box archives
 /// ([ADR-0124](../../../docs/adr/0124-a-store-that-can-be-restored.md)).
 ///
 /// `None` means this box archives nothing, which is exactly one configuration:
@@ -1493,35 +1459,21 @@ fn usable_env_key(value: &str) -> Option<String> {
 #[derive(Debug, Clone)]
 struct BackupPlan {
     database: std::path::PathBuf,
-    /// This box's own interval, which the store's `backup.interval_hours` overrides: the file's
-    /// deprecated value, or a day.
-    interval: Duration,
-    /// Where [`Self::interval`] comes from, for the log.
-    source: ValueSource,
 }
 
 impl BackupPlan {
     /// Reads the plan out of the bootstrap configuration, announcing a store that has switched
     /// archiving off.
     fn from_config(config: &EdgeConfig) -> Option<Self> {
-        let (hours, source) = match config.backup_interval_hours {
-            Some(0) => {
-                tracing::warn!(
-                    "backup_interval_hours = 0: this store ships no off-box archive of its \
-                     database, so a failed disk loses everything since the last one taken by hand"
-                );
-                return None;
-            }
-            Some(hours) => (hours, ValueSource::LocalFile),
-            None => (
-                u64::from(pos_proto::backup::DEFAULT_INTERVAL_HOURS),
-                ValueSource::Default,
-            ),
-        };
+        if config.backup_interval_hours == Some(0) {
+            tracing::warn!(
+                "backup_interval_hours = 0: this store ships no off-box archive of its \
+                 database, so a failed disk loses everything since the last one taken by hand"
+            );
+            return None;
+        }
         Some(Self {
             database: config.store_path.clone(),
-            interval: Duration::from_secs(hours.saturating_mul(3600)),
-            source,
         })
     }
 }
@@ -1536,17 +1488,13 @@ impl BackupPlan {
 /// provisioned before ADR-0055 Amendment 1 answers `None`, and so does the on-fakes example — both
 /// keep trading and simply do not self-update, which is why this is a detection rather than a
 /// refusal to start.
-/// The store's printers over TCP, drawing with `fonts` where this box has them, at its own font
-/// size until the store's `printing` node says otherwise.
-fn base_printers(
-    fonts: Option<pos_render::TextRenderer>,
-    local_font_size: Option<u16>,
-) -> crate::printing::Printers {
+/// The store's printers over TCP, drawing with `fonts` where this box has them, at the size
+/// the store's `printing` node sets.
+fn base_printers(fonts: Option<pos_render::TextRenderer>) -> crate::printing::Printers {
     match fonts {
         Some(renderer) => crate::printing::Printers::tcp().with_fonts(renderer),
         None => crate::printing::Printers::tcp(),
     }
-    .with_local_font_size(local_font_size)
 }
 
 /// Loads the store's printing fonts, and says at boot which scripts it can print.
@@ -1617,8 +1565,7 @@ fn load_fonts(config: &EdgeConfig, session: &EdgeSession) -> Option<pos_render::
     );
 
     // Built at the default. The size a line is drawn at is decided at each print: the store's
-    // `printing.font_size_dots`, then this box's deprecated `font_size_dots`, then this
-    // (`crate::printing::Printers`, ADR-0160 decision 6), so a change needs no reload of the faces.
+    // `printing.font_size_dots`, then this (`crate::printing::Printers`), so a change needs no reload of the faces.
     let size =
         NonZeroU16::new(pos_proto::printing::DEFAULT_FONT_SIZE_DOTS).unwrap_or(NonZeroU16::MIN);
     Some(pos_render::TextRenderer::new(library, size))

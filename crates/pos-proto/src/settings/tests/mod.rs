@@ -632,8 +632,7 @@ fn read_back(node: &str, field: &str, value: Option<&Value>) -> Option<Value> {
             let session: PublishedSession = serde_json::from_value(document).ok()?;
             match field {
                 "idle_lock_seconds" => Some(json!(session.idle_lock_seconds())),
-                // A node that sets no window leaves the edge on its deprecated local file and
-                // then on this default, so the default is what a store with neither runs.
+                // A node that sets no window leaves the edge on this default.
                 "sign_in_idle_timeout_minutes" => Some(json!(
                     session
                         .sign_in_idle_timeout_minutes()
@@ -661,8 +660,7 @@ fn read_back(node: &str, field: &str, value: Option<&Value>) -> Option<Value> {
                 }
                 "receipt_printed_on_settle" => Some(json!(printing.receipt_printed_on_settle())),
                 "receipt_tax_components" => Some(json!(printing.receipt_tax_components())),
-                // A node that sets no size leaves the edge on its deprecated local file and
-                // then on this default, so the default is what a store with neither runs.
+                // A node that sets no size leaves the edge on this default.
                 "font_size_dots" => Some(json!(
                     printing.font_size_dots().unwrap_or(DEFAULT_FONT_SIZE_DOTS)
                 )),
@@ -770,8 +768,7 @@ fn read_back_einvoice(field: &str, document: Value) -> Option<Value> {
 fn read_back_backup(field: &str, document: Value) -> Option<Value> {
     let backup: PublishedBackup = serde_json::from_value(document).ok()?;
     match field {
-        // A node that sets no interval leaves the edge on its deprecated local file and then on
-        // this default, so the default is what a store with neither runs.
+        // A node that sets no interval leaves the edge on this default.
         "interval_hours" => Some(json!(
             backup.interval_hours().unwrap_or(DEFAULT_INTERVAL_HOURS)
         )),

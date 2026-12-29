@@ -12,7 +12,6 @@
 
 use std::net::{IpAddr, SocketAddr};
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
 use pos_proto::ids::StoreId;
 use serde::Deserialize;
@@ -95,22 +94,6 @@ pub struct EdgeConfig {
     /// a credential, so it comes from the environment (see [`NatsConfig`]).
     #[serde(default)]
     pub nats: Option<NatsConfig>,
-    /// **Deprecated** ([ADR-0160](../../../docs/adr/0160-everything-a-store-runs-differently-is-published-configuration.md)
-    /// decision 6): how many minutes a signed-in device may sit idle before its sign-in stops
-    /// counting ([ADR-0091](../../../docs/adr/0091-durable-edge-auth-state.md)). The store's
-    /// configuration sets it now, as `session.sign_in_idle_timeout_minutes`, and that value wins.
-    ///
-    /// Kept so a box that sets it here keeps its window until the console sets one: it applies
-    /// only while the published configuration sets none, and the edge logs a warning at start-up
-    /// when it is the window in use. Absent, the window is thirty minutes. `0` is refused by
-    /// [`Self::validate`], because a zero window signs a device out between its own two requests.
-    ///
-    /// Sign-in survives a restart, which is what stops a power blip or an OTA install making every
-    /// member of staff re-enter a PIN mid-service. The cost of that is a till carried off while
-    /// signed in as a manager, and this window is what bounds it: past it, the device is treated as
-    /// signed out.
-    #[serde(default)]
-    pub sign_in_idle_timeout_minutes: Option<u64>,
     /// Where to load printing fonts from
     /// ([ADR-0102](../../../docs/adr/0102-printing-any-script.md)).
     ///
@@ -132,38 +115,17 @@ pub struct EdgeConfig {
     /// draw, and says which scripts it can print at start-up.
     #[serde(default = "default_font_directories")]
     pub font_directories: Vec<PathBuf>,
-    /// **Deprecated** ([ADR-0160](../../../docs/adr/0160-everything-a-store-runs-differently-is-published-configuration.md)
-    /// decision 6): how tall printed text is, in printer dots per em. The store's configuration
-    /// sets it now, as `printing.font_size_dots`, and that value wins from the next print.
-    ///
-    /// Only applies to rasterised lines. A line the printer's own character set covers is still sent
-    /// as text and drawn in the firmware's font, which this does not change.
-    ///
-    /// Kept so a box that sets it here keeps its size until the console sets one: it applies only
-    /// while the store's configuration sets none, and the edge logs a warning while it is the size
-    /// in use. Absent or `0`, the size is 24, a comfortable receipt body at the 203 dpi every common
-    /// thermal printer runs at.
-    #[serde(default)]
-    pub font_size_dots: Option<u16>,
-    /// **Deprecated** as a number, and kept as the off-switch
+    /// `0` switches off the sealed off-box archives of this store's database
+    /// ([ADR-0124](../../../docs/adr/0124-a-store-that-can-be-restored.md)), for a box on a metered
+    /// link whose operator has arranged something else. Absent, the box archives at the store's
+    /// `backup.interval_hours` setting, and [`Self::validate`] refuses any other number: the interval
+    /// is the store's to set, not this file's
     /// ([ADR-0160](../../../docs/adr/0160-everything-a-store-runs-differently-is-published-configuration.md)
-    /// decision 6): how many hours between sealed off-box archives of this store's database
-    /// ([ADR-0124](../../../docs/adr/0124-a-store-that-can-be-restored.md)). The store's
-    /// configuration sets the interval now, as `backup.interval_hours`, and that value wins.
+    /// decision 6).
     ///
-    /// An archive is a `VACUUM INTO` copy of the whole database, compressed and encrypted at the
-    /// till, shipped to the cloud, and never readable by it. The interval is the recovery point: a
-    /// store on the default loses at most a day of trading if its disk dies, and lowering it costs
-    /// one snapshot's worth of disk and uplink each time.
-    ///
-    /// A number here is kept so a box keeps its interval until the console sets one: it applies
-    /// only while the store's configuration sets none, and the edge logs a warning while it is the
-    /// interval in use. Absent, the interval is a day.
-    ///
-    /// `0` turns archiving off, for a box on a metered link whose operator has arranged something
-    /// else. It is the one off-switch: no published value switches archiving off, and none
-    /// overrides this. It is announced as a warning at start-up rather than accepted quietly — a
-    /// store with no backups is a fact somebody should have to see in the log.
+    /// It is the one off-switch: no published value switches archiving off, and none overrides this.
+    /// It is announced as a warning at start-up rather than accepted quietly — a store with no
+    /// backups is a fact somebody should have to see in the log.
     ///
     /// Archiving also requires a cloud: a box with no [`Self::cloud_url`], no scoped sync key, or a
     /// cloud without archive storage configured has nowhere to ship to, and says so.
@@ -241,43 +203,29 @@ impl EdgeConfig {
             cloud_ca_file: None,
             store_path: default_store_path(),
             nats: None,
-            sign_in_idle_timeout_minutes: None,
             font_directories: default_font_directories(),
-            font_size_dots: None,
             backup_interval_hours: None,
             sntp_server: default_sntp_server(),
         }
-    }
-
-    /// How long a signed-in device may idle when the store's configuration sets no window: this
-    /// file's deprecated value, or [`DEFAULT_SIGN_IN_IDLE_TIMEOUT`](crate::auth::DEFAULT_SIGN_IN_IDLE_TIMEOUT).
-    #[must_use]
-    pub fn sign_in_idle_timeout(&self) -> Duration {
-        self.sign_in_idle_timeout_minutes
-            .map_or(crate::auth::DEFAULT_SIGN_IN_IDLE_TIMEOUT, |minutes| {
-                Duration::from_secs(minutes.saturating_mul(60))
-            })
     }
 
     /// Rejects a configuration that would misbehave rather than starting with it.
     ///
     /// # Errors
     ///
-    /// [`EdgeError::Config`] when `sign_in_idle_timeout_minutes` is zero: a zero window signs a
-    /// device out between its own two requests, which looks like a broken till rather than like a
-    /// policy. A deployment that wants the pre-S0d behaviour uses the revoke-all break-glass after a
-    /// restart instead.
+    /// [`EdgeError::Config`] when `backup_interval_hours` is anything but `0`: a box that quietly
+    /// ignored the number would archive at another interval than its operator reads in the file.
     ///
     /// [`EdgeError::Config`] when `public_origin` is not `https` with a host. Refused at start-up
     /// rather than at mint time, because the alternative is a box that runs happily and hands an
     /// operator a URL that gives away a bearer token the first time anyone scans it (ADR-0111).
     pub fn validate(&self) -> Result<(), EdgeError> {
-        if self.sign_in_idle_timeout_minutes == Some(0) {
-            return Err(EdgeError::Config(
-                "sign_in_idle_timeout_minutes must be at least 1: a zero window signs a device out \
-                 between its own two requests (ADR-0091)"
-                    .to_owned(),
-            ));
+        if let Some(hours) = self.backup_interval_hours.filter(|hours| *hours != 0) {
+            return Err(EdgeError::Config(format!(
+                "backup_interval_hours takes only 0, which switches archiving off, and this file \
+                 sets {hours}: remove the line and set backup.interval_hours in the console \
+                 (ADR-0160)"
+            )));
         }
         if let Some(origin) = &self.public_origin {
             if origin.scheme() != "https" {
@@ -409,31 +357,25 @@ mod tests {
         config.validate().expect("an absent origin is not a fault");
     }
 
+    /// What the store's configuration sets is not read from the file (ADR-0160 decision 6): a file
+    /// that names one is refused, saying which, and never ignored.
     #[test]
-    fn the_deprecated_idle_timeout_is_read_only_when_the_file_sets_it() {
-        // Absent: nothing here to fall back on but the thirty minutes the register defaults to
-        // (ADR-0160 decision 6).
-        let config = EdgeConfig::from_toml_str(STORE_ID).expect("parses");
-        assert_eq!(config.sign_in_idle_timeout_minutes, None);
-        assert_eq!(
-            config.sign_in_idle_timeout(),
-            crate::auth::DEFAULT_SIGN_IN_IDLE_TIMEOUT
+    fn a_setting_of_the_stores_is_refused_in_the_file() {
+        for key in ["sign_in_idle_timeout_minutes", "font_size_dots"] {
+            let refused = EdgeConfig::from_toml_str(&format!("{STORE_ID}\n{key} = 30"))
+                .expect_err("not a key of this file");
+            assert!(refused.to_string().contains(key), "{refused}");
+        }
+        let with = |hours: u64| {
+            EdgeConfig::from_toml_str(&format!("{STORE_ID}\nbackup_interval_hours = {hours}"))
+                .expect("the key parses; it is validate that objects")
+        };
+        with(0).validate().expect("the off-switch");
+        let refused = with(6).validate().expect_err("the interval is a setting");
+        assert!(
+            refused.to_string().contains("backup.interval_hours"),
+            "{refused}"
         );
-        config.validate().expect("an absent window is not a fault");
-
-        let config =
-            EdgeConfig::from_toml_str(&format!("{STORE_ID}\nsign_in_idle_timeout_minutes = 45"))
-                .expect("the deprecated key still parses");
-        assert_eq!(config.sign_in_idle_timeout_minutes, Some(45));
-        assert_eq!(
-            config.sign_in_idle_timeout(),
-            std::time::Duration::from_secs(45 * 60)
-        );
-
-        let config =
-            EdgeConfig::from_toml_str(&format!("{STORE_ID}\nsign_in_idle_timeout_minutes = 0"))
-                .expect("the field parses; it is validate that objects");
-        assert!(config.validate().is_err(), "a zero window is refused");
     }
 
     #[test]

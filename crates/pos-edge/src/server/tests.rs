@@ -1,8 +1,7 @@
 // Copyright (c) 2026 Pizza 4P's. All rights reserved.
 // Proprietary and confidential. Internal use only. See LICENSE.
 
-//! The server's unit tests: the sync key's order, the idle window's and backup interval's sources,
-//! the system device id, the exit codes, and the cloud surface an activated and an unactivated box
+//! The server's unit tests: the sync key's order, the archive's off-switch, the system device id, the exit codes, and the cloud surface an activated and an unactivated box
 //! compose.
 
 use pos_fakes::FakeKeyVault;
@@ -11,10 +10,7 @@ use pos_ports::key_vault::{KeyVault as _, Secret, SecretName};
 use pos_proto::ids::StoreId;
 use pos_proto::ulid::Ulid;
 
-use super::{
-    BackupPlan, ServeOutcome, ValueSource, choose_sync_key, idle_window_source, system_device_id,
-    usable_env_key,
-};
+use super::{BackupPlan, ServeOutcome, choose_sync_key, system_device_id, usable_env_key};
 
 fn holding(secrets: &[(SecretName, &str)]) -> FakeKeyVault {
     let vault = FakeKeyVault::new();
@@ -25,57 +21,11 @@ fn holding(secrets: &[(SecretName, &str)]) -> FakeKeyVault {
     vault
 }
 
-/// The sign-in idle window is the store's when its `session` node sets one, the local file's
-/// deprecated value when only that does — the one case the start-up warning names — and thirty
-/// minutes when neither does (ADR-0160 decision 6).
+/// A box archives unless its own file says `backup_interval_hours = 0`, the one way to switch
+/// archiving off: it starts no loop, so no published value can switch it back on.
 #[test]
-fn the_idle_window_is_the_nodes_then_the_files_then_the_default() {
+fn the_files_zero_starts_no_archive_loop() {
     use crate::config::EdgeConfig;
-    use pos_proto::session::PublishedSession;
-
-    let store = "store_id = \"01J0000000000000000000000A\"";
-    let plain = EdgeConfig::from_toml_str(store).expect("parses");
-    let with_file =
-        EdgeConfig::from_toml_str(&format!("{store}\nsign_in_idle_timeout_minutes = 45"))
-            .expect("parses");
-    let unset = PublishedSession::default();
-    let published = PublishedSession {
-        sign_in_idle_timeout_minutes: Some(15),
-        ..PublishedSession::default()
-    };
-    // Outside the bounds, so the node sets nothing the edge can run.
-    let unreadable = PublishedSession {
-        sign_in_idle_timeout_minutes: Some(0),
-        ..PublishedSession::default()
-    };
-
-    assert_eq!(
-        idle_window_source(&with_file, &published),
-        ValueSource::Published
-    );
-    assert_eq!(
-        idle_window_source(&plain, &published),
-        ValueSource::Published
-    );
-    assert_eq!(
-        idle_window_source(&with_file, &unset),
-        ValueSource::LocalFile
-    );
-    assert_eq!(
-        idle_window_source(&with_file, &unreadable),
-        ValueSource::LocalFile
-    );
-    assert_eq!(idle_window_source(&plain, &unset), ValueSource::Default);
-}
-
-/// A box archives every `backup_interval_hours` its file still sets, and every day when it sets
-/// none, until the store's configuration sets an interval; `0` is the one way to switch
-/// archiving off, and it starts no loop, so no published value can switch it back on
-/// (ADR-0160 decision 6).
-#[test]
-fn the_file_sets_the_boxs_own_interval_and_zero_starts_no_loop() {
-    use crate::config::EdgeConfig;
-    use core::time::Duration;
 
     let store = "store_id = \"01J0000000000000000000000A\"";
     let plan = |extra: &str| {
@@ -83,19 +33,8 @@ fn the_file_sets_the_boxs_own_interval_and_zero_starts_no_loop() {
             &EdgeConfig::from_toml_str(&format!("{store}\n{extra}")).expect("parses"),
         )
     };
-
-    let neither = plan("").expect("a box archives by default");
-    assert_eq!(neither.interval, Duration::from_secs(24 * 3600));
-    assert_eq!(neither.source, ValueSource::Default);
-
-    let from_file = plan("backup_interval_hours = 6").expect("a number keeps archiving on");
-    assert_eq!(from_file.interval, Duration::from_secs(6 * 3600));
-    assert_eq!(from_file.source, ValueSource::LocalFile);
-
-    assert!(
-        plan("backup_interval_hours = 0").is_none(),
-        "the file's zero is the one off-switch: no loop starts to read a published interval"
-    );
+    assert!(plan("").is_some(), "a box archives by default");
+    assert!(plan("backup_interval_hours = 0").is_none());
 }
 
 /// A store key wins wherever it is set, and a box given nothing but its activation code syncs
@@ -291,10 +230,9 @@ async fn an_activated_box_that_archives_composes_the_same_surface() {
         (SecretName::DeviceCredential, "device-credential"),
         (SecretName::SyncKey, "scoped-sync-key"),
     ]);
-    let config = crate::config::EdgeConfig::from_toml_str(
-        "store_id = \"01J0000000000000000000000A\"\nbackup_interval_hours = 6",
-    )
-    .expect("parses");
+    let config =
+        crate::config::EdgeConfig::from_toml_str("store_id = \"01J0000000000000000000000A\"")
+            .expect("parses");
     let backup = BackupPlan::from_config(&config);
     assert!(backup.is_some());
     let (surface, _shutdown) = surface_over(vault, backup).await;

@@ -134,9 +134,8 @@ wizard links at its end for the store it created (UX Phase 2). In order:
 > many hours, seals it on the machine, and ships only ciphertext to the cloud
 > ([ADR-0124](../adr/0124-a-store-that-can-be-restored.md)). It is a setting now,
 > `backup.interval_hours` in the console's shared settings, a day unless someone sets it; lower it
-> for a busy shop and the recovery point shortens. The file's `backup_interval_hours` is deprecated
-> as a number, and `backup_interval_hours = 0` is the one thing it still does that the console
-> cannot: the store ships nothing, which the log says loudly at every start-up. Archiving needs
+> for a busy shop and the recovery point shortens. `backup_interval_hours = 0` in the file is
+> the one thing the console cannot do: the store ships nothing, which the log says loudly at every start-up. Archiving needs
 > `cloud_url`, the scoped sync key, and a cloud configured for it; a box missing any of those trades
 > normally and names the missing piece in its log. A cloud without archive storage answers every
 > round without a key. The box says once per start, at INFO, that the cloud keeps no store archives,
