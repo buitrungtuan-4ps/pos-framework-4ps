@@ -66,7 +66,7 @@ impl<S: EventStore> Edge<S> {
     /// event in `event_id` order and folds it back, so a committed sale — a seated table, a fired
     /// line, a settled bill with its receipt, an open shift and the cash it has taken — survives a
     /// restart, and only an *uncommitted* transaction is lost. Idempotent: replaying committed facts
-    /// lands on the same state each time.
+    /// lands on the same state each time. Ids minted afterwards continue above the log's last one.
     ///
     /// An e-invoice sequence also continues after the last number retention kept when it deleted the
     /// event that recorded it (ADR-0347).
@@ -92,6 +92,9 @@ impl<S: EventStore> Edge<S> {
             for envelope in &batch {
                 Self::fold(&mut projection, envelope)?;
             }
+        }
+        if let Some(last) = after {
+            self.resume_ids_after(last.as_ulid());
         }
         let counters = self
             .receipts
