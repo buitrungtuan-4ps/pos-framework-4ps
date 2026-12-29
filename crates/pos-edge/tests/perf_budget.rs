@@ -42,7 +42,6 @@ use pos_edge::{
 };
 use pos_fakes::FakeStore;
 use pos_ports::SubjectStore;
-use pos_ports::event_store::EventStore;
 use pos_proto::ClockSource;
 use pos_proto::CurrencyCode;
 use pos_proto::ids::{EmployeeId, MenuItemId, StationId, StoreId, TableId};
