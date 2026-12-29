@@ -36017,7 +36017,7 @@
               "string",
               "null"
             ],
-            "description": "Where in the world that machine is — its ISO 3166-1 alpha-2 country — or `null`\n([ADR-0114](../../../docs/adr/0114-region-is-required-recorded-visible.md)).\n\n`null` for a store nobody has bumped, for one whose edge placement is in-store (the machine\nis in the shop and has no region), and for a row written before migration `0058`. All three\nmean the same thing to a reader — there is nothing to show — which is why this is a plain\n`Option` and the placement beside it is not."
+            "description": "Where in the world that machine is — its ISO 3166-1 alpha-2 country — or `null`\n([ADR-0114](../../../docs/adr/0114-region-is-required-recorded-visible.md)).\n\n`null` for a store nobody has bumped, for one whose edge placement is in-store (the machine\nis in the shop and has no region), and for a row no bump has given a region. All three\nmean the same thing to a reader — there is nothing to show — which is why this is a plain\n`Option` and the placement beside it is not."
           },
           "region_label": {
             "type": [
@@ -37841,7 +37841,7 @@
       },
       "LoginRequest": {
         "type": "object",
-        "description": "An admin sign-in request: who is signing in, their password, and the current TOTP code.\n\n`email` is **optional**, and that is the one load-bearing choice in\n[ADR-0119](../../../../docs/adr/0119-each-admin-signs-in-as-themselves.md). Migration 0018 gave the\nonly admin every existing installation has a synthetic, non-routable address\n([`IMPLICIT_OWNER_EMAIL`]) that nobody has seen and no route can change, so requiring the field\nwould lock out every installation on the day this deployed. Absent, it resolves to the single\nadmin when there is exactly one — which is every installation today — and is refused once there\nare two, which is exactly when guessing would start being wrong.\n\n[`fmt::Debug`] redacts the password and any recovery code, so a logged request cannot leak either.\nThe email is not redacted: it is the identity, and it is what the log needs to attribute a failed\nattempt.",
+        "description": "An admin sign-in request: who is signing in, their password, and the current TOTP code.\n\n`email` is **optional**, and that is the one load-bearing choice in\n[ADR-0119](../../../../docs/adr/0119-each-admin-signs-in-as-themselves.md). The upgrade to `admin_users` gave the\nonly admin every existing installation has a synthetic, non-routable address\n([`IMPLICIT_OWNER_EMAIL`]) that nobody has seen and no route can change, so requiring the field\nwould lock out every installation on the day this deployed. Absent, it resolves to the single\nadmin when there is exactly one — which is every installation today — and is refused once there\nare two, which is exactly when guessing would start being wrong.\n\n[`fmt::Debug`] redacts the password and any recovery code, so a logged request cannot leak either.\nThe email is not redacted: it is the identity, and it is what the log needs to attribute a failed\nattempt.",
         "required": [
           "password"
         ],
