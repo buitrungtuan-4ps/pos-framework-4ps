@@ -25,7 +25,6 @@ use pos_cloud::clock::SystemClock;
 use pos_cloud::config_wakes::{ConfigWakes, WakeQueue};
 use pos_cloud::guest_progress::ProgressObserver;
 use pos_cloud::http::CloudApp;
-use pos_cloud::qr_ordering::OneSwitch;
 use pos_cloud::release_source::GithubReleases;
 use pos_cloud::sold_out::SoldOutObserver;
 use pos_cloud::{Cloud, CloudConfig, ReleaseToken};
@@ -77,35 +76,18 @@ pub(super) async fn bring_schema_up(
 /// failed; the run aborts the boot only when the stores cannot be listed or the run recorded.
 pub(super) async fn open_store(
     config: &CloudConfig,
-) -> Result<(PostgresStore, OneSwitch, Option<WakeQueue>), Box<dyn std::error::Error>> {
+) -> Result<(PostgresStore, Option<WakeQueue>), Box<dyn std::error::Error>> {
     let store = PostgresStore::connect(&config.database_url).map_err(|error| error.to_string())?;
     // Two nodes starting together migrate one after the other (ADR-0309 decision 5): the lock is
-    // held across the migration and the one switch below, and released when `boot` is dropped.
+    // held across the migration, and released when `boot` is dropped.
     let boot = store
         .job_leases()
         .hold_boot_lock()
         .await
         .map_err(|error| error.to_string())?;
     store.migrate().await.map_err(|error| error.to_string())?;
-    let one_switch = pos_cloud::qr_ordering::run_once(
-        &store.registry(),
-        &store.config_trees(),
-        &store.data_migrations(),
-        &SystemClock,
-    )
-    .await
-    .map_err(|error| error.to_string())?;
     drop(boot);
-    if let Some(report) = &one_switch.report {
-        tracing::info!(
-            published = report.published,
-            unchanged = report.unchanged,
-            unconfigured = report.unconfigured,
-            failed = report.failed.len(),
-            "set every store's QR ordering switch from what it did"
-        );
-    }
-    // Installed after the boot's own publishes, before the store is shared: from here every committed
+    // Installed before the store is shared: from here every committed
     // config-tree save queues a wake for its store, and a cloud with no `[nats]` sends none (ADR-0195).
     let (store, wakes) = if config.nats.is_some() {
         let (wakes, queue) = ConfigWakes::channel();
@@ -113,7 +95,7 @@ pub(super) async fn open_store(
     } else {
         (store, None)
     };
-    Ok((store, one_switch, wakes))
+    Ok((store, wakes))
 }
 
 /// The cloud's application layer over the store's one pool, with the store registry ingest stamps
@@ -155,7 +137,6 @@ pub(super) fn cloud_app(
     store: &PostgresStore,
     config: &CloudConfig,
     audit: &Arc<dyn AuditRecorder>,
-    one_switch: &OneSwitch,
 ) -> App {
     CloudApp::new(
         cloud.clone(),
@@ -181,7 +162,6 @@ pub(super) fn cloud_app(
     .with_webhook_allowed_hosts(config.webhook_allowed_hosts().unwrap_or_default())
     .with_admin_setup_token(config.admin_setup_token.clone())
     .with_internal_shared_secret(config.internal_shared_secret.clone())
-    .with_qr_switch_since(one_switch.since)
     .with_rollback_settings(pos_cloud::http::rollback_settings(
         packages::settings_store(store),
         store.registry(),
