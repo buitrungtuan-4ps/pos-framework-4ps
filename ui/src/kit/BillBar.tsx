@@ -28,7 +28,7 @@ export function BillBar(props: {
     <div class="contents bill-bar:@container/bill bill-bar:absolute bill-bar:frame-short:fixed bill-bar:inset-x-0 bill-bar:bottom-0 bill-bar:z-(--z-bar) bill-bar:flex bill-bar:max-h-[85%] bill-bar:flex-col bill-bar:rounded-t-token bill-bar:border-t bill-bar:border-line bill-bar:bg-canvas bill-bar:px-4 bill-bar:pb-4 bill-bar:shadow-overlay">
       <button
         type="button"
-        class="mb-3 hidden min-h-touch w-full shrink-0 items-center justify-between gap-3 bg-canvas py-2 text-left bill-bar:flex"
+        class="mb-3 hidden min-h-touch w-full shrink-0 items-center justify-between gap-3 bg-canvas py-2 text-start bill-bar:flex"
         aria-expanded={props.open}
         data-outcome={props["data-outcome"]}
         onClick={() => props.onOpenChange(!props.open)}

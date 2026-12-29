@@ -11,14 +11,21 @@ import { openBillsFor } from "./store";
 /** How long the toast stays once nothing holds it, where the token does not say. */
 export const PAID_TOAST_MS = 10_000;
 
+/**
+ * The shortest it may stay, whatever a stylesheet says: under this nobody can read the toast and
+ * reach its button. A constant beside its reason, not a setting (ADR-0320 decision 4).
+ */
+const LEAST_MS = 5_000;
+
 // The design token `--duration-toast-paid` (`packages/shared/styles/scale.css`), read once, on the
-// first toast, when the stylesheet is in: a positive time in `s` or `ms`, else the default above.
+// first toast, when the stylesheet is in: a positive time in `s` or `ms`, else the default above;
+// never under the least.
 let stay: number | undefined;
 function stayMs(): number {
   if (stay === undefined) {
     const token = getComputedStyle(document.documentElement).getPropertyValue("--duration-toast-paid").trim();
     const ms = parseFloat(token) * (token.endsWith("ms") ? 1 : 1000);
-    stay = ms > 0 ? ms : PAID_TOAST_MS;
+    stay = ms > 0 ? Math.max(ms, LEAST_MS) : PAID_TOAST_MS;
   }
   return stay;
 }

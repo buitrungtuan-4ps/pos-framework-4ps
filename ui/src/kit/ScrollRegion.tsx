@@ -25,6 +25,12 @@ export function ScrollRegion(props: {
    * did before; a region inside the body (a bill's lines) scrolls whatever the frame.
    */
   readonly body?: boolean;
+  /**
+   * Whether the keyboard can stop on the region itself and scroll it: for one that may hold nothing
+   * else to stop on, as a day's figures do (WCAG 2.1.1). Chromium does so by itself; not every
+   * WebView does.
+   */
+  readonly focusable?: boolean;
   /** Placement only (`docs/ui-ux.md` §2): the classes a parent's layout gives its rows. */
   readonly class?: string;
   readonly children: JSX.Element;
@@ -32,7 +38,8 @@ export function ScrollRegion(props: {
   return (
     <div
       ref={(region) => keepChangedInView(region, () => props.changed, () => props.shown)}
-      class={`min-h-0 flex-1 overflow-y-auto ${props.body === true ? BODY : ""} ${props.class ?? ""}`}
+      class={`min-h-0 flex-1 overflow-y-auto -outline-offset-2 ${props.body === true ? BODY : ""} ${props.class ?? ""}`}
+      tabindex={props.focusable === true ? 0 : undefined}
       data-scroll-region=""
     >
       {props.children}

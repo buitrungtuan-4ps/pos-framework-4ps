@@ -49,11 +49,11 @@ describe("the floor's areas", () => {
     const target = document.createElement("div");
     document.body.append(target);
     const dispose = render(() => AreaTabs(), target);
-    expect(target.querySelector("[role=tablist]")).toBeNull();
+    expect(target.querySelector("[role=group]")).toBeNull();
     dispose();
   });
 
-  it("show a nested store's floors as tabs, and the levels below as breadcrumbs with their tables", () => {
+  it("show a nested store's floors as one row, one pressed, and the levels below as breadcrumbs with their tables", () => {
     applyFloor(NESTED);
     expect(floorIsNested()).toBe(true);
     expect(topAreas().map((top) => top.name)).toEqual(["Tầng 1", "Tầng 2"]);
@@ -63,14 +63,14 @@ describe("the floor's areas", () => {
     const target = document.createElement("div");
     document.body.append(target);
     const dispose = render(() => AreaTabs(), target);
-    const tabs = [...target.querySelectorAll<HTMLButtonElement>("[role=tab]")];
-    expect(tabs.map((tab) => [tab.textContent, tab.getAttribute("aria-selected")])).toEqual([
+    const tabs = [...target.querySelectorAll<HTMLButtonElement>("[role=group] button")];
+    expect(tabs.map((tab) => [tab.textContent, tab.getAttribute("aria-pressed")])).toEqual([
       ["Tầng 1", "true"],
       ["Tầng 2", "false"],
     ]);
     tabs[1]?.click();
     expect(activeTop()).toBe("U");
-    expect(tabs[1]?.getAttribute("aria-selected")).toBe("true");
+    expect(tabs[1]?.getAttribute("aria-pressed")).toBe("true");
     // VIP has no table of its own, so it draws nothing; its room is named by the whole path.
     expect(sections()).toEqual([
       ["Tầng 2", ["2"]],

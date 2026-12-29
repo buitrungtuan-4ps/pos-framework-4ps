@@ -29,6 +29,7 @@ import { createSignal, For, Show } from "solid-js";
 import type { MenuItemResponse } from "../api/schemas";
 import { t } from "../i18n";
 import { Button } from "../../../packages/ui-kit/src/Button";
+import { Notice } from "../kit/Notice";
 import { Sheet } from "../kit/Sheet";
 import { isCombo } from "../state/combo";
 import { formatAmount } from "../state/store";
@@ -82,7 +83,7 @@ function OptionButton(props: {
           <div class="flex items-stretch gap-1">
             <button
               type="button"
-              class="flex min-h-touch flex-1 items-center justify-between gap-2 rounded-token border border-line px-3 text-start disabled:opacity-50"
+              class="flex min-h-touch flex-1 flex-wrap items-center justify-between gap-x-2 rounded-token border border-line px-3 py-1 text-start disabled:opacity-50"
               classList={{
                 "bg-primary text-primary-ink": quantity() > 0,
                 "bg-surface text-ink": quantity() === 0,
@@ -110,10 +111,11 @@ function OptionButton(props: {
                   </span>
                 }
               >
-                {/* A free choice says nothing rather than saying zero. */}
+                {/* A free choice says nothing rather than saying zero. A price that does not fit beside the
+                    name goes under it whole: broken after its currency, it read as two things. */}
                 <Show when={(props.option.price?.amount_minor ?? 0) !== 0 && props.option.price}>
                   {(price) => (
-                    <span class="tabular-nums text-ink-muted">
+                    <span class="ms-auto whitespace-nowrap tabular-nums text-ink-muted">
                       {price().amount_minor > 0 ? "+ " : "− "}
                       {formatAmount({ ...price(), amount_minor: Math.abs(price().amount_minor) })}
                     </span>
@@ -269,13 +271,7 @@ export function OptionSheet(props: {
       onCancel={() => props.onCancel()}
       footer={
         <>
-          <Show when={props.error}>
-            {(message) => (
-              <p class="mb-3 rounded-token border border-danger px-3 py-2 text-danger" role="alert">
-                {message()}
-              </p>
-            )}
-          </Show>
+          <Notice message={props.error} class="mb-3" />
           <Button class="w-full" kind="primary" height="money" data-step="confirmItem" onClick={() => confirmItem()}>
             {t("order.choose_add_price", { price: formatAmount(unitPriceWith(props.item, props.choices, props.menu)) })}
           </Button>

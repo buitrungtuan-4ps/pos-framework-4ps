@@ -20,14 +20,13 @@ export function CategoryTabs(props: {
     // The fade is a mask on the scroller inside the pinned row, so the row's ground stays opaque
     // and the menu scrolling under it never shows through the faded edge.
     <div class="sticky top-0 z-[1] -mx-1 mb-3 bg-canvas">
-      <div ref={moreCue} class="overflow-x-auto px-1 py-1" role="tablist" aria-label={t("order.categories")}>
+      <div ref={moreCue} class="overflow-x-auto px-1 py-1" role="group" aria-label={t("order.categories")}>
         <div class="flex w-max gap-2">
           <For each={props.categories}>
             {(category) => (
               <button
                 type="button"
-                role="tab"
-                aria-selected={props.isShown(category)}
+                aria-pressed={props.isShown(category)}
                 class="min-h-touch shrink-0 rounded-token border px-3 text-sm"
                 classList={{
                   "border-primary bg-selected text-selected-ink font-semibold": props.isShown(category),

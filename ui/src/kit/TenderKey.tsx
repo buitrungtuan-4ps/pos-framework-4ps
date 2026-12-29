@@ -4,13 +4,15 @@
 // key itself rather than worked out in a head. A key whose choice *is* the figure (a note pile) has
 // no second line.
 //
-// The chosen key wears the accent's border (`ui/scripts/token-roles.mjs` allows a border, never a
-// fill) and says so as `aria-pressed` and `data-selected`, so the choice is never colour alone.
+// The chosen key is filled in the selection tint with a check in its corner (`./Chosen.tsx`), and says
+// so as `aria-pressed` and `data-selected`, so the choice is never colour alone.
 //
 // Pure, as the kit's rule asks: it holds no words and formats nothing. The caller passes the label
 // and the amount already formatted (`formatAmount`, integer minor units underneath).
 
 import { Show, type JSX } from "solid-js";
+
+import { Check, chosen } from "./Chosen";
 
 export function TenderKey(props: {
   /** The choice, in the operator's language: "Exact", "10%", or a figure. */
@@ -30,9 +32,7 @@ export function TenderKey(props: {
   return (
     <button
       type="button"
-      class={`flex min-h-touch flex-col items-center justify-center rounded-token border bg-surface px-2 py-1 tabular-nums disabled:opacity-50 ${
-        props.selected === true ? "border-accent" : "border-line"
-      } ${props.class ?? ""}`}
+      class={`relative flex min-h-touch flex-col items-center justify-center rounded-token border px-2 py-1 tabular-nums disabled:opacity-50 ${chosen(props.selected === true)} ${props.class ?? ""}`}
       aria-pressed={props.expanded === undefined ? props.selected : undefined}
       aria-expanded={props.expanded}
       data-selected={props.selected === true ? "" : undefined}
@@ -41,10 +41,13 @@ export function TenderKey(props: {
       disabled={props.disabled}
       onClick={() => props.onClick()}
     >
+      <Show when={props.selected}>
+        <Check corner />
+      </Show>
       <span data-tender-label="">{props.label}</span>
       <Show when={props.amount}>
         {(amount) => (
-          <span class="text-xs text-ink-muted" data-tender-amount="">
+          <span class={`text-xs font-normal ${props.selected === true ? "" : "text-ink-muted"}`} data-tender-amount="">
             {amount()}
           </span>
         )}

@@ -2,16 +2,8 @@
 // back, and this says why, in place above what was tapped, until the next tap of the same act. Not
 // for money, whose refusal must be dismissed (`RefusalPanel`).
 
-import { Show } from "solid-js";
+import { Notice } from "../kit/Notice";
 
 export function WriteRefused(props: { readonly message: string | null; readonly outcome: string }) {
-  return (
-    <Show when={props.message}>
-      {(message) => (
-        <p class="mb-3 rounded-token border border-danger px-3 py-2 text-danger" role="alert" data-outcome={props.outcome}>
-          {message()}
-        </p>
-      )}
-    </Show>
-  );
+  return <Notice message={props.message} class="mb-3" data-outcome={props.outcome} />;
 }
