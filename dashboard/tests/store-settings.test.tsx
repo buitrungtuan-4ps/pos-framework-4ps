@@ -247,6 +247,16 @@ describe("store settings", () => {
     expect(screen.queryByRole("button", { name: "Publish retention" })).toBeNull();
   });
 
+  it("never offers one store's retention under another store's name", async () => {
+    effectiveConfig.mockResolvedValue({ ...PUBLISHED, retention: { event_log_days: 180 } });
+    await mountRetention();
+    effectiveConfig.mockReturnValue(new Promise(() => undefined));
+    selectStore("01STOREBBBBBBBBBBBBBBBBBBB", "Shibuya");
+    await waitFor(() => expect(effectiveConfig).toHaveBeenLastCalledWith(TENANT.id, "01STOREBBBBBBBBBBBBBBBBBBB"));
+    expect(screen.queryByLabelText(/^Keep synced events/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Publish retention" })).toBeNull();
+  });
+
   it("keeps only the retention card, and links to the Store profile group for the rest (step 4.9)", async () => {
     await mountRetention();
     expect(screen.getByRole("heading", { name: "Event retention" })).toBeTruthy();
