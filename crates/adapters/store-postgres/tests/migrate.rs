@@ -1,16 +1,13 @@
 // Copyright (c) 2026 Pizza 4P's. All rights reserved.
 // Proprietary and confidential. Internal use only. See LICENSE.
 
-//! [`PostgresStore::migrate`], held to what it promises before its body is split
-//! ([ADR-0170](../../../../docs/adr/0170-repository-layout-code-naming-and-size-rules.md)).
+//! [`PostgresStore::migrate`], held to what ADR-0350 promises
+//! ([ADR-0350](../../../../docs/adr/0350-each-database-is-built-from-one-baseline-and-a-ledger-says-what-was-applied.md)).
 //!
-//! `migrate` runs on every boot of the cloud, against a database that is empty the first time and
-//! fully migrated every time after. Three things must stay true however its body is arranged:
-//!
-//!  1. On an empty database it builds exactly the schema the files in `migrations/` describe,
-//!     applied in the order their names sort in — no file skipped, none applied out of turn.
-//!  2. Run again, it changes nothing: not the schema, not a row of what the first run seeded.
-//!  3. What was written between two runs survives the second.
+//! `migrate` runs at every start of the cloud. On an empty database it builds the schema and records what
+//! it applied; on one that is up to date it writes nothing, and what was written in between stands; on one
+//! a newer release brought further it writes nothing either. A database from before the baseline, or built
+//! from another text of it, is refused and left as it was.
 //!
 //! Each live case creates a database of its own and drops it afterwards, so these cases neither
 //! need nor disturb the shared database `tests/integration.rs` truncates between its cases. They
@@ -62,7 +59,6 @@ fn an_unreachable_database_is_reported_unavailable() {
 #[cfg(feature = "integration")]
 mod live {
     use std::hash::{BuildHasher, Hasher, RandomState};
-    use std::path::Path;
     use std::sync::atomic::{AtomicU32, Ordering};
 
     use pos_contract_tests::fixtures;
@@ -71,7 +67,7 @@ mod live {
     use store_postgres::PostgresStore;
     use tokio_postgres::{Client, NoTls};
 
-    use super::block_on;
+    use super::{ErrorStatus, block_on};
 
     /// The libpq connection string of the shared database, which every scratch database is
     /// created from.
@@ -163,27 +159,6 @@ mod live {
     /// [`database_url`] without the panic, for the cleanup that runs while unwinding.
     fn database_url_or_none() -> Option<String> {
         std::env::var("DATABASE_URL").ok()
-    }
-
-    /// Every file in `migrations/`, in the order their names sort in.
-    fn migration_files() -> Vec<(String, String)> {
-        let directory = Path::new(env!("CARGO_MANIFEST_DIR")).join("migrations");
-        let mut files: Vec<(String, String)> = std::fs::read_dir(&directory)
-            .expect("read the migrations directory")
-            .map(|entry| entry.expect("a directory entry").path())
-            .filter(|path| path.extension().is_some_and(|extension| extension == "sql"))
-            .map(|path| {
-                let name = path
-                    .file_name()
-                    .expect("a file name")
-                    .to_string_lossy()
-                    .into_owned();
-                let sql = std::fs::read_to_string(&path).expect("read a migration");
-                (name, sql)
-            })
-            .collect();
-        files.sort();
-        files
     }
 
     /// The schema as the catalog describes it, one sorted line per fact: every table and view
@@ -301,82 +276,6 @@ mod live {
         counts
     }
 
-    /// `migrate` on an empty database builds what applying every file in `migrations/`, in name
-    /// order, builds — so a file left out of `migrate`, or applied out of turn where the order
-    /// shows, fails here.
-    #[test]
-    fn an_empty_database_is_built_as_the_migration_files_describe() {
-        let migrated = Scratch::new();
-        let by_hand = Scratch::new();
-        let files = migration_files();
-        assert!(
-            !files.is_empty(),
-            "the migrations directory holds the schema"
-        );
-        block_on(async {
-            PostgresStore::connect(&migrated.url())
-                .expect("a pool over the scratch database")
-                .migrate()
-                .await
-                .expect("migrate an empty database");
-            let applied = client(&by_hand.url()).await;
-            for (name, sql) in &files {
-                applied
-                    .batch_execute(sql)
-                    .await
-                    .unwrap_or_else(|error| panic!("apply {name} by hand: {error}"));
-            }
-            let from_migrate = fingerprint(&client(&migrated.url()).await).await;
-            let from_files = fingerprint(&applied).await;
-            assert!(
-                from_migrate.len() > files.len(),
-                "the fingerprint reads the schema rather than nothing"
-            );
-            assert_eq!(from_migrate, from_files);
-            assert_eq!(
-                row_counts(&client(&migrated.url()).await).await,
-                row_counts(&applied).await,
-                "the rows the migrations seed are the same either way"
-            );
-        });
-    }
-
-    /// The baseline of ADR-0350 builds what the migration files build, fact for fact. The only rows the
-    /// files leave in an empty database are the marks of one-time changes to rows that existed before
-    /// them, which a database built from the baseline has none of.
-    #[test]
-    fn the_baseline_builds_what_the_replay_builds() {
-        let replayed = Scratch::new();
-        let built = Scratch::new();
-        block_on(async {
-            let by_files = client(&replayed.url()).await;
-            for (name, sql) in &migration_files() {
-                by_files
-                    .batch_execute(sql)
-                    .await
-                    .unwrap_or_else(|error| panic!("apply {name} by hand: {error}"));
-            }
-            let by_baseline = client(&built.url()).await;
-            by_baseline
-                .batch_execute(include_str!("../baseline/0001_baseline.sql"))
-                .await
-                .expect("apply the baseline");
-            assert_eq!(
-                fingerprint(&by_baseline).await,
-                fingerprint(&by_files).await
-            );
-
-            let without_marks = |rows: Vec<String>| -> Vec<String> {
-                rows.into_iter()
-                    .filter(|row| !row.starts_with("data_migrations "))
-                    .collect()
-            };
-            let rows = without_marks(row_counts(&by_baseline).await);
-            assert!(rows.iter().all(|row| row.ends_with(" 0")), "{rows:?}");
-            assert_eq!(rows, without_marks(row_counts(&by_files).await));
-        });
-    }
-
     /// The cloud runs `migrate` on every boot, so a second run on a migrated database must be a
     /// no-op: the same schema, and the rows the first run seeded neither doubled nor lost.
     #[test]
@@ -395,60 +294,94 @@ mod live {
         });
     }
 
-    /// A database migrated part of the way — a cloud upgraded across several releases at once —
-    /// is brought the rest of the way: to the schema an empty database is built to, and with the
-    /// rows it already held put right by the migrations it had not run. The row here is a device
-    /// proposal in the connection spelling `0055` rewrites, a data fix that leaves no record of
-    /// its own, so only a database that held the old spelling shows whether it ran.
+    /// What the ledger holds: each file's number, name and checksum.
+    async fn ledger(client: &Client) -> Vec<(i32, String, String)> {
+        client
+            .query(
+                "SELECT number, name, sha256 FROM schema_ledger ORDER BY number",
+                &[],
+            )
+            .await
+            .expect("read the ledger")
+            .iter()
+            .map(|row| (row.get(0), row.get(1), row.get(2)))
+            .collect()
+    }
+
     #[test]
-    fn a_database_migrated_part_of_the_way_is_brought_the_rest_with_its_rows() {
-        let part_way = Scratch::new();
-        let from_empty = Scratch::new();
+    fn an_empty_database_is_built_and_the_ledger_says_so() {
+        let scratch = Scratch::new();
         block_on(async {
-            let admin = client(&part_way.url()).await;
-            for (name, sql) in migration_files()
-                .iter()
-                .filter(|(name, _)| name.as_str() < "0055")
-            {
-                admin
-                    .batch_execute(sql)
-                    .await
-                    .unwrap_or_else(|error| panic!("apply {name} by hand: {error}"));
-            }
+            PostgresStore::connect(&scratch.url())
+                .expect("a pool")
+                .migrate()
+                .await
+                .expect("build an empty database");
+            let admin = client(&scratch.url()).await;
+            assert!(fingerprint(&admin).await.len() > 500);
+            let ledger = ledger(&admin).await;
+            assert_eq!(ledger[0].0, 1);
+            assert_eq!(ledger[0].1, "0001_baseline");
+            assert_eq!(ledger[0].2.len(), 64);
+        });
+    }
+
+    /// A release rolled back, or the older of two nodes, meets a ledger ahead of it and runs.
+    #[test]
+    fn a_ledger_ahead_of_the_binary_starts_and_is_left_alone() {
+        let scratch = Scratch::new();
+        block_on(async {
+            let store = PostgresStore::connect(&scratch.url()).expect("a pool");
+            store.migrate().await.expect("build");
+            let admin = client(&scratch.url()).await;
             admin
                 .batch_execute(
-                    "INSERT INTO device_proposals \
-                     (id, tenant_id, store_id, kind, name, address, connection) \
-                     VALUES ('proposal-1', 'tenant-a', 'store-1', 'PRINTER', 'Bar printer', \
-                     '192.0.2.10:9100', 'DEVICE_CONNECTION_TCP')",
+                    "INSERT INTO schema_ledger (number, name, sha256) VALUES (9999, '9999_later', 'x')",
                 )
                 .await
-                .expect("seed a proposal in the old spelling");
+                .expect("a later release's row");
+            let before = ledger(&admin).await;
+            store.migrate().await.expect("an older binary starts");
+            assert_eq!(ledger(&admin).await, before);
+        });
+    }
 
-            PostgresStore::connect(&part_way.url())
+    /// Neither is converted, and neither is touched.
+    #[test]
+    fn a_database_from_before_the_baseline_or_from_another_text_is_refused_unchanged() {
+        let old = Scratch::new();
+        let other = Scratch::new();
+        block_on(async {
+            let admin = client(&old.url()).await;
+            admin
+                .batch_execute(
+                    "CREATE TABLE stores (store_id text); INSERT INTO stores VALUES ('a')",
+                )
+                .await
+                .expect("a table and no ledger");
+            let before = fingerprint(&admin).await;
+            let refused = PostgresStore::connect(&old.url())
                 .expect("a pool")
                 .migrate()
                 .await
-                .expect("migrate the rest of the way");
-            PostgresStore::connect(&from_empty.url())
-                .expect("a pool")
+                .expect_err("a database from before the baseline");
+            assert_eq!(refused.status(), ErrorStatus::FailedPrecondition);
+            assert!(refused.to_string().contains("ADR-0350"), "{refused}");
+            assert_eq!(fingerprint(&admin).await, before);
+
+            let store = PostgresStore::connect(&other.url()).expect("a pool");
+            store.migrate().await.expect("build");
+            let admin = client(&other.url()).await;
+            admin
+                .batch_execute("UPDATE schema_ledger SET sha256 = 'another' WHERE number = 1")
+                .await
+                .expect("another text");
+            let refused = store
                 .migrate()
                 .await
-                .expect("migrate an empty database");
-
-            let connection: String = admin
-                .query_one(
-                    "SELECT connection FROM device_proposals WHERE id = 'proposal-1'",
-                    &[],
-                )
-                .await
-                .expect("read the proposal back")
-                .get(0);
-            assert_eq!(connection, "tcp");
-            assert_eq!(
-                fingerprint(&admin).await,
-                fingerprint(&client(&from_empty.url()).await).await
-            );
+                .expect_err("another text of the baseline");
+            assert_eq!(refused.status(), ErrorStatus::FailedPrecondition);
+            assert!(refused.to_string().contains("0001_baseline"), "{refused}");
         });
     }
 
