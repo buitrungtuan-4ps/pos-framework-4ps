@@ -1,7 +1,7 @@
 // The reason-code authoring screen (ADR-0115, roadmap B2.2), on the authoring kit
 // ([ADR-0121](../../../docs/adr/0121-one-way-to-author-an-entity.md)). An operator authors
-// the tenant's managed list — the handle a report groups by, the name staff read on the picker, its
-// Vietnamese name, and the actions it may be cited for — and the till then refuses a void, discount,
+// the tenant's managed list — the handle a report groups by, the name staff read on the picker, in
+// each language, and the actions it may be cited for — and the till then refuses a void, discount,
 // comp, refund, drawer opening, staff rejection, cash movement or stock correction that does not
 // cite one of them. `docs/pos-spec.md` §11 item 2 makes this a fraud control, so the screen leads
 // with **retire** and puts delete behind a type-to-confirm: a historic `sales.order_line.voided`
@@ -16,7 +16,7 @@ import { api } from "../api/client";
 import type { ReasonCode, ReasonCodeInput } from "../api/schemas";
 import { REASON_ACTIONS, type KnownReasonAction } from "../lib/reason-actions";
 import { tokenLabel } from "../lib/tokens";
-import { type MessageKey, t } from "../i18n";
+import { LOCALES, localeName, type MessageKey, t } from "../i18n";
 import { apiMessage, withStaleReload } from "../lib/errors";
 import { createAdminResource, failureOf } from "../lib/resource";
 import { RequireContext } from "../lib/scoped";
@@ -66,6 +66,15 @@ const ACTION_LABEL: Record<KnownReasonAction, MessageKey> = {
   REASON_ACTION_CLOSE_ORDER: "reasonCodes.action.closeOrder",
 };
 
+/** The languages a name is translated into: English is the reason's own name and the fallback. */
+const TRANSLATED = LOCALES.filter((code) => code !== "en");
+
+/** What is stored with what was typed over it: a language the form has no field for is kept, and a cleared one goes. */
+function translatedNames(stored: Readonly<Record<string, string>> | undefined, typed: Readonly<Record<string, string>>): Record<string, string> {
+  const names = Object.entries({ ...stored, ...typed }).map(([code, name]) => [code, name.trim()] as const);
+  return Object.fromEntries(names.filter(([, name]) => name !== ""));
+}
+
 export function ReasonCodes() {
   // The tenant's authored list. Tenant-scoped, so the read never runs with an empty context (F0).
   const codes = createAdminResource((tenant) => api.listReasonCodes(tenant), { scope: "tenant" });
@@ -88,7 +97,8 @@ export function ReasonCodes() {
   const [flipping, setFlipping] = createSignal("");
   const [code, setCode] = createSignal("");
   const [name, setName] = createSignal("");
-  const [nameVi, setNameVi] = createSignal("");
+  // The names in the other languages, by language. English is the name itself.
+  const [names, setNames] = createSignal<Readonly<Record<string, string>>>({});
   // An action a newer cloud sent is an open token this console cannot label; it is kept on save.
   const [actions, setActions] = createSignal<string[]>([]);
   const [active, setActive] = createSignal(true);
@@ -103,7 +113,14 @@ export function ReasonCodes() {
   const form = createEditForm(editor, [
     formField<ReasonCode, string>("reasonCodes.code", code, setCode, (row) => row.code),
     formField<ReasonCode, string>("reasonCodes.name", name, setName, (row) => row.display_name),
-    formField<ReasonCode, string>("reasonCodes.nameVi", nameVi, setNameVi, (row) => row.display_name_translations?.vi ?? ""),
+    ...TRANSLATED.map((code) =>
+      formField<ReasonCode, string>(
+        () => t("common.nameIn", { language: localeName(code) }),
+        () => names()[code] ?? "",
+        (value) => setNames((held) => ({ ...held, [code]: value })),
+        (row) => row.display_name_translations?.[code] ?? "",
+      ),
+    ),
     formField<ReasonCode, string[]>("reasonCodes.appliesTo", actions, setActions, (row) => [...(row.applies_to ?? [])]),
     formField<ReasonCode, boolean>("reasonCodes.activeLabel", active, setActive, (row) => row.active ?? true),
   ]);
@@ -114,7 +131,7 @@ export function ReasonCodes() {
     form.create(() => {
       setCode("");
       setName("");
-      setNameVi("");
+      setNames({});
       setActions([]);
       setActive(true);
     });
@@ -139,15 +156,14 @@ export function ReasonCodes() {
       editor.refuse(t("reasonCodes.actionRequired"));
       return;
     }
-    const vi = nameVi().trim();
+    const target = editor.subject();
     const input: ReasonCodeInput = {
       code: handle,
       display_name: label,
-      display_name_translations: vi ? { vi } : {},
+      display_name_translations: translatedNames(target?.display_name_translations, names()),
       applies_to: actions(),
       active: active(),
     };
-    const target = editor.subject();
     void editor
       .run(() =>
         conditional(() =>
@@ -232,8 +248,8 @@ export function ReasonCodes() {
       cell: (row) => (
         <div>
           <div>{row.display_name}</div>
-          <Show when={row.display_name_translations?.vi}>
-            {(vi) => <div class="text-sm text-ink-muted">{vi()}</div>}
+          <Show when={Object.values(row.display_name_translations ?? {}).join(" · ")}>
+            {(translated) => <div class="text-sm text-ink-muted">{translated()}</div>}
           </Show>
         </div>
       ),
@@ -389,13 +405,16 @@ export function ReasonCodes() {
               onInput={setName}
               placeholder={t("reasonCodes.namePlaceholder")}
             />
-            <TextField
-              label={t("reasonCodes.nameVi")}
-              value={nameVi()}
-              onInput={setNameVi}
-              placeholder={t("reasonCodes.nameViPlaceholder")}
-            />
-            <p class="text-sm text-ink-muted">{t("reasonCodes.nameViHint")}</p>
+            <For each={TRANSLATED}>
+              {(code) => (
+                <TextField
+                  label={t("common.nameIn", { language: localeName(code) })}
+                  value={names()[code] ?? ""}
+                  onInput={(value) => setNames((held) => ({ ...held, [code]: value }))}
+                />
+              )}
+            </For>
+            <p class="text-sm text-ink-muted">{t("reasonCodes.nameInHint")}</p>
 
             <fieldset class="border-t border-line pt-4">
               <legend class="mb-1 text-sm font-medium text-ink">

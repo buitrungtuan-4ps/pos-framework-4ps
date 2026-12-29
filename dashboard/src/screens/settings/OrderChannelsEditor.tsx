@@ -17,7 +17,7 @@ import { DocumentTemplatesEditor } from "./receipt/DocumentTemplatesEditor";
 import { categoryLabel, categoryTakes, DISPLAY_CATEGORY_KIND, DisplayCategoryEditor } from "./DisplayCategoryEditor";
 import { isBindings, PRINT_BINDINGS_KIND } from "../../lib/print-bindings";
 import { DOCUMENT_TEMPLATES_KIND, isNamedTemplates } from "../../lib/document-templates";
-import { t, tFromServer } from "../../i18n";
+import { LOCALES, localeName, t, tFromServer } from "../../i18n";
 import {
   APPLIES_TO,
   BASE_KINDS,
@@ -59,7 +59,7 @@ function tokenLabel(token: string): string {
   return tFromServer(`settings.value.${token}`, token);
 }
 
-/** The names of one entry: English and Vietnamese. */
+/** The names of one entry, in each of the console's languages. */
 function NameFields(props: {
   names: OrderTypeEntry["names"];
   disabled: boolean;
@@ -67,10 +67,12 @@ function NameFields(props: {
 }) {
   return (
     <div class="grid gap-2 sm:grid-cols-2">
-      <TextField label={t("settings.orderChannels.nameEn")} value={props.names?.en ?? ""}
-        onInput={(typed) => props.onChange("en", typed)} />
-      <TextField label={t("settings.orderChannels.nameVi")} value={props.names?.vi ?? ""}
-        onInput={(typed) => props.onChange("vi", typed)} />
+      <For each={LOCALES}>
+        {(code) => (
+          <TextField label={t("common.nameIn", { language: localeName(code) })} value={props.names?.[code] ?? ""}
+            onInput={(typed) => props.onChange(code, typed)} />
+        )}
+      </For>
     </div>
   );
 }
