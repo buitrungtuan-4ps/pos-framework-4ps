@@ -13,8 +13,8 @@ use pos_proto::ErrorStatus;
 use pos_proto::determinism::ClockSource;
 
 use crate::auth::admin::{
-    AdminContext, AdminRole, AdminStore, IMPLICIT_OWNER_EMAIL, IMPLICIT_OWNER_ID, LoginRequest,
-    NewAdminUser, SessionMint, authenticate_session, authenticated_admin, login, logout,
+    AdminRole, AdminStore, IMPLICIT_OWNER_EMAIL, IMPLICIT_OWNER_ID, LoginRequest, NewAdminUser,
+    SessionMint, authenticate_session, authenticated_admin, login, logout,
 };
 use crate::auth::enrol::{
     MAX_PASSWORD_LEN, MIN_PASSWORD_LEN, SetupRequest, build_enrolment, constant_time_eq,
@@ -197,7 +197,7 @@ where
         password_phc: phc.clone(),
         totp_secret: secret.to_vec(),
     };
-    let context = AdminContext::enrolling(&owner);
+    let context = super::enrolling(&owner);
     match app.admin.create_admin_user(owner).await {
         Ok(true) => {
             audit_action(
