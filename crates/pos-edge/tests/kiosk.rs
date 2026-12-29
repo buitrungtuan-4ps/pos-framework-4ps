@@ -38,6 +38,8 @@ use tower::ServiceExt;
 /// The kiosk address lock (ADR-0283 decision 2), over this file's store.
 #[path = "kiosk/lock.rs"]
 mod lock;
+#[path = "kiosk/sign_in_log.rs"]
+mod sign_in_log;
 
 const SALT: &[u8] = b"a-fixed-test-slt";
 

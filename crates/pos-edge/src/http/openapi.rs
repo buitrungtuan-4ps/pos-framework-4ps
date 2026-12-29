@@ -100,6 +100,7 @@ use utoipa::{Modify, OpenApi};
         super::check::print_bill_check,
         super::bills::discount_bill,
         super::bills::waive_fee,
+        super::retax::retax_bill,
         super::payments::take_payment,
         super::card::take_card,
         super::card::parked_card,

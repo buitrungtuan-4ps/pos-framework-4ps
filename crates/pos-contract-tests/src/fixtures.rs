@@ -44,6 +44,7 @@ pub fn bill_tax_terms() -> pos_proto::events::BillTaxTerms {
         tax_rounding_scope: pos_proto::Open::from_known(
             pos_proto::locale::TaxRoundingScope::PerClass,
         ),
+        tax_point: pos_proto::Open::from_known(pos_proto::locale::TaxPoint::Settled),
     }
 }
 
