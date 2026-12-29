@@ -147,6 +147,10 @@ pub enum RollupError {
     /// decision 2): nothing was written, and the pass is redone.
     #[error("the rollup pass conflicted: {0}")]
     Conflict(String),
+    /// Events of the store were archived out of the log, so a rebuild would lose their days
+    /// ([ADR-0357](../../../../docs/adr/0357-the-rollup-reset-empties-the-stores-rows.md) decision 2).
+    #[error("a month of the store's events is out of the log")]
+    MonthOutOfLog,
 }
 
 impl RollupError {

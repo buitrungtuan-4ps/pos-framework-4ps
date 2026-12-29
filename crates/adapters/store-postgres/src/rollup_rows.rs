@@ -14,6 +14,7 @@ use pos_ports::PortError;
 use pos_proto::ids::{StoreId, TenantId};
 use tokio_postgres::Transaction;
 
+use crate::event_archive::DETACHED_MONTHS;
 use crate::rollups::PostgresRollups;
 use crate::store::{pool_unavailable, unavailable};
 
@@ -347,6 +348,53 @@ impl PostgresRollups {
             )
             .await
             .map_err(unavailable)
+    }
+}
+
+impl PostgresRollups {
+    /// Empties the store's rollup, so the next pass folds its log from the start, and says whether it
+    /// did. `false`, with nothing changed, where events of the store are out of the log and a rebuild
+    /// would lose their days
+    /// ([ADR-0357](../../../../docs/adr/0357-the-rollup-reset-empties-the-stores-rows.md)).
+    ///
+    /// The head goes first: a pass at work takes that row to write, so it finds it gone and conflicts.
+    ///
+    /// # Errors
+    ///
+    /// [`PortError::unavailable`] if the database cannot be reached; nothing is then changed.
+    pub async fn reset(&self, tenant: TenantId, store_id: StoreId) -> Result<bool, PortError> {
+        let mut connection = self.pool.get().await.map_err(pool_unavailable)?;
+        let transaction = connection.transaction().await.map_err(unavailable)?;
+        let (tenant, store) = (tenant.to_string(), store_id.to_string());
+        let out_of_the_log: bool = transaction
+            .query_one(
+                &format!(
+                    "SELECT EXISTS (SELECT 1 FROM event_archive_runs r WHERE r.store_id = $1 \
+                        AND (r.deleted_time_ms IS NOT NULL OR NOT EXISTS ( \
+                            SELECT 1 FROM event_archive_holds h WHERE h.month = r.month \
+                              AND h.restored_time_ms IS NOT NULL \
+                              AND h.hold_until > (now() AT TIME ZONE 'utc')::date))) \
+                     OR EXISTS (SELECT 1 {DETACHED_MONTHS})"
+                ),
+                &[&store],
+            )
+            .await
+            .map_err(unavailable)?
+            .get(0);
+        if out_of_the_log {
+            return Ok(false);
+        }
+        for table in ["rollup_heads", "rollup_days", "rollup_kept", "rollups"] {
+            transaction
+                .execute(
+                    &format!("DELETE FROM {table} WHERE tenant_id = $1 AND store_id = $2"),
+                    &[&tenant, &store],
+                )
+                .await
+                .map_err(unavailable)?;
+        }
+        transaction.commit().await.map_err(unavailable)?;
+        Ok(true)
     }
 }
 

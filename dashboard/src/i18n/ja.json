@@ -2256,7 +2256,7 @@
   "reconcile.pickStoreHint": "集計を再構築するには、上部バーで店舗を選んでください。",
   "reconcile.rebuild": "集計を再構築",
   "reconcile.rebuildAction": "ログから再構築",
-  "reconcile.rebuildHint": "{store} の集計をリセットし、POS Cloudがイベントログから再集計します。読み取りのみの復旧で、店舗のデータは変わらず、POS Cloudの派生合計のみが変わります。",
+  "reconcile.rebuildHint": "{store}のレポート集計を空にし、店舗のイベントからPOS Cloudが作り直します。店舗のイベントは変わりません。アーカイブ済みのイベントがある店舗は、先に復元してください。",
   "reconcile.rebuilt": "集計をリセットしました。プロジェクターが再構築します。",
   "reconcile.repushed": "{count} 件を再送",
   "reconcile.store": "店舗",

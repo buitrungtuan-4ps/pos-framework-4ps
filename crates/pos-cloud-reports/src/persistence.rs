@@ -191,6 +191,17 @@ impl RollupStore for PostgresRollups {
             .map_err(store_error)
     }
 
+    async fn reset(&self, tenant: TenantId, store_id: StoreId) -> Result<(), RollupError> {
+        if PostgresRollups::reset(self, tenant, store_id)
+            .await
+            .map_err(store_error)?
+        {
+            Ok(())
+        } else {
+            Err(RollupError::MonthOutOfLog)
+        }
+    }
+
     async fn prune_kept(
         &self,
         tenant: TenantId,
