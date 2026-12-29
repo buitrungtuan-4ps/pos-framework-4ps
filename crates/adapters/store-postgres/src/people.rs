@@ -284,6 +284,7 @@ impl PostgresPeople {
     }
 
     /// Renames an employee and sets their status, within their tenant. Applies only if the row is still at `expected`.
+    /// Archiving drops the PIN's hash in the same write (ADR-0362 decision 1).
     ///
     /// # Errors
     ///
@@ -299,7 +300,8 @@ impl PostgresPeople {
         let connection = self.pool.get().await.map_err(pool_unavailable)?;
         let updated = connection
             .query_opt(
-                "UPDATE employees SET name = $3, status = $4, updated_at = now() \
+                "UPDATE employees SET name = $3, status = $4, \
+                 pin_phc = CASE WHEN $4 = 'active' THEN pin_phc END, updated_at = now() \
                  WHERE tenant_id = $1 AND id = $2 \
                  AND xmin::text = $5 RETURNING xmin::text",
                 &[&tenant_id, &id, &name, &status, &expected],
@@ -323,8 +325,8 @@ impl PostgresPeople {
         })
     }
 
-    /// Sets (or resets) an employee's PIN to the given Argon2id PHC hash, within their tenant. Returns
-    /// whether a row changed.
+    /// Sets (or resets) an active employee's PIN to the given Argon2id PHC hash, within their tenant.
+    /// Returns whether a row changed: none does for an archived person (ADR-0362 decision 1).
     ///
     /// # Errors
     ///
@@ -339,7 +341,7 @@ impl PostgresPeople {
         let changed = connection
             .execute(
                 "UPDATE employees SET pin_phc = $3, updated_at = now() \
-                 WHERE tenant_id = $1 AND id = $2",
+                 WHERE tenant_id = $1 AND id = $2 AND status = 'active'",
                 &[&tenant_id, &id, &pin_phc],
             )
             .await

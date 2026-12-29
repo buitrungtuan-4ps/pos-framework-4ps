@@ -56,7 +56,8 @@ impl<S: EdgeStore> Edge<S> {
         };
         self.refuse_parked(bill_id)?;
         let session = self.session();
-        let (discount, mut comp) = bill.reductions(session.currency);
+        let currency = bill.tax_terms.currency_code;
+        let (discount, mut comp) = bill.reductions(currency);
         if let Some((given_on, amount)) = comped {
             if given_on == bill_id {
                 comp = comp.checked_sub(amount).map_err(DomainError::from)?;
@@ -64,7 +65,7 @@ impl<S: EdgeStore> Edge<S> {
                 return Err(AppError::BillAlreadyOpen);
             }
         }
-        let paid = self.paid_total(bill_id, session.currency)?;
+        let paid = self.paid_total(bill_id, currency)?;
         bill.order_line_ids.retain(|id| *id != order_line_id);
         let left = if bill.order_line_ids.is_empty() {
             None
@@ -79,7 +80,7 @@ impl<S: EdgeStore> Edge<S> {
                 Err(AppError::BillPartPaid)
             };
         };
-        let reducible = reducible_base(&order.class_bases, session.currency)?;
+        let reducible = reducible_base(&order.class_bases, currency)?;
         let reduced = discount.checked_add(comp).map_err(DomainError::from)?;
         if reduced.amount_minor > reducible.amount_minor {
             return Err(AppError::Domain(DomainError::ReductionExceedsBill {
@@ -91,7 +92,6 @@ impl<S: EdgeStore> Edge<S> {
             return Ok(());
         }
         let totals = billing::assemble(&Self::bill_input(
-            &session,
             &order,
             &bill.fee_rules,
             &bill.waived_fee_ids,

@@ -50,6 +50,8 @@ use std::sync::Arc;
 
 use skrifa::MetadataProvider as _;
 
+use crate::sample::PROBES;
+
 /// A face could not be loaded.
 #[derive(Debug)]
 #[non_exhaustive]
@@ -519,21 +521,6 @@ pub struct ScriptCoverage {
     /// Whether every character in this framework's sample for that script has a glyph.
     pub covered: bool,
 }
-
-/// One representative sample per script, chosen so that a face claiming the script but missing its
-/// distinctive characters fails the probe. The Vietnamese sample is deliberately not plain Latin:
-/// a font can cover ASCII and still lack `ệ`, which is exactly the failure that made a Vietnamese
-/// ticket unprintable.
-const PROBES: [(&str, &str); 8] = [
-    ("Latin", "Aa1"),
-    ("Vietnamese", "ệỗưừẩ"),
-    ("Japanese", "寿司かなカナ"),
-    ("Chinese", "菜单"),
-    ("Korean", "한식"),
-    ("Devanagari", "नमस्ते"),
-    ("Thai", "อาหาร"),
-    ("Arabic", "طعام"),
-];
 
 /// What every store prints whatever its menu says: Latin with its accents, Vietnamese (Latin
 /// Extended Additional), punctuation and currency signs, `₫` among them. The receipt's own labels are

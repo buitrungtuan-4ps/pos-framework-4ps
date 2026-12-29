@@ -74,3 +74,11 @@ pub use wake::FakeStoreWake;
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
+
+/// A request key no other request of this process has (ADR-0354), for a test that posts to a store server.
+#[must_use]
+pub fn fresh_request_key() -> String {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let next = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    format!("test-request-{next:08}")
+}

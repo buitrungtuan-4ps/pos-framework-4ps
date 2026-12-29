@@ -19,6 +19,7 @@ import { describePublish, previewNode } from "../lib/publish-copy";
 import { usePublishedNodes } from "../lib/published";
 import { createAdminResource, failureOf } from "../lib/resource";
 import { RequireContext } from "../lib/scoped";
+import { createScreenError } from "../lib/screen-error";
 import { storeId, storeName, tenantId } from "../state/session";
 import {
   Banner,
@@ -38,6 +39,7 @@ import {
   EmptyState,
   PublishBar,
 } from "../components/kit";
+import { PanelActions } from "../components/panel-parts";
 import { toast } from "../components/Toast";
 import type {
   Ingredient,
@@ -99,7 +101,7 @@ export function Inventory() {
   const published = usePublishedNodes();
   // The form's own complaints, and the stale-write notice — what the operator can act on. The
   // read's refusal is `failureOf(inventory)`; they are different failures with different fixes.
-  const [error, setError] = createSignal("");
+  const { pageError, panelError, setError } = createScreenError(() => ingOpen() || recOpen() || supOpen());
   const [busy, setBusy] = createSignal(false);
 
   // Ingredient drawer.
@@ -438,7 +440,7 @@ export function Inventory() {
           <Show when={failureOf(inventory)}>
             {(message) => <Banner tone="danger" message={message()} />}
           </Show>
-          <Show when={error()}>{(message) => <Banner tone="danger" message={message()} />}</Show>
+          <Show when={pageError()}>{(message) => <Banner tone="danger" message={message()} />}</Show>
 
           {/* Ingredients */}
           <Card
@@ -595,16 +597,8 @@ export function Inventory() {
           title={ingEditing() ? t("inventory.editIngredient") : t("inventory.newIngredient")}
           closeLabel={t("action.close")}
           onClose={() => setIngOpen(false)}
-          footer={
-            <div class="flex gap-2">
-              <Button disabled={busy()} onClick={() => void saveIngredient()}>
-                {t("action.save")}
-              </Button>
-              <Button variant="secondary" disabled={busy()} onClick={() => setIngOpen(false)}>
-                {t("action.cancel")}
-              </Button>
-            </div>
-          }
+          footer={<PanelActions busy={busy()} onCancel={() => setIngOpen(false)} onSave={() => void saveIngredient()} />}
+          error={panelError()}
         >
           <div class="flex flex-col gap-4">
             <TextField
@@ -628,16 +622,8 @@ export function Inventory() {
           title={recEditing() ? t("inventory.editRecipe") : t("inventory.newRecipe")}
           closeLabel={t("action.close")}
           onClose={() => setRecOpen(false)}
-          footer={
-            <div class="flex gap-2">
-              <Button disabled={busy()} onClick={() => void saveRecipe()}>
-                {t("action.save")}
-              </Button>
-              <Button variant="secondary" disabled={busy()} onClick={() => setRecOpen(false)}>
-                {t("action.cancel")}
-              </Button>
-            </div>
-          }
+          footer={<PanelActions busy={busy()} onCancel={() => setRecOpen(false)} onSave={() => void saveRecipe()} />}
+          error={panelError()}
         >
           <div class="flex flex-col gap-4">
             <ComboboxField
@@ -740,16 +726,8 @@ export function Inventory() {
           title={supEditing() ? t("inventory.editSupplier") : t("inventory.newSupplier")}
           closeLabel={t("action.close")}
           onClose={() => setSupOpen(false)}
-          footer={
-            <div class="flex gap-2">
-              <Button disabled={busy()} onClick={() => void saveSupplier()}>
-                {t("action.save")}
-              </Button>
-              <Button variant="secondary" disabled={busy()} onClick={() => setSupOpen(false)}>
-                {t("action.cancel")}
-              </Button>
-            </div>
-          }
+          footer={<PanelActions busy={busy()} onCancel={() => setSupOpen(false)} onSave={() => void saveSupplier()} />}
+          error={panelError()}
         >
           <div class="flex flex-col gap-4">
             <TextField

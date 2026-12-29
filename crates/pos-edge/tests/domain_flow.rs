@@ -175,6 +175,7 @@ async fn send(
         .method(method)
         .uri(uri)
         .header("content-type", "application/json")
+        .header("idempotency-key", pos_fakes::fresh_request_key())
         .header("authorization", format!("Bearer {token}"))
         .body(body)
         .expect("request builds");
@@ -203,6 +204,7 @@ async fn send_for_reason(
         .method(method)
         .uri(uri)
         .header("content-type", "application/json")
+        .header("idempotency-key", pos_fakes::fresh_request_key())
         .header("authorization", format!("Bearer {token}"))
         .body(body)
         .expect("request builds");
@@ -1189,7 +1191,8 @@ async fn a_receipt_is_copied_over_http_from_today_s_bills() {
     assert_eq!(listed[0]["bill_id"], json!(bill_id));
     assert_eq!(listed[0]["table_id"], json!(table));
     assert_eq!(listed[0]["receipt_number"], 1);
-    assert_eq!(listed[0]["total_due"], json!(vnd(165_000)));
+    // The totals are the takings, which this person may not see (ADR-0360).
+    assert_eq!(listed[0].get("total_due"), None);
     assert_eq!(listed[0]["copies"], 0);
     assert!(
         listed[0].get("queue_number").is_none(),
@@ -1245,6 +1248,8 @@ async fn the_days_takings_are_read_by_whoever_holds_the_permission_and_nobody_el
     for (seed, method) in [(781, "PAYMENT_METHOD_CASH"), (782, "PAYMENT_METHOD_CARD")] {
         settle_a_table_with(&app, &token, TableId::new(Ulid::from_u128(seed)), method).await;
     }
+    let (_, listed) = send(app.clone(), &token, "GET", "/api/bills/settled", None).await;
+    assert_eq!(listed[0]["total_due"], json!(vnd(165_000)), "ADR-0360");
     let (status, takings) = send(app, &token, "GET", "/api/reports/takings", None).await;
     assert_eq!(status, StatusCode::OK, "{takings}");
     assert_eq!(
