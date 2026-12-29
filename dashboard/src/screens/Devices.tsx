@@ -56,14 +56,16 @@ import {
   EmptyState,
   FormPanel,
 } from "../components/kit";
+import { formField } from "../lib/edit-form";
 import { useEntityCrud } from "../lib/entity-crud";
 import { toast } from "../components/Toast";
 import { StoreLanCard } from "./devices/StoreLanCard";
 import { ActivationPanel } from "./Activation";
 import { AuditTrail } from "../components/AuditTrail";
-import { apiMessage, withStaleReload } from "../lib/errors";
+import { apiMessage } from "../lib/errors";
 import type { DeviceProposalSummary, Station, Store } from "../api/schemas";
 import { tokenLabel } from "../lib/tokens";
+import { createDeviceForm, type Device, type DeviceList } from "./devices/device-form";
 import { createTerminalClass } from "./devices/terminal-class";
 import { technicalColumn } from "../components/technical-column";
 import { HiddenNotices } from "../components/hidden-notices";
@@ -159,7 +161,6 @@ export function Devices() {
   const approval = useEntityCrud<DeviceProposalSummary>();
   const rejection = useEntityCrud<DeviceProposalSummary>();
   const terminalDraft = useEntityCrud<never>();
-  const agentDraft = useEntityCrud<DeviceProposalSummary>();
   const [connection, setConnection] = createSignal("network");
   const [station, setStation] = createSignal("");
   const [stations, setStations] = createSignal<Station[]>([]);
@@ -168,29 +169,39 @@ export function Devices() {
   // is not the same as a store with no devices.
   const [fleet, setFleet] = createSignal<DeviceProposalSummary[] | null>(null);
   const [terminalName, setTerminalName] = createSignal("");
-  // `agentDraft.subject()` is the printer whose agent is being picked, carried with the version it
-  // was read at: the write is conditional on that version (ADR-0094), so re-reading the row is what
-  // makes a stale pick fail loudly rather than quietly overwrite a colleague's.
+  // Every form below is over one device, saved at the version it was read at, so a stale pick fails
+  // loudly rather than quietly overwriting a colleague's (ADR-0094; `./devices/device-form.ts`).
+  const list: DeviceList = { rows: () => fleet(), reload: () => loadFleet() };
   const [agentChoice, setAgentChoice] = createSignal("");
-  // The printer whose cash drawer is being marked, read at a version for the same conditional write
-  // (ADR-0165). Offered on a USB printer only, because a drawer opens over nothing else.
-  const drawerDraft = useEntityCrud<DeviceProposalSummary>();
+  const agentForm = createDeviceForm(list, [
+    formField<Device, string>("devices.agentLabel", agentChoice, setAgentChoice, (row) => row.agent_device_id ?? "", (id) => agentLabel(id || null)),
+  ]);
+  // A printer's cash drawer (ADR-0165). Offered on a USB printer only, because a drawer opens over
+  // nothing else.
   const [drawerChoice, setDrawerChoice] = createSignal(false);
-  // The printer whose paper is being said, under the same conditional write (ADR-0160). The form
-  // opens on what the till takes a printer nobody set to be: 80 mm paper, and a cutter.
-  const paperDraft = useEntityCrud<DeviceProposalSummary>();
+  const drawerForm = createDeviceForm(list, [formField<Device, boolean>("devices.drawerLabel", drawerChoice, setDrawerChoice, (row) => row.drawer_attached)]);
+  // A printer's paper (ADR-0160). The form opens on what the till takes a printer nobody set to be:
+  // 80 mm paper, and a cutter.
   const [paperChoice, setPaperChoice] = createSignal<string>(UNSET_PAPER);
   const [cutsChoice, setCutsChoice] = createSignal(true);
-  // The terminal whose receipts are being said, under the same conditional write (ADR-0160 decision
-  // 4). Each picker's empty choice is the store's.
-  const receiptDraft = useEntityCrud<DeviceProposalSummary>();
+  const paperForm = createDeviceForm(list, [
+    formField<Device, string>("devices.paperLabel", paperChoice, setPaperChoice, (row) => row.paper_width ?? UNSET_PAPER, paperLabel),
+    formField<Device, boolean>("devices.cutsPaperLabel", cutsChoice, setCutsChoice, (row) => row.cuts_paper ?? true),
+  ]);
+  // A terminal's receipts (ADR-0160 decision 4). Each picker's empty choice is the store's.
   const [receiptPrinterChoice, setReceiptPrinterChoice] = createSignal("");
   const [receiptLanguageChoice, setReceiptLanguageChoice] = createSignal("");
   const [secondLanguageChoice, setSecondLanguageChoice] = createSignal("");
-  // The terminal whose default float is being said, under the same conditional write (ADR-0167
-  // decision 4). An empty field is the store's float.
-  const floatDraft = useEntityCrud<DeviceProposalSummary>();
+  const receiptForm = createDeviceForm(list, [
+    formField<Device, string>("devices.receiptPrinter", receiptPrinterChoice, setReceiptPrinterChoice, (row) => row.receipt_printer_id ?? "", (id) => receiptPrinterLabel(id || null)),
+    formField<Device, string>("devices.receiptLanguage", receiptLanguageChoice, setReceiptLanguageChoice, (row) => row.receipt_language ?? "", (token) => languageLabel(token || null)),
+    formField<Device, string>("devices.receiptSecondLanguage", secondLanguageChoice, setSecondLanguageChoice, (row) => row.receipt_second_language ?? "", (token) => languageLabel(token || null)),
+  ]);
+  // A terminal's default float (ADR-0167 decision 4). An empty field is the store's float.
   const [floatChoice, setFloatChoice] = createSignal<number | null>(null);
+  const floatForm = createDeviceForm(list, [
+    formField<Device, number | null>("devices.float", floatChoice, setFloatChoice, (row) => row.opening_float_minor, (minor) => floatLabel(minor)),
+  ]);
   // The chosen store's published config, for the currency a float is typed in and the store's own
   // float: `undefined` while the read is out, `null` when it failed or nothing is published yet.
   const [storeConfig, setStoreConfig] = createSignal<Json | null | undefined>(undefined);
@@ -307,12 +318,8 @@ export function Devices() {
       : formatAmount({ amount_minor: publishedStoreFloat(config), currency_code: currency });
   };
 
-  // Binding a printer to an agent is a conditional write — it sends the version the row was read at
-  // (ADR-0094) — so it owes the reader a reload and a sentence when somebody else got there first.
-  const conditionalFleet = <T,>(write: () => Promise<T>) =>
-    withStaleReload(write, loadFleet, t("devices.stale"));
   // A till's device class: its column, action and form (`./devices/terminal-class.tsx`).
-  const tillClass = createTerminalClass({ conditional: conditionalFleet, reload: loadFleet });
+  const tillClass = createTerminalClass(list);
 
   // Memoized device filters avoid re-filtering `fleet()` on every table render or accessor call.
   const terminals = createMemo(() => (fleet() ?? []).filter((device) => device.kind === "terminal"));
@@ -373,117 +380,35 @@ export function Devices() {
       });
   };
 
-  const saveAgent = () => {
-    const printer = agentDraft.subject();
-    if (!printer) {
-      return;
-    }
-    void agentDraft
-      .run(() =>
-        conditionalFleet(() =>
-          api.setPrintAgent(tenantId(), printer.id, agentChoice() || null, printer.version),
-        ),
-      )
-      .then((saved) => {
-        if (saved) {
-          toast.ok(t("devices.agentSaved"));
-          void loadFleet();
-        }
-      });
-  };
-
-  const saveDrawer = () => {
-    const printer = drawerDraft.subject();
-    if (!printer) {
-      return;
-    }
-    void drawerDraft
-      .run(() =>
-        conditionalFleet(() =>
-          api.setDrawerAttached(tenantId(), printer.id, drawerChoice(), printer.version),
-        ),
-      )
-      .then((saved) => {
-        if (saved) {
-          toast.ok(t("devices.drawerSaved"));
-          void loadFleet();
-        }
-      });
-  };
-
-  const savePaper = () => {
-    const printer = paperDraft.subject();
-    if (!printer) {
-      return;
-    }
-    void paperDraft
-      .run(() =>
-        conditionalFleet(() =>
-          api.setPrinterPaper(tenantId(), printer.id, paperChoice(), cutsChoice(), printer.version),
-        ),
-      )
-      .then((saved) => {
-        if (saved) {
-          toast.ok(t("devices.paperSaved"));
-          void loadFleet();
-        }
-      });
-  };
-
+  const saveAgent = () =>
+    agentForm.save((tenant, printer) => api.setPrintAgent(tenant, printer.id, agentChoice() || null, printer.version), () => t("devices.agentSaved"));
+  const saveDrawer = () =>
+    drawerForm.save((tenant, printer) => api.setDrawerAttached(tenant, printer.id, drawerChoice(), printer.version), () => t("devices.drawerSaved"));
+  const savePaper = () =>
+    paperForm.save((tenant, printer) => api.setPrinterPaper(tenant, printer.id, paperChoice(), cutsChoice(), printer.version), () => t("devices.paperSaved"));
   const saveReceipt = () => {
-    const terminal = receiptDraft.subject();
-    if (!terminal) {
-      return;
-    }
-    void receiptDraft
-      .run(() =>
-        conditionalFleet(() =>
-          api.setTerminalReceipt(
-            tenantId(),
-            terminal.id,
-            {
-              printerId: receiptPrinterChoice() || null,
-              language: receiptLanguageChoice() || null,
-              secondLanguage: secondLanguageChoice() || null,
-            },
-            terminal.version,
-          ),
-        ),
-      )
-      .then((saved) => {
-        if (saved) {
-          toast.ok(t("devices.receiptSaved"));
-          void loadFleet();
-        }
-      });
+    const receipt = {
+      printerId: receiptPrinterChoice() || null,
+      language: receiptLanguageChoice() || null,
+      secondLanguage: secondLanguageChoice() || null,
+    };
+    return receiptForm.save((tenant, terminal) => api.setTerminalReceipt(tenant, terminal.id, receipt, terminal.version), () => t("devices.receiptSaved"));
   };
 
   const saveFloat = () => {
-    const terminal = floatDraft.subject();
     const currency = floatCurrency();
-    if (!terminal || currency === null) {
+    if (currency === null) {
       return;
     }
     const minor = floatChoice();
     if (minor !== null && (minor < FLOAT_MIN_MINOR || minor > FLOAT_MAX_MINOR)) {
       const amount = (bound: number) => formatAmount({ amount_minor: bound, currency_code: currency });
-      floatDraft.refuse(
+      floatForm.crud.refuse(
         t("devices.floatOutOfRange", { min: amount(FLOAT_MIN_MINOR), max: amount(FLOAT_MAX_MINOR) }),
       );
       return;
     }
-    void floatDraft
-      .run(() =>
-        conditionalFleet(() =>
-          api.setTerminalFloat(tenantId(), terminal.id, minor, terminal.version),
-        ),
-      )
-      .then((saved) => {
-        if (saved) {
-          toast.ok(t("devices.floatSaved"));
-          void loadFleet();
-        }
-      });
+    void floatForm.save((tenant, terminal) => api.setTerminalFloat(tenant, terminal.id, minor, terminal.version), () => t("devices.floatSaved"));
   };
 
   const publish = async () => {
@@ -770,12 +695,7 @@ export function Devices() {
                           <Show when={offersTillReceipts()}>
                             <Button
                               variant="secondary"
-                              onClick={() => {
-                                setReceiptPrinterChoice(row.receipt_printer_id ?? "");
-                                setReceiptLanguageChoice(row.receipt_language ?? "");
-                                setSecondLanguageChoice(row.receipt_second_language ?? "");
-                                receiptDraft.edit(row);
-                              }}
+                              onClick={() => receiptForm.open(row)}
                             >
                               {t("devices.chooseReceipt")}
                             </Button>
@@ -784,10 +704,7 @@ export function Devices() {
                             <Button
                               variant="secondary"
                               disabled={floatCurrency() === null}
-                              onClick={() => {
-                                setFloatChoice(row.opening_float_minor);
-                                floatDraft.edit(row);
-                              }}
+                              onClick={() => floatForm.open(row)}
                             >
                               {t("devices.chooseFloat")}
                             </Button>
@@ -841,21 +758,14 @@ export function Devices() {
                   <div class="flex gap-2">
                     <Button
                       variant="secondary"
-                      onClick={() => {
-                        setAgentChoice(row.agent_device_id ?? "");
-                        agentDraft.edit(row);
-                      }}
+                      onClick={() => agentForm.open(row)}
                     >
                       {t("devices.chooseAgent")}
                     </Button>
                     <Show when={offersPaper()}>
                       <Button
                         variant="secondary"
-                        onClick={() => {
-                          setPaperChoice(row.paper_width ?? UNSET_PAPER);
-                          setCutsChoice(row.cuts_paper ?? true);
-                          paperDraft.edit(row);
-                        }}
+                        onClick={() => paperForm.open(row)}
                       >
                         {t("devices.choosePaper")}
                       </Button>
@@ -863,10 +773,7 @@ export function Devices() {
                     <Button
                       variant="secondary"
                       disabled={row.connection !== "usb"}
-                      onClick={() => {
-                        setDrawerChoice(row.drawer_attached);
-                        drawerDraft.edit(row);
-                      }}
+                      onClick={() => drawerForm.open(row)}
                     >
                       {t("devices.chooseDrawer")}
                     </Button>
@@ -933,11 +840,11 @@ export function Devices() {
         </FormPanel>
 
         <FormPanel
-          crud={agentDraft}
+          crud={agentForm.crud}
           createTitle={t("devices.agentTitle")}
           editTitle={t("devices.agentTitle")}
           submitLabel={t("action.save")}
-          onSubmit={saveAgent}
+          onSubmit={() => void saveAgent()}
           as="modal"
         >
           <p class="text-sm text-ink-muted">{t("devices.agentHint")}</p>
@@ -951,11 +858,11 @@ export function Devices() {
         </FormPanel>
 
         <FormPanel
-          crud={drawerDraft}
+          crud={drawerForm.crud}
           createTitle={t("devices.drawerTitle")}
           editTitle={t("devices.drawerTitle")}
           submitLabel={t("action.save")}
-          onSubmit={saveDrawer}
+          onSubmit={() => void saveDrawer()}
           as="modal"
         >
           <p class="text-sm text-ink-muted">{t("devices.drawerHint")}</p>
@@ -967,11 +874,11 @@ export function Devices() {
         </FormPanel>
 
         <FormPanel
-          crud={paperDraft}
+          crud={paperForm.crud}
           createTitle={t("devices.paperTitle")}
           editTitle={t("devices.paperTitle")}
           submitLabel={t("action.save")}
-          onSubmit={savePaper}
+          onSubmit={() => void savePaper()}
           as="modal"
         >
           <p class="text-sm text-ink-muted">{t("devices.paperHint")}</p>
@@ -992,11 +899,11 @@ export function Devices() {
         </FormPanel>
 
         <FormPanel
-          crud={receiptDraft}
+          crud={receiptForm.crud}
           createTitle={t("devices.receiptTitle")}
           editTitle={t("devices.receiptTitle")}
           submitLabel={t("action.save")}
-          onSubmit={saveReceipt}
+          onSubmit={() => void saveReceipt()}
           as="modal"
         >
           <p class="text-sm text-ink-muted">{t("devices.receiptHint")}</p>
@@ -1028,7 +935,7 @@ export function Devices() {
         </FormPanel>
 
         <FormPanel
-          crud={floatDraft}
+          crud={floatForm.crud}
           createTitle={t("devices.floatTitle")}
           editTitle={t("devices.floatTitle")}
           submitLabel={t("action.save")}
