@@ -32,7 +32,9 @@ use pos_proto::ulid::Ulid;
 use pos_proto::wire_enum::{Open, WireEnum as _};
 use store_postgres::{OverdueStore, RecordOutcome, SubmissionRow};
 
-use super::corrections::{Corrector, apply_held_void, correct_voided_bill};
+use super::corrections::{
+    Corrector, VoidOutcome, apply_held_void, apply_numbered_voids, correct_voided_bill,
+};
 use super::due::{SubmitReport, submit_due};
 use crate::dashboard::projector::StoreCatalog;
 use crate::health::{EINVOICE_SUBMITTER, TaskHealthStore, tick_detail};
@@ -518,8 +520,8 @@ fn number_taken(row: SubmissionRow) -> SubmissionRow {
 }
 
 /// Reads one store's log after its cursor, in the order the events arrived, records each issued invoice
-/// and the correction of each voided bill's invoice, and moves the cursor. Returns how many invoices were
-/// new.
+/// and the correction of each voided bill's invoice, and moves the cursor. First it corrects the invoices
+/// whose void waited for a number the vendor has since given. Returns how many invoices were new.
 ///
 /// # Errors
 ///
@@ -541,7 +543,8 @@ pub async fn feed_store<E: EventStore>(
         now: Timestamp::from_milliseconds_since_epoch(now_ms).map_err(text)?,
     };
     let mut cursor = submissions.cursor(tenant, store).await?;
-    let mut recorded = 0_u32;
+    let mut recorded =
+        apply_numbered_voids(corrector, submissions, tenant, store, feed.now).await?;
     for _ in 0..PAGES_PER_TICK {
         let read = events
             .read_committed(store, cursor, page)
@@ -615,7 +618,7 @@ impl Feed<'_> {
             self.now,
         )
         .await
-        .map(u32::from)
+        .map(|outcome| u32::from(outcome == VoidOutcome::Corrected))
     }
 
     /// Records an issued invoice, and its correction where the bill's void arrived first.
