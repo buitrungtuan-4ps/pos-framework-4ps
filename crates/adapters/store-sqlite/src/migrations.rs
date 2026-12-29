@@ -76,3 +76,106 @@ pub(crate) fn run(conn: &mut Connection) -> rusqlite::Result<()> {
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests {
+    use rusqlite::Connection;
+
+    use super::run;
+
+    fn shown(value: rusqlite::types::Value) -> String {
+        if let rusqlite::types::Value::Text(text) = value {
+            text
+        } else {
+            format!("{value:?}")
+        }
+    }
+
+    /// Every table, column, index and reference of a database, one line per fact, the runner's own table
+    /// left out.
+    fn facts(conn: &Connection) -> rusqlite::Result<Vec<String>> {
+        let read = |sql: &str| -> rusqlite::Result<Vec<String>> {
+            let mut statement = conn.prepare(sql)?;
+            let columns = statement.column_count();
+            let rows = statement.query_map([], |row| {
+                (0..columns)
+                    .map(|at| row.get::<_, rusqlite::types::Value>(at).map(shown))
+                    .collect::<rusqlite::Result<Vec<_>>>()
+            })?;
+            rows.map(|row| row.map(|cells| cells.join(" "))).collect()
+        };
+        let tables = "SELECT name FROM sqlite_schema WHERE type = 'table' \
+                      AND name NOT LIKE 'sqlite_%' AND name <> 'schema_migrations'";
+        let mut lines = Vec::new();
+        for (what, query) in [
+            (
+                "table",
+                format!("SELECT name, wr, strict FROM pragma_table_list WHERE name IN ({tables})"),
+            ),
+            (
+                "column",
+                format!("SELECT t.name, c.* FROM ({tables}) t, pragma_table_xinfo(t.name) c"),
+            ),
+            (
+                "index",
+                format!(
+                    "SELECT t.name, i.name, i.\"unique\", i.origin, i.partial \
+                     FROM ({tables}) t, pragma_index_list(t.name) i"
+                ),
+            ),
+            (
+                "index column",
+                format!(
+                    "SELECT i.name, c.* FROM ({tables}) t, pragma_index_list(t.name) i, \
+                     pragma_index_xinfo(i.name) c"
+                ),
+            ),
+            (
+                "reference",
+                format!("SELECT t.name, f.* FROM ({tables}) t, pragma_foreign_key_list(t.name) f"),
+            ),
+        ] {
+            lines.extend(read(&query)?.into_iter().map(|row| format!("{what} {row}")));
+        }
+        // What the pragmas do not say: a partial index's condition, a trigger, a view.
+        let written = read(
+            "SELECT type, name, sql FROM sqlite_schema \
+             WHERE type IN ('index', 'trigger', 'view') AND sql IS NOT NULL",
+        )?;
+        lines.extend(written.iter().map(|sql| {
+            sql.lines()
+                .map(|line| line.split("--").next().unwrap_or_default())
+                .collect::<Vec<_>>()
+                .join(" ")
+                .replace("IF NOT EXISTS ", "")
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ")
+        }));
+        lines.sort();
+        Ok(lines)
+    }
+
+    /// The baseline of ADR-0350 builds what the migration files build, and they leave no row behind.
+    #[test]
+    fn the_baseline_builds_what_the_replay_builds() {
+        let mut replayed = Connection::open_in_memory().expect("opens");
+        run(&mut replayed).expect("every migration applies");
+        let built = Connection::open_in_memory().expect("opens");
+        built
+            .execute_batch(include_str!("../baseline/0001_baseline.sql"))
+            .expect("the baseline applies");
+        let expected = facts(&replayed).expect("reads");
+        assert!(expected.len() > 200, "{}", expected.len());
+        assert_eq!(facts(&built).expect("reads"), expected);
+        let rows: i64 = replayed
+            .query_row(
+                "SELECT (SELECT count(*) FROM events) + (SELECT count(*) FROM receipt_counter) \
+                 + (SELECT count(*) FROM chain_checkpoint) + (SELECT count(*) FROM invoice_counters)",
+                [],
+                |row| row.get(0),
+            )
+            .expect("counts");
+        assert_eq!(rows, 0);
+    }
+}
