@@ -4892,10 +4892,15 @@ test("the focus goes to what a payment left, and to a refusal and back", async (
     await page.keyboard.press("Enter");
     await expect(refusal).toHaveCount(0);
 
-    await page.locator('[data-step="payExact"]').click();
+    // With change to hand back, the panel stays (ADR-0339) and says how much.
+    await page.locator('[data-step="typeTender"]').click();
+    for (const digit of "200000") {
+      await page.locator('[data-step="tenderKeypad"]').getByRole("button", { name: digit, exact: true }).click();
+    }
+    await page.locator('[data-step="payCash"]').click();
     const settled = page.getByRole("region", { name: "Settled" });
     await expect(settled).toBeFocused();
-    await expect(settled).toHaveAttribute("data-outcome", "settled");
+    await expect(settled).toHaveAccessibleDescription(/^Change/);
   } finally {
     await edge.stop();
   }
