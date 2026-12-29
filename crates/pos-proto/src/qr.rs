@@ -80,6 +80,13 @@ pub const DEFAULT_STATUS_STREAMS_PER_STORE: u32 = 50;
 /// The values `status_streams_per_store` takes.
 pub const STATUS_STREAMS_PER_STORE: core::ops::RangeInclusive<u32> = 1..=10_000;
 
+/// How long, in seconds, a store may be out of contact before the cloud refuses its guests' orders, when
+/// the store does not say: three heartbeats (ADR-0348 decision 1).
+pub const DEFAULT_OFFLINE_AFTER_SECS: u32 = 180;
+/// The values `offline_after_secs` takes beside `0`, which never refuses for silence. Under a heartbeat
+/// and a half, a store in contact would be refused.
+pub const OFFLINE_AFTER_SECS: core::ops::RangeInclusive<u32> = 90..=3600;
+
 /// The `qr` node: its setting, and the guardrails the console's QR form writes beside it.
 ///
 /// Each guardrail is `None` where the node does not carry it, or carries something other than its
@@ -235,6 +242,15 @@ pub struct PublishedQr {
     )]
     #[cfg_attr(feature = "openapi", schema(nullable = false))]
     pub status_streams_per_store: Option<u32>,
+    /// How long the store may be out of contact before the cloud refuses its guests' orders, in seconds
+    /// (ADR-0348 decision 1). Read it through [`PublishedQr::offline_after_secs`].
+    #[serde(
+        default,
+        deserialize_with = "count",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub offline_after_secs: Option<u32>,
 }
 
 /// The last minute of a day, counted from local midnight (ADR-0255).
@@ -342,6 +358,20 @@ impl PublishedQr {
     #[must_use]
     pub fn status_shows_reason(&self) -> bool {
         self.status_shows_reason.unwrap_or(true)
+    }
+
+    /// How long the store may be out of contact before its guests' orders are refused: `None` when it
+    /// is never refused for silence (`0`), and [`DEFAULT_OFFLINE_AFTER_SECS`] when absent or outside
+    /// [`OFFLINE_AFTER_SECS`].
+    #[must_use]
+    pub fn offline_after_secs(&self) -> Option<u32> {
+        (self.offline_after_secs != Some(0)).then(|| {
+            in_range(
+                self.offline_after_secs,
+                &OFFLINE_AFTER_SECS,
+                DEFAULT_OFFLINE_AFTER_SECS,
+            )
+        })
     }
 
     /// How often a guest order's status is re-read: [`DEFAULT_STATUS_POLL_SECS`] when absent or
@@ -710,6 +740,22 @@ mod tests {
                 None,
                 "{not_an_object}"
             );
+        }
+    }
+
+    /// ADR-0348: absent, wrong and out of bounds read as the default, and `0` never refuses.
+    #[test]
+    fn a_silent_stores_limit_has_bounds_and_an_off() {
+        let read = |value: serde_json::Value| {
+            serde_json::from_value::<PublishedQr>(json!({ "offline_after_secs": value }))
+                .expect("a node reads whatever it carries")
+                .offline_after_secs()
+        };
+        assert_eq!(PublishedQr::default().offline_after_secs(), Some(180));
+        assert_eq!(read(json!(0)), None);
+        assert_eq!(read(json!(600)), Some(600));
+        for wrong in [json!(89), json!(3601), json!("90"), json!(null)] {
+            assert_eq!(read(wrong.clone()), Some(180), "{wrong}");
         }
     }
 }
