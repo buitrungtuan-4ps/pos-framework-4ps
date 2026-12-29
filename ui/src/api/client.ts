@@ -238,6 +238,33 @@ export function menuPath(channel?: string): EdgeUrlFor<"GET"> {
   return channel === undefined ? "/api/menu" : `/api/menu?channel=${encodeURIComponent(channel)}`;
 }
 
+/** A key for one act: 32 hex digits. Not `randomUUID`, which a till opened over plain HTTP does not have. */
+export function newRequestKey(): string {
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+let keyInHand: string | null = null;
+
+/**
+ * Runs `send` with its request under `key`, so the edge carries it out once however often it is sent
+ * (ADR-0354). The request is the first that `send` makes, before it waits for anything.
+ */
+export function withRequestKey<T>(key: string, send: () => Promise<T>): Promise<T> {
+  keyInHand = key;
+  try {
+    return send();
+  } finally {
+    keyInHand = null;
+  }
+}
+
+/** The key of a request that changes something: the act's own, or one of its own. */
+function takeKey(): string {
+  const key = keyInHand ?? newRequestKey();
+  keyInHand = null;
+  return key;
+}
+
 // `base` defaults to the edge this device paired with. Pairing itself passes one explicitly,
 // because at that moment nothing is stored yet — the base is what the operator just supplied, and
 // storing it before the call succeeds would leave a device claiming an edge that refused it.
@@ -247,9 +274,13 @@ async function request<T, M extends EdgeMethod = EdgeMethod>(
   body?: unknown,
   base: string = edgeBase(),
 ): Promise<T> {
+  const headers = authHeaders(body !== undefined);
+  if (method !== "GET") {
+    headers["idempotency-key"] = takeKey();
+  }
   const response = await fetch(base + path, {
     method,
-    headers: authHeaders(body !== undefined),
+    headers,
     body: body === undefined ? undefined : JSON.stringify(body),
     // A write outlives the page that sent it. A reload or a navigation cancels every request still
     // in flight, and the edge drops a request whose client has gone before it commits: a write
@@ -269,7 +300,11 @@ async function request<T, M extends EdgeMethod = EdgeMethod>(
   if (response.status === 204) {
     return undefined as T;
   }
-  return (await response.json()) as T;
+  const text = await response.text();
+  if (text === "" && response.headers.has("idempotency-replayed")) {
+    throw new ApiError(409, "", "REQUEST_DONE_ANSWER_NOT_KEPT");
+  }
+  return JSON.parse(text) as T;
 }
 
 // Who is signed in on this device, as `GET /api/session` reports it (S0b, ADR-0084) — and whether a
@@ -500,6 +535,8 @@ export const api = {
 
   // One fee off one bill (ADR-0159 decision 5). The answer is the bill as it now stands, as the
   // discount's is, so the screen never takes the fee off itself and misses its tax.
+  // Takes the store's current tax rates on an unpaid bill (ADR-0355 decision 6).
+  retaxBill: (billId: string) => request<CheckResponse>("POST", `/api/bills/${billId}/retax`),
   waiveFee: (billId: string, feeId: string, request_: WaiveFeeRequest) =>
     request<CheckResponse>("POST", `/api/bills/${billId}/fees/${feeId}/waive`, request_),
 

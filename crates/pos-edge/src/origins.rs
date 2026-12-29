@@ -173,7 +173,11 @@ pub fn cors_layer(allowed: &Arc<Origins>) -> CorsLayer {
             permitted(origin, &parts.headers, &allowed)
         }))
         // The only header and method shapes the typed client sends.
-        .allow_headers([header::AUTHORIZATION, header::CONTENT_TYPE])
+        .allow_headers([
+            header::AUTHORIZATION,
+            header::CONTENT_TYPE,
+            crate::http::IDEMPOTENCY_KEY_HEADER,
+        ])
         .allow_methods([Method::GET, Method::POST, Method::OPTIONS])
         // Without this a cross-origin response's headers are invisible to the page, and
         // `pos-edge-version` silently does nothing for exactly the callers it exists to serve — the
@@ -187,6 +191,7 @@ pub fn cors_layer(allowed: &Arc<Origins>) -> CorsLayer {
             crate::http::MISSING_PERMISSION_LABEL_KEY_HEADER,
             // The till ages a kitchen ticket on this machine's clock, not the tablet's.
             header::DATE,
+            crate::http::IDEMPOTENCY_REPLAYED_HEADER,
         ])
         .max_age(PREFLIGHT_MAX_AGE)
 }

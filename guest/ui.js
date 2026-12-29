@@ -7,7 +7,14 @@
 import { formatMoney } from "./money.js";
 import { get } from "./store.js";
 
-export const LANGUAGES = ["en", "vi", "ja"];
+// The languages the page has words in, as the cloud writes them into the shell.
+export const LANGUAGES = (document.getElementById("app")?.dataset.languages || "en").split(" ");
+
+// `lang` and `dir` for a name off a menu that is not in the page's language (WCAG 3.1.2).
+export function own() {
+  const { language } = get("menu");
+  return language.split("-")[0] === get("uiLanguage") ? {} : { lang: language, dir: "auto" };
+}
 
 // The table's signed token, from the address's `#t=` fragment, which a browser never sends.
 export const token = (() => {
@@ -39,15 +46,26 @@ export function el(tagName, props, children) {
   return node;
 }
 
-// Replaces one region's nodes (`null` skipped), giving focus back to the control that had it.
+// Replaces one region's nodes (`null` skipped); focus stays on its control, or lands on the region.
 export function paint(region, nodes) {
-  const focused = region.contains(document.activeElement) ? document.activeElement?.getAttribute("data-focus") : null;
+  const active = document.activeElement;
+  const focused = region.contains(active) && active;
   region.replaceChildren(...nodes.filter((node) => node !== null));
-  const again = focused && [...region.querySelectorAll("[data-focus]")].find((node) => node.dataset.focus === focused);
+  if (!focused) return;
+  const key = focused.dataset.focus;
+  const again = key && [...region.querySelectorAll("[data-focus]")].find((node) => node.dataset.focus === key);
   if (again && !again.disabled) again.focus();
+  else land(region);
 }
 
-// Lights `node` up for a moment (`.added`), again on every call.
+// Focus, whose control is gone, goes to a region's first heading or sentence.
+export function land(region) {
+  const first = region.querySelector("h1,h2,p");
+  if (!first) return;
+  first.tabIndex = -1;
+  first.focus();
+}
+
 export function flash(node) {
   node.classList.remove("added");
   void node.offsetWidth;
@@ -94,7 +112,7 @@ export async function refusalOf(response, refusals = REFUSALS) {
   }
 }
 
-// Every name this page has read, so a line whose dish has left the menu still says what it was.
+// Every name read, so a line whose dish has left the menu still says what it was.
 export const known = new Map();
 
 // The intake's bounds, from the menu answer (ADR-0324 decision 3); absent, the store checks them.

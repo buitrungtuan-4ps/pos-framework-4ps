@@ -909,3 +909,80 @@ async fn a_terminal_that_never_answers_holds_the_bill_after_the_wait() {
         [PaymentOutcome::Requested, PaymentOutcome::Unknown]
     );
 }
+
+/// ADR-0353 decision 10: beside a terminal, `billing.card_by_hand` says who may record a card by hand,
+/// whole or as a part, and the manager who agrees is recorded with it.
+#[test]
+fn a_card_by_hand_beside_a_terminal_needs_a_manager() {
+    use crate::app::Approval;
+    use pos_core::billing::Payment;
+    use pos_proto::billing::CardByHand;
+    use pos_proto::{Open, PaymentMethod};
+
+    let edge_with = |by_hand: CardByHand, terminal: bool| {
+        let mut session = with_a_manager();
+        session.billing.card_by_hand = Open::from_known(by_hand);
+        let store = FakeStore::default();
+        let receipts = Arc::new(InMemoryReceipts::new());
+        let edge = Edge::new(store.clone(), identity(), session, receipts).expect("seeds");
+        if terminal {
+            (store, edge.with_card_terminal(FakePaymentTerminal::new()))
+        } else {
+            (store, edge)
+        }
+    };
+    let card = |amount: Money| Payment {
+        method: PaymentMethod::Card,
+        ..cash(amount.amount_minor)
+    };
+    let manager = Approval {
+        code: "MGR-1".to_owned(),
+        pin: "4417".to_owned(),
+    };
+    pos_fakes::executor::run_ready(async {
+        let (store, edge) = edge_with(CardByHand::Unspecified, true);
+        let (bill, owed) = an_open_bill(&edge, 1).await;
+        let alone = edge
+            .settle_bill(actor(), bill, vec![card(owed)], None)
+            .await;
+        assert!(
+            matches!(alone, Err(AppError::ApprovalRequired)),
+            "{alone:?}"
+        );
+        let (scope, half) = (TillScope::default(), vnd(100_000));
+        let part = edge
+            .take_payment_at(actor(), scope, bill, card(half), None, None)
+            .await;
+        assert!(matches!(part, Err(AppError::ApprovalRequired)), "{part:?}");
+        edge.settle_bill_at(actor(), scope, bill, vec![card(owed)], None, Some(&manager))
+            .await
+            .expect("settles with a manager");
+        let all = EventQuery::first(identity().store_id, NonZeroU32::new(100).expect("not zero"));
+        let log = store.read(&all).await.expect("reads");
+        let agreed = log.iter().filter(|event| {
+            event.event_type.known() == Some(EventType::SecurityPermissionOverridden)
+        });
+        assert_eq!(agreed.count(), 1, "the manager is on record");
+
+        let (_store, edge) = edge_with(CardByHand::Refused, true);
+        let (bill, owed) = an_open_bill(&edge, 1).await;
+        let refused = edge
+            .settle_bill_at(actor(), scope, bill, vec![card(owed)], None, Some(&manager))
+            .await;
+        assert!(
+            matches!(refused, Err(AppError::Card(CardRefusal::ByHandRefused))),
+            "{refused:?}"
+        );
+        edge.settle_bill(actor(), bill, vec![cash(owed.amount_minor)], None)
+            .await
+            .expect("cash is not a card");
+
+        for (by_hand, terminal) in [(CardByHand::Allowed, true), (CardByHand::Refused, false)] {
+            let (_store, edge) = edge_with(by_hand, terminal);
+            let (bill, owed) = an_open_bill(&edge, 1).await;
+            edge.settle_bill(actor(), bill, vec![card(owed)], None)
+                .await
+                .expect("the cashier alone");
+        }
+    });
+}
