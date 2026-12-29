@@ -894,6 +894,8 @@
   "error.card_not_parked": "This bill is no longer waiting on that card.",
   "error.card_already_captured": "The card terminal already took that card. Confirm it instead.",
   "card.declined": "The card was declined. Nothing was charged.",
+  "card.asking": "The card terminal is being asked. Wait for its answer.",
+  "card.ended": "The card terminal has answered. Check what the bill still owes.",
   "card.unknown": "The card's result is not known. Do not take another payment until it is resolved.",
   "card.look_up": "Ask the card terminal again",
   "card.confirm": "The card terminal's slip says approved",
