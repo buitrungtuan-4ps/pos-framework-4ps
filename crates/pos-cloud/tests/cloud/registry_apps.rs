@@ -4,17 +4,32 @@
 //! The registry router over in-memory stores with the new-store values a created store is given
 //! (ADR-0266 decision 1), kept apart so `cloud.rs` stays inside its size baseline.
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use pos_cloud::audit::{AuditRecorder, NoopAuditRecorder};
 use pos_cloud::starting_roles::RoleSeeder;
 use pos_cloud::{Cloud, http};
+use pos_cloud_people::routes::StorePeople;
 use pos_fakes::FakeStore;
+use pos_ports::dynamic::BoxFuture;
+use pos_proto::ids::{StoreId, TenantId};
 
 use crate::{
     FakeAdmin, FakeConfigTrees, FakeKeys, FakePeople, FakeRegistry, FakeRollups, FakeSettings,
     FakeStoreGroups, FakeWebhooks, app_all, clock, provisioned_admin,
 };
+
+/// The stores a registry write settled the people of (ADR-0362, amendment 1). What settling publishes is
+/// tested over PostgreSQL, whose registry knows which stores are archived.
+#[derive(Clone, Default)]
+pub(crate) struct SettledStores(pub(crate) Arc<Mutex<Vec<StoreId>>>);
+
+impl StorePeople for SettledStores {
+    fn settle(&self, _tenant: TenantId, store: StoreId) -> BoxFuture<'_, bool> {
+        self.0.lock().expect("lock").push(store);
+        Box::pin(async { true })
+    }
+}
 
 /// The new-store values over in-memory settings, `registry` and `config_trees` (ADR-0266
 /// decision 1).
@@ -63,6 +78,9 @@ pub(crate) fn registry_app_over(
         audit,
         Arc::new(RoleSeeder::new(people)),
         starting_settings,
-        Arc::new(pos_cloud_config::config_drafts::InMemoryConfigDrafts::new()),
+        (
+            Arc::new(pos_cloud_config::config_drafts::InMemoryConfigDrafts::new()),
+            Arc::new(SettledStores::default()),
+        ),
     ))
 }

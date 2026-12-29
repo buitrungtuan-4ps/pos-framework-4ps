@@ -263,8 +263,17 @@ fn device_routes(deps: &RouteDeps<'_>) -> Router {
             Arc::new(RoleSeeder::new(store.people())),
             // A store created here starts with the new-store values (ADR-0266 decision 1).
             super::packages::starting_settings(store, audit),
-            // An archived store's config drafts are deleted with it (ADR-0331 decision 7).
-            Arc::new(store.config_drafts()),
+            // An archived store's config drafts are deleted with it (ADR-0331 decision 7), and its
+            // staff taken out of its configuration until it is restored (ADR-0362, amendment 1).
+            (
+                Arc::new(store.config_drafts()),
+                Arc::new(pos_cloud_people::routes::StorePeoplePublisher {
+                    people: store.people(),
+                    config_trees: store.config_trees(),
+                    clock: SystemClock,
+                    audit: Arc::clone(audit),
+                }),
+            ),
         ))
 }
 

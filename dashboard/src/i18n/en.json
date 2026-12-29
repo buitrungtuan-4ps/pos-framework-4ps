@@ -2869,7 +2869,7 @@
   "storeSettings.tradingNameHint": "The sign over the door, when it differs from the registered name. The receipt leads with this.",
   "stores.actions": "Actions",
   "stores.archive": "Archive",
-  "stores.archiveMessage": "Archive this store? It stops appearing in active lists but is not deleted, and can be restored later.",
+  "stores.archiveMessage": "Archive this store? Nobody will be able to sign in at its tills, so close its last shift first. It stops appearing in active lists but is not deleted. Restoring it later brings back the staff assigned to it then.",
   "stores.archiveTitle": "Archive store",
   "stores.archived": "Store archived.",
   "stores.brand": "Brand",

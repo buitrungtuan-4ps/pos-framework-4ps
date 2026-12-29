@@ -719,6 +719,29 @@ impl PostgresPeople {
         Ok(rows.iter().map(assignment_row).collect())
     }
 
+    /// Whether the store is archived, and so publishes nobody (ADR-0362, amendment 1). A store the registry
+    /// does not hold is not.
+    ///
+    /// # Errors
+    ///
+    /// [`PortError::unavailable`] if the database cannot be reached.
+    pub async fn store_is_archived(
+        &self,
+        tenant_id: &str,
+        store_id: &str,
+    ) -> Result<bool, PortError> {
+        let connection = self.pool.get().await.map_err(pool_unavailable)?;
+        let row = connection
+            .query_one(
+                "SELECT EXISTS (SELECT 1 FROM stores \
+                 WHERE tenant_id = $1 AND store_id = $2 AND status = 'archived')",
+                &[&tenant_id, &store_id],
+            )
+            .await
+            .map_err(unavailable)?;
+        Ok(row.get(0))
+    }
+
     /// Lists the assignments that name a store group, newest first.
     ///
     /// # Errors

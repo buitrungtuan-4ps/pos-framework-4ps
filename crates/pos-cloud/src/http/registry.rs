@@ -17,6 +17,7 @@ use devices::{admin_create_device, admin_list_devices, admin_update_device};
 use pos_cloud_api::response::api_error;
 use pos_cloud_config::route::registry_error_response;
 use pos_proto::ErrorStatus;
+use pos_cloud_people::routes::StorePeople;
 use pos_proto::determinism::ClockSource;
 use role_presets::{admin_add_role_presets, admin_list_standard_roles};
 use serde::Deserialize;
@@ -72,6 +73,9 @@ struct RegistryState<Rg, A, C> {
     /// ([ADR-0331](../../../docs/adr/0331-a-stores-form-driven-config-nodes-keep-a-saved-draft-until-it-is-published.md)
     /// decision 7).
     drafts: Arc<dyn ConfigDrafts>,
+    /// Takes the staff out of an archived store's configuration, and puts them back into a restored one's
+    /// (ADR-0362, amendment 1).
+    people: Arc<dyn StorePeople>,
 }
 
 /// Builds the org-registry sub-router ([ADR-0065](../../../docs/adr/0065-cloud-org-registry.md)).
@@ -83,7 +87,7 @@ struct RegistryState<Rg, A, C> {
 /// here is given its six starting roles through `starting_roles`
 /// ([`crate::starting_roles`]), and a store created here its new-store values through
 /// `starting_settings` ([`crate::starting_settings`]). A store archived here loses its config
-/// drafts, kept in `drafts`.
+/// drafts, kept in `drafts`, and its staff, whom `people` publishes again once it is restored.
 pub fn registry_router<Rg, A, C>(
     registry: Rg,
     admin: A,
@@ -91,7 +95,7 @@ pub fn registry_router<Rg, A, C>(
     audit: Arc<dyn AuditRecorder>,
     starting_roles: Arc<dyn StartingRoles>,
     starting_settings: Arc<dyn StartingSettings>,
-    drafts: Arc<dyn ConfigDrafts>,
+    (drafts, people): (Arc<dyn ConfigDrafts>, Arc<dyn StorePeople>),
 ) -> Router
 where
     Rg: RegistryStore + Clone + Send + Sync + 'static,
@@ -149,6 +153,7 @@ where
             starting_roles,
             starting_settings,
             drafts,
+            people,
         })
 }
 

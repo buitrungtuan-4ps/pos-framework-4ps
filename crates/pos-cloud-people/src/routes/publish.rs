@@ -14,6 +14,7 @@ use axum::{Json, Router};
 use pos_cloud_api::console::{audit_action, require_permission};
 use pos_cloud_api::response::StoresPublished;
 use pos_cloud_api::response::{parse_ulid_fields, service_unavailable};
+use pos_ports::dynamic::BoxFuture;
 use pos_proto::determinism::ClockSource;
 use pos_proto::ids::{ConfigVersionId, StoreId, TenantId};
 use pos_proto::locale::CountryCode;
@@ -152,7 +153,12 @@ where
         Ok(resolution) => resolution,
         Err(error) => return Err(people_error_response(&error)),
     };
-    let held = held_roles(&assignments, &grants);
+    // Nobody works at an archived store, so it is told of nobody (ADR-0362, amendment 1).
+    let held = match AssignmentStore::store_is_archived(people, tenant_id, store_id).await {
+        Ok(true) => Vec::new(),
+        Ok(false) => held_roles(&assignments, &grants),
+        Err(error) => return Err(people_error_response(&error)),
+    };
     let mut pins = std::collections::BTreeMap::new();
     for role in &held {
         if pins.contains_key(&role.employee_id.to_string()) {
@@ -593,6 +599,58 @@ where
             });
         }
         results
+    }
+}
+
+/// Publishes a store's people again when the store is archived or restored, behind an object-safe seam the
+/// registry routes hold without the people's and the config trees' types (ADR-0362, amendment 1).
+pub trait StorePeople: Send + Sync {
+    /// Publishes nobody to an archived store and the live list to an open one, where that is not what it
+    /// holds. Answers whether it is so now: `false` leaves it to the people republisher, whose queue the
+    /// change of status is already in.
+    fn settle(&self, tenant: TenantId, store: StoreId) -> BoxFuture<'_, bool>;
+}
+
+/// [`StorePeople`] over the people store and the config trees.
+#[derive(Clone)]
+pub struct StorePeoplePublisher<P, Cfg, C> {
+    /// The people, roles and assignments.
+    pub people: P,
+    /// Where the `permissions` node is written.
+    pub config_trees: Cfg,
+    /// The versions' and the audit entries' time.
+    pub clock: C,
+    /// Where each publish is recorded.
+    pub audit: Arc<dyn AuditRecorder>,
+}
+
+impl<P, Cfg, C> core::fmt::Debug for StorePeoplePublisher<P, Cfg, C> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("StorePeoplePublisher")
+            .finish_non_exhaustive()
+    }
+}
+
+impl<P, Cfg, C> StorePeople for StorePeoplePublisher<P, Cfg, C>
+where
+    P: EmployeeStore + RoleTemplateStore + AssignmentStore + Send + Sync,
+    Cfg: ConfigTreeStore + Send + Sync,
+    C: ClockSource + Send + Sync,
+{
+    fn settle(&self, tenant: TenantId, store: StoreId) -> BoxFuture<'_, bool> {
+        Box::pin(async move {
+            republish_people(
+                &self.people,
+                &self.config_trees,
+                &self.clock,
+                &self.audit,
+                tenant,
+                store,
+                "store_status",
+            )
+            .await
+            .is_ok()
+        })
     }
 }
 

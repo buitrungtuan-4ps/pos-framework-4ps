@@ -330,6 +330,10 @@ impl PostgresRegistry {
     /// Renames a store, (re)assigns or clears its brand, and sets its status, within its tenant.
     /// Applies only if the row is still at `expected`.
     ///
+    /// Archiving or restoring it queues the store's people in the same transaction (ADR-0362,
+    /// amendment 1): the cloud publishes them again, nobody for an archived store and the live list for a
+    /// restored one, and tries until it has, so neither can be forgotten.
+    ///
     /// # Errors
     ///
     /// [`PortError::unavailable`] if the database cannot be reached.
@@ -342,8 +346,20 @@ impl PostgresRegistry {
         status: &str,
         expected: &str,
     ) -> Result<RowUpdate, PortError> {
-        let connection = self.pool.get().await.map_err(pool_unavailable)?;
-        let updated = connection
+        let mut connection = self.pool.get().await.map_err(pool_unavailable)?;
+        let transaction = connection.transaction().await.map_err(unavailable)?;
+        let was: Option<String> = transaction
+            .query_opt(
+                "SELECT status FROM stores WHERE tenant_id = $1 AND store_id = $2 FOR UPDATE",
+                &[&tenant_id, &store_id],
+            )
+            .await
+            .map_err(unavailable)?
+            .map(|row| row.get(0));
+        let Some(was) = was else {
+            return Ok(RowUpdate::NotFound);
+        };
+        let updated = transaction
             .query_opt(
                 "UPDATE stores SET brand_id = $3, name = $4, status = $5, updated_at = now() \
                  WHERE tenant_id = $1 AND store_id = $2 AND xmin::text = $6 \
@@ -352,21 +368,23 @@ impl PostgresRegistry {
             )
             .await
             .map_err(unavailable)?;
-        if let Some(row) = updated {
-            return Ok(RowUpdate::Updated(row.get(0)));
+        let Some(row) = updated else {
+            return Ok(RowUpdate::VersionMismatch);
+        };
+        if was != status {
+            transaction
+                .execute(
+                    "INSERT INTO people_republishes (tenant_id, store_id, reason, enqueued_time) \
+                     VALUES ($1, $2, 'store_' || $3, date_trunc('milliseconds', clock_timestamp())) \
+                     ON CONFLICT (tenant_id, store_id) DO UPDATE \
+                     SET reason = EXCLUDED.reason, enqueued_time = EXCLUDED.enqueued_time",
+                    &[&tenant_id, &store_id, &status],
+                )
+                .await
+                .map_err(unavailable)?;
         }
-        let present = connection
-            .query_opt(
-                "SELECT 1 FROM stores WHERE tenant_id = $1 AND store_id = $2",
-                &[&tenant_id, &store_id],
-            )
-            .await
-            .map_err(unavailable)?;
-        Ok(if present.is_some() {
-            RowUpdate::VersionMismatch
-        } else {
-            RowUpdate::NotFound
-        })
+        transaction.commit().await.map_err(unavailable)?;
+        Ok(RowUpdate::Updated(row.get(0)))
     }
 
     // --- devices (tenant-scoped) ---
