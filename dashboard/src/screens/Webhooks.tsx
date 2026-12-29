@@ -19,7 +19,7 @@ import type { WebhookSummary } from "../api/schemas";
 import { t } from "../i18n";
 import { onScopedContext, RequireContext } from "../lib/scoped";
 import { storeId, tenantId } from "../state/session";
-import { Banner, Button, Card, CheckboxField, PageHeader, Skeleton, StatusBadge, TextArea, TextField } from "../components/ui";
+import { Banner, Button, Card, PageHeader, Skeleton, StatusBadge } from "../components/ui";
 import {
   type Column,
   ConfirmDialog,
@@ -32,6 +32,7 @@ import { useEntityCrud } from "../lib/entity-crud";
 import { toast } from "../components/Toast";
 import { apiMessage } from "../lib/errors";
 import { technicalColumn } from "../components/technical-column";
+import { EndpointFields } from "./webhooks/EndpointFields";
 
 // The table's columns. They read nothing but the row, so they live outside the screen.
 const columns = (): Column<WebhookSummary>[] => [
@@ -224,26 +225,13 @@ export function Webhooks() {
           onSubmit={register}
           dirty={() => url() !== "" || eventTypes() !== "" || includePast()}
         >
-          <TextField
-            label={t("webhooks.urlLabel")}
-            type="url"
-            placeholder={t("webhooks.urlPlaceholder")}
-            value={url()}
-            onInput={setUrl}
-            hint={t("webhooks.urlHint")}
-          />
-          <TextArea
-            label={t("webhooks.eventTypesLabel")}
-            value={eventTypes()}
-            rows={3}
-            onInput={setEventTypes}
-            hint={t("webhooks.eventTypesHint")}
-          />
-          <CheckboxField
-            label={t("webhooks.includePast")}
-            checked={includePast()}
-            onChange={setIncludePast}
-            hint={t("webhooks.includePastHint")}
+          <EndpointFields
+            url={url()}
+            onUrl={setUrl}
+            eventTypes={eventTypes()}
+            onEventTypes={setEventTypes}
+            includePast={includePast()}
+            onIncludePast={setIncludePast}
           />
         </FormPanel>
 
