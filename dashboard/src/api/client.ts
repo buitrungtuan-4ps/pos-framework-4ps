@@ -2079,12 +2079,8 @@ export const api = {
     requestJson<SubjectMeta>("GET", subjectUrl(tenantId, subjectId)),
   exportSubject: (tenantId: string, subjectId: string) =>
     requestJson<SubjectExport>("GET", subjectUrl(tenantId, subjectId, "/export")),
-  // `storeId` names one more store to erase it at, for what a till typed and no event names (ADR-0359).
-  eraseSubject: (tenantId: string, subjectId: string, storeId?: string) =>
-    requestJson<SubjectErased>(
-      "POST",
-      `${subjectUrl(tenantId, subjectId, "/erase")}${storeId ? `&store_id=${encodeURIComponent(storeId)}` : ""}`,
-    ),
+  eraseSubject: (tenantId: string, subjectId: string, storeId = "") => // `storeId`: one more store (ADR-0359)
+    requestJson<SubjectErased>("POST", `${subjectUrl(tenantId, subjectId, "/erase")}&store_id=${encodeURIComponent(storeId)}`),
   // The stores holding a subject whose personal values stay on the store (ADR-0206).
   subjectStores: (tenantId: string, subjectId: string) =>
     requestJson<SubjectStores>("GET", subjectUrl(tenantId, subjectId, "/stores")),
