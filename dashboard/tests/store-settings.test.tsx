@@ -20,7 +20,7 @@
 //     whenever any node is published, so reading it made this screen claim the store's locale had
 //     just been published because somebody had saved a tax rate (Wave 4 · PR-6c-4).
 
-import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
+import { cleanup, render, screen, waitFor } from "@solidjs/testing-library";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { StoreProfileEditor } from "../src/screens/settings-area/StoreProfileEditor";
