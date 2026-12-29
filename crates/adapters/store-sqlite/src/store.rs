@@ -582,8 +582,7 @@ fn open_connection(path: &Path) -> Result<Connection, PortError> {
         // that keeps only about 1,000 bytes of a row on a 4 KiB page — and an event row, envelope
         // and chain hashes together, is just over that, so nearly every event took a whole overflow
         // page of its own (~4.7 KB on disk for ~0.9 KB of data, measured). At 8 KiB a row keeps
-        // about 2,000 bytes locally and the same log is a quarter of the size (finding F5). An
-        // existing store keeps the page size its file was created with; SQLite ignores the pragma.
+        // about 2,000 bytes locally and the same log is a quarter of the size (finding F5).
         //
         // `synchronous = FULL`: a commit returns once it is on the disk, so a power cut takes nothing the
         // store has answered, printed, sent to the cloud or asked a card terminal for

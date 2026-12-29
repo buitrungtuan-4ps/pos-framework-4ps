@@ -23,7 +23,7 @@ fn a_store_s_order_is_found_by_the_id_it_gave_it() {
             ("CONN:D-2", "QUEUED00000000000000000002"),
         ] {
             queue
-                .enqueue(tenant, shop, channel, reference, queued, &payload)
+                .enqueue(tenant, shop, channel, reference, queued, &payload, None)
                 .await
                 .expect("enqueue");
         }

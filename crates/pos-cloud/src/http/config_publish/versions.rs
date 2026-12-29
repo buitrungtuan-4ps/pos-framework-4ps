@@ -427,7 +427,7 @@ where
         return service_unavailable("configuration");
     };
     let restored = (tenant_id, store_id, version_id);
-    let restored = match restorable(&app.config_trees, restored, app.qr_switch_since).await {
+    let restored = match restorable(&app.config_trees, restored).await {
         Ok(version) => version,
         Err(refusal) => return refusal,
     };
@@ -540,21 +540,12 @@ fn rollback_detail(
 
 /// The version a rollback restores, read from the store's history, which reaches past the newest
 /// versions a load carries (ADR-0306 decision 5); `404` when the store keeps no such version.
-///
-/// A version from before QR ordering had one switch comes back with the switch it ran, and
-/// `qr.enabled` and the channel list agreeing with it (ADR-0160 decision 5).
 async fn restorable<T: ConfigTreeStore + Sync>(
     config_trees: &T,
     (tenant_id, store_id, version_id): (TenantId, StoreId, ConfigVersionId),
-    qr_switch_since: Option<pos_proto::time::Timestamp>,
 ) -> Result<PublishedVersion, Response> {
     match config_trees.version(tenant_id, store_id, version_id).await {
-        Ok(VersionLookup::Found(mut version)) => {
-            if crate::qr_ordering::predates(version_id, qr_switch_since) {
-                crate::qr_ordering::settle(&mut version.effective);
-            }
-            Ok(version)
-        }
+        Ok(VersionLookup::Found(version)) => Ok(version),
         Ok(VersionLookup::Missing | VersionLookup::NoTree) => Err(not_found("config version")),
         Err(error) => Err(config_store_error_response(&error)),
     }

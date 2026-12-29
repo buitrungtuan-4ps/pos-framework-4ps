@@ -18,8 +18,7 @@
 //! - [`settings`]: the values a tenant writes once for many stores (ADR-0160).
 //! - [`store_groups`]: store groups, the delivery cohorts a publish and a settings value reach
 //!   (ADR-0122), and the batch history.
-//! - [`qr_ordering`]: QR ordering's one switch, which every Store-layer publish aligns, and the
-//!   one-time migration that settled it ([`data_migrations`]).
+//! - [`qr_ordering`]: QR ordering's one switch, which every Store-layer publish aligns.
 //! - [`receipt_template`]: the grid and country checks on a `receipt` template (ADR-0207).
 //! - [`package_pin`]: the lock and the choice the `package` settings obey (ADR-0189).
 //! - [`packages`]: a tenant's packages and their published versions (ADR-0189).
@@ -36,7 +35,6 @@ use pos_cloud_api::version;
 pub mod config_drafts;
 pub mod config_tree;
 pub mod confirmed_values;
-pub mod data_migrations;
 pub mod node_register;
 pub mod package_pin;
 pub mod packages;

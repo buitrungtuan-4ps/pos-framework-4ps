@@ -25,11 +25,10 @@ import { Confirm } from "./screens/Confirm";
 import { Takeaway } from "./screens/Takeaway";
 import { Tabs } from "./screens/Tabs";
 import { SignIn } from "./screens/SignIn";
-import { Today } from "./screens/Today";
 import { VersionScreen } from "./screens/VersionScreen";
 import { locked } from "./state/session";
 import { StoreGate, StoreDataBanner } from "./components/StoreData";
-import { prime, readAgain, storeLoaded } from "./state/engine";
+import { bootAnswered, bootFailed, prime, readAgain, storeLoaded } from "./state/engine";
 import { loadConfiguration, loadStore } from "./state/registry";
 import { SCREENS, SCREEN_IDS, type ScreenId } from "./state/screens";
 import { fold, setLink } from "./state/store";
@@ -45,6 +44,7 @@ const Pairing = lazyScreen(() => import("./screens/Pairing").then((module) => mo
 const Records = lazyScreen(() => import("./screens/Records").then((module) => module.Records));
 const Setup = lazyScreen(() => import("./screens/Setup").then((module) => module.Setup));
 const Shift = lazyScreen(() => import("./screens/Shift").then((module) => module.Shift));
+const Today = lazyScreen(() => import("./screens/Today").then((module) => module.Today));
 
 // Shown when this app is newer than the store server answering it (ADR-0111). It names both
 // versions and nothing else: the operator cannot fix it, and the person who can needs the two
@@ -199,6 +199,7 @@ export function App() {
   if (window.location.pathname.startsWith("/claim")) {
     return (
       <main class="flex h-full flex-col" data-outcome="claim">
+        <LanguageNotice />
         <Claim />
       </main>
     );
@@ -251,6 +252,7 @@ export function App() {
     void api
       .session()
       .then((session) => {
+        bootAnswered();
         // A kiosk runs its own screen until a person who may leave it signs in.
         if (session.device_class === "DEVICE_CLASS_KIOSK" && !(session.permissions ?? []).includes("admin.kiosk.exit")) {
           sendTo("/kiosk");
@@ -272,8 +274,11 @@ export function App() {
       })
       .catch((caught) => {
         if (caught instanceof ApiError && caught.isUnauthorized) {
+          bootAnswered();
           sendTo("/pair");
+          return;
         }
+        bootFailed(caught, routeSignedIn);
       });
   };
 
