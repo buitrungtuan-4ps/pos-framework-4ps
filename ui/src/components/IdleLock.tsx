@@ -4,6 +4,7 @@ import { useLocation } from "@solidjs/router";
 import { ApiError, api, type SignInResult } from "../api/client";
 import { CodePad } from "./CodePad";
 import { t } from "../i18n";
+import { Notice } from "../kit/Notice";
 import { errorMessage } from "../lib/errors";
 import {
   employeeId,
@@ -275,16 +276,7 @@ export function IdleLock() {
               onInput={(event) => setPin(event.currentTarget.value.replace(/\D/g, ""))}
             />
 
-            <Show when={error()}>
-              {(message) => (
-                <p
-                  class="mt-3 rounded-token border border-danger px-3 py-2 text-danger"
-                  role="alert"
-                >
-                  {message()}
-                </p>
-              )}
-            </Show>
+            <Notice message={error()} class="mt-3" />
 
             <button
               id="lock-submit"

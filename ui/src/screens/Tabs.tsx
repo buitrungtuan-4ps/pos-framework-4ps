@@ -49,10 +49,10 @@ function TabCard(props: {
 }) {
   return (
     <li class="rounded-token border border-line bg-surface p-4" data-outcome="tab">
-      <button type="button" class="flex min-h-touch w-full items-baseline justify-between gap-3 text-left" data-step="onOpen" onClick={() => props.onOpen()}>
+      <button type="button" class="flex min-h-touch w-full items-baseline justify-between gap-3 text-start" data-step="onOpen" onClick={() => props.onOpen()}>
         <span class="text-lg font-semibold">
           {t("tabs.number", { number: props.tab.tab_number })}
-          <Show when={props.tab.label}>{(label) => <span class="ml-2 font-normal">{label()}</span>}</Show>
+          <Show when={props.tab.label}>{(label) => <span class="ms-2 font-normal">{label()}</span>}</Show>
         </span>
         <span class="flex gap-3 tabular-nums">
           <Show when={props.tab.last_round_time}>

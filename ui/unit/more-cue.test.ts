@@ -68,14 +68,14 @@ describe("a row's chosen item", () => {
     element.scrollBy = scrolled as typeof element.scrollBy;
     document.body.append(element);
 
-    far.setAttribute("aria-selected", "true");
+    far.setAttribute("aria-pressed", "true");
     cue(element);
     await afterPaint();
     await afterPaint();
     expect(scrolled).toHaveBeenLastCalledWith({ left: 20 });
 
     scrolled.mockClear();
-    far.setAttribute("aria-selected", "false");
+    far.setAttribute("aria-pressed", "false");
     near.setAttribute("aria-pressed", "true");
     await afterPaint();
     await afterPaint();

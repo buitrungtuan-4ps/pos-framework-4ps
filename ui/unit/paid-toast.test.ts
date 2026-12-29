@@ -94,7 +94,7 @@ describe("the paid toast's time as a design token", () => {
 
   afterEach(() => document.documentElement.style.removeProperty("--duration-toast-paid"));
 
-  it.each([["4s", 4000], ["2500ms", 2500], ["1.5s", 1500], [null, PAID_TOAST_MS], ["0s", PAID_TOAST_MS], ["soon", PAID_TOAST_MS]])(
+  it.each([["12s", 12_000], ["7500ms", 7500], ["5.5s", 5500], ["1ms", 5000], ["0.5s", 5000], [null, PAID_TOAST_MS], ["0s", PAID_TOAST_MS], ["soon", PAID_TOAST_MS]])(
     "under %s stays %d ms, and reads it once",
     async (token, ms) => {
       const fresh = await freshUnder(token);

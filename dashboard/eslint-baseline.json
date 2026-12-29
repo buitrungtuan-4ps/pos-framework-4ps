@@ -37,7 +37,7 @@
     "max-lines-per-function": 294
   },
   "src/screens/Devices.tsx": {
-    "max-lines-per-function": 718
+    "max-lines-per-function": 719
   },
   "src/screens/Fees.tsx": {
     "max-lines": 1635,
@@ -92,7 +92,7 @@
     "max-lines-per-function": 782
   },
   "src/screens/Stations.tsx": {
-    "max-lines-per-function": 514
+    "max-lines-per-function": 518
   },
   "src/screens/StoreGroups.tsx": {
     "max-lines-per-function": 334

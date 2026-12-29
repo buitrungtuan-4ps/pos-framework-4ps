@@ -12,7 +12,7 @@ import type { JSX } from "solid-js";
 import { createPress } from "../../../packages/ui-kit/src/press";
 
 const KEY =
-  "min-h-touch w-11 rounded-token border border-line text-lg text-ink touch-manipulation data-pressed:bg-surface-raised";
+  "min-h-touch w-touch rounded-token border border-line text-lg text-ink touch-manipulation data-pressed:bg-surface-raised";
 
 export function Stepper(props: {
   /** The count, already formatted. */

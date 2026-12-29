@@ -25,6 +25,7 @@ import { Takeaway } from "./Takeaway";
 import { GUEST_COUNTS } from "../components/GuestCountPrompt";
 import { errorMessage } from "../lib/errors";
 import { Button } from "../../../packages/ui-kit/src/Button";
+import { Notice } from "../kit/Notice";
 import { Sheet } from "../kit/Sheet";
 import { KitFrame } from "../package/screen-frame";
 import { NO_ACTS, PackageScreen } from "../package/screen";
@@ -204,13 +205,7 @@ export function FloorAlerts(): JSX.Element {
   }
   return (
     <>
-      <Show when={view.error()}>
-        {(message) => (
-          <p class="mb-4 rounded-token border border-danger px-3 py-2 text-danger" role="alert">
-            {message()}
-          </p>
-        )}
-      </Show>
+      <Notice message={view.error()} class="mb-4" />
       <SeatRefused />
     </>
   );
@@ -258,7 +253,7 @@ export function FloorPlan(): JSX.Element {
     return (
       <button
         type="button"
-        class="flex min-h-touch flex-col items-start gap-2 rounded-token border border-line bg-surface p-4 text-left disabled:opacity-50 tablet:[grid-column:var(--table-column,auto)] tablet:[grid-row:var(--table-row,auto)]"
+        class="flex min-h-touch flex-col items-start gap-2 rounded-token border border-line bg-surface p-4 text-start disabled:opacity-50 tablet:[grid-column:var(--table-column,auto)] tablet:[grid-row:var(--table-row,auto)]"
         disabled={seatsOrClears() && !can("sales.table.manage")}
         // `pos_proto::display::GridPosition` counts from zero; CSS grid lines count from one. The
         // `+ 1` is that conversion and nothing else — without it every table shifts up and left, and

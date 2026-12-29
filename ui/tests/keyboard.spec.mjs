@@ -32,14 +32,10 @@ const MODES = ["resizes-content", "overlays-content"];
 
 /**
  * Cases that fail today, with the step that fixes them, under `test.fail()` as in
- * `visibility.spec.mjs`. Keyed `"<flow> <mode>"`.
+ * `visibility.spec.mjs`. Keyed `"<flow> <mode>"`. Empty since the note field keeps the dishes under
+ * it on screen (`src/components/NoteForNext.tsx`).
  */
-const KNOWN = {
-  "order note resizes-content":
-    "with the keyboard and the note field open, the menu's first row runs past the 508 px left above the keys (465 to 531 px), so the document must scroll to reach it; step 2.3's bounded frame makes the menu a scroll region between the pinned rows",
-  "order note overlays-content":
-    "the same first row runs under the keys; and the phone's bill bar is `fixed` to the layout viewport, which the keyboard covers, until step 2.3 puts it in the frame's last row",
-};
+const KNOWN = {};
 
 /** Stands in for `window.visualViewport`, so a test can cover the page's bottom as a keyboard does. */
 function standInVisualViewport() {

@@ -6,6 +6,7 @@ import { For, Show } from "solid-js";
 
 import type { TableCard } from "../state/store";
 import { t } from "../i18n";
+import { Notice } from "../kit/Notice";
 
 export function MoveTablePanel(props: {
   /** Whether the list is open: asked for, and the table may move. */
@@ -32,13 +33,7 @@ export function MoveTablePanel(props: {
           </button>
         </div>
         <p class="mb-2 text-sm text-ink-muted">{t("order.move_hint")}</p>
-        <Show when={props.error}>
-          {(message) => (
-            <p class="mb-2 rounded-token border border-danger px-3 py-2 text-danger" role="alert">
-              {message()}
-            </p>
-          )}
-        </Show>
+        <Notice message={props.error} class="mb-2" />
         <Show
           when={props.freeTables.length > 0}
           fallback={<p class="text-sm text-ink-muted">{t("order.move_none_free")}</p>}
