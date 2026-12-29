@@ -57,7 +57,6 @@ const TABLES = "tables_enabled";
 export const NODE_KINDS: readonly NodeKind[] = [
   MENU_NODE,
   { key: "tax", label: "storeGroups.node.tax", source: "authored" },
-  { key: "campaigns", label: "storeGroups.node.campaigns", source: "authored" },
   { key: "inventory", label: "storeGroups.node.inventory", source: "authored" },
   { key: "reason_codes", label: "storeGroups.node.reasonCodes", source: "authored" },
   { key: "permissions", label: "storeGroups.node.permissions", source: "authored" },

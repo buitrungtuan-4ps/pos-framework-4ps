@@ -6,7 +6,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use pos_core::business_date::{CutoffHour, StoreTimeZone};
-use pos_core::campaign::{Campaign, Connectivity};
+use pos_core::campaign::Connectivity;
 use pos_core::capability::{Capability, CapabilityContext};
 use pos_core::inventory::RecipeBook;
 use pos_core::lease::LeaseGeneration;
@@ -278,13 +278,6 @@ pub struct EdgeSession {
     /// that already has an open order. The defaults in the bootstrap, which are what the edge did
     /// before the node carried them.
     pub qr: PublishedQr,
-    /// The store's authored promotions — the runtime `Campaign`s converted from the `campaigns`
-    /// config node ([ADR-0077](../../../../docs/adr/0077-campaigns-and-scheduling.md)), which
-    /// `pos_core::campaign::evaluate` prices a bill against. Empty in the bootstrap: a store runs no
-    /// promotions until the console publishes them, the same safe default as the menu. (The node is
-    /// delivered to the session here; wiring `evaluate` into the live bill flow is the flagged M3
-    /// follow-up.)
-    pub campaigns: Vec<Campaign>,
     /// The per-item auto-86 threshold (§8) from the `inventory` config node
     /// ([ADR-0079](../../../../docs/adr/0079-inventory-and-suppliers.md), M6): an item is 86'd at or below
     /// this many makeable. Empty in the bootstrap, and an item absent here defaults to `0` (86 only when

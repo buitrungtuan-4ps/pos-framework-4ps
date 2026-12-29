@@ -267,7 +267,7 @@ async fn after_a_rollback_a_wall_clock_release_reads_the_restored_timezone() {
         tenant_id,
         store,
         true,
-        serde_json::json!([{ "node": "campaigns", "arguments": {} }]),
+        serde_json::json!([{ "node": "inventory", "arguments": {} }]),
     )
     .await;
     assert_eq!(scheduled.status(), StatusCode::OK);

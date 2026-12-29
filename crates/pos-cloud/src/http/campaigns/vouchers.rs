@@ -12,6 +12,8 @@ use axum::routing::get;
 use axum::{Json, Router};
 use pos_cloud_api::console::{audit_action, mint_ulid, require_permission};
 use pos_cloud_api::response::{api_error, api_error_with_details, parse_ulid_fields};
+use pos_cloud_config::node_register::is_withdrawn;
+use pos_cloud_config::publish::not_applied;
 use pos_proto::ErrorStatus;
 use pos_proto::campaign::PublishedCampaignKind;
 use pos_proto::determinism::ClockSource;
@@ -114,6 +116,8 @@ where
         (status = 401, description = "No session", body = crate::openapi_admin::ErrorResponse),
         (status = 403, description = "The role lacks console.campaigns.manage", body = crate::openapi_admin::ErrorResponse),
         (status = 404, description = "The tenant has no campaign with that id", body = crate::openapi_admin::ErrorResponse),
+        (status = 409, description = "Always, until the stores apply campaigns: \
+                                      `CAMPAIGNS_NOT_APPLIED` (ADR-0366)", body = crate::openapi_admin::ErrorResponse),
         (status = 503, description = "The campaign store, the voucher store or the entropy source \
                                       is unavailable", body = crate::openapi_admin::ErrorResponse),
     ),
@@ -150,6 +154,9 @@ where
         Ok([tenant_id, campaign_id]) => (TenantId::new(tenant_id), CampaignId::new(campaign_id)),
         Err(refusal) => return refusal,
     };
+    if is_withdrawn("campaigns") {
+        return not_applied("campaigns");
+    }
     if request.count == 0 || request.count > MAX_VOUCHER_BATCH {
         return api_error_with_details(
             ErrorStatus::InvalidArgument,

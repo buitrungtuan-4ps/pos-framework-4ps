@@ -8,7 +8,7 @@
 use std::collections::BTreeMap;
 
 use pos_core::business_date::{CutoffHour, StoreTimeZone, local_time};
-use pos_core::campaign::{Campaign, Connectivity};
+use pos_core::campaign::Connectivity;
 use pos_core::capability::{Capability, CapabilityContext};
 use pos_core::inventory::{RecipeBook, StockProjection};
 use pos_core::kitchen_hours::release_at;
@@ -160,7 +160,6 @@ impl EdgeSession {
             printing: PublishedPrinting::default(),
             receipt: pos_proto::receipt::PublishedReceipt::default(),
             qr: PublishedQr::default(),
-            campaigns: Vec::new(),
             recipe_thresholds: BTreeMap::new(),
             enabled_channels: None,
             accepted_tender: None,
@@ -330,15 +329,6 @@ impl EdgeSession {
     #[must_use]
     pub fn with_tax_rates(mut self, tax_rates: TaxRateTable) -> Self {
         self.tax_rates = tax_rates;
-        self
-    }
-
-    /// Installs the store's campaigns, for a test or the example. The real store's promotions arrive
-    /// from the cloud config tree's `campaigns` node ([ADR-0077](../../../../../docs/adr/0077-campaigns-and-scheduling.md));
-    /// this builder seeds them without a cloud.
-    #[must_use]
-    pub fn with_campaigns(mut self, campaigns: Vec<Campaign>) -> Self {
-        self.campaigns = campaigns;
         self
     }
 

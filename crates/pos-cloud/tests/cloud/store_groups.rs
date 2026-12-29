@@ -270,7 +270,6 @@ async fn a_batch_names_the_nodes_it_can_publish_when_asked_for_one_it_cannot() {
     for node in [
         "menu",
         "tax",
-        "campaigns",
         "inventory",
         "reason_codes",
         "permissions",
@@ -287,6 +286,35 @@ async fn a_batch_names_the_nodes_it_can_publish_when_asked_for_one_it_cannot() {
             "the refusal lists `{node}`, so an operator can fix the request without the ADR"
         );
     }
+}
+
+/// No store applies campaigns, so a group is not told they went out (ADR-0366).
+#[tokio::test]
+async fn campaigns_are_refused_for_a_whole_group() {
+    let tenant_id = TenantId::new(Ulid::from_u128(4));
+    let router = store_group_app(
+        provisioned_admin(),
+        FakeStoreGroups::default(),
+        FakeRegistry::default(),
+        FakeConfigTrees::default(),
+        FakeCatalog::default(),
+    );
+    let cookie = admin_cookie(&router).await;
+    let refused = router
+        .oneshot(post_with_cookie(
+            &format!("/admin/store-groups/{}/publish", Ulid::from_u128(23)),
+            &serde_json::json!({
+                "tenant_id": tenant_id.as_ulid().to_string(),
+                "node": "campaigns",
+                "arguments": {},
+            }),
+            &cookie,
+        ))
+        .await
+        .expect("route the batch publish");
+    assert_eq!(refused.status(), StatusCode::CONFLICT);
+    let error = json_body(refused).await["error"].take();
+    assert_eq!(error["details"][0]["reason"], "CAMPAIGNS_NOT_APPLIED");
 }
 
 #[tokio::test]
