@@ -316,7 +316,7 @@ mod tests {
     use pos_proto::ids::{StoreId, TenantId};
     use pos_proto::ulid::Ulid;
 
-    use crate::dashboard::projection::{RollupError, RollupStore, StoredRollups};
+    use crate::dashboard::projection::{RollupError, StoredRollups, WholeRollup};
 
     fn store_id() -> StoreId {
         StoreId::new(Ulid::from_u128(0x0ADA))
@@ -346,7 +346,7 @@ mod tests {
         rows: Mutex<HashMap<(TenantId, StoreId), StoredRollups>>,
     }
 
-    impl RollupStore for FakeRollups {
+    impl WholeRollup for FakeRollups {
         async fn load(
             &self,
             tenant: TenantId,

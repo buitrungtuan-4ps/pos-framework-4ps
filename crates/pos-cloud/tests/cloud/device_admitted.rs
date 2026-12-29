@@ -5,7 +5,7 @@
 
 use axum::http::StatusCode;
 use pos_cloud::cloud::AdmittedDevice;
-use pos_cloud::dashboard::{RollupStore, StoredRollups};
+use pos_cloud::dashboard::{StoredRollups, WholeRollup};
 use pos_cloud::{Cloud, http};
 use pos_fakes::FakeStore;
 use pos_proto::ulid::Ulid;

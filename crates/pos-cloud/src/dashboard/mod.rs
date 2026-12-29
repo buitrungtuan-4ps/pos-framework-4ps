@@ -27,8 +27,8 @@ pub use pos_cloud_reports::dashboard::{from_log, projection, rollup};
 pub mod projector;
 
 pub use projection::{
-    ProjectReport, RollupError, RollupStore, StoredRollups, admitted_devices, dashboard, project,
-    revenue, vendor_days, xz_report,
+    ProjectReport, RollupError, RollupStore, StoredRollups, WholeRollup, admitted_devices,
+    dashboard, project, revenue, vendor_days, xz_report,
 };
 pub use projector::{
     FleetReport, FleetSettings, StoreCatalog, project_custom_fleet, project_fleet,
