@@ -55,6 +55,9 @@ const EXPIRED_OUTCOME: &str = r#"{"outcome":"rejected","status":"expired","messa
 /// writer tests these same facts under the row's lock, so a row is handed over or expired, never both.
 const OVERDUE: &str = "status = 'pending' AND handed_at IS NULL AND expires_at < now()";
 
+/// What every refusal of a vendor's order also writes: that its vendor is yet to be told (ADR-0377 decision 4).
+const TELL_VENDOR: &str = "refusal_due_at = CASE WHEN vendor_id IS NOT NULL THEN now() END";
+
 /// The order-queue store over a shared pool. Built by
 /// [`PostgresStore::order_queue`](crate::PostgresStore::order_queue).
 #[derive(Clone, Debug)]
@@ -103,9 +106,9 @@ impl PostgresOrderQueue {
             .execute(
                 "INSERT INTO order_queue \
                  (tenant_id, store_id, sales_channel, external_reference, queued_id, payload, \
-                  expires_at) \
+                  expires_at, vendor_id) \
                  VALUES ($1, $2, $3, $4, $5, $6::text::jsonb, \
-                         now() + $7::bigint * interval '1 second') \
+                         now() + $7::bigint * interval '1 second', $6::text::jsonb ->> 'vendor_id') \
                  ON CONFLICT (tenant_id, store_id, sales_channel, external_reference) \
                  DO UPDATE SET status = 'pending', outcome = NULL, created_at = now(), \
                      payload = EXCLUDED.payload, expires_at = EXCLUDED.expires_at \
@@ -176,7 +179,7 @@ impl PostgresOrderQueue {
                 .execute(
                     &format!(
                         "UPDATE order_queue SET status = 'reported', outcome = $3::text::jsonb, \
-                         payload = '{{}}'::jsonb \
+                         payload = '{{}}'::jsonb, {TELL_VENDOR} \
                          WHERE tenant_id = $1 AND queued_id = $2 AND {OVERDUE}"
                     ),
                     &[&tenant_id, &queued_id, &EXPIRED_OUTCOME],
@@ -221,7 +224,7 @@ impl PostgresOrderQueue {
             .execute(
                 &format!(
                     "UPDATE order_queue SET status = 'reported', outcome = $3::text::jsonb, \
-                         payload = '{{}}'::jsonb \
+                         payload = '{{}}'::jsonb, {TELL_VENDOR} \
                      WHERE tenant_id = $1 AND store_id = $2 AND {OVERDUE}"
                 ),
                 &[&tenant_id, &store_id, &EXPIRED_OUTCOME],
@@ -273,7 +276,7 @@ impl PostgresOrderQueue {
                          SELECT tenant_id AS of_tenant, queued_id AS of_order FROM order_queue \
                          WHERE {OVERDUE} ORDER BY expires_at LIMIT $1 FOR UPDATE SKIP LOCKED \
                      ) UPDATE order_queue SET status = 'reported', outcome = $2::text::jsonb, \
-                         payload = '{{}}'::jsonb \
+                         payload = '{{}}'::jsonb, {TELL_VENDOR} \
                      FROM overdue WHERE tenant_id = of_tenant AND queued_id = of_order"
                 ),
                 &[&limit, &EXPIRED_OUTCOME],
@@ -313,7 +316,7 @@ impl PostgresOrderQueue {
     /// `false`. The order's content goes with it: nothing reads it again (ADR-0367 decision 1).
     ///
     /// A store that answers [`EXPIRED`] holds no such order, so the row reads as one never handed over and
-    /// a guest may send it again.
+    /// a guest may send it again. A refusal of a vendor's order marks its vendor as yet to be told.
     ///
     /// The `$4::text::jsonb` cast pins the bound outcome's inference to `text` before jsonb, the same
     /// reason the config-tree and rollup tables cast their bound documents.
@@ -336,13 +339,92 @@ impl PostgresOrderQueue {
                 "UPDATE order_queue SET status = 'reported', outcome = $4::text::jsonb, \
                      payload = '{}'::jsonb, \
                      handed_at = CASE WHEN $4::text::jsonb ->> 'status' = 'expired' \
-                                      THEN NULL ELSE handed_at END \
+                                      THEN NULL ELSE handed_at END, \
+                     refusal_due_at = CASE WHEN vendor_id IS NOT NULL \
+                                           AND $4::text::jsonb ->> 'outcome' = 'rejected' THEN now() END \
                  WHERE tenant_id = $1 AND store_id = $2 AND queued_id = $3 AND status = 'pending'",
                 &[&tenant_id, &store_id, &queued_id, &outcome_json],
             )
             .await
             .map_err(unavailable)?;
         Ok(updated > 0)
+    }
+}
+
+/// A refusal a delivery vendor has yet to be told.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RefusalDueRow {
+    /// The tenant.
+    pub tenant_id: String,
+    /// The store.
+    pub store_id: String,
+    /// The vendor, the tenant's delivery connection.
+    pub vendor_id: String,
+    /// The order's reference, as the store would hold it. A sender chose it: never logged.
+    pub external_reference: String,
+    /// The cloud's handle for the queued order.
+    pub queued_id: String,
+    /// Whether the order expired, rather than being refused by the store server.
+    pub expired: bool,
+    /// How long ago the refusal was recorded, in seconds.
+    pub age_secs: i64,
+}
+
+impl PostgresOrderQueue {
+    /// Up to `limit` refusals recorded in the last `within_secs` that their vendor has yet to be told, across
+    /// tenants and oldest first.
+    ///
+    /// # Errors
+    ///
+    /// [`PortError::unavailable`] if the database cannot be reached.
+    pub async fn refusals_due(
+        &self,
+        within_secs: i64,
+        limit: i64,
+    ) -> Result<Vec<RefusalDueRow>, PortError> {
+        let connection = self.pool.get().await.map_err(pool_unavailable)?;
+        let rows = connection
+            .query(
+                "SELECT tenant_id, store_id, vendor_id, external_reference, queued_id, \
+                        (outcome ->> 'status' = 'expired') IS TRUE, \
+                        floor(extract(epoch FROM now() - refusal_due_at))::bigint \
+                 FROM order_queue \
+                 WHERE refusal_due_at > now() - $1::bigint * interval '1 second' \
+                 AND vendor_id IS NOT NULL ORDER BY refusal_due_at LIMIT $2",
+                &[&within_secs, &limit],
+            )
+            .await
+            .map_err(unavailable)?;
+        Ok(rows
+            .iter()
+            .map(|row| RefusalDueRow {
+                tenant_id: row.get(0),
+                store_id: row.get(1),
+                vendor_id: row.get(2),
+                external_reference: row.get(3),
+                queued_id: row.get(4),
+                expired: row.get(5),
+                age_secs: row.get(6),
+            })
+            .collect())
+    }
+
+    /// Notes that the vendor of a refused order has been told. Twice is once.
+    ///
+    /// # Errors
+    ///
+    /// [`PortError::unavailable`] if the database cannot be reached.
+    pub async fn refusal_told(&self, tenant_id: &str, queued_id: &str) -> Result<(), PortError> {
+        let connection = self.pool.get().await.map_err(pool_unavailable)?;
+        connection
+            .execute(
+                "UPDATE order_queue SET refusal_due_at = NULL \
+                 WHERE tenant_id = $1 AND queued_id = $2 AND refusal_due_at IS NOT NULL",
+                &[&tenant_id, &queued_id],
+            )
+            .await
+            .map_err(unavailable)?;
+        Ok(())
     }
 }
 

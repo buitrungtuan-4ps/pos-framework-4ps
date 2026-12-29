@@ -45,6 +45,8 @@ pub const EINVOICE_SUBMITTER: &str = "einvoice_submitter";
 /// The canonical name of the job that expires queued orders
 /// ([ADR-0377](../../../docs/adr/0377-a-vendor-or-partner-order-the-store-was-not-handed-expires.md)).
 pub const ORDER_EXPIRY: &str = "order_expiry";
+/// The canonical name of the loop beside it that tells vendors of refused orders (ADR-0377 decision 4).
+pub const ORDER_REFUSALS: &str = "order_refusals";
 
 /// Builds a tick's self-describing detail. Every loop records at least `ok` (did this tick's work
 /// succeed) and `interval_secs` (its configured cadence, which the reader compares `now − last_tick`

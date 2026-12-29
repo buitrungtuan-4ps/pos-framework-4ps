@@ -395,6 +395,17 @@ pub trait OrderQueueStore: Send + Sync {
         queued_id: OrderQueueId,
         outcome: &StoreOutcome,
     ) -> impl Future<Output = Result<bool, PortError>> + Send;
+
+    /// Notes that the vendor of a refused order has been told, so nobody calls it (ADR-0377 decision 4).
+    ///
+    /// # Errors
+    ///
+    /// [`PortError`] if the queue could not be written.
+    fn refusal_told(
+        &self,
+        tenant: TenantId,
+        queued_id: OrderQueueId,
+    ) -> impl Future<Output = Result<(), PortError>> + Send;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -481,6 +492,23 @@ where
         }
     }
 
+    /// A refusal on its way back to a vendor in the answer to its webhook is one nobody has to call it
+    /// with. A failure to note that is harmless: the vendor is told the same thing again.
+    async fn told(
+        &self,
+        tenant: TenantId,
+        order: &InboundOrder,
+        queued_id: OrderQueueId,
+        result: &Result<OrderAcceptance, PortError>,
+    ) {
+        if order.vendor_id.is_some()
+            && result.is_err()
+            && let Err(error) = self.queue.refusal_told(tenant, queued_id).await
+        {
+            tracing::warn!(%queued_id, %error, "a refusal its vendor was told could not be noted");
+        }
+    }
+
     /// Reads the `order_relay` node from the store's effective config, tolerating any
     /// shape: an absent or malformed value falls back to the default rather than failing intake.
     async fn config_for(&self, tenant: TenantId, store_id: StoreId) -> RelayConfig {
@@ -545,6 +573,7 @@ where
             .enqueue(tenant, queued_id, &payload, expires_after)
             .await?;
         if let Some(result) = outcome_to_result(&record.status, guest) {
+            self.told(tenant, order, record.queued_id, &result).await;
             return result;
         }
 
@@ -587,6 +616,7 @@ where
                 .await?
                 && let Some(result) = outcome_to_result(&found.status, guest)
             {
+                self.told(tenant, order, found.queued_id, &result).await;
                 return result;
             }
         }

@@ -854,6 +854,156 @@ impl DeliveryOrders for FakeOrders {
     }
 }
 
+/// The refusals of ADR-0377 decision 4 still due, and the orders whose vendor has been told since.
+#[derive(Default)]
+struct Due {
+    rows: Vec<store_postgres::RefusalDueRow>,
+    told: Mutex<Vec<String>>,
+}
+
+impl pos_cloud::order_refusals::RefusalsDue for Due {
+    async fn due(
+        &self,
+        _within: core::time::Duration,
+        _limit: u32,
+    ) -> Result<Vec<store_postgres::RefusalDueRow>, String> {
+        let told = self.told.lock().expect("lock");
+        let left = |row: &&store_postgres::RefusalDueRow| !told.contains(&row.queued_id);
+        Ok(self.rows.iter().filter(left).cloned().collect())
+    }
+
+    async fn told(&self, _tenant_id: &str, queued_id: &str) -> Result<(), String> {
+        self.told.lock().expect("lock").push(queued_id.to_owned());
+        Ok(())
+    }
+}
+
+/// ADR-0377 decisions 4 and 5: the cloud itself tells a vendor of a refusal, under the vendor's own
+/// reference and with the framework's word for why. A vendor that does not take it is asked again with
+/// the same idempotency key, one that has is not, and an order of no vendor of the store's stays due.
+#[tokio::test]
+async fn the_cloud_tells_a_vendor_of_each_refusal_until_it_is_taken() {
+    use pos_cloud::connectors::answer::VendorCalls;
+    use pos_cloud::order_refusals::{Told, tell_all};
+
+    let connections = FakeConnections::default();
+    connection(
+        &connections,
+        CONNECTION,
+        "delivery.demo",
+        store_scope(),
+        true,
+    )
+    .await;
+    let row = |queued: &str, vendor: &str, expired| store_postgres::RefusalDueRow {
+        tenant_id: tenant().to_string(),
+        store_id: order_store().to_string(),
+        vendor_id: vendor.to_owned(),
+        external_reference: format!("{vendor}:{queued}"),
+        queued_id: queued.to_owned(),
+        expired,
+        age_secs: 0,
+    };
+    let due = Due {
+        rows: vec![
+            row("D-1", CONNECTION, true),
+            row("D-2", CONNECTION, false),
+            row("D-3", &Ulid::from_u128(9).to_string(), true),
+        ],
+        ..Due::default()
+    };
+    let pass = async |status: u16| {
+        let vendor = Arc::new(Vendor {
+            sent: Mutex::new(Vec::new()),
+            status,
+        });
+        let calls = VendorCalls::new(
+            connections.clone(),
+            clock(),
+            Arc::clone(&vendor),
+            vec![Arc::new(DemoConnector)],
+            (
+                Some(crate::sealing_keys::file_keys("connectors", &key())),
+                Arc::new(pos_cloud::integration_runs::MemoryIntegrationRuns::default()),
+            ),
+        );
+        let told = tell_all(&due, &calls).await.expect("the queue is read");
+        let sent = std::mem::take(&mut *vendor.sent.lock().expect("lock"));
+        let mut sent: Vec<_> = sent
+            .into_iter()
+            .map(|request| {
+                let body = request.body.expect("a body");
+                let body: serde_json::Value = serde_json::from_slice(&body).expect("json");
+                let key = request
+                    .headers
+                    .into_iter()
+                    .find(|(name, _)| name == "Idempotency-Key");
+                (body["order_ref"].to_string(), body, key)
+            })
+            .collect();
+        sent.sort_by(|one, other| one.0.cmp(&other.0));
+        (told, sent)
+    };
+
+    let (told, first) = pass(503).await;
+    assert_eq!(told, Told { told: 0, untold: 3 });
+    let said: Vec<_> = first
+        .iter()
+        .map(|(_, body, _)| (&body["order_ref"], &body["answer"], &body["reason"]))
+        .collect();
+    let expected =
+        serde_json::json!(["D-1", "D-2", "reject", "STORE_UNAVAILABLE", "STORE_REFUSED"]);
+    assert_eq!(
+        said,
+        [
+            (&expected[0], &expected[2], &expected[3]),
+            (&expected[1], &expected[2], &expected[4]),
+        ]
+    );
+    let (told, again) = pass(200).await;
+    assert_eq!(told, Told { told: 2, untold: 1 });
+    assert_eq!(again, first, "the same calls, idempotency keys included");
+    let (told, sent) = pass(200).await;
+    assert_eq!((told, sent.len()), (Told { told: 0, untold: 1 }, 0));
+}
+
+/// ADR-0377 decision 4: a webhook answered with the store server's refusal has told its vendor, so
+/// nobody calls it. A partner's refusal has no vendor to tell.
+#[tokio::test(start_paused = true)]
+async fn a_webhook_answered_with_a_refusal_has_told_its_vendor() {
+    let connections = FakeConnections::default();
+    connection(
+        &connections,
+        CONNECTION,
+        "delivery.demo",
+        store_scope(),
+        true,
+    )
+    .await;
+    let queue = FakeOrderQueue::new();
+    let app = app(connections, queue.clone(), FakeKeys::default());
+    let send = async || {
+        app.clone()
+            .oneshot(signed(tenant(), CONNECTION, body("D-1001", "PIZZA-M")))
+            .await
+            .expect("route the webhook")
+            .status()
+    };
+    assert_eq!(send().await, StatusCode::SERVICE_UNAVAILABLE);
+    assert!(queue.told.lock().expect("lock").is_empty());
+    let queued_id = {
+        let mut entries = queue.entries.lock().expect("lock");
+        entries[0].status =
+            pos_cloud::relay::OrderStatus::Reported(pos_cloud::relay::StoreOutcome::Rejected {
+                status: "expired".to_owned(),
+                message: String::new(),
+            });
+        entries[0].queued_id
+    };
+    assert_eq!(send().await, StatusCode::CONFLICT);
+    assert_eq!(*queue.told.lock().expect("lock"), [queued_id]);
+}
+
 /// Each webhook a connection receives is kept as one of its runs, so the console can say it works
 /// or why it does not (ADR-0270): a bad signature is an error with its reason, a verified, mapped
 /// order is OK whether or not the store is reachable right now.

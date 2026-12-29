@@ -74,7 +74,7 @@ impl Loops {
         jobs.push(rollup_projector(config, store));
         jobs.push(retention_cron(config, store));
         jobs.push(operational_retention(config, store));
-        jobs.push(order_expiry(store));
+        jobs.push(order_expiry(store, inputs.keys.clone()));
         jobs.extend(archive_retention_sweep(config, store, inputs.artifacts));
         jobs.extend(event_archive(config, store, inputs.artifacts));
         jobs.push(webhook_dispatcher(config, store));
@@ -336,16 +336,27 @@ pub(crate) fn operational_retention(config: &CloudConfig, store: &PostgresStore)
     })
 }
 
-/// The job that expires queued orders their store was not handed in time (ADR-0377), which always runs.
-pub(crate) fn order_expiry(store: &PostgresStore) -> LeasedJob {
+/// The job that expires queued orders their store was not handed in time and tells vendors of refused ones
+/// (ADR-0377), which always runs. Two loops, so expiring never waits for a vendor.
+pub(crate) fn order_expiry(store: &PostgresStore, keys: Option<Keys>) -> LeasedJob {
     let store = store.clone();
     job(pos_cloud::health::ORDER_EXPIRY, move || {
-        pos_cloud::order_expiry::run(
+        let expiry = pos_cloud::order_expiry::run(
             store.order_queue(),
             SystemClock,
             store.task_health(),
             shutdown_signal(),
-        )
+        );
+        let refusals = pos_cloud::order_refusals::run(
+            store.order_queue(),
+            super::integrations::vendor_calls(&store, keys.as_ref()),
+            SystemClock,
+            store.task_health(),
+            shutdown_signal(),
+        );
+        async move {
+            tokio::join!(expiry, refusals);
+        }
     })
 }
 

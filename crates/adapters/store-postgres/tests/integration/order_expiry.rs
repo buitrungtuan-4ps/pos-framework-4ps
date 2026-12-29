@@ -160,6 +160,88 @@ fn the_job_expires_what_nobody_reads_and_a_vendors_order_stays_expired() {
     });
 }
 
+/// Whoever refuses a vendor's order, its vendor is due an answer until it is told, and a partner's is due
+/// none (ADR-0377 decision 4).
+#[test]
+fn every_refusal_of_a_vendors_order_is_due_until_it_is_told() {
+    const DELIVERY: &str = "SALES_CHANNEL_DELIVERY";
+    const VENDOR: &str = "VENDOR00000000000000000AA";
+    block_on(async {
+        let (store, admin) = prepared().await.expect("prepare the database");
+        let queue = store.order_queue();
+        let offers = [
+            ("read", "QUEUED00000000000000000001", Some(VENDOR)),
+            ("job", "QUEUED00000000000000000002", Some(VENDOR)),
+            ("refused", "QUEUED00000000000000000003", Some(VENDOR)),
+            ("taken", "QUEUED00000000000000000004", Some(VENDOR)),
+            ("partner", "QUEUED00000000000000000005", None),
+        ];
+        for (reference, queued, vendor) in offers {
+            let payload = serde_json::json!({ "vendor_id": vendor });
+            queue
+                .enqueue(
+                    TENANT,
+                    SHOP,
+                    DELIVERY,
+                    reference,
+                    queued,
+                    &payload,
+                    Some(600),
+                )
+                .await
+                .expect("enqueue");
+        }
+        let refused = serde_json::json!({ "outcome": "rejected", "status": "not_found" });
+        let taken = serde_json::json!({ "outcome": "accepted" });
+        for (queued, outcome) in [(offers[2].1, &refused), (offers[3].1, &taken)] {
+            queue
+                .record_outcome(TENANT, SHOP, queued, outcome)
+                .await
+                .expect("report");
+        }
+        for reference in ["read", "job", "partner"] {
+            age(&admin, reference).await;
+        }
+        queue
+            .outcome(TENANT, SHOP, DELIVERY, "read")
+            .await
+            .expect("read");
+        assert_eq!(queue.expire_overdue(10).await.expect("expire"), 2);
+
+        let due = || async {
+            let rows = queue.refusals_due(600, 10).await.expect("due");
+            let mut rows: Vec<_> = rows
+                .into_iter()
+                .map(|row| {
+                    assert_eq!(row.vendor_id, VENDOR);
+                    (row.external_reference, row.expired)
+                })
+                .collect();
+            rows.sort();
+            rows
+        };
+        let named = |reference: &str, expired| (reference.to_owned(), expired);
+        assert_eq!(
+            due().await,
+            [
+                named("job", true),
+                named("read", true),
+                named("refused", false)
+            ]
+        );
+        queue.refusal_told(TENANT, offers[0].1).await.expect("told");
+        assert_eq!(due().await, [named("job", true), named("refused", false)]);
+        admin
+            .batch_execute(
+                "UPDATE order_queue SET refusal_due_at = now() - interval '11 minutes' \
+                 WHERE refusal_due_at IS NOT NULL",
+            )
+            .await
+            .expect("age");
+        assert_eq!(due().await, [], "past the ten minutes nobody tries again");
+    });
+}
+
 /// A read that expires an order and a pull that hands it over at the same moment: one of them wins.
 #[test]
 fn an_order_is_expired_or_handed_over_never_both() {

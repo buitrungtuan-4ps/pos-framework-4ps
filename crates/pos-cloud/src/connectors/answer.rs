@@ -70,6 +70,29 @@ pub enum AnswerKind {
     Busy,
 }
 
+/// Why an order is refused, as a connector turns it into its vendor's own code.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RejectReason {
+    /// A reason of the tenant's own list, by its id, that a member of staff chose.
+    Listed(String),
+    /// The store server was not handed the order in time (ADR-0377 decision 5).
+    StoreUnavailable,
+    /// The store server refused the order by itself.
+    StoreRefused,
+}
+
+impl RejectReason {
+    /// The listed reason's id, or the framework's own word.
+    #[must_use]
+    pub fn code(&self) -> &str {
+        match self {
+            Self::Listed(id) => id,
+            Self::StoreUnavailable => "STORE_UNAVAILABLE",
+            Self::StoreRefused => "STORE_REFUSED",
+        }
+    }
+}
+
 /// One answer, as a connector turns it into the vendor's request.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DeliveryAnswer {
@@ -77,8 +100,8 @@ pub struct DeliveryAnswer {
     pub kind: AnswerKind,
     /// Minutes to ready, for accept and busy.
     pub prep_minutes: Option<u16>,
-    /// The reason code, for reject.
-    pub reason_code_id: Option<String>,
+    /// The reason, for reject.
+    pub reason: Option<RejectReason>,
 }
 
 /// The request a connector builds for its vendor: headers after `Host`, and a body.
@@ -145,8 +168,26 @@ impl DeliveryOrders for store_postgres::PostgresOrderQueue {
 /// What the route shares.
 pub(crate) struct AnswerState<S, K, C, T, O> {
     orders: O,
-    connections: S,
     keys: K,
+    clock: C,
+    vendors: VendorCalls<S, C, T>,
+}
+
+impl<S: Clone, K: Clone, C: Clone, T, O: Clone> Clone for AnswerState<S, K, C, T, O> {
+    fn clone(&self) -> Self {
+        Self {
+            orders: self.orders.clone(),
+            keys: self.keys.clone(),
+            clock: self.clock.clone(),
+            vendors: self.vendors.clone(),
+        }
+    }
+}
+
+/// What it takes to call a delivery vendor, for a store's answer and for a refusal no store sends
+/// (ADR-0377 decision 4).
+pub struct VendorCalls<S, C, T> {
+    connections: S,
     clock: C,
     transport: Arc<T>,
     connectors: Arc<[Arc<dyn OrderConnector>]>,
@@ -155,12 +196,10 @@ pub(crate) struct AnswerState<S, K, C, T, O> {
     runs: Arc<dyn IntegrationRuns>,
 }
 
-impl<S: Clone, K: Clone, C: Clone, T, O: Clone> Clone for AnswerState<S, K, C, T, O> {
+impl<S: Clone, C: Clone, T> Clone for VendorCalls<S, C, T> {
     fn clone(&self) -> Self {
         Self {
-            orders: self.orders.clone(),
             connections: self.connections.clone(),
-            keys: self.keys.clone(),
             clock: self.clock.clone(),
             transport: Arc::clone(&self.transport),
             connectors: Arc::clone(&self.connectors),
@@ -194,13 +233,9 @@ where
         )
         .with_state(AnswerState {
             orders,
-            connections,
             keys,
-            clock,
-            transport,
-            connectors: connectors.into(),
-            sealing,
-            runs,
+            clock: clock.clone(),
+            vendors: VendorCalls::new(connections, clock, transport, connectors, (sealing, runs)),
         })
 }
 
@@ -258,7 +293,7 @@ fn checked(request: &AnswerRequest) -> Result<DeliveryAnswer, &'static str> {
     Ok(DeliveryAnswer {
         kind: request.answer,
         prep_minutes: minutes,
-        reason_code_id: request.reason_code_id.clone(),
+        reason: request.reason_code_id.clone().map(RejectReason::Listed),
     })
 }
 
@@ -319,14 +354,19 @@ where
         Ok(held) => held,
         Err(refusal) => return refusal,
     };
-    send(
-        &state,
-        (grant.tenant(), store_id),
-        &connection_id,
-        held.as_deref(),
-        &answer,
-    )
-    .await
+    let told = state
+        .vendors
+        .tell(
+            (grant.tenant(), store_id),
+            &connection_id,
+            held.as_deref(),
+            &answer,
+        )
+        .await;
+    match told {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(why) => why.response(),
+    }
 }
 
 /// The order's reference as the store holds it: the one it sent, or the one it accepted as the
@@ -386,139 +426,192 @@ async fn opened_secret(
     tenant_keys.open(bound, sealed).ok()
 }
 
-async fn send<S, K, C, T, O>(
-    state: &AnswerState<S, K, C, T, O>,
-    (tenant_id, store_id): (TenantId, StoreId),
-    connection_id: &str,
-    held: Option<&str>,
-    answer: &DeliveryAnswer,
-) -> Response
-where
-    S: ConnectionStore + Clone + Send + Sync + 'static,
-    C: pos_proto::ClockSource,
-    T: GatewayTransport + Send + Sync + 'static,
-{
-    let unknown = || refused(ErrorStatus::NotFound, "this store has no such vendor");
-    let connection = match state.connections.get(tenant_id, connection_id).await {
-        Ok(Some(row)) => row.record,
-        Ok(None) => return unknown(),
-        Err(error) => {
-            tracing::error!(%error, "the connection store failed");
-            return refused(ErrorStatus::Unavailable, "the vendor cannot be reached now");
-        }
-    };
-    let serves = connection.enabled
-        && connection.scope_level == ScopeLevel::Store
-        && connection.scope_id.as_deref() == Some(store_id.to_string().as_str());
-    let connector = state
-        .connectors
-        .iter()
-        .find(|connector| connector.provider_id() == connection.provider_id);
-    let url = match connection.settings.get(ANSWER_URL) {
-        Some(pos_providers::SettingValue::Text(url)) => Some(url.clone()),
-        _ => None,
-    };
-    let (true, Some(connector), Some(url)) = (serves, connector, url) else {
-        return unknown();
-    };
-    // The vendor's own reference: the store holds it prefixed by the connection.
-    let reference = held
-        .map(|held| {
-            held.strip_prefix(&format!("{connection_id}:"))
-                .unwrap_or(held)
-        })
-        .unwrap_or_default();
-    let secret = opened_secret(
-        state.sealing.as_ref(),
-        &connection,
-        tenant_id,
-        connection_id,
-    )
-    .await;
-    let Some(secret) = secret else {
-        tracing::error!(%connection_id, "a vendor connection's secret cannot be opened");
-        note_answer(
-            state,
-            tenant_id,
-            connection_id,
-            Some(RunReason::SecretUnreadable),
-        )
-        .await;
-        return refused(ErrorStatus::Unavailable, "the vendor cannot be reached now");
-    };
-    let Some(call) = connector.answer(reference, answer, secret.as_str()) else {
-        return refused(
-            ErrorStatus::FailedPrecondition,
-            "this vendor takes no answers",
-        );
-    };
-    let mut headers = call.headers;
-    headers.push(("Content-Type".to_owned(), "application/json".to_owned()));
-    headers.push((
-        "Idempotency-Key".to_owned(),
-        idempotency_key(connection_id, reference, answer),
-    ));
-    let outbound = OutboundRequest {
-        method: GatewayMethod::Post,
-        url,
-        headers,
-        body: Some(call.body),
-    };
-    let sent = tokio::time::timeout(ANSWER_DEADLINE, state.transport.send(&outbound)).await;
-    let outcome = match &sent {
-        Ok(Ok(answered)) if (200..300).contains(&answered.status) => "delivered",
-        Ok(Ok(_)) => "refused",
-        Ok(Err(_)) => "unreachable",
-        Err(_) => "timeout",
-    };
-    tracing::info!(%connection_id, answer = ?answer.kind, outcome, "answered a delivery vendor");
-    answered(state, tenant_id, connection_id, outcome).await
+/// Why a vendor was not told.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NotTold {
+    /// The store has no such vendor: no enabled connection of its own, no connector, or no address.
+    NoVendor,
+    /// The vendor takes no answers.
+    TakesNoAnswers,
+    /// The connection, or its secret, cannot be read now.
+    Unreadable,
+    /// The vendor did not answer within [`ANSWER_DEADLINE`].
+    Timeout,
+    /// The vendor could not be reached, or refused the answer.
+    NotTaken,
 }
 
-/// What the store is told once the vendor answered, or did not: `outcome` is `delivered`,
-/// `refused`, `unreachable` or `timeout`. The outcome is kept as a run of the connection first.
-async fn answered<S, K, C, T, O>(
-    state: &AnswerState<S, K, C, T, O>,
-    tenant_id: TenantId,
-    connection_id: &str,
-    outcome: &str,
-) -> Response
-where
-    C: pos_proto::ClockSource,
-{
-    let reason = match outcome {
-        "delivered" => None,
-        "refused" => Some(RunReason::VendorRefused),
-        _ => Some(RunReason::Unreachable),
-    };
-    note_answer(state, tenant_id, connection_id, reason).await;
-    match outcome {
-        "delivered" => StatusCode::NO_CONTENT.into_response(),
-        "timeout" => refused(
-            ErrorStatus::Unavailable,
-            "the vendor did not answer in time",
-        ),
-        _ => api_error(
-            ErrorStatus::Unavailable,
-            "the vendor did not take the answer",
-        ),
+impl NotTold {
+    /// What the store that sent the answer is told.
+    fn response(self) -> Response {
+        match self {
+            Self::NoVendor => refused(ErrorStatus::NotFound, "this store has no such vendor"),
+            Self::TakesNoAnswers => refused(
+                ErrorStatus::FailedPrecondition,
+                "this vendor takes no answers",
+            ),
+            Self::Unreadable => {
+                refused(ErrorStatus::Unavailable, "the vendor cannot be reached now")
+            }
+            Self::Timeout => refused(
+                ErrorStatus::Unavailable,
+                "the vendor did not answer in time",
+            ),
+            Self::NotTaken => refused(
+                ErrorStatus::Unavailable,
+                "the vendor did not take the answer",
+            ),
+        }
     }
 }
 
-/// Keeps an answer's outcome as a run of its connection (ADR-0270): `None` reached the vendor and
-/// was taken. A token and a time only.
-async fn note_answer<S, K, C, T, O>(
-    state: &AnswerState<S, K, C, T, O>,
-    tenant_id: TenantId,
-    connection_id: &str,
-    reason: Option<RunReason>,
-) where
+impl<S, C, T> core::fmt::Debug for VendorCalls<S, C, T> {
+    fn fmt(&self, formatter: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        formatter
+            .debug_struct("VendorCalls")
+            .finish_non_exhaustive()
+    }
+}
+
+/// [`VendorCalls::new`] over the outbound HTTPS client, which vets the URL before every attempt and dials
+/// only what it vetted.
+pub fn https_vendor_calls<S, C>(
+    connections: S,
+    clock: C,
+    connectors: Vec<Arc<dyn OrderConnector>>,
+    sealing_and_runs: (Option<Keys>, Arc<dyn IntegrationRuns>),
+) -> VendorCalls<S, C, impl GatewayTransport + Send + Sync + 'static>
+where
+    S: ConnectionStore + Sync,
     C: pos_proto::ClockSource,
 {
-    let at = state.clock.now().as_milliseconds_since_epoch();
-    let run = match reason {
-        None => IntegrationRun::ok(connection_id, at, RunKind::AnswerOut),
-        Some(reason) => IntegrationRun::failed(connection_id, at, RunKind::AnswerOut, reason),
-    };
-    state.runs.record(tenant_id, run).await;
+    let transport = Arc::new(crate::outbound::HttpsGet::new());
+    VendorCalls::new(connections, clock, transport, connectors, sealing_and_runs)
+}
+
+impl<S, C, T> VendorCalls<S, C, T>
+where
+    S: ConnectionStore + Sync,
+    C: pos_proto::ClockSource,
+    T: GatewayTransport + Send + Sync,
+{
+    /// Calls over `transport` to the vendors in `connections`, each outcome kept in `runs`.
+    pub fn new(
+        connections: S,
+        clock: C,
+        transport: Arc<T>,
+        connectors: Vec<Arc<dyn OrderConnector>>,
+        (sealing, runs): (Option<Keys>, Arc<dyn IntegrationRuns>),
+    ) -> Self {
+        Self {
+            connections,
+            clock,
+            transport,
+            connectors: connectors.into(),
+            sealing,
+            runs,
+        }
+    }
+
+    /// Tells the vendor `connection_id` of `store_id` one `answer`, about the order the store holds as
+    /// `held`, and keeps what came of it as a run of the connection.
+    ///
+    /// # Errors
+    ///
+    /// [`NotTold`] when the vendor did not take it.
+    pub async fn tell(
+        &self,
+        (tenant_id, store_id): (TenantId, StoreId),
+        connection_id: &str,
+        held: Option<&str>,
+        answer: &DeliveryAnswer,
+    ) -> Result<(), NotTold> {
+        let connection = match self.connections.get(tenant_id, connection_id).await {
+            Ok(Some(row)) => row.record,
+            Ok(None) => return Err(NotTold::NoVendor),
+            Err(error) => {
+                tracing::error!(%error, "the connection store failed");
+                return Err(NotTold::Unreadable);
+            }
+        };
+        let serves = connection.enabled
+            && connection.scope_level == ScopeLevel::Store
+            && connection.scope_id.as_deref() == Some(store_id.to_string().as_str());
+        let connector = self
+            .connectors
+            .iter()
+            .find(|connector| connector.provider_id() == connection.provider_id);
+        let url = match connection.settings.get(ANSWER_URL) {
+            Some(pos_providers::SettingValue::Text(url)) => Some(url.clone()),
+            _ => None,
+        };
+        let (true, Some(connector), Some(url)) = (serves, connector, url) else {
+            return Err(NotTold::NoVendor);
+        };
+        // The vendor's own reference: the store holds it prefixed by the connection.
+        let reference = held
+            .map(|held| {
+                held.strip_prefix(&format!("{connection_id}:"))
+                    .unwrap_or(held)
+            })
+            .unwrap_or_default();
+        let secret =
+            opened_secret(self.sealing.as_ref(), &connection, tenant_id, connection_id).await;
+        let Some(secret) = secret else {
+            tracing::error!(%connection_id, "a vendor connection's secret cannot be opened");
+            self.note(tenant_id, connection_id, Some(RunReason::SecretUnreadable))
+                .await;
+            return Err(NotTold::Unreadable);
+        };
+        let Some(call) = connector.answer(reference, answer, secret.as_str()) else {
+            return Err(NotTold::TakesNoAnswers);
+        };
+        let mut headers = call.headers;
+        headers.push(("Content-Type".to_owned(), "application/json".to_owned()));
+        headers.push((
+            "Idempotency-Key".to_owned(),
+            idempotency_key(connection_id, reference, answer),
+        ));
+        let outbound = OutboundRequest {
+            method: GatewayMethod::Post,
+            url,
+            headers,
+            body: Some(call.body),
+        };
+        let sent = tokio::time::timeout(ANSWER_DEADLINE, self.transport.send(&outbound)).await;
+        let (outcome, reason, told) = match &sent {
+            Ok(Ok(answered)) if (200..300).contains(&answered.status) => {
+                ("delivered", None, Ok(()))
+            }
+            Ok(Ok(_)) => (
+                "refused",
+                Some(RunReason::VendorRefused),
+                Err(NotTold::NotTaken),
+            ),
+            Ok(Err(_)) => (
+                "unreachable",
+                Some(RunReason::Unreachable),
+                Err(NotTold::NotTaken),
+            ),
+            Err(_) => (
+                "timeout",
+                Some(RunReason::Unreachable),
+                Err(NotTold::Timeout),
+            ),
+        };
+        tracing::info!(%connection_id, answer = ?answer.kind, outcome, "answered a delivery vendor");
+        self.note(tenant_id, connection_id, reason).await;
+        told
+    }
+
+    /// Keeps an answer's outcome as a run of its connection (ADR-0270): `None` reached the vendor and
+    /// was taken. A token and a time only.
+    async fn note(&self, tenant_id: TenantId, connection_id: &str, reason: Option<RunReason>) {
+        let at = self.clock.now().as_milliseconds_since_epoch();
+        let run = match reason {
+            None => IntegrationRun::ok(connection_id, at, RunKind::AnswerOut),
+            Some(reason) => IntegrationRun::failed(connection_id, at, RunKind::AnswerOut, reason),
+        };
+        self.runs.record(tenant_id, run).await;
+    }
 }
