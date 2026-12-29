@@ -58,7 +58,7 @@ fn the_region_draws_what_menu_js_draws_in_the_same_elements() {
     assert!(html.starts_with("<h1>Thực đơn</h1>"), "{html}");
     assert!(html.contains("<nav aria-label="), "{html}");
     assert!(html.contains(&format!(
-        "<a href=\"#c-{}\">Demo category 1</a>",
+        "<a data-focus=\"c:{0}\" href=\"#c-{0}\">Demo category 1</a>",
         id('K', 1)
     )));
     assert!(html.contains(&format!("<h2 id=\"c-{}\">Demo category 1</h2>", id('K', 1))));

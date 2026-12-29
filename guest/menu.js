@@ -2,13 +2,12 @@
 // Proprietary and confidential. Internal use only. See LICENSE.
 
 // The menu region (ADR-0324 decision 1): the list is rebuilt only when the menu answer changed, never
-// on a `304` or under an open choice; an order change updates each dish's count and Add in place.
-// Step 5.3: dishes sit under the menu's categories (ADR-0328), with sticky chips and a search.
+// under an open choice; an order change updates each dish's count and Add in place.
 // A menu the cloud drew stays until the table's read, and the same menu is adopted (ADR-0330).
 
 import { add } from "./cart.js";
 import { get, watch } from "./store.js";
-import { el, flash, itemById, limit, paint, price, rulesOf, t } from "./ui.js";
+import { el, flash, itemById, land, limit, paint, price, rulesOf, t } from "./ui.js";
 
 // The dishes ordered on their own: not a combo-only dish nor a modifier, unless also sold alone (ADR-0291).
 function orderable(menu) {
@@ -21,13 +20,19 @@ function orderable(menu) {
   return menu.items.filter((item) => item.standalone !== false && !modifiers.has(item.menu_item_id));
 }
 
-// The choices an item asks for, opened under its row; an item with none is added at once.
+// An item's choices, opened under its row; one with none is added at once.
 function choices(region, item, row, done) {
   for (const open of region.querySelectorAll(".choices")) open.remove();
   const pairs = rulesOf(item);
   if (pairs.length === 0) return add(item, []);
   const picked = new Set();
   const confirm = el("button", { class: "primary", text: t("guest.add") });
+  // Focus goes back to the dish's Add, first, so a rebuild keeps it there.
+  const close = () => {
+    row.lastChild.focus();
+    panel.remove();
+    done();
+  };
   const offered = (rule) => rule.options.filter((option) => option.available !== false && itemById(option.menu_item_id)?.available);
   const count = (rule) => rule.options.filter((option) => picked.has(option.menu_item_id)).length;
   const valid = () => pairs.every(({ rule }) => count(rule) >= rule.min_select && count(rule) <= rule.max_select);
@@ -68,13 +73,18 @@ function choices(region, item, row, done) {
   const panel = el("div", { class: "choices" }, [...sets, confirm]);
   confirm.addEventListener("click", () => {
     add(item, [...picked]);
-    panel.remove();
-    done();
+    close();
+  });
+  panel.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape") return;
+    event.stopPropagation();
+    close();
   });
   row.after(panel);
+  panel.querySelector("input:enabled,button")?.focus();
 }
 
-// Each category holding a dish, with its dishes; then the dishes under none.
+// Each category holding a dish (ADR-0328), then the dishes under none.
 function grouped(menu) {
   const dishes = orderable(menu);
   const groups = (menu.categories || []).map((category) => [category, dishes.filter((item) => item.display_category_id === category.display_category_id)]);
@@ -105,7 +115,6 @@ export function mountMenu(region) {
   const stale = () => el("p", { class: "muted stale", role: "status", text: t("guest.menu_stale") });
   let notice = null;
 
-  // Each dish's count in the order, and whether it can be added, in place.
   const counts = () => {
     const cart = get("cart");
     const full = cart.length >= limit("max_lines");
@@ -170,7 +179,7 @@ export function mountMenu(region) {
       query = field.value;
       search();
     });
-    const chips = groups.flatMap(([category]) => category ? [el("a", { href: `#c-${category.display_category_id}`, text: category.name })] : []);
+    const chips = groups.flatMap(([category]) => category ? [el("a", { focusKey: `c:${category.display_category_id}`, href: `#c-${category.display_category_id}`, text: category.name })] : []);
     none = adopt ? region.lastChild : el("p", { class: "muted", role: "status", text: t("guest.no_match") });
     if (!adopt) paint(region, [
       el("h1", { text: t("guest.menu") }),
@@ -188,6 +197,8 @@ export function mountMenu(region) {
   watch(["cart"], counts);
   watch(["failures"], staleness);
   watch(["view"], () => {
+    const back = region.hidden;
     region.hidden = get("view") === "sent";
+    if (back && !region.hidden) land(region);
   });
 }

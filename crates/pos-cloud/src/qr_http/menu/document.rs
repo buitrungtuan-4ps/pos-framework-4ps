@@ -136,7 +136,7 @@ pub(in crate::qr_http) fn region(menu: &GuestMenu, language: &str) -> Option<Str
             if let Some(category) = category {
                 let _ = write!(
                     html,
-                    "<a href=\"#c-{}\">{}</a>",
+                    "<a data-focus=\"c:{0}\" href=\"#c-{0}\">{1}</a>",
                     category.display_category_id,
                     escape(category.name.as_str())
                 );

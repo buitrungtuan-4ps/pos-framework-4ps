@@ -2,14 +2,13 @@
 // Proprietary and confidential. Internal use only. See LICENSE.
 
 // The order region (ADR-0324 decision 1): the bar pinned to the bottom, built once and updated in
-// place, says what a send came to right above Send, counts the dishes and estimates the total. Its
-// count, a polite live region, opens the lines as a sheet inside the bar (step 5.3).
+// place. Its count, a polite live region, opens the lines as a sheet inside the bar.
 
 import { follow } from "./status.js";
 import { get, set, watch } from "./store.js";
-import { SEND_REFUSALS, el, flash, limit, lineAvailable, lineTotal, listOf, nameOf, paint, price, refusalOf, t, token } from "./ui.js";
+import { SEND_REFUSALS, el, flash, land, limit, lineAvailable, lineTotal, listOf, nameOf, paint, price, refusalOf, t, token } from "./ui.js";
 
-// A changed order: what the last send came to no longer applies.
+// What the last send came to no longer applies.
 const change = (cart) => set({ cart, notice: null });
 
 const same = (line, key) => JSON.stringify([line.menu_item_id, [...line.modifier_menu_item_ids].sort()]) === key;
@@ -50,10 +49,17 @@ export function mountCart(region, reread) {
   const count = el("button", { class: "count", "aria-live": "polite", "aria-controls": "sheet", "aria-expanded": "false",
     onClick: () => open(!sheet.open) });
   const open = (shown) => {
+    const inside = sheet.contains(document.activeElement);
     if (shown) sheet.show();
     else sheet.close();
     count.setAttribute("aria-expanded", String(shown));
+    if (shown) land(sheet);
+    else if (inside) count.focus();
   };
+  // From anywhere: the open sheet may cover the control that has focus.
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && sheet.open) open(false);
+  });
   const total = el("span", { class: "total" });
   const send = el("button", { class: "primary", onClick: submit });
   const notice = el("div", { class: "notice" });
@@ -73,7 +79,11 @@ export function mountCart(region, reread) {
     counted = n;
     total.textContent = currency ? `${t("guest.estimated_total")}: ${price({ currency_code: currency, amount_minor: sum })}` : "";
     send.textContent = get("sending") ? t("guest.sending") : t("guest.send");
-    send.disabled = get("sending") || cart.length === 0 || blocked;
+    // Only marked while sending, so a refusal finds the focus where it was.
+    send.setAttribute("aria-disabled", String(get("sending")));
+    const held = document.activeElement === send;
+    send.disabled = cart.length === 0 || blocked;
+    if (held && send.disabled) count.focus();
     paint(notice, [
       said ? el("p", { class: "error", role: "alert", text: t(said.key, said.values) })
         : blocked ? el("p", { class: "error", role: "status", text: t("guest.cart_sold_out") }) : null,
@@ -88,8 +98,7 @@ export function mountCart(region, reread) {
   });
 }
 
-// A reference that makes a repeated send the same order, even without `crypto.randomUUID` (every
-// browser that runs modules has `getRandomValues`).
+// A repeated send with the same reference is the same order. Not every browser has `randomUUID`.
 function newReference() {
   if (typeof crypto.randomUUID === "function") return crypto.randomUUID();
   const bytes = crypto.getRandomValues(new Uint8Array(16));

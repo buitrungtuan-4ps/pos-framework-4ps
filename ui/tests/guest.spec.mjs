@@ -553,6 +553,121 @@ test.describe("guest page", () => {
     await expect(count).toHaveAttribute("aria-expanded", "false");
   });
 
+  test("a guest who orders by keyboard keeps the focus, from a dish's choices to the sent order and back", async ({ page }) => {
+    // WCAG 2.4.3: a control that goes from the screen hands the focus on.
+    await serve(page, []);
+    await page.goto(`${ORIGIN}/qr/#t=${TOKEN}`);
+    const add = page.locator(".item", { hasText: "Demo Pizza A" }).getByRole("button", { name: "Add" });
+    const choice = page.getByRole("checkbox", { name: /Extra cheese/ });
+    await add.press("Enter");
+    await expect(choice).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(choice).toHaveCount(0);
+    await expect(add).toBeFocused();
+    await add.press("Enter");
+    await page.keyboard.press("Space");
+    await page.locator(".choices").getByRole("button", { name: "Add" }).press("Enter");
+    await expect(add).toBeFocused();
+
+    // The order opens on its heading; Escape closes it, also when the focus has moved on to the menu.
+    const count = page.locator(".bar .count");
+    const sheet = page.locator("#sheet");
+    const heading = sheet.getByRole("heading", { name: "Your order" });
+    await count.press("Enter");
+    await expect(heading).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(sheet).toBeHidden();
+    await expect(count).toBeFocused();
+    await count.press("Enter");
+    await add.focus();
+    await page.keyboard.press("Escape");
+    await expect(sheet).toBeHidden();
+    await expect(count).toHaveAttribute("aria-expanded", "false");
+    await expect(add).toBeFocused();
+
+    // Taking off the last line removes the button that did it.
+    await count.press("Enter");
+    await page.getByRole("button", { name: "One fewer Demo Pizza A" }).press("Enter");
+    await expect(heading).toBeFocused();
+    await page.keyboard.press("Escape");
+    await add.press("Enter");
+    await page.locator(".choices").getByRole("button", { name: "Add" }).press("Enter");
+
+    await page.getByRole("button", { name: "Send order" }).press("Enter");
+    await expect(page.getByText("Your order is sent.")).toBeFocused();
+    await page.getByRole("button", { name: "Order more" }).press("Enter");
+    await expect(page.getByRole("heading", { name: "Menu" })).toBeFocused();
+  });
+
+  test("a refused send leaves the focus on Send, or on the order when a sold-out line holds it", async ({ page }) => {
+    let pizzaAvailable = true;
+    await serve(page, [], (language) => {
+      const answer = menu(language);
+      answer.items = answer.items.map((item) => (item.menu_item_id === PIZZA ? { ...item, available: pizzaAvailable } : item));
+      return answer;
+    });
+    await page.route(`${ORIGIN}/v1/qr/orders`, (route) =>
+      route.fulfill({ status: 400, json: { error: { code: 400, status: "FAILED_PRECONDITION", message: "menu item is not available right now" } } }),
+    );
+    await page.goto(`${ORIGIN}/qr/#t=${TOKEN}`);
+    await page.locator(".item", { hasText: "Demo Pizza A" }).getByRole("button", { name: "Add" }).click();
+    await page.locator(".choices").getByRole("button", { name: "Add" }).click();
+    const send = page.getByRole("button", { name: "Send order" });
+    await send.press("Enter");
+    await expect(page.getByRole("alert")).toBeVisible();
+    await expect(send).toBeFocused();
+    pizzaAvailable = false;
+    await send.press("Enter");
+    await expect(page.getByRole("alert")).toHaveText(/Demo Pizza A has just sold out/);
+    await expect(page.locator(".bar .count")).toBeFocused();
+  });
+
+  test("the bar never covers a focused control, and what says a dish is sold out can be read", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 640 });
+    await serve(page, [], (language) => {
+      const answer = menu(language);
+      const filler = Array.from({ length: 30 }, (_, at) => ({ ...answer.items[1], menu_item_id: `01J0000000000000000000F${String(at).padStart(3, "0")}`, name: `Demo Dish ${at}` }));
+      return { ...answer, items: [...answer.items, ...filler] };
+    });
+    await page.goto(`${ORIGIN}/qr/#t=${TOKEN}`);
+    // WCAG 2.4.11, down the list by keyboard and back up.
+    const search = page.getByRole("searchbox", { name: "Search the menu" });
+    await search.focus();
+    for (const key of ["Tab", "Shift+Tab"]) {
+      for (let at = 0; at < 14; at += 1) {
+        await page.keyboard.press(key);
+        await expectReachable(page.locator(":focus"), `the control ${key} reached`);
+      }
+    }
+    // WCAG 1.4.3 and 1.4.11, in both schemes, from the colours as painted.
+    for (const colorScheme of ["light", "dark"]) {
+      await page.emulateMedia({ colorScheme });
+      const seen = await page.evaluate(() => {
+        const canvas = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+        const luminance = (colour) => {
+          canvas.fillStyle = colour;
+          canvas.fillRect(0, 0, 1, 1);
+          const [r, g, b] = [...canvas.getImageData(0, 0, 1, 1).data].map((byte) => (byte / 255 <= 0.04045 ? byte / 255 / 12.92 : ((byte / 255 + 0.055) / 1.055) ** 2.4));
+          return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        };
+        const ratio = (a, b) => (Math.max(luminance(a), luminance(b)) + 0.05) / (Math.min(luminance(a), luminance(b)) + 0.05);
+        const surface = getComputedStyle(document.body).backgroundColor;
+        const soldOut = [...document.querySelectorAll(".item span")].find((span) => span.textContent === "Sold out");
+        const row = soldOut.closest(".item");
+        return {
+          opacity: getComputedStyle(row).opacity,
+          soldOut: ratio(getComputedStyle(soldOut).color, surface),
+          name: ratio(getComputedStyle(row.firstChild).color, surface),
+          field: ratio(getComputedStyle(document.querySelector("input[type=search]")).borderTopColor, surface),
+        };
+      });
+      expect(seen.opacity).toBe("1");
+      expect(seen.soldOut).toBeGreaterThanOrEqual(4.5);
+      expect(seen.name).toBeGreaterThanOrEqual(4.5);
+      expect(seen.field).toBeGreaterThanOrEqual(3);
+    }
+  });
+
   // ADR-0330 decision 6: at a store address the cloud has drawn the menu; the page keeps it until the
   // table's own read, adopts the same menu without redrawing a node, and redraws a different one.
   for (const [tag, same] of [['"drawn-tag"', true], ['"another-tag"', false]]) {
