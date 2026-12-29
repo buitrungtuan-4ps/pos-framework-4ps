@@ -182,9 +182,6 @@ impl ArchiveRows for PostgresStore {
         Self::month_hold(self, month).await.map_err(text)
     }
     async fn append_restored(&self, batch: &[EventEnvelope<RawPayload>]) -> Result<u32, String> {
-        let mut tx = self.begin().await.map_err(text)?;
-        let outcome = self.append(&mut tx, batch).await.map_err(text)?;
-        tx.commit().await.map_err(text)?;
-        Ok(outcome.appended)
+        self.restore_events(batch).await.map_err(text)
     }
 }

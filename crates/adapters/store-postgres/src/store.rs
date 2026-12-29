@@ -12,7 +12,7 @@ use tokio_postgres::error::SqlState;
 use pos_ports::event_store::{
     AppendOutcome, ChainAnchor, EventQuery, EventStore, OutboxPosition, OutboxRecord,
 };
-use pos_ports::{PortError, PortName, Transactional};
+use pos_ports::{PortError, PortName, Transactional, TxContext};
 use pos_proto::envelope::{EventEnvelope, RawPayload};
 use pos_proto::events::EventType;
 
@@ -33,6 +33,9 @@ const POOL_SIZE: usize = 16;
 ///    discarded (`ON CONFLICT DO NOTHING`).
 ///  * A key repeated *inside* the batch keeps its first occurrence, as the loop did, because
 ///    `firsts` keeps the lowest ordinal of each key before anything is inserted.
+///  * A row that arrives takes the next position, in batch order; one already stored keeps the position
+///    it has (ADR-0349 decision 1). A row restored from an archive is stored at position 0: every reader
+///    passed it before it was archived, and none reads it again (ADR-0351 decision 6).
 ///  * No outbox row is written. The cloud is where events end, so nothing waits to be sent on
 ///    ([ADR-0307](../../../../docs/adr/0307-the-cloud-keeps-no-outbox.md)).
 ///
@@ -47,13 +50,21 @@ const APPEND_BATCH: &str = "WITH input AS ( \
      SELECT DISTINCT ON (business_date, event_id) * FROM input \
      ORDER BY business_date, event_id, ord \
  ), inserted AS ( \
-     INSERT INTO events (business_date, event_id, tenant_id, store_id, envelope) \
-     SELECT business_date, event_id, tenant_id, $5, envelope::json \
-     FROM firsts ORDER BY ord \
+     INSERT INTO events (business_date, event_id, tenant_id, store_id, envelope, position) \
+     SELECT business_date, event_id, tenant_id, $5, envelope::json, \
+            CASE WHEN $6 THEN nextval('events_position_seq') ELSE 0 END \
+     FROM (SELECT * FROM firsts ORDER BY ord) in_order \
      ON CONFLICT (business_date, event_id) DO NOTHING \
      RETURNING 1 \
  ) \
  SELECT count(*) FROM inserted";
+
+/// Takes the store's head row, making it where there is none, until the transaction ends: one append
+/// per store at a time, so a reader shown a position has been shown every lower one of the store
+/// ([ADR-0349](../../../../docs/adr/0349-a-reader-of-the-log-pages-by-where-the-event-was-stored.md)
+/// decision 2). A statement of its own, so the insert after it takes its positions with the row held.
+const LOCK_LOG_HEAD: &str = "INSERT INTO store_log_heads (store_id, tenant_id) VALUES ($1, $2) \
+     ON CONFLICT (store_id) DO UPDATE SET tenant_id = store_log_heads.tenant_id";
 
 /// An `EventStore` over PostgreSQL, behind a `deadpool` pool
 /// ([ADR-0016](../../../../docs/adr/0016-postgres-access.md)). Cloneable and shareable: every clone
@@ -527,9 +538,79 @@ impl PostgresStore {
         Ok(())
     }
 
+    /// Puts one store's events back into the log from an archive, in one transaction, answering how
+    /// many were not there. They are stored at position 0, and no append waits for them.
+    ///
+    /// # Errors
+    ///
+    /// [`PortError::invalid_argument`] if the events are of more than one store, or
+    /// [`PortError::unavailable`] if the database cannot be reached.
+    pub async fn restore_events(
+        &self,
+        events: &[EventEnvelope<RawPayload>],
+    ) -> Result<u32, PortError> {
+        let mut tx = self.begin().await?;
+        let outcome = store_batch(&mut tx, false, events).await?;
+        tx.commit().await?;
+        Ok(outcome.appended)
+    }
+
     async fn connection(&self) -> Result<Object, PortError> {
         self.pool.get().await.map_err(pool_unavailable)
     }
+}
+
+/// Stores one store's events: `arriving` at the next positions, or restored at position 0.
+async fn store_batch(
+    tx: &mut PgTx,
+    arriving: bool,
+    events: &[EventEnvelope<RawPayload>],
+) -> Result<AppendOutcome, PortError> {
+    let Some(first) = events.first() else {
+        return Ok(AppendOutcome::default());
+    };
+    // A batch is one store's, so the outbox stays per-store and a mixed batch is a caller bug.
+    if events.iter().any(|event| event.store_id != first.store_id) {
+        return Err(PortError::invalid_argument(
+            PortName::EventStore,
+            "a batch must belong to a single store",
+        ));
+    }
+
+    let mut business_dates = Vec::with_capacity(events.len());
+    let mut event_ids = Vec::with_capacity(events.len());
+    let mut tenant_ids = Vec::with_capacity(events.len());
+    let mut envelopes = Vec::with_capacity(events.len());
+    for event in events {
+        envelopes.push(serde_json::to_string(event).map_err(encode)?);
+        business_dates.push(event.business_date.to_string());
+        event_ids.push(event.event_id.to_string());
+        tenant_ids.push(event.tenant_id.to_string());
+    }
+    let store_id = first.store_id.to_string();
+    let row = tx
+        .client()?
+        .query_one(
+            APPEND_BATCH,
+            &[
+                &business_dates,
+                &event_ids,
+                &tenant_ids,
+                &envelopes,
+                &store_id,
+                &arriving,
+            ],
+        )
+        .await
+        .map_err(unavailable)?;
+    let inserted: i64 = row.get(0);
+    let appended = u32::try_from(inserted).unwrap_or(u32::MAX);
+    let total = u32::try_from(events.len()).unwrap_or(u32::MAX);
+    let outcome = AppendOutcome {
+        appended,
+        duplicates: total.saturating_sub(appended),
+    };
+    Ok(outcome)
 }
 
 impl Transactional for PostgresStore {
@@ -553,50 +634,16 @@ impl EventStore for PostgresStore {
         tx: &mut Self::Tx,
         events: &[EventEnvelope<RawPayload>],
     ) -> Result<AppendOutcome, PortError> {
-        let Some(first) = events.first() else {
-            return Ok(AppendOutcome::default());
-        };
-        // A batch is one store's, so the outbox stays per-store and a mixed batch is a caller bug.
-        if events.iter().any(|event| event.store_id != first.store_id) {
-            return Err(PortError::invalid_argument(
-                PortName::EventStore,
-                "a batch must belong to a single store",
-            ));
+        if let Some(first) = events.first() {
+            tx.client()?
+                .execute(
+                    LOCK_LOG_HEAD,
+                    &[&first.store_id.to_string(), &first.tenant_id.to_string()],
+                )
+                .await
+                .map_err(unavailable)?;
         }
-
-        let mut business_dates = Vec::with_capacity(events.len());
-        let mut event_ids = Vec::with_capacity(events.len());
-        let mut tenant_ids = Vec::with_capacity(events.len());
-        let mut envelopes = Vec::with_capacity(events.len());
-        for event in events {
-            envelopes.push(serde_json::to_string(event).map_err(encode)?);
-            business_dates.push(event.business_date.to_string());
-            event_ids.push(event.event_id.to_string());
-            tenant_ids.push(event.tenant_id.to_string());
-        }
-        let store_id = first.store_id.to_string();
-        let row = tx
-            .client()?
-            .query_one(
-                APPEND_BATCH,
-                &[
-                    &business_dates,
-                    &event_ids,
-                    &tenant_ids,
-                    &envelopes,
-                    &store_id,
-                ],
-            )
-            .await
-            .map_err(unavailable)?;
-        let inserted: i64 = row.get(0);
-        let appended = u32::try_from(inserted).unwrap_or(u32::MAX);
-        let total = u32::try_from(events.len()).unwrap_or(u32::MAX);
-        let outcome = AppendOutcome {
-            appended,
-            duplicates: total.saturating_sub(appended),
-        };
-        Ok(outcome)
+        store_batch(tx, true, events).await
     }
 
     async fn read(&self, query: &EventQuery) -> Result<Vec<EventEnvelope<RawPayload>>, PortError> {
