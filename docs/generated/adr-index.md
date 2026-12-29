@@ -28,6 +28,9 @@ A citation is `ADR-NNNN`, or a link to `adr/NNNN-…`, in a tracked file under `
 - [ADR-0338](../adr/0338-making-one-setting-live-takes-five-clicks-the-fifth-is-the-review.md) Making one setting live takes five clicks, and the fifth is the review
 - [ADR-0348](../adr/0348-a-guests-order-is-refused-while-the-store-is-silent-and-an-unhanded-one-expires.md) A guest's order is refused while the store is silent, and one the store was not handed expires
 - [ADR-0349](../adr/0349-a-reader-of-the-log-pages-by-where-the-event-was-stored.md) A reader of the log pages by where the event was stored, not by its id
+- [ADR-0350](../adr/0350-each-database-is-built-from-one-baseline-and-a-ledger-says-what-was-applied.md) Each database is built from one baseline, and a ledger says what was applied
+- [ADR-0351](../adr/0351-every-event-is-chained-and-positioned-from-the-first-one.md) Every event is chained and positioned from the first one a database holds
+- [ADR-0352](../adr/0352-what-is-published-starts-at-launch-and-code-for-earlier-data-is-removed.md) What is published starts at launch, and code for earlier data is removed
 - [ADR-0353](../adr/0353-a-card-attempt-is-recorded-before-the-terminal-is-asked-and-holds-its-bill.md) A card attempt is recorded before the terminal is asked, and holds its bill
 - [ADR-0354](../adr/0354-a-money-or-create-request-carries-a-key-and-is-carried-out-once.md) A money or create request carries a key, and is carried out once
 - [ADR-0355](../adr/0355-a-bill-keeps-the-terms-it-opened-with.md) A bill keeps the terms it opened with, and a setting says whether its rates may be taken again
