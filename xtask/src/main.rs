@@ -29,7 +29,7 @@ cargo xtask <check>
   changelog       fold changes/*.md into CHANGELOG.md [Unreleased]; --check validates them;
                   --exempt [--base <ref>] prints whether the docs gate exempts the pull request
                   (PR_AUTHOR is dependabot[bot] and it changes only manifests and lockfiles)
-  links           internal documentation links resolve
+  links           internal documentation links resolve, and an index links every document under docs/
   actions-pinned  every GitHub action is pinned to a commit SHA
   api-types       each front end's generated API types name the committed OpenAPI document's blob
                   (run `pnpm gen:api` in ui/ and dashboard/ to regenerate them; ADR-0177)
