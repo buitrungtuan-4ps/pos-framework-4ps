@@ -16,7 +16,10 @@
 //!
 //! # Durability
 //!
-//! The database is WAL with `synchronous = NORMAL`. A crash between `BEGIN IMMEDIATE` and `COMMIT`
+//! The database is WAL with `synchronous = FULL`: a commit returns once it is flushed to the disk, so
+//! neither a crash nor a power cut takes one back
+//! ([ADR-0356](../../../../docs/adr/0356-what-the-store-has-answered-is-on-its-disk.md)). How long the
+//! flush takes, and whether a disk makes it, is measured on hardware (gate P5). A crash between `BEGIN IMMEDIATE` and `COMMIT`
 //! loses only the uncommitted transaction — the pending writes were buffered in the [`SqliteTx`] and
 //! never reached SQLite. That is the exact behaviour the `EventStore` contract suite drives, run
 //! against this adapter unchanged.
