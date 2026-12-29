@@ -4303,6 +4303,8 @@
   "settings.nodes.needsStore": "Choose a store in the top bar to edit its configuration.",
   "settings.nodes.howItWorks": "Saving keeps a draft for this store. Nothing reaches the store until you apply it here or with Review & apply.",
   "settings.nodes.noDraft": "{node}: no draft. The store runs what was last applied.",
+  "settings.nodes.draftsUnread": "This store's saved drafts could not be read, so nothing can be changed here: saving would replace a draft you have not seen. {reason}",
+  "settings.nodes.draftsUnreadList": "The saved drafts could not be read, so this list cannot say which groups hold one.",
   "settings.nodes.draftBadge": "Draft",
   "settings.nodes.savedBy": "{node}: saved by {who} at {when}, not applied",
   "settings.nodes.stale": "{node} was applied another way after this draft was saved. Review what applying it would change before you apply it.",

@@ -4303,6 +4303,8 @@
   "settings.nodes.needsStore": "構成を編集するには、上部バーで店舗を選んでください。",
   "settings.nodes.howItWorks": "保存するとこの店舗の下書きになります。ここか「確認して適用」で適用するまで、店舗には何も届きません。",
   "settings.nodes.noDraft": "{node}：下書きはありません。店舗は最後に適用した内容で動いています。",
+  "settings.nodes.draftsUnread": "この店舗の保存済みの下書きを読み込めなかったため、ここでは変更できません。保存すると、まだ確認していない下書きが置き換わります。{reason}",
+  "settings.nodes.draftsUnreadList": "保存済みの下書きを読み込めなかったため、どのグループに下書きがあるかを表示できません。",
   "settings.nodes.draftBadge": "下書き",
   "settings.nodes.savedBy": "{node}：{who} が {when} に保存、未適用",
   "settings.nodes.stale": "この下書きの保存後、{node} は別の方法で適用されました。適用する前に変更内容を確認してください。",

@@ -4303,6 +4303,8 @@
   "settings.nodes.needsStore": "Chọn một cửa hàng ở thanh trên cùng để sửa cấu hình của cửa hàng đó.",
   "settings.nodes.howItWorks": "Khi lưu, cửa hàng này có một bản nháp. Cửa hàng chưa nhận gì cho đến khi bạn áp dụng ở đây hoặc bằng Xem & áp dụng.",
   "settings.nodes.noDraft": "{node}: không có bản nháp. Cửa hàng đang chạy bản đã áp dụng gần nhất.",
+  "settings.nodes.draftsUnread": "Không đọc được các bản nháp đã lưu của cửa hàng này nên chưa thể sửa gì ở đây: nếu lưu, bản nháp bạn chưa xem sẽ bị thay thế. {reason}",
+  "settings.nodes.draftsUnreadList": "Không đọc được các bản nháp đã lưu, nên danh sách này không cho biết nhóm nào đang có bản nháp.",
   "settings.nodes.draftBadge": "Bản nháp",
   "settings.nodes.savedBy": "{node}: {who} đã lưu lúc {when}, chưa áp dụng",
   "settings.nodes.stale": "{node} đã được áp dụng theo cách khác sau khi bản nháp này được lưu. Hãy xem thay đổi trước khi áp dụng.",
