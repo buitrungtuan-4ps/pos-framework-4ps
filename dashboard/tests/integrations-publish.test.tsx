@@ -44,7 +44,7 @@ describe("publishing a store's integrations", () => {
     render(() => <PublishIntegrations connections={[]} />);
     fireEvent.click(await screen.findByRole("button", { name: "Publish integrations" }));
     await waitFor(() => expect(publishIntegrations).toHaveBeenCalledWith(TENANT, STORE));
-    expect(await screen.findAllByText("Published: 2 connections and 1 delivery apps.")).not.toHaveLength(0);
+    expect(await screen.findAllByText("Published: 2 connections and 1 delivery app.")).not.toHaveLength(0);
   });
 
   it("warns of a price list the store's menu does not carry (ADR-0302)", async () => {
