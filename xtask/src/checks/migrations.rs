@@ -215,7 +215,10 @@ mod tests {
         let found = messages(false, &[file("0001_baseline.sql", sql, None)]);
         assert_eq!(
             found,
-            ["`CONCURRENTLY` in a schema file", "`COMMIT;` in a schema file"]
+            [
+                "`CONCURRENTLY` in a schema file",
+                "`COMMIT;` in a schema file"
+            ]
         );
     }
 
