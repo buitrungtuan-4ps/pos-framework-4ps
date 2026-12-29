@@ -10,11 +10,13 @@ import { A, useSearchParams } from "@solidjs/router";
 
 import { api } from "../api/client";
 import { t } from "../i18n";
+import { usePageName } from "../lib/page-place";
 import { Banner, Button, Card, TextField } from "../components/ui";
 import { apiMessage } from "../lib/errors";
 import type { Enrolment } from "../api/schemas";
 
 export function AcceptInvite() {
+  usePageName(() => [t("invite.title")]);
   const [searchParams] = useSearchParams();
   const initialToken = typeof searchParams.token === "string" ? searchParams.token : "";
   const [token, setToken] = createSignal(initialToken);

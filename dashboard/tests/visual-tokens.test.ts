@@ -129,9 +129,12 @@ describe("the danger colour", () => {
   // Checked over the source because it is a claim about what the code may contain, and because a
   // rendering test would have to mount all thirty screens to make the same claim.
   it("is solid only inside a confirmation", () => {
+    // Written plainly or chosen in an expression: `variant={archived ? "secondary" : "danger"}` was
+    // eight solid red Archive buttons this pattern did not see.
+    const SOLID = /variant=(?:"danger"|\{[^}]*"danger"[^}]*\})/;
     const offenders = files
       .filter(([path]) => !path.endsWith("components/kit.tsx"))
-      .filter(([, text]) => /variant="danger"/.test(text))
+      .filter(([, text]) => SOLID.test(text))
       .map(([path]) => path);
     expect(offenders).toEqual([]);
   });
