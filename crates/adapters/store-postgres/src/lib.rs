@@ -55,6 +55,7 @@ mod liveness_devices;
 mod liveness_disk;
 mod liveness_store_lan;
 mod liveness_wake;
+mod log_position;
 mod media;
 mod operational;
 mod order_queue;

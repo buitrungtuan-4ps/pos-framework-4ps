@@ -11,6 +11,7 @@ use store_postgres::{
     RollupWriteError,
 };
 
+use pos_ports::event_store::LogPosition;
 use pos_proto::ids::{EventId, StoreId, TenantId};
 
 use crate::dashboard::projection::{RollupError, RollupStore, StoredRollups};
@@ -357,18 +358,8 @@ impl crate::custom_data::CustomValueStore for store_postgres::PostgresCustomValu
         &self,
         tenant: TenantId,
         store_id: StoreId,
-    ) -> Result<Option<EventId>, pos_ports::PortError> {
-        self.cursor(tenant, store_id)
-            .await?
-            .map(|text| {
-                text.parse().map_err(|_| {
-                    pos_ports::PortError::internal(
-                        pos_ports::PortName::EventStore,
-                        "a stored custom-value cursor is not an event id",
-                    )
-                })
-            })
-            .transpose()
+    ) -> Result<Option<LogPosition>, pos_ports::PortError> {
+        self.cursor(tenant, store_id).await
     }
 
     async fn apply(
@@ -376,7 +367,7 @@ impl crate::custom_data::CustomValueStore for store_postgres::PostgresCustomValu
         tenant: TenantId,
         store_id: StoreId,
         changes: &[crate::custom_data::CustomValueChange],
-        cursor: EventId,
+        cursor: LogPosition,
     ) -> Result<(), pos_ports::PortError> {
         let writes = changes
             .iter()
