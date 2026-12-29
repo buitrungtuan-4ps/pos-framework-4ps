@@ -965,5 +965,6 @@
   "sale_windows.window": "{days} {start}–{end}",
   "pay.comping": "Đang tặng món…",
   "order.repricing": "Đang đổi giá…",
-  "pay.waits_for": "Máy chủ cửa hàng chưa trả lời về {act, select, settle {lần thanh toán} take {lần thanh toán} void {việc hủy hóa đơn} void_settled {việc hủy hóa đơn} split {việc tách hóa đơn} merge {việc gộp hóa đơn} waive {việc miễn phí} discount {việc giảm giá} comp {món tặng} retax {thuế suất mới} other {thao tác trước}}. Thao tác này phải chờ câu trả lời đó: hãy thử lại sau giây lát."
+  "pay.waits_for": "Máy chủ cửa hàng chưa trả lời về {act, select, settle {lần thanh toán} take {lần thanh toán} void {việc hủy hóa đơn} void_settled {việc hủy hóa đơn} split {việc tách hóa đơn} merge {việc gộp hóa đơn} waive {việc miễn phí} discount {việc giảm giá} comp {món tặng} retax {thuế suất mới} other {thao tác trước}}. Thao tác này phải chờ câu trả lời đó: hãy thử lại sau giây lát.",
+  "nav.signout_failed": "Máy chủ cửa hàng chưa đăng xuất cho bạn, nên máy này có thể vẫn đang đăng nhập bằng tên bạn. Hãy đăng xuất lại trước khi rời máy."
 }

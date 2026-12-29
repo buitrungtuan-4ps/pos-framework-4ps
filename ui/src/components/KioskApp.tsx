@@ -10,6 +10,7 @@ import { Match, Show, Switch, createEffect, createSignal, on, onCleanup, onMount
 
 import { ApiError, api, cardAnswerWaitIs, type SessionState } from "../api/client";
 import { adoptStoreLanguage, t } from "../i18n";
+import { errorMessage } from "../lib/errors";
 import { abandon, card, choosing, loadKioskReasons, phase, readKioskMenu } from "../state/kiosk";
 import { applyLocale } from "../state/store";
 import { ApproverFields } from "./ApproverFields";
@@ -38,10 +39,14 @@ function KioskExit(props: { onCancel: () => void }) {
   const [said, setSaid] = createSignal<string | null>(null);
   const submit = async (event: SubmitEvent) => {
     event.preventDefault();
-    const result = await api.signIn(code(), pin()).catch(() => null);
-    if (result?.ok === true) return home();
+    try {
+      const result = await api.signIn(code(), pin());
+      if (result.ok) return home();
+      setSaid(t(result.outcome === "kiosk_exit_not_allowed" ? "kiosk.exit_not_allowed" : "kiosk.exit_wrong"));
+    } catch (caught) {
+      setSaid(errorMessage(caught));
+    }
     setPin("");
-    setSaid(result?.ok === false && result.outcome === "kiosk_exit_not_allowed" ? t("kiosk.exit_not_allowed") : t("kiosk.exit_wrong"));
   };
   return (
     <form class="mx-auto max-w-sm space-y-3 p-6" data-outcome="kiosk-exit" onSubmit={(event) => void submit(event)}>

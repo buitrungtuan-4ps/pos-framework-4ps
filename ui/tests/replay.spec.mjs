@@ -11062,6 +11062,35 @@ async function onThePayScreen(page, edge) {
   await expect(page.locator('[data-step="payExact"]')).toBeEnabled();
 }
 
+// A store server that fails is not a wrong PIN, and a sign-out it did not make leaves the till signed in:
+// each is said, and the next try goes through.
+test("a failure at sign-in is not a wrong PIN, and a sign-out that failed says so", async ({ page }) => {
+  const edge = await startEdge();
+  try {
+    await pair(page, edge);
+    let failing = true;
+    const fail = (route) => (failing ? route.fulfill({ status: 503, body: "could not record the sign-in" }) : route.continue());
+    await page.route("**/api/session/sign-in", fail);
+    await page.route("**/api/session/sign-out", fail);
+    await page.locator("#signin-code").fill(edge.staffCode);
+    await page.locator("#signin-pin").fill(edge.staffPin);
+    await page.locator('[data-step="submit"]').click();
+    await expect(page.getByRole("alert")).toContainText("Something went wrong on the POS Store Server");
+    failing = false;
+    await signIn(page, edge);
+
+    failing = true;
+    await page.getByRole("button", { name: "Sign out" }).click();
+    await expect(page.locator('[data-outcome="sign-out-failed"]')).toContainText("may still be signed in");
+    await expect(page.locator('[data-outcome="floor"]')).toBeVisible();
+    failing = false;
+    await page.getByRole("button", { name: "Sign out" }).click();
+    await expect(page).toHaveURL(/\/signin$/);
+  } finally {
+    await edge.stop();
+  }
+});
+
 // ADR-0204: a screen left with a settle unanswered and opened again settles it, and the change is what
 // the cashier's own tender is owed, though the screen that took it is gone.
 test("a settle picked up after leaving the screen says the change the guest is owed", async ({ page }) => {

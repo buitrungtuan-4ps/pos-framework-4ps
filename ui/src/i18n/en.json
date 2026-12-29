@@ -965,5 +965,6 @@
   "sale_windows.window": "{days} {start}–{end}",
   "pay.comping": "Giving the item away…",
   "order.repricing": "Changing the price…",
-  "pay.waits_for": "The store server has not answered yet about {act, select, settle {the payment} take {the payment} void {the void} void_settled {the void} split {the split} merge {putting the bill back together} waive {the waived fee} discount {the discount} comp {the item given away} retax {the new tax rates} other {the act before this one}}. This waits for that answer: try again in a moment."
+  "pay.waits_for": "The store server has not answered yet about {act, select, settle {the payment} take {the payment} void {the void} void_settled {the void} split {the split} merge {putting the bill back together} waive {the waived fee} discount {the discount} comp {the item given away} retax {the new tax rates} other {the act before this one}}. This waits for that answer: try again in a moment.",
+  "nav.signout_failed": "The store server did not sign you out, so this till may still be signed in as you. Sign out again before you leave it."
 }
