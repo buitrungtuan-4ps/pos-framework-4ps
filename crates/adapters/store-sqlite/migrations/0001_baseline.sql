@@ -98,6 +98,7 @@ CREATE TABLE request_ledger (
     received_at_ms INTEGER NOT NULL,
     answer_status INTEGER,
     answer_reason TEXT,
+    answer_content_type TEXT,
     answer_body TEXT,
     PRIMARY KEY (store_id, request_key)
 );

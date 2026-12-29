@@ -115,7 +115,7 @@ fn look_up(
 ) -> Result<Option<UsedKey>, PortError> {
     conn.query_row(
         "SELECT fingerprint, device_id, employee_id, received_at_ms,
-                answer_status, answer_reason, answer_body
+                answer_status, answer_reason, answer_content_type, answer_body
          FROM request_ledger WHERE store_id = ?1 AND request_key = ?2",
         params![store_id.to_string(), key.as_str()],
         |row| Ok(used_key(row)),
@@ -134,7 +134,8 @@ fn used_key(row: &Row<'_>) -> Result<UsedKey, PortError> {
         Some(status) => Some(RequestAnswer {
             status,
             reason: row.get(5).map_err(column)?,
-            body: row.get(6).map_err(column)?,
+            content_type: row.get(6).map_err(column)?,
+            body: row.get(7).map_err(column)?,
         }),
         None => None,
     };
@@ -164,13 +165,15 @@ fn keep_answer(
     answer: &RequestAnswer,
 ) -> Result<bool, PortError> {
     conn.execute(
-        "UPDATE request_ledger SET answer_status = ?3, answer_reason = ?4, answer_body = ?5
+        "UPDATE request_ledger SET answer_status = ?3, answer_reason = ?4,
+             answer_content_type = ?5, answer_body = ?6
          WHERE store_id = ?1 AND request_key = ?2 AND answer_status IS NULL",
         params![
             store_id.to_string(),
             key.as_str(),
             answer.status,
             answer.reason,
+            answer.content_type,
             answer.body,
         ],
     )
