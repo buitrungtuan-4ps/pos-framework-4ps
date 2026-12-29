@@ -1,6 +1,6 @@
 # ADR-0367 — A queued order's content is dropped once the store has answered, and its row after the operational window
 
-**Status** Proposed · **Owner** @maintainers-architecture · **Date** 2026-12-29 · Extends
+**Status** Accepted 2026-12-29 (design review, delegated by the owner) · **Owner** @maintainers-architecture · **Date** 2026-12-29 · Extends
 [ADR-0282](0282-alerts-can-be-emailed-and-operational-records-are-kept-for-a-configured-time.md) decision 6 ·
 Relates to [ADR-0061](0061-order-relay.md), [ADR-0215](0215-a-delivery-order-names-its-vendor.md),
 [ADR-0317](0317-a-guest-follows-their-order-on-a-bounded-stream-and-the-table-limit-can-be-shared.md),
@@ -35,12 +35,20 @@ pending.
 2. **The row goes after `operational_retention_days`** (90 unless set, from 7 to 3650), counted from when the
    order was queued, in the daily sweep of ADR-0282 decision 6. It goes whatever its state: an order still
    waiting after that long belongs to a store that has not called for weeks, and must not reach a kitchen
-   when it does. The sweep's log and health count the rows, and those still waiting apart.
-3. **No new setting.** The window is the one a deployment already sets for what it keeps about its own
+   when it does. A row
+   still waiting is counted apart, logged by the cloud's own id for it, and raises a Warning alert naming the
+   store: each is an order nobody served. The sender's reference is not logged, for a partner chooses that
+   text and may put a phone number in it.
+3. **What stays in the row names nobody.** A refusal keeps its class and a sentence. The store composes that
+   sentence from its own fixed words and the ids of its menu, never from a note; the cloud keeps its first 300
+   characters, so an answer cannot be used to keep more. The sender's reference stays with the row, as the key
+   that makes a repeat one order, and goes with it.
+4. **No new setting.** The window is the one a deployment already sets for what it keeps about its own
    running, and its floor of 7 days is longer than an order is followed or answered for.
 
 ## Consequences accepted
 
+- Database backups taken before the answer still hold the content until they expire.
 - The same reference sent again after the window is a new order. A sender's references are its own, and none
   retries for a week.
 - Whether 90 days suits a deployment's law is for its data protection contact, as for the other records under
