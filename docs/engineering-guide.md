@@ -206,7 +206,7 @@ Recorded so far:
 | 0028 | Settlement and payment invariant: tendered vs applied, tips separate, explicit rounding, tax per class |
 | 0029 | Append-command merge: terminal states win, other fields last-writer-wins on (event_time, device_id) |
 | 0015 | SQLite access at the edge: `rusqlite` behind a dedicated single-writer thread |
-| 0017 | Migrations: forward-only, additive, enforced by a `cargo xtask migrations` gate |
+| 0017, 0350 | One baseline per database and a ledger; edited until launch, forward-only and additive from it, held by `cargo xtask migrations` |
 | 0018 | Edge HTTP/WebSocket stack: axum + tower, a `broadcast` fan-out under 50 ms, the UI embedded with `rust-embed` |
 | 0030 | Edge discovery (QR raw-IP + manual, mDNS behind a trait), single-use pairing code, offline PIN against synced Argon2id hashes with a local lockout |
 | 0031 | Cloud adapter transports: `async-nats` for `link-nats`; hand-rolled SigV4+HTTP for `blob-garage` (thin, soon-deleted); bounded-queue HTTP for `metrics-vm` (off the sales path) |

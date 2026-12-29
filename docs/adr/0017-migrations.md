@@ -1,6 +1,6 @@
 # ADR-0017 — Migrations: forward-only, additive, enforced
 
-**Status** Accepted · **Owner** @maintainers-architecture · **Last reviewed** 2026-08-19
+**Status** Accepted, its runner and gate superseded by [ADR-0350](0350-each-database-is-built-from-one-baseline-and-a-ledger-says-what-was-applied.md) · **Owner** @maintainers-architecture · **Last reviewed** 2026-08-19
 **Relates to** [ADR-0015](0015-sqlite-access.md) · [ADR-0007](0007-in-house-vs-dependency.md) · [ADR-0026](0026-port-shapes.md)
 
 **Context.** Both tiers have a schema that changes over releases: SQLite at the edge (P4) and
