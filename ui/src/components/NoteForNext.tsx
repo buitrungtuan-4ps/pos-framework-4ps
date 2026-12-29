@@ -5,10 +5,30 @@
 // note most dishes never get. Closed, it is one row: the button says what the next dish will carry,
 // or that it can carry a note. Opening it puts the cursor in the field. The note rides with the next
 // dish and then clears, and the field closes with it unless the cursor is still in it.
+//
+// The dish is the next tap, so the dishes under the field stay on screen with it: on a phone the
+// soft keyboard takes nearly half the screen, and the field and every dish were left behind the bill
+// bar. The field scrolls with room under it for the bar, the category tabs and a row of dishes, once
+// as it opens and again each time the keyboard takes room from its region or gives it back.
 
-import { Show, createEffect, createSignal, on } from "solid-js";
+import { Show, createEffect, createSignal, on, onCleanup } from "solid-js";
 
 import { t } from "../i18n";
+
+/** Keeps `label` and the room under it on screen while its region changes height. */
+function keepRoomUnder(label: HTMLElement): void {
+  if (typeof ResizeObserver !== "function") {
+    return;
+  }
+  const resized = new ResizeObserver(() => label.scrollIntoView({ block: "nearest" }));
+  queueMicrotask(() => {
+    const region = label.closest("[data-scroll-region]");
+    if (region !== null) {
+      resized.observe(region);
+    }
+  });
+  onCleanup(() => resized.disconnect());
+}
 
 export function NoteForNext(props: {
   /** The note as typed so far; empty for none. */
@@ -46,7 +66,7 @@ export function NoteForNext(props: {
       {/* 200 characters is the edge's limit; the field stops there rather than letting the edge
           refuse the add. */}
       <Show when={open()}>
-        <label class="mt-2 block">
+        <label ref={keepRoomUnder} class="mt-2 block scroll-mb-40 bill-bar:scroll-mb-96">
           <span class="sr-only">{t("order.note_for_next")}</span>
           <input
             ref={(element) => {
