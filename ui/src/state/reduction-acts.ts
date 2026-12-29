@@ -86,9 +86,9 @@ export function useDiscountAct(
   const act = useMoneyAct<CheckResponse>({ recheck, committed: onApplied, refusalMessage });
   const send: DiscountAct["send"] = (billId, ask, reasonCodeId, approval, precheck) => {
     before = null;
-    void act.run(billId, precheck, async () => {
-      before = (await api.billCheck(billId)).discount_total.amount_minor;
-      return applyDiscount(billId, ask, reasonCodeId, approval);
+    void act.run(billId, precheck, async (keyed) => {
+      before ??= (await api.billCheck(billId)).discount_total.amount_minor;
+      return keyed(() => applyDiscount(billId, ask, reasonCodeId, approval));
     });
   };
   return { ...act, send };

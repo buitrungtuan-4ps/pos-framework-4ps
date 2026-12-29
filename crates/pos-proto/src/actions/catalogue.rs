@@ -588,6 +588,16 @@ pub const CATALOGUE: &[Action] = &[
         ..BASE
     },
     Action {
+        action_id: "billing.bill.retax",
+        effect: Money,
+        frequency: Rare,
+        params: &[required("bill_id", Id)],
+        routes: &["POST /api/bills/{id}/retax"],
+        permissions: OPEN_BILL,
+        summary: "Take the store's current tax rates on an unpaid bill",
+        ..BASE
+    },
+    Action {
         action_id: "billing.bill.split",
         effect: Money,
         frequency: Rare,

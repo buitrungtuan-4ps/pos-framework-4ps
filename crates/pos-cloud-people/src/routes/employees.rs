@@ -596,7 +596,8 @@ async fn record_employee_update<P, R, Cfg, A, C>(
                                       is not digits of an allowed length", body = pos_cloud_api::error_schema::ErrorResponse),
         (status = 401, description = "No session", body = pos_cloud_api::error_schema::ErrorResponse),
         (status = 403, description = "The role lacks console.people.manage", body = pos_cloud_api::error_schema::ErrorResponse),
-        (status = 404, description = "The tenant has no employee with that id", body = pos_cloud_api::error_schema::ErrorResponse),
+        (status = 404, description = "The tenant has no active employee with that id. An \
+                                      archived one takes no PIN (ADR-0362)", body = pos_cloud_api::error_schema::ErrorResponse),
         (status = 503, description = "The people store, the settings store or the entropy source is \
                                       unavailable", body = pos_cloud_api::error_schema::ErrorResponse),
     ),

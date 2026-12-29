@@ -83,8 +83,8 @@ fn a_day(day: u8) -> BusinessDate {
 }
 
 /// A bill settled before the settle recorded its lines (ADR-0159 decision 4) is copied as it
-/// was: its per-rate lines computed again while they give what it recorded, and its recorded
-/// tax as one total once they do not.
+/// was: its per-rate lines computed again under the terms it opened with (ADR-0355), so a rate
+/// published since changes nothing on it.
 #[test]
 fn a_copy_of_a_settle_that_recorded_no_lines_computes_them_again() {
     pos_fakes::executor::run_ready(async {
@@ -101,7 +101,7 @@ fn a_copy_of_a_settle_that_recorded_no_lines_computes_them_again() {
             .reprint_receipt(actor(), bill_id)
             .await
             .expect("a copy");
-        assert_eq!(copy.totals.tax_lines.len(), 1, "the rates still give it");
+        assert_eq!(copy.totals.tax_lines.len(), 1, "its own rates give it");
 
         let mut session = (*edge.session()).clone();
         session.tax_rates = TaxRateTable::new().with(
@@ -114,7 +114,11 @@ fn a_copy_of_a_settle_that_recorded_no_lines_computes_them_again() {
             .reprint_receipt(actor(), bill_id)
             .await
             .expect("a copy");
-        assert!(copy.totals.tax_lines.is_empty(), "no line at 8%");
+        let at_ten = copy.totals.tax_lines.first().expect("the line it had");
+        assert_eq!(
+            at_ten.rate_basis_points, 1_000,
+            "whatever the store charges now"
+        );
         assert_eq!(copy.totals.tax_total, vnd(15_000));
     });
 }

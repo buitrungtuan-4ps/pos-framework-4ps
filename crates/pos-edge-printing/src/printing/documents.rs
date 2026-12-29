@@ -14,11 +14,12 @@ use pos_proto::reason_codes::PublishedReasonCode;
 use pos_proto::store_profile::StoreProfile;
 
 use crate::app::{
-    BuyerDetails, CombinedReport, DrawerFigures, ReceiptLine, ShiftHeader, ShiftReport,
+    BuyerDetails, CombinedReport, DrawerFigures, EdgeSession, ReceiptLine, ShiftHeader, ShiftReport,
 };
-use crate::paper_labels::PaperLabels;
+use crate::paper_labels::{ENGLISH, PaperLabels};
 use crate::printing::blocks::{
-    MoneyStyle, amount_line, format_money, percent, row_blocks, short_reference, totals_blocks,
+    MoneyStyle, amount_line, format_money, percent, plain, row_blocks, short_reference,
+    totals_blocks,
 };
 use crate::printing::language::{SecondLanguage, Words};
 
@@ -38,37 +39,62 @@ pub(super) fn centred(line: impl Into<String>, emphasised: bool) -> PrintBlock {
 ///
 /// Says which printer it is, where the edge reached it and when, so the paper in a technician's hand
 /// identifies itself — a shop with three printers learns which one is which by printing. The last
-/// line answers the next question, whether the printer will print Vietnamese: a sample drawn by the
-/// rasteriser when this box has fonts (ADR-0102), or an ASCII line saying it has none. Never a
-/// Vietnamese line the box cannot draw — that refuses the whole page, and a wired printer would look
-/// broken.
+/// lines answer the next question, whether the printer will print the store's own text: a sample of
+/// the display language and of the country's, drawn by the rasteriser (ADR-0102), or a line saying
+/// that this box has no font for it. A language every printer has the letters of needs no sample.
+///
+/// `draws` says whether this box can draw a text. Never a line it cannot — that refuses the whole
+/// page, and a wired printer would look broken — so the page itself reads English where its words in
+/// the display language could not be drawn.
 #[must_use]
 pub fn test_page_document(
-    profile: &StoreProfile,
+    session: &EdgeSession,
     device: &PublishedDevice,
     printed_at: &str,
-    can_rasterise: bool,
+    draws: impl Fn(&str) -> bool,
 ) -> PrintDocument {
+    let own = PaperLabels::for_store(session.display_language.as_deref(), true);
+    let drawable = [
+        own.printer_test,
+        own.printer,
+        own.address,
+        own.printed,
+        own.text_sample,
+        own.no_font,
+    ]
+    .into_iter()
+    .all(&draws);
+    let labels = if drawable { own } else { &ENGLISH };
     let mut blocks = Vec::new();
-    if let Some(name) = profile.display_name() {
+    if let Some(name) = session.profile.display_name() {
         blocks.push(centred(name, true));
     }
-    blocks.push(centred("Printer test", true));
-    for line in [
-        format!("Printer: {}", device.name.as_str()),
-        format!("Address: {}", device.address),
-        format!("Printed: {printed_at}"),
-        if can_rasterise {
-            "Tiếng Việt: Phở bò · Bánh mì · Cà phê sữa đá".to_owned()
+    blocks.push(centred(labels.printer_test, true));
+    let mut lines = vec![
+        format!("{}: {}", labels.printer, device.name.as_str()),
+        format!("{}: {}", labels.address, device.address),
+        format!("{}: {printed_at}", labels.printed),
+    ];
+    let mut shown = Vec::new();
+    for language in [&session.display_language, &session.country_language]
+        .into_iter()
+        .flatten()
+    {
+        let Some(sample) = pos_render::sample_for(language) else {
+            continue;
+        };
+        if shown.contains(&sample) {
+            continue;
+        }
+        shown.push(sample);
+        let said = if draws(sample) {
+            sample
         } else {
-            "Vietnamese text: no fonts on this store PC, so it will not print".to_owned()
-        },
-    ] {
-        blocks.push(PrintBlock::Text {
-            line,
-            style: TextStyle::default(),
-        });
+            labels.no_font
+        };
+        lines.push(format!("{} ({language}): {said}", labels.text_sample));
     }
+    blocks.extend(lines.into_iter().map(plain));
     PrintDocument { blocks }
 }
 
