@@ -9,13 +9,16 @@
 //! down table, the fired line, and the shift's cash roll-up. Nothing was carried over in memory; it
 //! all came back from the log.
 
+use std::num::NonZeroU32;
 use std::sync::Arc;
 
 use pos_core::billing::Payment;
 use pos_core::decision::Actor;
 use pos_edge::{Edge, EdgeSession, InMemoryReceipts, StoreIdentity};
 use pos_fakes::FakeStore;
-use pos_proto::ids::{DeviceId, EmployeeId, MenuItemId, StationId, StoreId, TableId};
+use pos_ports::event_store::{EventQuery, EventStore};
+use pos_ports::{Transactional, TxContext};
+use pos_proto::ids::{DeviceId, EmployeeId, EventId, MenuItemId, StationId, StoreId, TableId};
 use pos_proto::money::{Money, Ratio};
 use pos_proto::quantity::Quantity;
 use pos_proto::text::DisplayName;
@@ -173,6 +176,50 @@ fn rebuild_is_idempotent() {
         edge.rebuild().await.expect("second rebuild");
         // Replaying committed facts twice lands on the same state.
         assert_eq!(edge.table_state(table), TableState::Occupied);
+    });
+}
+
+/// A store whose clock went back across a restart still writes every new event after the ones it holds,
+/// so a reader that continues from the last id it saw misses none (ADR-0349 decision 8).
+#[test]
+fn a_restart_writes_after_the_log_even_when_the_clock_went_back() {
+    pos_fakes::executor::run_ready(async {
+        let store = FakeStore::default();
+        let page = EventQuery::first(
+            StoreId::new(Ulid::from_u128(1)),
+            NonZeroU32::new(100).expect("positive"),
+        );
+        let seated = TableId::new(Ulid::from_u128(803));
+        edge_over(store.clone())
+            .seat_table(actor(), seated, None)
+            .await
+            .expect("seats");
+        // The same event as a clock one day ahead would have written it.
+        let first = store.read(&page).await.expect("reads");
+        let mut ahead = first[0].clone();
+        let id = ahead.event_id.as_ulid();
+        ahead.event_id = EventId::new(Ulid::from_parts(id.timestamp_ms() + 86_400_000, 1));
+        let mut tx = store.begin().await.expect("begins");
+        store
+            .append(&mut tx, std::slice::from_ref(&ahead))
+            .await
+            .expect("appends");
+        tx.commit().await.expect("commits");
+
+        let edge = edge_over(store.clone());
+        edge.rebuild().await.expect("replays");
+        edge.seat_table(actor(), TableId::new(Ulid::from_u128(804)), None)
+            .await
+            .expect("seats");
+        let after = store
+            .read(&page.after(ahead.event_id))
+            .await
+            .expect("reads");
+        assert_eq!(
+            after.len(),
+            first.len(),
+            "every event of the second seating sorts after the log's last"
+        );
     });
 }
 
