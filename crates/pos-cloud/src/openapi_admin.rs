@@ -378,6 +378,7 @@ pub(crate) use pos_cloud_api::error_schema::{ErrorBody, ErrorDetail, ErrorRespon
         pos_cloud_people::routes::admin_preview_grant_resolution,
         pos_cloud_people::routes::admin_set_grant_resolution,
         pos_cloud_people::routes::admin_publish_permissions,
+        pos_cloud_people::routes::admin_count_leavers,
         crate::http::admin_list_fees,
         crate::http::admin_create_fee,
         crate::http::admin_put_fee,

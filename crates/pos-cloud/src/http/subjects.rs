@@ -13,8 +13,9 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use pos_cloud_api::console::{audit_action, require_permission};
 use pos_cloud_api::refusal::present_param;
-use pos_cloud_api::response::{api_error, parse_ulid_fields};
+use pos_cloud_api::response::{api_error, api_error_with_details, parse_ulid_fields};
 use pos_cloud_config::publish::publish_config_nodes_with;
+use pos_cloud_people::leavers::{Leavers, StaffErasure};
 use pos_proto::ErrorStatus;
 use pos_proto::determinism::ClockSource;
 use pos_proto::ids::{StoreId, SubjectId, TenantId};
@@ -38,6 +39,9 @@ struct SubjectState<Su, H, Cfg, A, C> {
     subjects: Su,
     /// The stores whose events name a subject (ADR-0206 decision 4).
     holders: H,
+    /// The people who work or worked for the tenant: an archived one is erased here too (ADR-0362
+    /// decision 4).
+    staff: Arc<dyn Leavers>,
     /// The config trees an erasure is published to, on each holding store's `erasures` node.
     config_trees: Cfg,
     admin: A,
@@ -79,10 +83,11 @@ struct SubjectExportView {
 ///
 /// A subject whose personal values a store holds (ADR-0206) is erased at that store: the erase
 /// route adds its id to the store's `erasures` node, and `GET .../stores` shows which stores hold
-/// it and where the erasure is still pending.
+/// it and where the erasure is still pending. An archived member of staff is erased by the same route,
+/// under their employee id (ADR-0362 decision 4).
 pub fn subjects_router<Su, H, Cfg, A, C>(
     subjects: Su,
-    (holders, config_trees): (H, Cfg),
+    (holders, config_trees, staff): (H, Cfg, Arc<dyn Leavers>),
     admin: A,
     clock: C,
     audit: Arc<dyn AuditRecorder>,
@@ -114,6 +119,7 @@ where
         .with_state(SubjectState {
             subjects,
             holders,
+            staff,
             config_trees,
             admin,
             clock,
@@ -397,7 +403,9 @@ where
                                       the cloud does not hold but a store's events name (ADR-0206) \
                                       is added to each such store's `erasures` node: the body is then \
                                       `erased: false` with `pending_store_ids` until every store has \
-                                      confirmed. Audited"),
+                                      confirmed. The id of an archived member of staff masks \
+                                      their name and staff code, there and in the audit entries \
+                                      about them (ADR-0362). Audited"),
         (status = 400, description = "A holding store's erasures node already names 1,000 \
                                       subjects, its cap", body = crate::openapi_admin::ErrorResponse),
         (status = 400, description = "tenant_id or subject_id is absent or not a ULID", body = crate::openapi_admin::ErrorResponse),
@@ -406,7 +414,8 @@ where
                                       holds", body = crate::openapi_admin::ErrorResponse),
         (status = 404, description = "The tenant has no subject with that id, no store's events \
                                       name it and no store was named; or the tenant has no such store", body = crate::openapi_admin::ErrorResponse),
-        (status = 409, description = "Concurrent config publishes kept winning the race", body = crate::openapi_admin::ErrorResponse),
+        (status = 409, description = "Concurrent config publishes kept winning the race, or the id \
+                                      is a member of staff who is not archived", body = crate::openapi_admin::ErrorResponse),
         (status = 503, description = "The subject store or the config tree is unreachable", body = crate::openapi_admin::ErrorResponse),
     ),
     tag = "subject requests",
@@ -449,6 +458,9 @@ where
     };
     let record = match state.subjects.fetch(tenant, subject).await {
         Ok(Some(record)) => record,
+        Ok(None) if holders.is_empty() => {
+            return erase_staff(&state, &context, tenant, subject).await;
+        }
         Ok(None) => return erase_at_stores(&state, &context, tenant, subject, &holders).await,
         Err(error) => return subject_error_response(&error),
     };
@@ -570,9 +582,69 @@ where
     Ok(pending)
 }
 
+/// Masks the archived member of staff `subject` is, when neither the cloud nor a store holds a subject of
+/// that id (ADR-0362 decision 4): their name and code become their id. Somebody who still works here is
+/// refused, and an id that is nobody's is not found.
+async fn erase_staff<Su, H, Cfg, A, C>(
+    state: &SubjectState<Su, H, Cfg, A, C>,
+    context: &crate::auth::admin::AdminContext,
+    tenant: TenantId,
+    subject: SubjectId,
+) -> Response
+where
+    C: ClockSource,
+{
+    let already_masked = match state.staff.erase(tenant, subject.as_ulid()).await {
+        Ok(StaffErasure::Masked) => false,
+        Ok(StaffErasure::AlreadyMasked) => true,
+        Ok(StaffErasure::StillActive) => {
+            return api_error_with_details(
+                ErrorStatus::FailedPrecondition,
+                "this person has not left: archive them first, then erase",
+                &[("subject_id", "STILL_ACTIVE")],
+            );
+        }
+        Ok(StaffErasure::Unknown) => {
+            return api_error(
+                ErrorStatus::NotFound,
+                "no such subject for this tenant, and no store's events name it; if a till typed it, \
+                 name the store it was typed at with `store_id`",
+            );
+        }
+        Err(error) => {
+            tracing::error!(%error, "masking a person who has left failed");
+            return api_error(
+                ErrorStatus::Unavailable,
+                "the people service is unavailable",
+            );
+        }
+    };
+    audit_action(
+        &state.audit,
+        &state.clock,
+        context,
+        Some(tenant),
+        "subject.erase",
+        "employee",
+        &subject.to_string(),
+        None,
+        Some(serde_json::json!({ "already_masked": already_masked })),
+    )
+    .await;
+    (
+        StatusCode::OK,
+        Json(SubjectErased {
+            erased: true,
+            already_masked,
+            pending_store_ids: Vec::new(),
+        }),
+    )
+        .into_response()
+}
+
 /// Erases a subject the cloud does not hold at every store that holds it and the one the contact named
 /// (ADR-0206 decision 4, ADR-0359): its id goes on each store that has not confirmed masking it, on that store's `erasures`
-/// node. A subject no store names is not found.
+/// node.
 async fn erase_at_stores<Su, H, Cfg, A, C>(
     state: &SubjectState<Su, H, Cfg, A, C>,
     context: &crate::auth::admin::AdminContext,
@@ -584,13 +656,6 @@ where
     Cfg: ConfigTreeStore,
     C: ClockSource,
 {
-    if holders.is_empty() {
-        return api_error(
-            ErrorStatus::NotFound,
-            "no such subject for this tenant, and no store's events name it; if a till typed it, name \
-             the store it was typed at with `store_id`",
-        );
-    }
     let pending = match publish_erasures(state, tenant, subject, holders).await {
         Ok(pending) => pending,
         Err(refusal) => return refusal,

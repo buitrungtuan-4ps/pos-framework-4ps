@@ -253,6 +253,7 @@ mod tests {
             name: format!("Person {id}"),
             status,
             has_pin: true,
+            masked: false,
         }
     }
 

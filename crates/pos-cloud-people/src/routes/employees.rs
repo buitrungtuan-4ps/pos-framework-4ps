@@ -395,6 +395,7 @@ fn code_in_use() -> Response {
         (status = 401, description = "No session", body = pos_cloud_api::error_schema::ErrorResponse),
         (status = 403, description = "The role lacks console.people.manage", body = pos_cloud_api::error_schema::ErrorResponse),
         (status = 404, description = "The tenant has no employee with that id", body = pos_cloud_api::error_schema::ErrorResponse),
+        (status = 409, description = "The person was masked for good (ADR-0362) and takes no change", body = pos_cloud_api::error_schema::ErrorResponse),
         (status = 412, description = "The employee changed since you read it: re-read them and try \
                                       again", body = pos_cloud_api::error_schema::ErrorResponse),
         (status = 503, description = "The people store, the registry or the store groups is \
@@ -444,6 +445,9 @@ where
         Ok(None) => return not_found("employee"),
         Err(error) => return people_error_response(&error),
     };
+    if existing.record.masked {
+        return masked_for_good();
+    }
     let update = EmployeeUpdate {
         employee_id,
         tenant_id,
@@ -463,6 +467,16 @@ where
     state
         .answer_update(&context, tenant_id, &version, reached, cause)
         .await
+}
+
+/// The `409` a change of a masked person earns: a new name on their id would say again who they are
+/// (ADR-0362).
+fn masked_for_good() -> Response {
+    api_error_with_details(
+        ErrorStatus::FailedPrecondition,
+        "this person's name and staff code were masked for good: add them again as a new person",
+        &[("employee_id", "MASKED")],
+    )
 }
 
 /// The ids, the name and the status an update names, refused in that order.

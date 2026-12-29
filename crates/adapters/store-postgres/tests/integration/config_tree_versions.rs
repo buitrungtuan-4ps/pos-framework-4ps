@@ -300,3 +300,50 @@ fn automatic_versions_are_kept_apart_from_a_persons() {
         }
     });
 }
+
+/// ADR-0362 decision 2: every save, the cloud's own included, leaves the staff of the version it supersedes
+/// as their ids, in order, and touches nothing else in it.
+#[test]
+fn a_superseded_version_names_its_staff_by_id_alone() {
+    block_on(async {
+        let (database, admin) = prepared().await.expect("prepare the database");
+        let trees = database.config_trees();
+        let staff = json!([
+            { "id": "E2", "code": "C01", "name": "Fake One", "pin_phc": "$argon2id$fake" },
+            { "id": "E1", "code": "C02", "name": "Fake Two", "pin_phc": null },
+        ]);
+        let mut at: Option<String> = None;
+        for (id, automatic) in [("V1", false), ("V2", true), ("V3", true)] {
+            let effective =
+                json!({ "n": id, "permissions": { "enforced": true, "staff": staff.clone() } });
+            let version = json!({ "id": id, "effective": effective, "automatic": automatic });
+            let state = json!({ "k": 2, "layers": [{}, {}, {}, {}], "history": [version] });
+            let saved = trees
+                .save_state(tenant(), store(), &state.to_string(), at.as_deref())
+                .await
+                .expect("save");
+            at = Some(applied(saved));
+        }
+        let rows = admin
+            .query(
+                "SELECT version_id, effective::text FROM config_tree_versions ORDER BY seq",
+                &[],
+            )
+            .await
+            .expect("rows");
+        for row in &rows {
+            let (id, text): (String, String) = (row.get(0), row.get(1));
+            let read: Value = serde_json::from_str(&text).expect("a document");
+            let expected = if id == "V3" {
+                staff.clone()
+            } else {
+                json!([{ "id": "E2" }, { "id": "E1" }])
+            };
+            assert_eq!(
+                read,
+                json!({ "n": id, "permissions": { "enforced": true, "staff": expected } })
+            );
+        }
+        assert_eq!(rows.len(), 3);
+    });
+}

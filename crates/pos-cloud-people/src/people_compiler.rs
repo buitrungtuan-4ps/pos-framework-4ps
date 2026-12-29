@@ -314,6 +314,7 @@ mod tests {
             name: name.to_owned(),
             status,
             has_pin: true,
+            masked: false,
         }
     }
 

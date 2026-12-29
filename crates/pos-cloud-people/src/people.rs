@@ -98,6 +98,8 @@ pub struct Employee {
     pub status: EntityStatus,
     /// Whether a sign-in PIN is set. The hash itself is never read out.
     pub has_pin: bool,
+    /// Whether the name and the code were masked, for good (ADR-0362): both then read as the id.
+    pub masked: bool,
 }
 
 /// A new employee to create — identity only; a PIN is set separately with [`EmployeeStore::set_pin`],

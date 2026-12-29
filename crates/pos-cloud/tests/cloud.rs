@@ -7493,6 +7493,7 @@ impl FakeEmployeeRow {
                 name: self.name.clone(),
                 status: self.status,
                 has_pin: self.pin_phc.is_some(),
+                masked: self.code == self.employee_id.to_string(),
             },
             self.version.clone(),
         )
@@ -7618,8 +7619,10 @@ impl EmployeeStore for FakeEmployees {
         row.name.clone_from(&employee.name);
         row.status = employee.status;
         // As the adapter does (ADR-0362 decision 1).
-        let keeps = |_: &String| employee.status == EntityStatus::Active;
-        row.pin_phc = row.pin_phc.take().filter(keeps);
+        row.pin_phc = row
+            .pin_phc
+            .take()
+            .filter(|_| employee.status == EntityStatus::Active);
         row.version = version.clone();
         Ok(UpdateOutcome::Updated(version))
     }

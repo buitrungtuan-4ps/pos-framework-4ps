@@ -6,6 +6,7 @@
 //! [ADR-0170](../../../docs/adr/0170-repository-layout-code-naming-and-size-rules.md) decision 4,
 //! [ADR-0175](../../../docs/adr/0175-the-crate-list-follows-what-a-move-can-reach.md)).
 //!
+//! - [`leavers`]: masking a person who has left, by a daily sweep or by the Data Protection contact.
 //! - [`people`]: employees, role templates and assignments, and their store seams.
 //! - [`grants`]: scoped grants and how a tenant's grants combine at a store (ADR-0296).
 //! - [`people_compiler`]: the compile of a store's people to its `permissions` node.
@@ -28,6 +29,7 @@ use pos_cloud_config::{config_tree, registry, settings, store_groups};
 mod assignment_schema;
 pub mod discount_ceilings;
 pub mod grants;
+pub mod leavers;
 pub mod people;
 pub mod people_compiler;
 pub mod people_readiness;

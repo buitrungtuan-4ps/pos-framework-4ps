@@ -51,6 +51,7 @@ mod checks;
 mod employees;
 mod grant_resolution;
 mod grants;
+mod leavers;
 mod publish;
 mod readiness;
 mod requests;
@@ -76,6 +77,7 @@ pub use grant_resolution::{
     __path_admin_set_grant_resolution,
 };
 pub use grants::{__path_admin_create_grant, __path_admin_list_grants, __path_admin_revoke_grant};
+pub use leavers::{__path_admin_count_leavers, leavers_router};
 pub use publish::__path_admin_publish_permissions;
 pub use publish::republish_people;
 pub use publish::{

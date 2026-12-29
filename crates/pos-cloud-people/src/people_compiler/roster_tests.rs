@@ -60,6 +60,7 @@ fn employees() -> Vec<Employee> {
                 EntityStatus::Active
             },
             has_pin: true,
+            masked: false,
         })
         .collect()
 }

@@ -46,6 +46,8 @@ import {
 } from "../components/kit";
 import { PanelActions } from "../components/panel-parts";
 import { toast } from "../components/Toast";
+import { EmployeeStatusButtons } from "./people/EmployeeStatusButtons";
+import { KeptNames } from "./people/KeptNames";
 import { RoleStatusButton } from "./people/RoleStatusButton";
 import { apiMessage, isStale } from "../lib/errors";
 import type {
@@ -114,6 +116,8 @@ export function People() {
     const role = actingAdmin()?.role;
     return role === "owner" || role === "admin";
   };
+  // console.subjects.manage → owner only: erasing somebody who has left, and after how long (ADR-0362).
+  const isOwner = () => actingAdmin()?.role === "owner";
 
   // New employee. One lifecycle per entity type (ADR-0121 §3); the panel it drives replaces the
   // card that used to stand open under the roster asking for a code and a name nobody had come to
@@ -138,9 +142,6 @@ export function People() {
   const [pinFewest, setPinFewest] = createSignal(PIN_FEWEST_DIGITS);
   let pinReadSeq = 0;
   const pinRange = () => ({ min: pinFewest(), max: PIN_MOST_DIGITS });
-
-  // Archive/restore.
-  const [pendingArchive, setPendingArchive] = createSignal<Employee | null>(null);
 
   // Role editor (a Drawer). `roleDraftId` is "" for a new role, else the role being edited.
   const [roleOpen, setRoleOpen] = createSignal(false);
@@ -366,7 +367,6 @@ export function People() {
         { name: employee.name, status },
         employee.etag,
       );
-      setPendingArchive(null);
       toast.ok(doneMessage);
       reportFailedStores(report);
       // Archiving changes a status, not membership: the row stays on the page it was on.
@@ -668,7 +668,7 @@ export function People() {
       cell: (row) => (
         <StatusBadge
           tone={row.status === "archived" ? "archived" : "active"}
-          label={row.status === "archived" ? t("status.archived") : t("status.active")}
+          label={row.masked ? t("people.masked") : row.status === "archived" ? t("status.archived") : t("status.active")}
         />
       ),
     },
@@ -692,6 +692,9 @@ export function People() {
             </div>
           </Show>
           <PermissionsRollout tenant={tenantId()} />
+          <Show when={isOwner()}>
+            <KeptNames tenant={tenantId()} />
+          </Show>
           <GrantResolutionCard tenant={tenantId()} canManage={canManage()} onPublished={reportFailedStores} />
           <Card
             title={t("people.employees")}
@@ -750,28 +753,7 @@ export function People() {
                         <Button variant="secondary" disabled={busy() || row.status === "archived"} onClick={() => openPin(row)}>
                           {t("people.setPin")}
                         </Button>
-                        <Show
-                          when={row.status === "archived"}
-                          fallback={
-                            <Button
-                              variant="danger-ghost"
-                              disabled={busy()}
-                              onClick={() => setPendingArchive(row)}
-                            >
-                              {t("people.archive")}
-                            </Button>
-                          }
-                        >
-                          <Button
-                            variant="secondary"
-                            disabled={busy()}
-                            onClick={() =>
-                              void setStatus(row, "active", t("people.restored"))
-                            }
-                          >
-                            {t("people.restore")}
-                          </Button>
-                        </Show>
+                        <EmployeeStatusButtons tenant={tenantId()} employee={row} busy={busy()} canErase={isOwner()} setStatus={setStatus} erased={() => void loadRoster().catch(fail)} />
                       </Show>
                     </div>
                   )}
@@ -1097,24 +1079,6 @@ export function People() {
             </FormField>
           </div>
         </Drawer>
-
-        <ConfirmDialog
-          open={pendingArchive() !== null}
-          title={t("people.archiveTitle")}
-          message={t("people.archiveMessage")}
-          confirmLabel={t("people.archive")}
-          cancelLabel={t("action.cancel")}
-          closeLabel={t("action.close")}
-          danger
-          busy={busy()}
-          onConfirm={() => {
-            const employee = pendingArchive();
-            if (employee) {
-              void setStatus(employee, "archived", t("people.archived"));
-            }
-          }}
-          onCancel={() => setPendingArchive(null)}
-        />
 
         <ConfirmDialog
           open={pendingRemove() !== null}
