@@ -22,6 +22,8 @@ vi.mock("../src/api/client", () => ({
     listStores: () => Promise.resolve([]),
     listCountries: () => Promise.resolve([]),
   },
+  // The pending-changes bar asks for a store's drafts a moment after the shell opens.
+  requestJson: () => Promise.resolve({ drafts: [] }),
   ApiError: class ApiError extends Error {},
 }));
 
