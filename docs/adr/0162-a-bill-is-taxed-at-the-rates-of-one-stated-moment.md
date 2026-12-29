@@ -1,6 +1,6 @@
 # ADR-0162 — A bill is taxed at the rates of one stated moment, and the country says which
 
-**Status** Proposed · **Owner** @maintainers-architecture · **Date** 2026-09-30
+**Status** Superseded by [ADR-0355](0355-a-bill-keeps-the-terms-it-opened-with.md) · **Owner** @maintainers-architecture · **Date** 2026-09-30
 · Relates to [ADR-0028](0028-settlement-and-payment-invariant.md),
 [ADR-0104](0104-multi-component-and-inclusive-tax.md), [ADR-0105](0105-a-country-pack-is-values.md)
 

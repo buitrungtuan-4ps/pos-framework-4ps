@@ -20,6 +20,7 @@ import { createAdminResource, failureOf } from "../lib/resource";
 import { apiMessage } from "../lib/errors";
 import { storeId, tenantId } from "../state/session";
 import { Banner, Button, Card, PageHeader, StatusBadge, TextField } from "../components/ui";
+import { ConfirmDialog } from "../components/kit";
 import { AuditTrail } from "../components/AuditTrail";
 import { toast } from "../components/Toast";
 import { CorrectionQueue } from "./einvoices/CorrectionQueue";
@@ -109,6 +110,10 @@ function SymbolForm(props: { current: string | null; onPublished: () => Promise<
     }
   };
 
+  // Replacing a symbol in force starts a new legal series, so it is asked first; a first one is not.
+  const [asking, setAsking] = createSignal<(() => Promise<void>) | null>(null);
+  const askFirst = (act: () => Promise<void>) => (props.current ? void setAsking(() => act) : void act());
+
   const save = async () => {
     const symbol = draft().trim().toUpperCase();
     if (symbol === "") {
@@ -134,14 +139,29 @@ function SymbolForm(props: { current: string | null; onPublished: () => Promise<
       />
       <Show when={error()}>{(message) => <Banner tone="danger" message={message()} />}</Show>
       <div class="flex flex-wrap gap-2">
-        <Button onClick={() => void save()} disabled={busy()}>
+        <Button onClick={() => askFirst(save)} disabled={busy() || draft().trim() === (props.current ?? "")}>
           {props.current ? t("einvoices.symbolChange") : t("einvoices.symbolSet")}
         </Button>
-        <Button variant="secondary" onClick={() => void allocateNext()} disabled={busy()}>
+        <Button variant="secondary" onClick={() => askFirst(allocateNext)} disabled={busy()}>
           {t("einvoices.symbolAllocate")}
         </Button>
       </div>
       <p class="text-sm text-ink-muted">{t("einvoices.symbolAllocateHint")}</p>
+      <ConfirmDialog
+        open={asking() !== null}
+        title={t("einvoices.symbolConfirmTitle")}
+        message={t("einvoices.symbolConfirm", { symbol: props.current ?? "" })}
+        confirmLabel={t("einvoices.symbolChange")}
+        cancelLabel={t("action.cancel")}
+        closeLabel={t("action.close")}
+        busy={busy()}
+        onConfirm={() => {
+          const act = asking();
+          setAsking(null);
+          void act?.();
+        }}
+        onCancel={() => setAsking(null)}
+      />
     </>
   );
 }
