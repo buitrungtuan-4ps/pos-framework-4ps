@@ -277,6 +277,19 @@ function OpenedFromStrip(props: {
   );
 }
 
+/** The search button's face: named for what it does, with its shortcut for the eye only. */
+function PaletteLabel() {
+  return (
+    <>
+      <Icon name="search" class="h-5 w-5 shrink-0" />
+      <span class="sr-only">{t("palette.open")}</span>
+      <kbd aria-hidden="true" class="hidden rounded border border-line px-1 text-xs text-ink-muted sm:inline-block">
+        {t("palette.shortcut")}
+      </kbd>
+    </>
+  );
+}
+
 export function Shell(props: ParentProps) {
   const navigate = useNavigate();
   const location = useLocation();
@@ -396,15 +409,12 @@ export function Shell(props: ParentProps) {
         </div>
         <button
           type="button"
-          aria-label={t("palette.open")}
           title={t("palette.open")}
+          aria-keyshortcuts="Control+K Meta+K"
           onClick={openPalette}
           class="flex min-h-touch items-center gap-2 rounded-token border border-line bg-surface-raised px-3 text-sm text-ink transition-colors hover:bg-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
         >
-          <Icon name="search" class="h-5 w-5 shrink-0" />
-          <kbd class="hidden rounded border border-line px-1 text-xs text-ink-muted sm:inline-block">
-            {t("palette.shortcut")}
-          </kbd>
+          <PaletteLabel />
         </button>
         <NotificationBell />
         <AccountMenu onSignOut={() => void logout()} />
