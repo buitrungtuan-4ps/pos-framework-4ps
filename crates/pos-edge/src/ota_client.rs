@@ -22,7 +22,8 @@
 //! restart when the binary on disk changed.
 //!
 //! An install waits for a moment when the store is not serving ([`Edge::is_quiet`]), at the longest
-//! until its business day turns, because it takes the store's server down for a few seconds.
+//! until its business day turns, because it takes the store's server down for a few seconds. A store
+//! that is never quiet takes it when it is next switched on, or after a day.
 //!
 //! A tick with nothing published, no placement, or a decision of halt/refuse/skip does nothing at
 //! all — no fetch, no disk write, no report. That is the state of every store until an operator
@@ -39,7 +40,7 @@
 
 use core::future::Future;
 use core::time::Duration;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use pos_core::ota::SelfTest;
 use pos_ports::cloud_sync::{CloudSync, UpdateReport};
@@ -47,6 +48,7 @@ use pos_ports::signer::Signer;
 use pos_proto::ClockSource as _;
 use pos_proto::ids::StoreId;
 use pos_proto::text::ReleaseTag;
+use tokio::time::Instant;
 
 use crate::app::Edge;
 use crate::lease_state::{LeaseAuthority, standing as lease_standing_for};
@@ -224,6 +226,50 @@ pub enum TickOutcome {
     Failed,
 }
 
+/// How long an update may be put off while the store serves.
+const LONGEST_WAIT: Duration = Duration::from_secs(24 * 60 * 60);
+
+/// How long after it starts the store server still counts as being switched on: the loop's first two
+/// ticks. A computer turned off every night never runs for [`LONGEST_WAIT`], and takes an update here.
+const SWITCHING_ON: Duration = Duration::from_secs(15 * 60);
+
+/// Whether an update has waited long enough, so that a store that is never quiet still gets it.
+#[derive(Debug)]
+struct Patience {
+    /// When this process started.
+    started: Instant,
+    /// When an update was first put off.
+    waiting_since: Mutex<Option<Instant>>,
+}
+
+impl Patience {
+    const fn new(started: Instant) -> Self {
+        Self {
+            started,
+            waiting_since: Mutex::new(None),
+        }
+    }
+
+    /// Whether an update stops waiting for a quiet moment at `now`.
+    fn is_out(&self, now: Instant) -> bool {
+        let since = *self
+            .waiting_since
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        now.duration_since(self.started) < SWITCHING_ON
+            || since.is_some_and(|since| now.duration_since(since) >= LONGEST_WAIT)
+    }
+
+    /// Notes whether a tick put an update off.
+    fn note(&self, waiting: bool, now: Instant) {
+        let mut since = self
+            .waiting_since
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        *since = waiting.then(|| since.unwrap_or(now));
+    }
+}
+
 /// The edge OTA loop: an updater over the three seams, the durable self-test authority, the live
 /// session the rollout is read from, and the restart the swap needs.
 pub struct OtaClient<C, S, I, A, L, St, R> {
@@ -234,6 +280,7 @@ pub struct OtaClient<C, S, I, A, L, St, R> {
     edge: Arc<Edge<St>>,
     store_id: StoreId,
     restart: R,
+    patience: Patience,
 }
 
 impl<C, S, I, A, L, St, R> core::fmt::Debug for OtaClient<C, S, I, A, L, St, R> {
@@ -286,6 +333,7 @@ where
             edge,
             store_id,
             restart,
+            patience: Patience::new(Instant::now()),
         }
     }
 
@@ -338,10 +386,15 @@ where
                 return TickOutcome::LeaseUnreadable;
             }
         };
-        let edge = &self.edge;
-        let quiet = || edge.is_quiet(crate::clock::SystemClock.now());
+        let (edge, patience) = (&self.edge, &self.patience);
+        let quiet = || {
+            !edge.takes_a_card()
+                && (patience.is_out(Instant::now())
+                    || edge.is_quiet(crate::clock::SystemClock.now()))
+        };
         match self.updater.run(&device, &plan, lease, &quiet).await {
             Ok(outcome) => {
+                patience.note(outcome == UpdateOutcome::Waiting, Instant::now());
                 self.after(outcome).await;
                 TickOutcome::Decided(outcome)
             }
@@ -495,6 +548,25 @@ mod tests {
             self.asked
                 .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         }
+    }
+
+    /// A store that is never quiet still gets an update: when its computer is switched on, or a day
+    /// after it was first put off. One that stopped waiting starts again at the next update.
+    #[test]
+    fn an_update_is_put_off_for_a_day_at_the_most() {
+        let minutes = |count: u64| Duration::from_secs(count * 60);
+        let on = tokio::time::Instant::now();
+        let patience = super::Patience::new(on);
+        assert!(patience.is_out(on + minutes(10)), "just switched on");
+        assert!(!patience.is_out(on + minutes(20)));
+
+        patience.note(true, on + minutes(20));
+        patience.note(true, on + minutes(30));
+        assert!(!patience.is_out(on + minutes(20 + 23 * 60)));
+        assert!(patience.is_out(on + minutes(20 + 24 * 60)));
+
+        patience.note(false, on + minutes(30 + 24 * 60));
+        assert!(!patience.is_out(on + minutes(40 + 24 * 60)));
     }
 
     #[test]

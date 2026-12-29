@@ -162,8 +162,8 @@ person decides which key the fleet trusts. Do the one-time setup below before th
    still with nothing in any log saying why.
 
 7. **Watch the ring take it.** Each store weighs the rollout on its own loop (ten minutes) and waits
-   for a moment when nobody is being served, at the longest until the two hours after its business
-   day turns, so give a ring a full day before you widen it. Then it fetches
+   for a moment when nobody is being served, at the longest a day, so give a ring a full day before
+   you widen it. Then it fetches
    the artifact for the architecture it was compiled for, verifies the signature against the key
    baked into its binary, copies its database to `.pre-update`, smoke-tests the staged file, swaps
    the `bin/current` symlink and exits so `systemd` starts it on the new version. The Fleet screen

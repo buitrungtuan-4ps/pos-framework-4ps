@@ -6,8 +6,7 @@
 //!
 //! Bills survive a restart, but every till loses the server for its length, and the guest notes of the
 //! open orders are only in memory (ADR-0157). So an update waits for a gap in trade, and no longer than
-//! the start of the next business day, the hour the store itself says its day turns. A card being
-//! taken always finishes first: the terminal's answer would be lost with the process.
+//! the start of the next business day, the hour the store itself says its day turns.
 
 use pos_core::business_date::derive_business_date;
 use pos_proto::TableState;
@@ -26,7 +25,7 @@ const LULL_MS: i64 = 15 * MINUTE_MS;
 const DAY_TURN_MS: i64 = 120 * MINUTE_MS;
 
 impl<S> Edge<S> {
-    /// Whether an update may take the store's server down at `now`.
+    /// Whether nobody is being served at `now`, or the business day has just turned.
     #[must_use]
     pub fn is_quiet(&self, now: Timestamp) -> bool {
         let day_turned = day_just_turned(&self.session(), now);

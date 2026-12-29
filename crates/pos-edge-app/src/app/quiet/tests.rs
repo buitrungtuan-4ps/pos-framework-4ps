@@ -1,8 +1,7 @@
 // Copyright (c) 2026 Pizza 4P's. All rights reserved.
 // Proprietary and confidential. Internal use only. See LICENSE.
 
-//! When an update may take the store's server down: between guests, or as the business day turns, and
-//! never while a card is being taken.
+//! When an update may take the store's server down: between guests, or as the business day turns.
 
 use pos_core::business_date::CutoffHour;
 use pos_fakes::FakeStore;
@@ -80,7 +79,7 @@ fn a_counter_order_left_open_holds_an_update_for_a_day_and_no_longer() {
 }
 
 #[test]
-fn an_update_waits_no_longer_than_the_turn_of_the_day_but_for_a_card() {
+fn the_turn_of_the_day_is_quiet_whoever_is_in_and_a_card_is_told_apart() {
     pos_fakes::executor::run_ready(async {
         let edge = day_turns_in(-1);
         a_counter_order(&edge).await;
@@ -90,8 +89,9 @@ fn an_update_waits_no_longer_than_the_turn_of_the_day_but_for_a_card() {
         );
         assert!(!edge.is_quiet(later(3 * 60)));
 
+        assert!(!edge.takes_a_card());
         let card = PaymentId::new(Ulid::from_u128(1));
         edge.lock_projection().asked_cards.insert(card, None);
-        assert!(!edge.is_quiet(now()), "the terminal is being asked");
+        assert!(edge.takes_a_card(), "the terminal is being asked");
     });
 }

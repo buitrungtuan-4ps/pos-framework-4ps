@@ -269,7 +269,7 @@ async fn a_promoted_release_becomes_the_binary_the_service_will_start() {
 }
 
 /// A release promoted at lunch waits for the guests: no copy of the database, no swap, no restart.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn a_promoted_release_waits_while_a_table_is_open() {
     let root = TempDir::new().expect("temp dir");
     let installer = laid_out(root.path());
@@ -289,6 +289,8 @@ async fn a_promoted_release_waits_while_a_table_is_open() {
         .await
         .expect("seats");
     let ota = client_over(edge, installer, Arc::clone(&restart));
+    // The server has been up for a while: one just switched on does not wait.
+    tokio::time::advance(core::time::Duration::from_secs(3_600)).await;
 
     assert_eq!(
         ota.tick().await,
@@ -300,6 +302,14 @@ async fn a_promoted_release_waits_while_a_table_is_open() {
     );
     assert!(!root.path().join("store.sqlite.pre-update").exists());
     assert_eq!(restart.asked(), 0);
+
+    // The table is still open a day later, and the update waits no longer.
+    tokio::time::advance(core::time::Duration::from_secs(24 * 3_600)).await;
+    assert!(matches!(
+        ota.tick().await,
+        TickOutcome::Decided(UpdateOutcome::Installed { .. })
+    ));
+    assert_eq!(restart.asked(), 1);
 }
 
 #[tokio::test]
