@@ -30,7 +30,9 @@ travels a new way, and the wake only triggers the pull.
 1. **The store says which version it was last told of; the cloud answers when there is another.** The
    request gains an optional query parameter, `told_config_version_id`, empty when the store was told of
    none. When the store's newest version differs, the cloud answers at once with its pending orders, or
-   none, and names that version in the response header `pos-config-version-id`. The body does not change.
+   none, and every answer to such a request names the newest version in the response header
+   `pos-config-version-id`, so a store can tell a cloud that says nothing from one with nothing new. The
+   body does not change.
    A request without the parameter behaves as today, so either side may be one release older.
    The cloud holds the request and answers a configuration change whether or not the store takes orders
    through the relay.
