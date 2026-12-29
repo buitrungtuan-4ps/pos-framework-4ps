@@ -21,6 +21,18 @@ backup.interval_hours	scope=SETTING_SCOPE_STORE_GROUP
 backup.interval_hours	scope=SETTING_SCOPE_TENANT
 backup.interval_hours	since=0.14.1
 backup.interval_hours	unit=SETTING_UNIT_HOURS
+billing.card_answer_wait_seconds
+billing.card_answer_wait_seconds	default=120
+billing.card_answer_wait_seconds	kind=SETTING_KIND_INT
+billing.card_answer_wait_seconds	max=300
+billing.card_answer_wait_seconds	min=30
+billing.card_answer_wait_seconds	scope=SETTING_SCOPE_BRAND
+billing.card_answer_wait_seconds	scope=SETTING_SCOPE_COUNTRY
+billing.card_answer_wait_seconds	scope=SETTING_SCOPE_STORE
+billing.card_answer_wait_seconds	scope=SETTING_SCOPE_STORE_GROUP
+billing.card_answer_wait_seconds	scope=SETTING_SCOPE_TENANT
+billing.card_answer_wait_seconds	since=0.14.1
+billing.card_answer_wait_seconds	unit=SETTING_UNIT_SECONDS
 billing.card_confirm_approval
 billing.card_confirm_approval	default=CARD_CONFIRM_APPROVAL_MANAGER
 billing.card_confirm_approval	kind=SETTING_KIND_CHOICE

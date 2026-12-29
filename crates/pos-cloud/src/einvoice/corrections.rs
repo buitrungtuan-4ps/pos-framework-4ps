@@ -19,7 +19,7 @@ use pos_proto::ids::{StoreId, TenantId};
 use pos_proto::locale::CountryCode;
 use pos_proto::time::Timestamp;
 use pos_proto::ulid::Ulid;
-use store_postgres::SubmissionRow;
+use store_postgres::{HeldVoidRow, SubmissionRow};
 
 use super::feed::{FeedFuture, STATE_PENDING, SubmissionStore, kind_token};
 use super::symbols::{SymbolLedger, allocate};
@@ -79,8 +79,19 @@ pub fn void_correction(kind: EInvoiceKind, standing: i64) -> Option<Correction> 
     })
 }
 
+impl Correction {
+    /// Whether `row` is this correction of `original`, already recorded.
+    #[must_use]
+    pub fn is_recorded_as(&self, original: &SubmissionRow, row: &SubmissionRow) -> bool {
+        row.corrects_invoice_number.as_ref() == Some(&original.invoice_number)
+            && row.kind == kind_token(self.kind)
+            && row.total_minor == self.total_minor
+    }
+}
+
 /// Numbers `correction` of `original` under the tenant's correction symbol and records it as
-/// `invoice_id`, `PENDING` and due at once. The symbol is the ledger's for this year, or allocated
+/// `invoice_id`, `PENDING` and due at once; answers the row recorded under that id, and whether this
+/// call recorded it. The symbol is the ledger's for this year, or allocated
 /// from `country`'s rule.
 ///
 /// # Errors
@@ -95,7 +106,7 @@ pub async fn record_correction(
     correction: Correction,
     invoice_id: Ulid,
     now: Timestamp,
-) -> Result<SubmissionRow, CorrectionError> {
+) -> Result<(SubmissionRow, bool), CorrectionError> {
     let tenant = original
         .tenant_id
         .parse::<Ulid>()
@@ -105,6 +116,12 @@ pub async fn record_correction(
         .corrections_of(tenant, original.invoice_number.clone())
         .await
         .map_err(|_| CorrectionError::Unavailable("e-invoice submissions"))?;
+    // The same request, recorded meanwhile, is not counted against itself.
+    let id = invoice_id.to_string();
+    let earlier: Vec<_> = earlier
+        .into_iter()
+        .filter(|row| row.invoice_id != id)
+        .collect();
     let standing = standing_total(original, &earlier);
     if correction.kind == EInvoiceKind::Adjustment
         && standing.saturating_add(correction.total_minor) < 0
@@ -143,11 +160,18 @@ pub async fn record_correction(
         updated_at_ms: now_ms,
         ..original.clone()
     };
+    let unreachable = |_| CorrectionError::Unavailable("e-invoice submissions");
+    if submissions.record(row.clone()).await.map_err(unreachable)? {
+        return Ok((row, true));
+    }
+    // The id was recorded meanwhile, by a request sent twice: that one stands, and the caller sees
+    // whether it is this correction.
     submissions
-        .record(row.clone())
+        .get(tenant, invoice_id)
         .await
-        .map_err(|_| CorrectionError::Unavailable("e-invoice submissions"))?;
-    Ok(row)
+        .map_err(unreachable)?
+        .map(|row| (row, false))
+        .ok_or(CorrectionError::Unavailable("e-invoice submissions"))
 }
 
 /// The tenant's correction symbol for this year: the ledger's, or a new one allocated from
@@ -230,6 +254,8 @@ pub struct Corrector {
     pub ledger: Arc<dyn SymbolLedger>,
     /// The correction requests waiting for HQ.
     pub requests: Arc<dyn super::requests::CorrectionRequests>,
+    /// The voids whose bill's invoice has not arrived (ADR-0349).
+    pub voids: Arc<dyn super::held_voids::HeldVoids>,
     /// Where a vendor's number for a pending invoice is written for the store (ADR-0251).
     pub numbers: Arc<dyn super::vendor_numbers::VendorNumbers>,
 }
@@ -240,9 +266,50 @@ impl core::fmt::Debug for Corrector {
     }
 }
 
+/// Applies the void held for a bill whose invoice has now been recorded, if there is one, and lets go of
+/// it. `true` when a correction was recorded. Read again after a failure, it records nothing twice.
+///
+/// # Errors
+///
+/// As [`correct_voided_bill`].
+pub async fn apply_held_void(
+    corrector: &Corrector,
+    submissions: &dyn SubmissionStore,
+    tenant: TenantId,
+    store: StoreId,
+    bill_id: String,
+    now: Timestamp,
+) -> Result<bool, String> {
+    let Some(held) = corrector.voids.held(tenant, store, bill_id.clone()).await? else {
+        return Ok(false);
+    };
+    let void_event = held
+        .void_event_id
+        .parse::<Ulid>()
+        .map_err(|error| error.to_string())?;
+    let applied = match held.applied_kind.as_deref() {
+        Some("ADJUSTMENT") => Some(EInvoiceKind::Adjustment),
+        Some("REPLACEMENT") => Some(EInvoiceKind::Replacement),
+        _ => None,
+    };
+    let corrected = correct_voided_bill(
+        corrector,
+        submissions,
+        tenant,
+        store,
+        bill_id.clone(),
+        (void_event, applied),
+        now,
+    )
+    .await?;
+    corrector.voids.release(tenant, store, bill_id).await?;
+    Ok(corrected)
+}
+
 /// Corrects the invoice of a bill the store voided at the till (ADR-0245): a correction to zero,
-/// recorded as the void event's id so a void read twice is recorded once. `false` when the bill has
-/// no invoice or it already stands at zero.
+/// recorded as the void event's id so a void read twice is recorded once. `false` when the invoice
+/// already stands at zero, or when the bill has none: the void is then held, for the invoice may still
+/// arrive ([`super::held_voids`]).
 ///
 /// Its kind is the one the store applied
 /// ([ADR-0256](../../../../docs/adr/0256-a-voided-bills-invoice-is-corrected-by-the-kind-the-store-applied.md)
@@ -264,9 +331,18 @@ pub async fn correct_voided_bill(
     now: Timestamp,
 ) -> Result<bool, String> {
     let Some(original) = submissions
-        .original_for_bill(tenant, store, bill_id)
+        .original_for_bill(tenant, store, bill_id.clone())
         .await?
     else {
+        let held = HeldVoidRow {
+            tenant_id: tenant.to_string(),
+            store_id: store.to_string(),
+            bill_id,
+            void_event_id: void_event.to_string(),
+            applied_kind: applied.map(|kind| kind_token(kind).to_owned()),
+            held_at_ms: now.as_milliseconds_since_epoch(),
+        };
+        corrector.voids.hold(held).await?;
         return Ok(false);
     };
     if super::vendor_numbers::is_pending(&original.invoice_number) {

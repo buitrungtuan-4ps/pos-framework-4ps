@@ -7,7 +7,7 @@
 use pos_proto::devices::{DeviceConnection, PaperWidth};
 use pos_proto::printing::{ReceiptLanguage, ReceiptSecondLanguage};
 
-use super::{TENANT_A, block_on, port_err, prepared};
+use super::{TENANT_A, block_on, prepared};
 
 #[test]
 fn propose_list_and_resolve_round_trip() {
@@ -699,7 +699,7 @@ fn a_tills_device_class_round_trips_through_the_next_boot_and_a_terminal_nobody_
         assert_eq!(
             kept.as_deref(),
             Some("DEVICE_CLASS_TABLET"),
-            "the next boot applies 0095 again and keeps what was written"
+            "the next start keeps what was written"
         );
         devices
             .set_device_class(TENANT_A, "TILL1", None, &version)
@@ -712,60 +712,4 @@ fn a_tills_device_class_round_trips_through_the_next_boot_and_a_terminal_nobody_
             "a till cleared reads its screen again"
         );
     });
-}
-
-/// Migration 0055 repairs the rows a two-spelling seam already wrote.
-///
-/// Typing the argument stops the mistake being made again; it does nothing for the approvals
-/// already in a production database. Those rows carry the config node's `DEVICE_CONNECTION_USB`
-/// where the column's contract is `usb`, and until they are repaired every one of them still
-/// publishes a token no build can read — a USB printer arriving at its store as a network
-/// device, cash drawer disabled. So the repair runs at boot with the rest of the schema, and
-/// this proves it on a row written the old way.
-#[test]
-fn the_migration_repairs_a_connection_written_in_the_node_s_spelling() {
-    block_on(async {
-        let (store, admin) = prepared().await.expect("prepare the database");
-
-        // A row exactly as the old seam left it, alongside one already spelled correctly and one
-        // carrying a value that is neither — the last is the case the repair must not touch.
-        admin
-            .batch_execute(
-                "INSERT INTO device_proposals                        (id, tenant_id, store_id, kind, name, address, status, connection) VALUES                        ('OLD1', 'tenant-a', 'store-1', 'printer', 'Counter', '/dev/usb/lp0',                         'approved', 'DEVICE_CONNECTION_USB'),                        ('OK1', 'tenant-a', 'store-1', 'printer', 'Bar', '10.0.0.9:9100',                         'approved', 'network'),                        ('ODD1', 'tenant-a', 'store-1', 'printer', 'Label', '10.0.0.8:9100',                         'approved', 'infrared')",
-            )
-            .await
-            .expect("seed rows written under the old behaviour");
-
-        // Re-running the schema is what a boot does; the repair is idempotent by its own WHERE.
-        store.migrate().await.map_err(port_err)?;
-        store.migrate().await.map_err(port_err)?;
-
-        let devices = store.device_proposals();
-        let rows = devices
-            .fetch(TENANT_A, Some("store-1"), "approved")
-            .await
-            .expect("read the repaired rows");
-        let spelling = |id: &str| {
-            rows.iter()
-                .find(|row| row.id == id)
-                .and_then(|row| row.connection.clone())
-        };
-        assert_eq!(
-            spelling("OLD1").as_deref(),
-            Some("usb"),
-            "the node's spelling is repaired to the column's"
-        );
-        assert_eq!(
-            spelling("OK1").as_deref(),
-            Some("network"),
-            "a row already correct is left alone"
-        );
-        assert_eq!(
-            spelling("ODD1").as_deref(),
-            Some("infrared"),
-            "a value that is neither spelling is left exactly as it is, not guessed at"
-        );
-        Ok::<(), pos_contract_tests::harness::HarnessError>(())
-    })
-    .expect("the repair runs");
 }

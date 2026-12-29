@@ -18,11 +18,10 @@ use pos_proto::envelope::{EventEnvelope, RawPayload};
 use pos_proto::events::{BillingBillSettled, BillingPaymentCaptured};
 use pos_proto::ids::{BillId, DeviceId, EmployeeId, PaymentId, ShiftId, SubjectId, TableId};
 use pos_proto::money::Money;
-use pos_proto::text::TerminalReference;
 use pos_proto::{BillState, Open, PaymentMethod, PaymentOutcome, TableState};
 
 use super::card::CardMark;
-use super::invoice::{InvoicePlan, SettleInvoice};
+use super::invoice::SettleInvoice;
 use crate::app::records::tax_records;
 use crate::app::{
     AppError, Approval, BillView, BuyerDetails, Edge, OrderSnapshot, TillScope, fee_records,
@@ -108,6 +107,7 @@ impl<S: EventStore> Edge<S> {
     where
         S: SubjectStore,
     {
+        let _turn = self.turn().await?;
         self.refuse_parked(bill_id)?;
         self.settle_shares(
             actor,
@@ -167,13 +167,8 @@ impl<S: EventStore> Edge<S> {
         let (drawer, shift, overrider) =
             self.settle_drawer(&mut ctx, scope, &payments, approval)?;
         let proved = self.prove_settle(&ctx, bill_id, &payments)?;
-        // The e-invoice's symbol, before any number is taken (ADR-0225), and the lock that keeps
-        // its sequence gapless until the settle has folded.
+        // The e-invoice's symbol, before any number is taken (ADR-0225).
         let plan = self.invoice_plan(buyer.is_some())?;
-        let _invoicing = match plan {
-            InvoicePlan::Now(_) => Some(self.invoicing.lock().await),
-            InvoicePlan::None | InvoicePlan::Later => None,
-        };
 
         // Allocate the gapless receipt number for this bill, then append the events that record it.
         let receipt_number = self
@@ -418,7 +413,7 @@ impl<S: EventStore> Edge<S> {
     where
         S: SubjectStore,
     {
-        let mut tx = self.store.begin().await?;
+        let mut tx = self.begin_commit().await?;
         self.store.append(&mut tx, envelopes).await?;
         if let Some((subject_id, buyer)) = buyer {
             // `ctx.now` rather than a second clock read: the retention period counts from the moment
@@ -499,8 +494,7 @@ impl<S: EventStore> Edge<S> {
                 change_given: if change.is_negative() { zero } else { change },
                 tip_amount: payment.tip,
                 split_ways,
-                terminal_reference: card
-                    .map(|card| TerminalReference::new(card.reference.as_str())),
+                terminal_reference: card.and_then(CardMark::terminal_reference),
             };
             let (envelope, message) = self.prepare_on(ctx, &captured, shift)?;
             envelopes.push(envelope);

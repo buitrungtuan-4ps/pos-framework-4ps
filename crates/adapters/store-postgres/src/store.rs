@@ -10,13 +10,14 @@ use tokio_postgres::NoTls;
 use tokio_postgres::error::SqlState;
 
 use pos_ports::event_store::{
-    AppendOutcome, ChainAnchor, EventQuery, EventStore, OutboxPosition, OutboxRecord,
+    AppendOutcome, ChainAnchor, CommittedEvent, EventQuery, EventStore, LogPosition,
+    OutboxPosition, OutboxRecord,
 };
-use pos_ports::{PortError, PortName, Transactional};
+use pos_ports::{PortError, PortName, Transactional, TxContext};
 use pos_proto::envelope::{EventEnvelope, RawPayload};
 use pos_proto::events::EventType;
 
-use crate::migrations::MIGRATIONS;
+use crate::schema;
 use crate::tx::{PgTx, manager_config};
 use pos_proto::ids::{EventId, StoreId, TenantId};
 
@@ -33,6 +34,11 @@ const POOL_SIZE: usize = 16;
 ///    discarded (`ON CONFLICT DO NOTHING`).
 ///  * A key repeated *inside* the batch keeps its first occurrence, as the loop did, because
 ///    `firsts` keeps the lowest ordinal of each key before anything is inserted.
+///  * A row that arrives takes the next position, in batch order; one already stored keeps the position
+///    it has (ADR-0349 decision 1). A row restored from an archive is stored at position 0: every reader
+///    passed it before it was archived, and none reads it again (ADR-0351 decision 6).
+///  * An event that arrives with an id below the store's highest is counted on its head row, with the time
+///    (ADR-0349 decision 6). Nothing is refused for it.
 ///  * No outbox row is written. The cloud is where events end, so nothing waits to be sent on
 ///    ([ADR-0307](../../../../docs/adr/0307-the-cloud-keeps-no-outbox.md)).
 ///
@@ -47,13 +53,31 @@ const APPEND_BATCH: &str = "WITH input AS ( \
      SELECT DISTINCT ON (business_date, event_id) * FROM input \
      ORDER BY business_date, event_id, ord \
  ), inserted AS ( \
-     INSERT INTO events (business_date, event_id, tenant_id, store_id, envelope) \
-     SELECT business_date, event_id, tenant_id, $5, envelope::json \
-     FROM firsts ORDER BY ord \
+     INSERT INTO events (business_date, event_id, tenant_id, store_id, envelope, position) \
+     SELECT business_date, event_id, tenant_id, $5, envelope::json, \
+            CASE WHEN $6 THEN nextval('events_position_seq') ELSE 0 END \
+     FROM (SELECT * FROM firsts ORDER BY ord) in_order \
      ON CONFLICT (business_date, event_id) DO NOTHING \
-     RETURNING 1 \
+     RETURNING event_id \
+ ), arrived AS ( \
+     SELECT count(*) AS stored, max(event_id) AS highest, \
+            count(*) FILTER (WHERE event_id < \
+                (SELECT highest_event_id FROM store_log_heads WHERE store_id = $5)) AS late \
+     FROM inserted \
+ ), head AS ( \
+     UPDATE store_log_heads SET highest_event_id = GREATEST(highest_event_id, arrived.highest), \
+            late_events = late_events + arrived.late, \
+            last_late_time = CASE WHEN arrived.late > 0 THEN now() ELSE last_late_time END \
+     FROM arrived WHERE store_id = $5 AND $6 AND arrived.stored > 0 \
  ) \
- SELECT count(*) FROM inserted";
+ SELECT stored FROM arrived";
+
+/// Takes the store's head row, making it where there is none, until the transaction ends: one append
+/// per store at a time, so a reader shown a position has been shown every lower one of the store
+/// ([ADR-0349](../../../../docs/adr/0349-a-reader-of-the-log-pages-by-where-the-event-was-stored.md)
+/// decision 2). A statement of its own, so the insert after it takes its positions with the row held.
+const LOCK_LOG_HEAD: &str = "INSERT INTO store_log_heads (store_id, tenant_id) VALUES ($1, $2) \
+     ON CONFLICT (store_id) DO UPDATE SET tenant_id = store_log_heads.tenant_id";
 
 /// An `EventStore` over PostgreSQL, behind a `deadpool` pool
 /// ([ADR-0016](../../../../docs/adr/0016-postgres-access.md)). Cloneable and shareable: every clone
@@ -92,17 +116,19 @@ impl PostgresStore {
         })
     }
 
-    /// Applies the cloud schema, idempotently — safe to run on every boot.
+    /// Builds an empty database, or applies the schema files it has not had; a database that is up to
+    /// date costs one read ([ADR-0350](../../../../docs/adr/0350-each-database-is-built-from-one-baseline-and-a-ledger-says-what-was-applied.md)).
+    /// Two processes that may start together call this under
+    /// [`hold_boot_lock`](crate::PostgresJobLeases::hold_boot_lock).
     ///
     /// # Errors
     ///
-    /// [`PortError::unavailable`] if the database cannot be reached or a statement fails.
+    /// [`PortError::failed_precondition`] if the database was built before the baseline or from another
+    /// text of it, which leaves it as it was. [`PortError::unavailable`] if it cannot be reached or a
+    /// statement fails.
     pub async fn migrate(&self) -> Result<(), PortError> {
-        let connection = self.connection().await?;
-        for (_stem, sql) in MIGRATIONS {
-            connection.batch_execute(sql).await.map_err(unavailable)?;
-        }
-        Ok(())
+        let mut connection = self.connection().await?;
+        schema::bring_up_to(&mut connection, schema::FILES).await
     }
 
     /// The materialised-rollup store over this pool ([ADR-0036](../../../../docs/adr/0036-materialised-rollups.md)).
@@ -525,9 +551,79 @@ impl PostgresStore {
         Ok(())
     }
 
+    /// Puts one store's events back into the log from an archive, in one transaction, answering how
+    /// many were not there. They are stored at position 0, and no append waits for them.
+    ///
+    /// # Errors
+    ///
+    /// [`PortError::invalid_argument`] if the events are of more than one store, or
+    /// [`PortError::unavailable`] if the database cannot be reached.
+    pub async fn restore_events(
+        &self,
+        events: &[EventEnvelope<RawPayload>],
+    ) -> Result<u32, PortError> {
+        let mut tx = self.begin().await?;
+        let outcome = store_batch(&mut tx, false, events).await?;
+        tx.commit().await?;
+        Ok(outcome.appended)
+    }
+
     async fn connection(&self) -> Result<Object, PortError> {
         self.pool.get().await.map_err(pool_unavailable)
     }
+}
+
+/// Stores one store's events: `arriving` at the next positions, or restored at position 0.
+async fn store_batch(
+    tx: &mut PgTx,
+    arriving: bool,
+    events: &[EventEnvelope<RawPayload>],
+) -> Result<AppendOutcome, PortError> {
+    let Some(first) = events.first() else {
+        return Ok(AppendOutcome::default());
+    };
+    // A batch is one store's, so the outbox stays per-store and a mixed batch is a caller bug.
+    if events.iter().any(|event| event.store_id != first.store_id) {
+        return Err(PortError::invalid_argument(
+            PortName::EventStore,
+            "a batch must belong to a single store",
+        ));
+    }
+
+    let mut business_dates = Vec::with_capacity(events.len());
+    let mut event_ids = Vec::with_capacity(events.len());
+    let mut tenant_ids = Vec::with_capacity(events.len());
+    let mut envelopes = Vec::with_capacity(events.len());
+    for event in events {
+        envelopes.push(serde_json::to_string(event).map_err(encode)?);
+        business_dates.push(event.business_date.to_string());
+        event_ids.push(event.event_id.to_string());
+        tenant_ids.push(event.tenant_id.to_string());
+    }
+    let store_id = first.store_id.to_string();
+    let row = tx
+        .client()?
+        .query_one(
+            APPEND_BATCH,
+            &[
+                &business_dates,
+                &event_ids,
+                &tenant_ids,
+                &envelopes,
+                &store_id,
+                &arriving,
+            ],
+        )
+        .await
+        .map_err(unavailable)?;
+    let inserted: i64 = row.get(0);
+    let appended = u32::try_from(inserted).unwrap_or(u32::MAX);
+    let total = u32::try_from(events.len()).unwrap_or(u32::MAX);
+    let outcome = AppendOutcome {
+        appended,
+        duplicates: total.saturating_sub(appended),
+    };
+    Ok(outcome)
 }
 
 impl Transactional for PostgresStore {
@@ -551,50 +647,16 @@ impl EventStore for PostgresStore {
         tx: &mut Self::Tx,
         events: &[EventEnvelope<RawPayload>],
     ) -> Result<AppendOutcome, PortError> {
-        let Some(first) = events.first() else {
-            return Ok(AppendOutcome::default());
-        };
-        // A batch is one store's, so the outbox stays per-store and a mixed batch is a caller bug.
-        if events.iter().any(|event| event.store_id != first.store_id) {
-            return Err(PortError::invalid_argument(
-                PortName::EventStore,
-                "a batch must belong to a single store",
-            ));
+        if let Some(first) = events.first() {
+            tx.client()?
+                .execute(
+                    LOCK_LOG_HEAD,
+                    &[&first.store_id.to_string(), &first.tenant_id.to_string()],
+                )
+                .await
+                .map_err(unavailable)?;
         }
-
-        let mut business_dates = Vec::with_capacity(events.len());
-        let mut event_ids = Vec::with_capacity(events.len());
-        let mut tenant_ids = Vec::with_capacity(events.len());
-        let mut envelopes = Vec::with_capacity(events.len());
-        for event in events {
-            envelopes.push(serde_json::to_string(event).map_err(encode)?);
-            business_dates.push(event.business_date.to_string());
-            event_ids.push(event.event_id.to_string());
-            tenant_ids.push(event.tenant_id.to_string());
-        }
-        let store_id = first.store_id.to_string();
-        let row = tx
-            .client()?
-            .query_one(
-                APPEND_BATCH,
-                &[
-                    &business_dates,
-                    &event_ids,
-                    &tenant_ids,
-                    &envelopes,
-                    &store_id,
-                ],
-            )
-            .await
-            .map_err(unavailable)?;
-        let inserted: i64 = row.get(0);
-        let appended = u32::try_from(inserted).unwrap_or(u32::MAX);
-        let total = u32::try_from(events.len()).unwrap_or(u32::MAX);
-        let outcome = AppendOutcome {
-            appended,
-            duplicates: total.saturating_sub(appended),
-        };
-        Ok(outcome)
+        store_batch(tx, true, events).await
     }
 
     async fn read(&self, query: &EventQuery) -> Result<Vec<EventEnvelope<RawPayload>>, PortError> {
@@ -630,6 +692,50 @@ impl EventStore for PostgresStore {
             events.push(serde_json::from_str(&envelope).map_err(encode)?);
         }
         Ok(events)
+    }
+
+    async fn read_committed(
+        &self,
+        store_id: StoreId,
+        after: Option<LogPosition>,
+        limit: NonZeroU32,
+    ) -> Result<Vec<CommittedEvent>, PortError> {
+        // Below every stored row, whose position is 0 or more and whose id is not empty.
+        let (position, event_id) = after.map_or((0, String::new()), |after| {
+            (
+                i64::try_from(after.position).unwrap_or(i64::MAX),
+                after.event_id.to_string(),
+            )
+        });
+        let rows = self
+            .connection()
+            .await?
+            .query(
+                "SELECT position, envelope::text FROM events \
+                 WHERE store_id = $1 AND (position, event_id) > ($2, $3) \
+                 ORDER BY position, event_id LIMIT $4",
+                &[
+                    &store_id.to_string(),
+                    &position,
+                    &event_id,
+                    &i64::from(limit.get()),
+                ],
+            )
+            .await
+            .map_err(unavailable)?;
+        rows.iter()
+            .map(|row| {
+                let envelope: EventEnvelope<RawPayload> =
+                    serde_json::from_str(row.get(1)).map_err(encode)?;
+                Ok(CommittedEvent {
+                    position: LogPosition {
+                        position: u64::try_from(row.get::<_, i64>(0)).unwrap_or(0),
+                        event_id: envelope.event_id,
+                    },
+                    envelope,
+                })
+            })
+            .collect()
     }
 
     /// `None`: the cloud's copy of the log is not chained (ADR-0131). The chain is a property of
@@ -801,72 +907,5 @@ pub(crate) async fn window_total(
             .await
             .map_err(unavailable)?
             .get(0)),
-    }
-}
-
-#[cfg(test)]
-mod migration_wiring_tests {
-    use std::collections::BTreeSet;
-    use std::fs;
-    use std::path::Path;
-
-    use super::MIGRATIONS;
-
-    /// Every `.sql` file in the migrations directory, by stem, in name order.
-    fn migration_stems() -> BTreeSet<String> {
-        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("migrations");
-        fs::read_dir(&dir)
-            .expect("the migrations directory is beside this crate")
-            .map(|entry| entry.expect("a readable directory entry").path())
-            .filter(|path| path.extension().is_some_and(|ext| ext == "sql"))
-            .map(|path| {
-                path.file_stem()
-                    .expect("a .sql file has a stem")
-                    .to_string_lossy()
-                    .into_owned()
-            })
-            .collect()
-    }
-
-    /// A migration file nothing runs is not a migration; it is a document.
-    ///
-    /// This has already happened once — 0013 to 0017 sat in the directory unwired, so five tables
-    /// the code queried did not exist on a fresh database and the failure surfaced as a runtime
-    /// query error rather than as anything a build could see. So the runner's list must be exactly
-    /// the directory: every file once, nothing that is not a file.
-    #[test]
-    fn every_migration_file_is_applied_exactly_once() {
-        let listed: Vec<&str> = MIGRATIONS.iter().map(|(stem, _sql)| *stem).collect();
-        let unique: BTreeSet<&str> = listed.iter().copied().collect();
-        assert_eq!(unique.len(), listed.len(), "a migration is listed twice");
-        let files = migration_stems();
-        let missing: Vec<&String> = files
-            .iter()
-            .filter(|stem| !unique.contains(stem.as_str()))
-            .collect();
-        let extra: Vec<&&str> = unique
-            .iter()
-            .filter(|stem| !files.contains(**stem))
-            .collect();
-        assert!(
-            missing.is_empty(),
-            "migrations exist that no boot applies: {missing:?}"
-        );
-        assert!(
-            extra.is_empty(),
-            "listed migrations with no file: {extra:?}"
-        );
-    }
-
-    /// The runner is ordered, and the order is the numbering: 0052 alters a table 0051 created. A
-    /// file applied out of order would run against a schema that does not yet have what it alters —
-    /// on a *fresh* database only, which is the worst place to find it, because every database that
-    /// already exists would keep working.
-    #[test]
-    fn the_runner_applies_migrations_in_numeric_order() {
-        let listed: Vec<&str> = MIGRATIONS.iter().map(|(stem, _sql)| *stem).collect();
-        let mut sorted = listed.clone();
-        sorted.sort_unstable();
-        assert_eq!(listed, sorted, "the list is not in numeric order");
     }
 }

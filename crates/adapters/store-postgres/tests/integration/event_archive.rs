@@ -291,7 +291,7 @@ fn the_ledger_keeps_the_receipt_floor_and_holds_are_per_month() {
 
         assert_eq!(store.month_hold(month(2030, 1)).await.expect("read"), None);
         store
-            .hold_month(month(2030, 1), "2031-01-31", 7)
+            .hold_month(month(2030, 1), "2031-01-31")
             .await
             .expect("hold");
         assert_eq!(

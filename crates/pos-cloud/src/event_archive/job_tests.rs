@@ -45,6 +45,8 @@ struct State {
     partitions: BTreeMap<ArchiveMonth, PartitionState>,
     runs: Vec<(ArchiveRunRow, Option<i64>)>,
     holds: BTreeMap<ArchiveMonth, String>,
+    /// When each held month was stamped as back.
+    restored: HashMap<ArchiveMonth, i64>,
 }
 
 /// An in-memory cell database that behaves as PostgreSQL does for the calls the job makes.
@@ -245,8 +247,14 @@ impl ArchiveRows for Cell {
         }
         Ok(())
     }
-    async fn hold_month(&self, m: ArchiveMonth, until: &str, _at: i64) -> Result<(), String> {
-        self.state().holds.insert(m, until.to_owned());
+    async fn hold_month(&self, m: ArchiveMonth, until: &str) -> Result<(), String> {
+        let mut state = self.state();
+        state.holds.insert(m, until.to_owned());
+        state.restored.remove(&m);
+        Ok(())
+    }
+    async fn stamp_restored(&self, m: ArchiveMonth, at: i64) -> Result<(), String> {
+        self.state().restored.insert(m, at);
         Ok(())
     }
     async fn month_hold(&self, m: ArchiveMonth) -> Result<Option<String>, String> {
@@ -571,6 +579,7 @@ async fn a_restored_month_comes_back_byte_for_byte_and_is_held() {
         ),
         (2, 4, 4)
     );
+    assert_eq!(cell.state().restored.get(&month(2031, 1)), Some(&5));
     let mut after: Vec<Row> = cell
         .state()
         .rows

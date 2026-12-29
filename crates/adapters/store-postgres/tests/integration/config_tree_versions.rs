@@ -2,8 +2,7 @@
 // Proprietary and confidential. Internal use only. See LICENSE.
 
 //! A config tree's versions in their own table, its head on the row
-//! ([ADR-0306](../../../../../docs/adr/0306-config-history-lives-in-its-own-table-and-an-up-to-date-poll-reads-only-the-head.md),
-//! migration 0128).
+//! ([ADR-0306](../../../../../docs/adr/0306-config-history-lives-in-its-own-table-and-an-up-to-date-poll-reads-only-the-head.md)).
 
 use super::{block_on, prepared};
 use pos_proto::{StoreId, TenantId, Ulid};
@@ -242,78 +241,5 @@ fn a_save_deletes_what_retention_no_longer_keeps_and_a_lost_race_writes_nothing(
             .expect("load")
             .expect("a row");
         assert_eq!(now, after);
-    });
-}
-
-#[test]
-fn the_migration_moves_a_trees_history_into_the_table() {
-    block_on(async {
-        let (database, admin) = prepared().await.expect("prepare the database");
-        // A row as a cloud before ADR-0306 wrote it: the whole history in `state`.
-        let legacy = tree(
-            20,
-            &[("V1", &["menu", "tax"]), ("V2", &["tax"]), ("V3", &[])],
-        );
-        admin
-            .execute(
-                "INSERT INTO config_trees (tenant_id, store_id, state) VALUES ($1, $2, $3::text::jsonb)",
-                &[&tenant().to_string(), &store().to_string(), &legacy],
-            )
-            .await
-            .expect("a legacy row");
-
-        database.migrate().await.expect("migrate again");
-        database
-            .migrate()
-            .await
-            .expect("and again, changing nothing");
-
-        let trees = database.config_trees();
-        assert_eq!(
-            trees
-                .stored_version_ids(tenant(), store())
-                .await
-                .expect("ids"),
-            Some(vec!["V1".to_owned(), "V2".to_owned(), "V3".to_owned()])
-        );
-        assert_eq!(
-            trees.head_version(tenant(), store()).await.expect("head"),
-            Some(Some("V3".to_owned()))
-        );
-        let row = admin
-            .query_one(
-                "SELECT state ? 'history', head_seq, node_versions::text FROM config_trees",
-                &[],
-            )
-            .await
-            .expect("the row");
-        assert!(!row.get::<_, bool>(0), "the history left the row");
-        assert_eq!(row.get::<_, i64>(1), 3);
-        let dated: Value = serde_json::from_str(row.get(2)).expect("an object");
-        assert_eq!(dated, json!({ "menu": "V1", "tax": "V2" }));
-        let (loaded, at) = trees
-            .load_state(tenant(), store())
-            .await
-            .expect("load")
-            .expect("a row");
-        assert_eq!(history_ids(&loaded), ["V3"]);
-
-        // The next publish numbers its version after the copied ones.
-        let next = tree(20, &[("V3", &[]), ("V4", &["menu"])]);
-        applied(
-            trees
-                .save_state(tenant(), store(), &next, Some(&at))
-                .await
-                .expect("the save"),
-        );
-        let seq: i64 = admin
-            .query_one(
-                "SELECT seq FROM config_tree_versions WHERE version_id = 'V4'",
-                &[],
-            )
-            .await
-            .expect("the version")
-            .get(0);
-        assert_eq!(seq, 4);
     });
 }

@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Pizza 4P's. All rights reserved.
 // Proprietary and confidential. Internal use only. See LICENSE.
 
-//! A queued order is handed to its store or expires, never both (migration 0133, ADR-0348 decisions 2,
+//! A queued order is handed to its store or expires, never both (ADR-0348 decisions 2,
 //! 3 and 5).
 
 use store_postgres::{ORDER_EXPIRED, OrderQueueRow, PostgresOrderQueue};

@@ -13,22 +13,26 @@ use tokio::sync::{mpsc, oneshot};
 use pos_ports::config_store::{ConfigSnapshot, ConfigStore, ConfigUpdate};
 use pos_ports::device_registry::{DeviceRegistry, DeviceSession, PairedDevice, TokenDigest};
 use pos_ports::event_store::ChainAnchor;
-use pos_ports::event_store::{AppendOutcome, EventQuery, EventStore, OutboxPosition, OutboxRecord};
+use pos_ports::event_store::{
+    AppendOutcome, CommittedEvent, EventQuery, EventStore, LogPosition, OutboxPosition,
+    OutboxRecord,
+};
 use pos_ports::intake_ledger::{IntakeLedger, IntakeRecord};
 use pos_ports::subject_store::{SubjectRecord, SubjectStore};
 use pos_ports::{PortError, PortName, Transactional};
+use pos_proto::einvoice::InvoiceSymbol;
 use pos_proto::envelope::{EventEnvelope, RawPayload};
 use pos_proto::events::EventType;
 use pos_proto::ids::{BillId, ConfigVersionId, DeviceId, EventId, OrderId, StoreId, SubjectId};
 use pos_proto::time::{BusinessDate, Timestamp};
 use pos_proto::ulid::Ulid;
 
-use crate::migrations;
+use crate::schema::{self, SchemaError};
 use crate::tx::SqliteTx;
 use crate::writer::{
     self, ClaimedPrintJob, Command, DeviceSessionRow, IntakeWrite, PairedDeviceRow,
     PrintAgentBacklog, PrintAgentClaim, PrintAgentStanding, PrintEnqueue, QueuedPrintJob,
-    RegistryCommand, SelfTestRow, SubjectWrite,
+    ReadCommitted, RegistryCommand, SelfTestRow, SubjectWrite,
 };
 
 /// How many commands may queue for the writer thread before senders wait — back-pressure, so a
@@ -51,7 +55,7 @@ struct Handle {
 }
 
 impl SqliteStore {
-    /// Opens (creating if absent) the database at `path`, applies migrations, and starts the writer
+    /// Opens (creating if absent) the database at `path`, brings its schema up, and starts the writer
     /// thread.
     ///
     /// # Errors
@@ -130,6 +134,22 @@ impl SqliteStore {
                 floor,
                 reply,
             }
+        })
+        .await
+    }
+
+    /// The last e-invoice number under each symbol whose events retention has deleted (ADR-0347). A
+    /// symbol whose events are all still in the log is not listed, so the caller takes the higher.
+    ///
+    /// # Errors
+    ///
+    /// [`PortError`] if the store cannot be reached or read.
+    pub async fn invoice_counters(
+        &self,
+        store_id: StoreId,
+    ) -> Result<Vec<(InvoiceSymbol, u32)>, PortError> {
+        self.ask(PortName::EventStore, move |reply| {
+            Command::InvoiceCounters { store_id, reply }
         })
         .await
     }
@@ -564,15 +584,24 @@ fn open_connection(path: &Path) -> Result<Connection, PortError> {
         // page of its own (~4.7 KB on disk for ~0.9 KB of data, measured). At 8 KiB a row keeps
         // about 2,000 bytes locally and the same log is a quarter of the size (finding F5). An
         // existing store keeps the page size its file was created with; SQLite ignores the pragma.
+        //
+        // `synchronous = FULL`: a commit returns once it is on the disk, so a power cut takes nothing the
+        // store has answered, printed, sent to the cloud or asked a card terminal for
+        // ([ADR-0356](../../../../docs/adr/0356-what-the-store-has-answered-is-on-its-disk.md)).
         .execute_batch(
             "PRAGMA page_size = 8192;
              PRAGMA journal_mode = WAL;
-             PRAGMA synchronous = NORMAL;
+             PRAGMA synchronous = FULL;
              PRAGMA foreign_keys = ON;
              PRAGMA busy_timeout = 5000;",
         )
         .map_err(open_error)?;
-    migrations::run(&mut connection).map_err(open_error)?;
+    schema::run(&mut connection).map_err(|error| match error {
+        SchemaError::BeforeTheBaseline => {
+            PortError::failed_precondition(PortName::EventStore, schema::BEFORE_THE_BASELINE)
+        }
+        SchemaError::Sql(error) => open_error(error),
+    })?;
     Ok(connection)
 }
 
@@ -598,50 +627,6 @@ impl Transactional for SqliteStore {
         })
     }
 }
-
-impl SqliteStore {
-    /// Deletes this store's events that are synced and older than `before`, oldest first, and
-    /// returns how many went ([ADR-0145](../../../../docs/adr/0145-the-edge-keeps-events-until-synced-and-n-days-old.md)).
-    ///
-    /// Inherent, like [`Self::verify_chain`]: it is housekeeping a store does to itself, not a
-    /// capability the port's callers need, and no other adapter keeps a chained log to prune.
-    ///
-    /// `before` is the caller's whole judgement of age *and* of what is still open. This method
-    /// adds the two rules only the store can apply: an event the link has not acknowledged stays,
-    /// and the chain head stays. Deletion is a prefix in commit order, in chunks of
-    /// [`PRUNE_CHUNK`], each its own transaction on the writer thread, so a sale waits at most one
-    /// chunk; the checkpoint moves in the same transaction as each delete.
-    ///
-    /// # Errors
-    ///
-    /// [`PortError::unavailable`] if the store cannot be reached; whatever was deleted before the
-    /// failure stays deleted, with its checkpoint.
-    pub async fn prune_events(
-        &self,
-        store_id: StoreId,
-        before: Timestamp,
-    ) -> Result<u64, PortError> {
-        let mut total: u64 = 0;
-        loop {
-            let chunk = self
-                .ask(PortName::EventStore, move |reply| Command::PruneEvents {
-                    store_id,
-                    before,
-                    limit: PRUNE_CHUNK,
-                    reply,
-                })
-                .await?;
-            total = total.saturating_add(chunk.deleted);
-            if !chunk.more {
-                return Ok(total);
-            }
-        }
-    }
-}
-
-/// How many events one retention chunk deletes before handing the writer thread back: about the
-/// cost of one ordinary write, as [`writer::CHAIN_CHUNK`] is for the chain walk.
-const PRUNE_CHUNK: u32 = 2_000;
 
 impl EventStore for SqliteStore {
     async fn append(
@@ -683,6 +668,23 @@ impl EventStore for SqliteStore {
             after,
             limit,
             reply,
+        })
+        .await
+    }
+
+    async fn read_committed(
+        &self,
+        store_id: StoreId,
+        after: Option<LogPosition>,
+        limit: NonZeroU32,
+    ) -> Result<Vec<CommittedEvent>, PortError> {
+        self.ask(PortName::EventStore, move |reply| {
+            Command::ReadCommitted(ReadCommitted {
+                store_id,
+                after,
+                limit,
+                reply,
+            })
         })
         .await
     }
@@ -1139,5 +1141,25 @@ impl IntakeLedger for SqliteStore {
             })?)),
             None => Ok(None),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::open_connection;
+
+    /// ADR-0356: a commit is on the disk when it returns, and the log is WAL still.
+    #[test]
+    fn the_writer_flushes_every_commit() {
+        let dir = tempfile::tempdir().expect("a directory");
+        let connection = open_connection(&dir.path().join("store.db")).expect("opens");
+        let synchronous: i64 = connection
+            .query_row("PRAGMA synchronous", [], |row| row.get(0))
+            .expect("reads");
+        assert_eq!(synchronous, 2, "FULL");
+        let journal: String = connection
+            .query_row("PRAGMA journal_mode", [], |row| row.get(0))
+            .expect("reads");
+        assert_eq!(journal, "wal");
     }
 }

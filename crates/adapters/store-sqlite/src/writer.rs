@@ -20,13 +20,20 @@ use pos_ports::event_store::{ChainAnchor, OutboxPosition, OutboxRecord};
 use pos_ports::subject_store::REDACTION;
 use pos_ports::{PortError, PortName};
 use pos_proto::chain::{ChainHash, ChainLink, ChainStatus};
+use pos_proto::einvoice::InvoiceSymbol;
 use pos_proto::envelope::{EventEnvelope, RawPayload};
 use pos_proto::ids::{BillId, EventId, OrderId, StoreId};
 use pos_proto::time::{BusinessDate, Timestamp};
 
 use chain_walk::verify_chain_chunk;
+pub(crate) use committed::ReadCommitted;
+pub(crate) use retention::PruneChunk;
+use retention::prune_events;
 
 mod chain_walk;
+mod committed;
+mod invoice_counters;
+mod retention;
 
 /// An inbound-order idempotency row buffered for the order's transaction (ADR-0064). The record is
 /// pre-serialised to JSON by the store so the writer thread stays free of `pos_ports` types.
@@ -232,6 +239,8 @@ pub(crate) enum Command {
         limit: NonZeroU32,
         reply: oneshot::Sender<Result<Vec<EventEnvelope<RawPayload>>, PortError>>,
     },
+    /// Read a store's events in commit order, after an optional position.
+    ReadCommitted(ReadCommitted),
     /// Whether a store already holds an event.
     Contains {
         store_id: StoreId,
@@ -273,6 +282,11 @@ pub(crate) enum Command {
         store_id: StoreId,
         bill_id: BillId,
         reply: oneshot::Sender<Result<u64, PortError>>,
+    },
+    /// Each symbol's last e-invoice number that retention kept (ADR-0347).
+    InvoiceCounters {
+        store_id: StoreId,
+        reply: oneshot::Sender<Result<Vec<(InvoiceSymbol, u32)>, PortError>>,
     },
     /// Raise the receipt counter so the next number is above `floor` (ADR-0149).
     RaiseReceiptFloor {
@@ -546,6 +560,7 @@ pub(crate) fn run(mut conn: Connection, mut rx: mpsc::Receiver<Command>) {
             } => {
                 let _ = reply.send(read(&conn, store_id, after, limit));
             }
+            Command::ReadCommitted(asked) => asked.answer(&conn),
             Command::Contains {
                 store_id,
                 event_id,
@@ -587,6 +602,9 @@ pub(crate) fn run(mut conn: Connection, mut rx: mpsc::Receiver<Command>) {
                 reply,
             } => {
                 let _ = reply.send(allocate_receipt(&mut conn, store_id, bill_id));
+            }
+            Command::InvoiceCounters { store_id, reply } => {
+                let _ = reply.send(invoice_counters::read_counters(&conn, store_id));
             }
             Command::RaiseReceiptFloor {
                 store_id,
@@ -815,22 +833,10 @@ fn read_chain_anchor(
     store_id: StoreId,
 ) -> Result<Option<ChainAnchor>, PortError> {
     let port = PortName::EventStore;
-    // `INDEXED BY` because the planner, left alone, walks the primary key for this store — every
-    // row of the log, and on a row that spilled, the overflow page `seq` sits on — to count rows
-    // the partial index holds directly (migration 0014). On a store installed after 0013 that
-    // index is empty, and this is the shift-close path on the writer thread.
-    let unchained: i64 = conn
-        .query_row(
-            "SELECT COUNT(*) FROM events INDEXED BY idx_events_store_id_unchained
-             WHERE store_id = ?1 AND seq IS NULL",
-            params![store_id.to_string()],
-            |row| row.get(0),
-        )
-        .map_err(|error| db_error(port, error))?;
     let found = conn
         .query_row(
             "SELECT seq, hash FROM events
-             WHERE store_id = ?1 AND seq IS NOT NULL
+             WHERE store_id = ?1
              ORDER BY seq DESC LIMIT 1",
             params![store_id.to_string()],
             |row| Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?)),
@@ -840,7 +846,7 @@ fn read_chain_anchor(
     Ok(found.map(|(seq, hash)| ChainAnchor {
         seq: u64::try_from(seq).unwrap_or(0),
         head: ChainHash::from_hex(&hash),
-        unchained: u64::try_from(unchained).unwrap_or(0),
+        unchained: 0,
     }))
 }
 
@@ -869,8 +875,6 @@ pub(crate) struct ChainCursor {
     expect_prev: ChainHash,
     /// Records verified so far, across every chunk.
     checked: u64,
-    /// Records with no chain at all, counted once on the first chunk.
-    unchained: u64,
 }
 
 impl ChainCursor {
@@ -880,7 +884,6 @@ impl ChainCursor {
             after_seq: 0,
             expect_prev: ChainHash::genesis(),
             checked: 0,
-            unchained: 0,
         }
     }
 
@@ -892,7 +895,6 @@ impl ChainCursor {
             after_seq,
             expect_prev,
             checked: 0,
-            unchained: 0,
         }
     }
 }
@@ -920,196 +922,6 @@ fn read_chain_checkpoint(
         .optional()
         .map_err(|error| db_error(PortName::EventStore, error))?;
     Ok(found.map(|(seq, hash)| (u64::try_from(seq).unwrap_or(0), ChainHash::from_hex(&hash))))
-}
-
-/// What one retention chunk did.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct PruneChunk {
-    /// Events deleted by this chunk.
-    pub(crate) deleted: u64,
-    /// Whether it stopped because it reached its limit, rather than at a record that must stay.
-    pub(crate) more: bool,
-}
-
-/// Whether an envelope's stored `event_time` is before `before`. A time that does not parse is
-/// treated as not old enough: retention keeps what it cannot read rather than guess.
-fn stored_before(event_time: Option<&str>, before: Timestamp) -> bool {
-    event_time
-        .and_then(|text| text.parse::<Timestamp>().ok())
-        .is_some_and(|time| time < before)
-}
-
-/// Deletes up to `limit` of a store's events that are synced and older than `before`, as a prefix
-/// in commit order, and moves the checkpoint in the same transaction (ADR-0145).
-///
-/// Three stops, and it halts at the first record that meets any of them:
-///
-/// - **Not synced.** The outbox holds exactly the events the link has not acknowledged, in commit
-///   order, each carrying the `seq` it was stamped with. Everything before the first of them is
-///   synced; an empty outbox means everything is.
-/// - **Not old enough.** Its `event_time` is at or after `before`. The caller has already moved
-///   `before` back past anything still open (an order, a bill, the shift), so this is also the
-///   stop that keeps what the projection needs.
-/// - **The chain head.** The newest chained record always stays, so the next append continues the
-///   chain rather than restarting it at `seq` 1 — which would reuse positions the cloud holds.
-///
-/// Records from before the chain existed (migration 0013) precede every chained one, so they go
-/// first, oldest id first, and no chained record is touched until they are all gone.
-fn prune_events(
-    conn: &mut Connection,
-    store_id: StoreId,
-    before: Timestamp,
-    limit: u32,
-) -> Result<PruneChunk, PortError> {
-    let port = PortName::EventStore;
-    let tx = conn
-        .transaction_with_behavior(TransactionBehavior::Immediate)
-        .map_err(|error| db_error(port, error))?;
-
-    // `Some(None)` is an unacknowledged record with no `seq`: it predates the chain, so nothing
-    // chained is synced yet.
-    let first_unsynced: Option<Option<i64>> = tx
-        .query_row(
-            "SELECT json_extract(envelope, '$.chain.seq') FROM outbox
-             WHERE store_id = ?1 ORDER BY position LIMIT 1",
-            params![store_id.to_string()],
-            |row| row.get::<_, Option<i64>>(0),
-        )
-        .optional()
-        .map_err(|error| db_error(port, error))?;
-    let chunk = match first_unsynced {
-        Some(None) => PruneChunk {
-            deleted: 0,
-            more: false,
-        },
-        synced => match prune_unchained(&tx, store_id, before, limit)? {
-            Some(chunk) => chunk,
-            None => prune_chained(&tx, store_id, synced.flatten(), before, limit)?,
-        },
-    };
-    tx.commit().map_err(|error| db_error(port, error))?;
-    Ok(chunk)
-}
-
-/// The records from before the chain, oldest id first, stopping at the first one still too young.
-/// `None` when there are none left, so the chained records are next.
-fn prune_unchained(
-    tx: &Connection,
-    store_id: StoreId,
-    before: Timestamp,
-    limit: u32,
-) -> Result<Option<PruneChunk>, PortError> {
-    let port = PortName::EventStore;
-    let store = store_id.to_string();
-    let unchained: Vec<(String, Option<String>)> = {
-        let mut statement = tx
-            .prepare(
-                "SELECT event_id, json_extract(envelope, '$.event_time')
-                 FROM events INDEXED BY idx_events_store_id_unchained
-                 WHERE store_id = ?1 AND seq IS NULL
-                 ORDER BY event_id LIMIT ?2",
-            )
-            .map_err(|error| db_error(port, error))?;
-        let rows = statement
-            .query_map(params![store, i64::from(limit)], |row| {
-                Ok((row.get(0)?, row.get(1)?))
-            })
-            .map_err(|error| db_error(port, error))?;
-        rows.collect::<Result<_, _>>()
-            .map_err(|error| db_error(port, error))?
-    };
-    if unchained.is_empty() {
-        return Ok(None);
-    }
-    let mut deleted: u64 = 0;
-    for (event_id, event_time) in &unchained {
-        if !stored_before(event_time.as_deref(), before) {
-            break;
-        }
-        tx.execute(
-            "DELETE FROM events WHERE store_id = ?1 AND event_id = ?2",
-            params![store, event_id],
-        )
-        .map_err(|error| db_error(port, error))?;
-        deleted = deleted.saturating_add(1);
-    }
-    // More whenever every record looked at went: either more unchained ones remain, or the chained
-    // ones are next. A stop on a young record ends the sweep, because every record after it in
-    // commit order is younger still.
-    Ok(Some(PruneChunk {
-        deleted,
-        more: deleted == u64::try_from(unchained.len()).unwrap_or(0),
-    }))
-}
-
-/// The chained records after the checkpoint, as a prefix in `seq` order: stops at the first one
-/// that is unsynced, too young, or the head. Moves the checkpoint with the delete.
-fn prune_chained(
-    tx: &Connection,
-    store_id: StoreId,
-    synced_below: Option<i64>,
-    before: Timestamp,
-    limit: u32,
-) -> Result<PruneChunk, PortError> {
-    let port = PortName::EventStore;
-    let store = store_id.to_string();
-    let checkpoint = read_chain_checkpoint(tx, store_id)?.map_or(0, |(seq, _)| seq);
-    let checkpoint = i64::try_from(checkpoint).unwrap_or(i64::MAX);
-    let head: Option<i64> = tx
-        .query_row(
-            "SELECT seq FROM events WHERE store_id = ?1 AND seq IS NOT NULL
-             ORDER BY seq DESC LIMIT 1",
-            params![store],
-            |row| row.get(0),
-        )
-        .optional()
-        .map_err(|error| db_error(port, error))?;
-    let candidates: Vec<(i64, String, Option<String>)> = {
-        let mut statement = tx
-            .prepare(
-                "SELECT seq, hash, json_extract(envelope, '$.event_time') FROM events
-                 WHERE store_id = ?1 AND seq IS NOT NULL AND seq > ?2
-                 ORDER BY seq LIMIT ?3",
-            )
-            .map_err(|error| db_error(port, error))?;
-        let rows = statement
-            .query_map(params![store, checkpoint, i64::from(limit)], |row| {
-                Ok((row.get(0)?, row.get(1)?, row.get(2)?))
-            })
-            .map_err(|error| db_error(port, error))?;
-        rows.collect::<Result<_, _>>()
-            .map_err(|error| db_error(port, error))?
-    };
-    let mut last: Option<(i64, &str)> = None;
-    let mut deleted: u64 = 0;
-    for (seq, hash, event_time) in &candidates {
-        if head.is_none_or(|head| *seq >= head)
-            || synced_below.is_some_and(|synced| *seq >= synced)
-            || !stored_before(event_time.as_deref(), before)
-        {
-            break;
-        }
-        last = Some((*seq, hash.as_str()));
-        deleted = deleted.saturating_add(1);
-    }
-    if let Some((seq, hash)) = last {
-        tx.execute(
-            "DELETE FROM events
-             WHERE store_id = ?1 AND seq IS NOT NULL AND seq > ?2 AND seq <= ?3",
-            params![store, checkpoint, seq],
-        )
-        .map_err(|error| db_error(port, error))?;
-        tx.execute(
-            "INSERT INTO chain_checkpoint (store_id, seq, hash) VALUES (?1, ?2, ?3)
-             ON CONFLICT (store_id) DO UPDATE SET seq = excluded.seq, hash = excluded.hash",
-            params![store, seq, hash],
-        )
-        .map_err(|error| db_error(port, error))?;
-    }
-    Ok(PruneChunk {
-        deleted,
-        more: deleted == u64::from(limit),
-    })
 }
 
 /// A store's chain head: the sequence and hash of its most recent chained record.
@@ -1142,16 +954,12 @@ impl ChainHead {
 }
 
 /// Reads a store's chain head inside the commit transaction.
-///
-/// `seq IS NOT NULL` skips the rows written before the migration: they are unchained, not broken,
-/// so a store upgrading mid-life starts its chain at the next event it writes rather than pretending
-/// to vouch for history nobody can.
 fn chain_head(tx: &rusqlite::Transaction<'_>, store_id: StoreId) -> Result<ChainHead, PortError> {
     let port = PortName::EventStore;
     let found = tx
         .prepare_cached(
             "SELECT seq, hash FROM events
-             WHERE store_id = ?1 AND seq IS NOT NULL
+             WHERE store_id = ?1
              ORDER BY seq DESC LIMIT 1",
         )
         .and_then(|mut statement| {
@@ -1191,8 +999,9 @@ fn write_events(
     // commit takes about a sixth less time and CPU (measured, docs/capacity-and-reliability.md §1).
     let mut insert_event = tx
         .prepare_cached(
-            "INSERT OR IGNORE INTO events (store_id, event_id, envelope, seq, prev_hash, hash)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            "INSERT INTO events (store_id, event_id, envelope, seq, prev_hash, hash)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+             ON CONFLICT (store_id, event_id) DO NOTHING",
         )
         .map_err(|error| db_error(port, error))?;
     let mut insert_outbox = tx
@@ -1217,9 +1026,10 @@ fn write_events(
         };
         let json = serde_json::to_string(&stamped).map_err(|error| json_error(port, error))?;
 
-        // INSERT OR IGNORE is the idempotency: a stored event_id keeps its row, the incoming copy is
+        // The conflict clause is the idempotency: a stored event_id keeps its row, the incoming copy is
         // discarded without a byte comparison (ADR-0026 §5). Only a genuinely new row gets an outbox
-        // entry, so a replay never re-queues an event.
+        // entry, so a replay never re-queues an event. It names the id, so a position already taken is
+        // an error that fails the commit rather than an event dropped in silence (ADR-0351).
         let inserted = insert_event
             .execute(params![
                 store_id,

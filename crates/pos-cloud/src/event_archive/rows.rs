@@ -6,7 +6,6 @@
 
 use core::future::Future;
 
-use pos_ports::{EventStore, Transactional, TxContext};
 use pos_proto::envelope::{EventEnvelope, RawPayload};
 use store_postgres::{
     ArchiveMonth, ArchiveRunRow, MonthTable, PartitionEnsured, PartitionState, PostgresStore,
@@ -75,6 +74,10 @@ pub trait ArchiveRows: Send + Sync {
         &self,
         month: ArchiveMonth,
         hold_until: &str,
+    ) -> impl Future<Output = Result<(), String>> + Send;
+    fn stamp_restored(
+        &self,
+        month: ArchiveMonth,
         restored_time_ms: i64,
     ) -> impl Future<Output = Result<(), String>> + Send;
     fn month_hold(
@@ -168,13 +171,17 @@ impl ArchiveRows for PostgresStore {
             .await
             .map_err(text)
     }
-    async fn hold_month(
+    async fn hold_month(&self, month: ArchiveMonth, hold_until: &str) -> Result<(), String> {
+        Self::hold_month(self, month, hold_until)
+            .await
+            .map_err(text)
+    }
+    async fn stamp_restored(
         &self,
         month: ArchiveMonth,
-        hold_until: &str,
         restored_time_ms: i64,
     ) -> Result<(), String> {
-        Self::hold_month(self, month, hold_until, restored_time_ms)
+        Self::stamp_restored(self, month, restored_time_ms)
             .await
             .map_err(text)
     }
@@ -182,9 +189,6 @@ impl ArchiveRows for PostgresStore {
         Self::month_hold(self, month).await.map_err(text)
     }
     async fn append_restored(&self, batch: &[EventEnvelope<RawPayload>]) -> Result<u32, String> {
-        let mut tx = self.begin().await.map_err(text)?;
-        let outcome = self.append(&mut tx, batch).await.map_err(text)?;
-        tx.commit().await.map_err(text)?;
-        Ok(outcome.appended)
+        self.restore_events(batch).await.map_err(text)
     }
 }

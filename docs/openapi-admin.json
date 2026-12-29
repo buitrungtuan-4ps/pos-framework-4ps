@@ -13485,7 +13485,7 @@
           }
         ],
         "requestBody": {
-          "description": "The tenant, the kind (`ADJUSTMENT` or `REPLACEMENT`) and the total",
+          "description": "The tenant, the kind (`ADJUSTMENT` or `REPLACEMENT`), the total, and the caller's own id for the correction",
           "content": {
             "application/json": {
               "schema": {
@@ -13496,6 +13496,16 @@
           "required": true
         },
         "responses": {
+          "200": {
+            "description": "The same correction was recorded before under this `correction_id`; nothing new is",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EInvoiceView"
+                }
+              }
+            }
+          },
           "201": {
             "description": "The correction, numbered under the tenant's correction symbol, recorded as PENDING and audited. It is submitted by the next pass",
             "content": {
@@ -13538,6 +13548,16 @@
           },
           "404": {
             "description": "No such invoice in the tenant",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`correction_id` names another invoice or another correction (`ALREADY_EXISTS` on `correction_id`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -28594,7 +28614,7 @@
         "tags": [
           "reports"
         ],
-        "summary": "Resets a store's materialised rollup so the projector rebuilds it from the event log\n(super-admin only). Saving the empty default clears the per-store cursor, and the next projector\npass re-folds every event from the start — the \"reset-cursor-and-replay\" that rebuilds the cloud's\nread model from the durable log (`docs/roadmap.md` P7, [ADR-0036](../../../docs/adr/0036-materialised-rollups.md)).\n`204` regardless — a store with no rollup yet is simply reset to the same empty state.",
+        "summary": "Resets a store's materialised rollup so the projector rebuilds it from the event log\n(super-admin only). Its rows are emptied with its cursor, and the next projector pass folds every event\nfrom the start — the \"reset-cursor-and-replay\" that rebuilds the cloud's\nread model from the durable log (`docs/roadmap.md` P7, [ADR-0036](../../../docs/adr/0036-materialised-rollups.md)).\n`204` for a store with no rollup yet too; `409` while a month of its events is out of the log.",
         "operationId": "admin_rollups_reset",
         "parameters": [
           {
@@ -28642,6 +28662,16 @@
           },
           "403": {
             "description": "The role lacks console.config.publish",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A month of the store's events is archived out of the log, so a rebuild would lose its days (ADR-0357). Nothing changed",
             "content": {
               "application/json": {
                 "schema": {
@@ -32445,6 +32475,13 @@
           "total_minor"
         ],
         "properties": {
+          "correction_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The correction's own id, a ULID the caller mints once and sends again with every retry, so a\nrequest that got no answer is recorded once. Absent: the cloud mints one, and a repeat is a second\ncorrection."
+          },
           "kind": {
             "type": "string",
             "description": "`ADJUSTMENT` (the amount up or down, a whole refund included) or `REPLACEMENT`."
@@ -46766,7 +46803,7 @@
               "string",
               "null"
             ],
-            "description": "The cursor position (an event-id ULID string), or `null` if nothing has been delivered."
+            "description": "The id of the last event delivered (a ULID string), or `null` if nothing has been delivered."
           },
           "disabled": {
             "type": "boolean",

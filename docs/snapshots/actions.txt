@@ -145,6 +145,7 @@ billing.card.take	param=bill_id:ACTION_PARAM_KIND_ID:required
 billing.card.take	param=split_ways:ACTION_PARAM_KIND_COUNT:optional
 billing.card.take	param=tip:ACTION_PARAM_KIND_ENTERED:optional
 billing.card.take	permission=billing.payment.take
+billing.card.take	refusal=CARD_IN_PROGRESS
 billing.card.take	refusal=CARD_RESULT_UNKNOWN
 billing.card.take	refusal=CARD_TERMINAL_NONE
 billing.card.take	refusal=CARD_TERMINAL_UNAVAILABLE

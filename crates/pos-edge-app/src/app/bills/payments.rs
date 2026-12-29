@@ -18,7 +18,6 @@ use pos_ports::subject_store::SubjectStore;
 use pos_proto::events::BillingPaymentCaptured;
 use pos_proto::ids::{BillId, DeviceId, EmployeeId, FeeId, OrderId, PaymentId, ShiftId};
 use pos_proto::money::{CurrencyCode, Money};
-use pos_proto::text::TerminalReference;
 use pos_proto::time::Timestamp;
 use pos_proto::{Open, PaymentMethod, PaymentOutcome};
 
@@ -97,6 +96,7 @@ impl<S: EventStore> Edge<S> {
     where
         S: SubjectStore,
     {
+        let _turn = self.turn().await?;
         self.refuse_parked(bill_id)?;
         self.take_tender(actor, scope, bill_id, (payment, None), split_ways, approval)
             .await
@@ -184,7 +184,7 @@ impl<S: EventStore> Edge<S> {
             change_given: change,
             tip_amount: payment.tip,
             split_ways,
-            terminal_reference: card.map(|card| TerminalReference::new(card.reference.as_str())),
+            terminal_reference: card.and_then(CardMark::terminal_reference),
         };
         self.commit_part_payment(&ctx, &captured, shift, (overrider, card))
             .await?;

@@ -259,6 +259,20 @@ pub trait RollupStore: Sync {
         async { Ok(0) }
     }
 
+    /// Empties the store's rollup, so the next pass folds its log from the start.
+    ///
+    /// # Errors
+    ///
+    /// [`RollupError::MonthOutOfLog`], with nothing changed, where events of the store were archived out
+    /// of the log and a rebuild would lose their days (ADR-0357).
+    fn reset(
+        &self,
+        tenant: TenantId,
+        store_id: StoreId,
+    ) -> impl Future<Output = Result<(), RollupError>> + Send {
+        async move { self.save(tenant, store_id, &StoredRollups::default()).await }
+    }
+
     /// The store's blob, split: what every default reads.
     #[doc(hidden)]
     fn rows(

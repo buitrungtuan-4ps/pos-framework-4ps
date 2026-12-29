@@ -145,13 +145,13 @@ impl EventStoreHarness for StoreHarness {
                  catalog_items, catalog_layout_buttons, catalog_menu_sections, catalog_menus, \
                  catalog_menu_price_rules, catalog_modifier_group_assignments, catalog_modifier_group_options, \
                  catalog_modifier_groups, catalog_placements, catalog_tax_classes, catalog_tax_rate_versions, \
-                 catalog_tax_rates, config_node_drafts, config_tree_versions, config_trees, custom_subjects, custom_value_cursors, custom_values, data_migrations, device_claims, device_credentials, device_proposals, devices, \
+                 catalog_tax_rates, config_node_drafts, config_tree_versions, config_trees, custom_subjects, custom_value_cursors, custom_values, data_migrations, device_claims, device_credentials, device_proposals, devices, einvoice_held_voids, \
                  employee_scope_assignments, employee_store_assignments, employees, event_archive_holds, event_archive_runs, event_outbox, event_retention_policies, events, fee_rules, floor_areas, floor_tables, \
                  gateway_calls, gateway_endpoints, \
                  integration_connections, integration_runs, inventory_items, kitchen_stations, media_assets, order_queue, ota_releases, \
                  people_republishes, reconcile_runs, \
                  reason_codes, releases, role_templates, rollup_days, rollup_heads, rollup_kept, rollups, scheduled_publishes, setting_values, station_routing_rules, \
-                 store_group_members, store_groups, store_lease, \
+                 store_group_members, store_groups, store_lease, store_log_heads, \
              store_liveness, stores, \
                  subjects, super_admin, task_health, tenant_keys, tenants, translations, vouchers, webhook_endpoints RESTART IDENTITY;",
             )
@@ -219,13 +219,13 @@ async fn prepared() -> Setup<(PostgresStore, Client)> {
              catalog_items, catalog_layout_buttons, catalog_menu_sections, catalog_menus, \
                  catalog_menu_price_rules, catalog_modifier_group_assignments, catalog_modifier_group_options, \
              catalog_modifier_groups, catalog_placements, catalog_tax_classes, catalog_tax_rate_versions, \
-             catalog_tax_rates, config_node_drafts, config_tree_versions, config_trees, custom_subjects, custom_value_cursors, custom_values, data_migrations, device_claims, device_credentials, device_proposals, devices, \
+             catalog_tax_rates, config_node_drafts, config_tree_versions, config_trees, custom_subjects, custom_value_cursors, custom_values, data_migrations, device_claims, device_credentials, device_proposals, devices, einvoice_held_voids, \
              employee_scope_assignments, employee_store_assignments, employees, event_archive_holds, event_archive_runs, event_outbox, event_retention_policies, events, fee_rules, floor_areas, floor_tables, \
              gateway_calls, gateway_endpoints, \
              integration_connections, integration_runs, inventory_items, kitchen_stations, media_assets, order_queue, ota_releases, \
              people_republishes, reconcile_runs, \
              reason_codes, releases, role_templates, rollup_days, rollup_heads, rollup_kept, rollups, scheduled_publishes, setting_values, station_routing_rules, \
-                 store_group_members, store_groups, store_lease, \
+                 store_group_members, store_groups, store_lease, store_log_heads, \
              store_liveness, stores, \
              subjects, super_admin, task_health, tenant_keys, tenants, translations, vouchers, webhook_endpoints RESTART IDENTITY",
         )
@@ -238,8 +238,8 @@ async fn prepared() -> Setup<(PostgresStore, Client)> {
 async fn seed_row(admin: &Client, seed: i32, tenant: &str, store: &str) -> Setup<()> {
     admin
         .execute(
-            "INSERT INTO events (business_date, event_id, tenant_id, store_id, envelope) \
-             VALUES (DATE '2026-01-01', $1, $2, $3, '{}'::json)",
+            "INSERT INTO events (business_date, event_id, tenant_id, store_id, envelope, position) \
+             VALUES (DATE '2026-01-01', $1, $2, $3, '{}'::json, nextval('events_position_seq'))",
             &[&format!("EVT{seed:022}"), &tenant, &store],
         )
         .await
@@ -257,8 +257,8 @@ async fn seed_row_on(
 ) -> Setup<()> {
     admin
         .execute(
-            "INSERT INTO events (business_date, event_id, tenant_id, store_id, envelope) \
-             VALUES (to_date($4, 'YYYY-MM-DD'), $1, $2, $3, '{}'::json)",
+            "INSERT INTO events (business_date, event_id, tenant_id, store_id, envelope, position) \
+             VALUES (to_date($4, 'YYYY-MM-DD'), $1, $2, $3, '{}'::json, nextval('events_position_seq'))",
             &[&format!("EVT{seed:022}"), &tenant, &store, &business_date],
         )
         .await
@@ -556,6 +556,8 @@ mod batched_append;
 
 #[path = "integration/event_archive.rs"]
 mod event_archive;
+#[path = "integration/log_positions.rs"]
+mod log_positions;
 
 // ---------------------------------------------------------------------------
 // The super-admin credential and session store (ADR-0034).
@@ -771,9 +773,6 @@ mod role_templates_and_assignments;
 // ---------------------------------------------------------------------------
 // The stores whose people the cloud publishes again by itself (migration 0083, ADR-0158).
 // ---------------------------------------------------------------------------
-
-#[path = "integration/people_republishes_queue.rs"]
-mod people_republishes_queue;
 
 // ---------------------------------------------------------------------------
 // The subject store: retention / PII masking (ADR-0035).

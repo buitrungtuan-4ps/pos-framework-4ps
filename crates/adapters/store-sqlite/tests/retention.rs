@@ -17,7 +17,6 @@
 
 use core::future::Future;
 use core::num::NonZeroU32;
-use std::path::{Path, PathBuf};
 
 use pos_ports::event_store::{EventQuery, EventStore, OutboxPosition};
 use pos_ports::{Transactional, TxContext};
@@ -72,20 +71,14 @@ fn envelope(n: u128) -> EventEnvelope<RawPayload> {
 
 struct Fixture {
     _dir: TempDir,
-    path: PathBuf,
     store: SqliteStore,
 }
 
 impl Fixture {
     fn new() -> Self {
         let dir = tempfile::tempdir().expect("temp dir");
-        let path = dir.path().join("store.db");
-        let store = SqliteStore::open(&path).expect("open");
-        Self {
-            _dir: dir,
-            path,
-            store,
-        }
+        let store = SqliteStore::open(dir.path().join("store.db")).expect("open");
+        Self { _dir: dir, store }
     }
 
     /// Events `first..=last`, in batches, the way an edge commits them.
@@ -134,11 +127,6 @@ impl Fixture {
 
     fn verify(&self) -> ChainStatus {
         block_on(self.store.verify_chain(store_id())).expect("verify")
-    }
-
-    fn sql(path: &Path, statement: &str) {
-        let connection = rusqlite::Connection::open(path).expect("open the file");
-        connection.execute_batch(statement).expect("run");
     }
 }
 
@@ -209,37 +197,6 @@ fn the_head_stays_and_the_chain_continues() {
     assert_eq!(anchor.seq, 12, "the chain went on from where it was");
 }
 
-/// Records from before the chain existed go first, and only once they are synced too.
-#[test]
-fn records_from_before_the_chain_go_first() {
-    let fixture = Fixture::new();
-    // Three rows written by a build that had no chain: no `seq`, no hash.
-    for n in 0..3 {
-        let envelope = serde_json::to_string(&envelope(900 + n)).expect("serialise an envelope");
-        Fixture::sql(
-            &fixture.path,
-            &format!(
-                "INSERT INTO events (store_id, event_id, envelope) VALUES ('{}', '{}', '{}');",
-                store_id(),
-                Ulid::from_u128(0x0100 + n),
-                envelope.replace('\'', "''"),
-            ),
-        );
-    }
-    let fixture = Fixture {
-        store: SqliteStore::open(&fixture.path).expect("reopen"),
-        ..fixture
-    };
-    fixture.append(1, 3);
-    fixture.acknowledge(3);
-    assert_eq!(fixture.kept(), 6);
-
-    // Unchained events 900..902 are older than `before`; so are chained 1 and 2; 3 is the head.
-    assert_eq!(fixture.prune(minute(1_000)), 5);
-    assert_eq!(fixture.kept(), 1);
-    intact_with(&fixture.verify(), 1);
-}
-
 /// A sweep bigger than one chunk finishes, chunk by chunk.
 #[test]
 fn a_long_sweep_runs_in_chunks() {
@@ -250,4 +207,118 @@ fn a_long_sweep_runs_in_chunks() {
     assert_eq!(fixture.prune(far_future()), 2_099);
     assert_eq!(fixture.kept(), 1);
     intact_with(&fixture.verify(), 1);
+}
+
+/// An invoice under `symbol`, or one still waiting for the vendor's number at sequence 0.
+fn invoice(n: u128, symbol: &str, sequence: u32) -> EventEnvelope<RawPayload> {
+    let source = if sequence == 0 {
+        "EINVOICE_NUMBER_SOURCE_VENDOR"
+    } else {
+        "EINVOICE_NUMBER_SOURCE_POS"
+    };
+    EventEnvelope {
+        event_type: EventTypeRef::from_known(EventType::FiscalInvoiceIssued),
+        data: RawPayload::encode(&serde_json::json!({
+            "bill_id": Ulid::from_u128(n).to_string(),
+            "invoice": {
+                "kind": "EINVOICE_KIND_ORIGINAL",
+                "invoice_symbol": symbol,
+                "invoice_sequence": sequence,
+                "issued_on": "2026-01-01",
+                "total": { "currency_code": "VND", "amount_minor": 1 },
+                "number_source": source,
+            },
+        }))
+        .expect("payload"),
+        ..envelope(n)
+    }
+}
+
+/// ADR-0347: what a delete is about to lose, it keeps, and a later, lower one never lowers it.
+#[test]
+fn a_deleted_invoice_leaves_its_symbols_last_number() {
+    let fixture = Fixture::new();
+    let batch = [
+        invoice(1, "1C26TAA", 41),
+        invoice(2, "1C26TAB", 7),
+        invoice(3, "1C26TAA", 42),
+        invoice(4, "1C26TAC", 0),
+        envelope(5),
+        invoice(6, "1C26TAA", 40),
+        envelope(7),
+    ];
+    block_on(async {
+        let mut tx = fixture.store.begin().await.expect("begin");
+        fixture.store.append(&mut tx, &batch).await.expect("append");
+        tx.commit().await.expect("commit");
+    });
+    let counters = || {
+        let mut all = block_on(fixture.store.invoice_counters(store_id())).expect("reads");
+        all.sort();
+        all.into_iter()
+            .map(|(symbol, last)| (symbol.as_str().to_owned(), last))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(counters(), [], "nothing deleted, nothing to keep");
+    fixture.acknowledge(7);
+    assert_eq!(fixture.prune(minute(5)), 4);
+    let kept = [("1C26TAA".to_owned(), 42), ("1C26TAB".to_owned(), 7)];
+    assert_eq!(counters(), kept);
+    assert_eq!(fixture.prune(far_future()), 2);
+    assert_eq!(counters(), kept);
+}
+
+fn numbered(n: u128, number: &str) -> EventEnvelope<RawPayload> {
+    EventEnvelope {
+        event_type: EventTypeRef::from_known(EventType::FiscalInvoiceNumbered),
+        data: RawPayload::encode(&serde_json::json!({
+            "number": { "bill_id": Ulid::from_u128(n).to_string(), "invoice_number": number },
+        }))
+        .expect("payload"),
+        ..envelope(n)
+    }
+}
+
+fn append(fixture: &Fixture, batch: &[EventEnvelope<RawPayload>]) {
+    block_on(async {
+        let mut tx = fixture.store.begin().await.expect("begin");
+        fixture.store.append(&mut tx, batch).await.expect("append");
+        tx.commit().await.expect("commit");
+    });
+}
+
+/// ADR-0347 decision 2: a number the vendor gave counts, in the shape the store can read.
+#[test]
+fn a_deleted_vendor_number_leaves_its_symbols_last_number() {
+    let fixture = Fixture::new();
+    append(
+        &fixture,
+        &[
+            numbered(1, "1C26TAA/00000042"),
+            numbered(2, "no-number-of-ours"),
+            envelope(3),
+        ],
+    );
+    fixture.acknowledge(3);
+    assert_eq!(fixture.prune(far_future()), 2);
+    let kept = block_on(fixture.store.invoice_counters(store_id())).expect("reads");
+    let kept: Vec<_> = kept
+        .iter()
+        .map(|(symbol, last)| (symbol.as_str(), *last))
+        .collect();
+    assert_eq!(kept, [("1C26TAA", 42)]);
+}
+
+/// ADR-0347 decision 1: a number that cannot be read is never deleted, nor anything with it.
+#[test]
+fn an_unreadable_invoice_stops_the_delete() {
+    let fixture = Fixture::new();
+    let broken = EventEnvelope {
+        data: RawPayload::encode(&serde_json::json!({ "bill_id": "not an id" })).expect("payload"),
+        ..invoice(2, "1C26TAA", 1)
+    };
+    append(&fixture, &[envelope(1), broken, envelope(3)]);
+    fixture.acknowledge(3);
+    block_on(fixture.store.prune_events(store_id(), far_future())).expect_err("refused");
+    assert_eq!(fixture.kept(), 3);
 }

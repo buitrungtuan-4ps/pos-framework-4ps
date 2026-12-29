@@ -26,8 +26,8 @@ use core::num::NonZeroU32;
 use std::collections::BTreeSet;
 
 use pos_ports::PortError;
-use pos_ports::event_store::{EventQuery, EventStore};
-use pos_proto::ids::{EventId, StoreId};
+use pos_ports::event_store::{EventStore, LogPosition};
+use pos_proto::ids::StoreId;
 use pos_proto::time::Timestamp;
 
 use super::breaker::{BreakerConfig, BreakerState, CircuitBreaker};
@@ -114,7 +114,7 @@ pub struct WebhookEndpoint {
     store_id: StoreId,
     destination: VettedUrl,
     secret: SigningSecret,
-    cursor: Option<EventId>,
+    cursor: Option<LogPosition>,
     page: NonZeroU32,
     breaker: CircuitBreaker,
     /// The event types it is sent; empty for every event (roadmap-v3 B6.2).
@@ -137,7 +137,7 @@ impl WebhookEndpoint {
         store_id: StoreId,
         destination: VettedUrl,
         secret: SigningSecret,
-        cursor: Option<EventId>,
+        cursor: Option<LogPosition>,
     ) -> Self {
         Self {
             store_id,
@@ -170,9 +170,9 @@ impl WebhookEndpoint {
         self.destination = destination;
     }
 
-    /// The last event this endpoint has delivered, or `None` if it has delivered nothing.
+    /// Where the last event this endpoint delivered stands, or `None` if it has delivered nothing.
     #[must_use]
-    pub fn cursor(&self) -> Option<EventId> {
+    pub fn cursor(&self) -> Option<LogPosition> {
         self.cursor
     }
 
@@ -228,18 +228,19 @@ where
         return Ok(DeliveryOutcome::Suppressed);
     }
 
-    let mut query = EventQuery::first(endpoint.store_id, endpoint.page);
-    if let Some(after) = endpoint.cursor {
-        query = query.after(after);
-    }
-    let page = store.read(&query).await?;
-    let Some(last) = page.last().map(|event| event.event_id) else {
+    // In the order the events arrived; a receiver that needs another orders them by `event_time`
+    // (ADR-0349 decision 5).
+    let page = store
+        .read_committed(endpoint.store_id, endpoint.cursor, endpoint.page)
+        .await?;
+    let Some(last) = page.last().map(|event| event.position) else {
         return Ok(DeliveryOutcome::Idle);
     };
     // The page's events the endpoint is sent. A page holding none of them is passed over: the
     // cursor moves past it with nothing sent, so a narrow filter never re-reads the same page.
     let batch: Vec<_> = page
         .into_iter()
+        .map(|event| event.envelope)
         .filter(|event| endpoint.sends(event.event_type.as_str()))
         .collect();
     if batch.is_empty() {
@@ -293,7 +294,7 @@ mod tests {
     use pos_ports::event_store::EventStore;
     use pos_ports::{Transactional as _, TxContext as _};
     use pos_proto::envelope::{EventEnvelope, RawPayload};
-    use pos_proto::ids::StoreId;
+    use pos_proto::ids::{EventId, StoreId};
     use pos_proto::time::Timestamp;
     use pos_proto::ulid::Ulid;
 
@@ -302,6 +303,11 @@ mod tests {
 
     fn store_id() -> StoreId {
         StoreId::new(Ulid::from_u128(0x0ADA))
+    }
+
+    /// The last event the endpoint delivered.
+    fn delivered(endpoint: &WebhookEndpoint) -> Option<EventId> {
+        endpoint.cursor().map(|at| at.event_id)
     }
 
     fn now() -> Timestamp {
@@ -411,7 +417,7 @@ mod tests {
             .expect("deliver");
         assert_eq!(outcome, DeliveryOutcome::Delivered { events: 1 });
         assert_eq!(
-            endpoint.cursor(),
+            delivered(&endpoint),
             Some(events[2].event_id),
             "past the whole page"
         );
@@ -433,7 +439,7 @@ mod tests {
             .expect("deliver");
         assert_eq!(outcome, DeliveryOutcome::Delivered { events: 0 });
         assert_eq!(quiet.calls(), 0);
-        assert_eq!(narrow.cursor(), Some(events[2].event_id));
+        assert_eq!(delivered(&narrow), Some(events[2].event_id));
         assert_eq!(
             deliver_next(&store, &mut narrow, &quiet, now())
                 .await
@@ -455,7 +461,7 @@ mod tests {
             .expect("deliver");
         assert_eq!(outcome, DeliveryOutcome::Delivered { events: 3 });
         assert_eq!(
-            endpoint.cursor(),
+            delivered(&endpoint),
             Some(events[2].event_id),
             "cursor advanced to the last event"
         );
@@ -483,6 +489,37 @@ mod tests {
             .await
             .expect("deliver");
         assert_eq!(idle, DeliveryOutcome::Idle);
+    }
+
+    #[tokio::test]
+    async fn an_event_that_arrives_late_is_delivered_once() {
+        let store = FakeStore::new();
+        let transport = FakeTransport::up();
+        let mut endpoint =
+            WebhookEndpoint::register(store_id(), destination(), SigningSecret::new("s"));
+        let mut outcomes = Vec::new();
+        // The second event has a lower id than the first, which is already delivered.
+        for seed in [5, 2, 2] {
+            let mut tx = store.begin().await.expect("begin");
+            store
+                .append(&mut tx, &[fixtures::activation(store_id(), seed)])
+                .await
+                .expect("append");
+            tx.commit().await.expect("commit");
+            outcomes.push(
+                deliver_next(&store, &mut endpoint, &transport, now())
+                    .await
+                    .expect("deliver"),
+            );
+        }
+        assert_eq!(
+            outcomes,
+            [
+                DeliveryOutcome::Delivered { events: 1 },
+                DeliveryOutcome::Delivered { events: 1 },
+                DeliveryOutcome::Idle
+            ]
+        );
     }
 
     #[tokio::test]
@@ -545,7 +582,7 @@ mod tests {
                 .expect("deliver"),
             DeliveryOutcome::Delivered { events: 4 }
         );
-        assert_eq!(endpoint.cursor(), Some(events[3].event_id));
+        assert_eq!(delivered(&endpoint), Some(events[3].event_id));
     }
 
     #[tokio::test]
