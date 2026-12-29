@@ -137,6 +137,11 @@ function keepFresh(options: ResourceOptions, refetch: () => Promise<void>, lastR
   }
 }
 
+/** Reads again, once somebody has signed in over an expired session, what that session was refused. */
+function readAfterSignIn(refused: () => boolean, refetch: () => Promise<void>): void {
+  createEffect(on(resumes, () => void (untrack(refused) && refetch()), { defer: true }));
+}
+
 /**
  * A screen's read.
  *
@@ -236,18 +241,7 @@ export function createAdminResource<T>(
   }
 
   keepFresh(options, refetch, () => lastReadAt);
-  // What an expired session refused is read once somebody has signed in again.
-  createEffect(
-    on(
-      resumes,
-      () => {
-        if (untrack(state).state === "failed" || untrack(notRefreshed) !== null) {
-          void refetch();
-        }
-      },
-      { defer: true },
-    ),
-  );
+  readAfterSignIn(() => state().state === "failed" || notRefreshed() !== null, refetch);
 
   const reload = (): Promise<void> => {
     setNotRefreshed(null);

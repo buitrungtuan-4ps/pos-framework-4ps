@@ -16,7 +16,7 @@ import { api } from "../api/client";
 import type { ReasonCode, ReasonCodeInput } from "../api/schemas";
 import { REASON_ACTIONS, type KnownReasonAction } from "../lib/reason-actions";
 import { tokenLabel } from "../lib/tokens";
-import { LOCALES, localeName, type MessageKey, t } from "../i18n";
+import { type Locale, LOCALES, localeName, type MessageKey, t } from "../i18n";
 import { apiMessage, withStaleReload } from "../lib/errors";
 import { createAdminResource, failureOf } from "../lib/resource";
 import { RequireContext } from "../lib/scoped";
@@ -75,6 +75,35 @@ function translatedNames(stored: Readonly<Record<string, string>> | undefined, t
   return Object.fromEntries(names.filter(([, name]) => name !== ""));
 }
 
+type Names = Readonly<Record<string, string>>;
+
+/** The form's field for the name in one language. */
+const nameField = (code: Locale, names: () => Names, set: (code: string, name: string) => void) =>
+  formField<ReasonCode, string>(
+    () => t("common.nameIn", { language: localeName(code) }),
+    () => names()[code] ?? "",
+    (name) => set(code, name),
+    (row) => row.display_name_translations?.[code] ?? "",
+  );
+
+/** One field per language the name is translated into. */
+function TranslatedNameFields(props: { names: Names; onChange: (code: string, name: string) => void }) {
+  return (
+    <>
+      <For each={TRANSLATED}>
+        {(code) => (
+          <TextField
+            label={t("common.nameIn", { language: localeName(code) })}
+            value={props.names[code] ?? ""}
+            onInput={(name) => props.onChange(code, name)}
+          />
+        )}
+      </For>
+      <p class="text-sm text-ink-muted">{t("reasonCodes.nameInHint")}</p>
+    </>
+  );
+}
+
 export function ReasonCodes() {
   // The tenant's authored list. Tenant-scoped, so the read never runs with an empty context (F0).
   const codes = createAdminResource((tenant) => api.listReasonCodes(tenant), { scope: "tenant" });
@@ -98,7 +127,8 @@ export function ReasonCodes() {
   const [code, setCode] = createSignal("");
   const [name, setName] = createSignal("");
   // The names in the other languages, by language. English is the name itself.
-  const [names, setNames] = createSignal<Readonly<Record<string, string>>>({});
+  const [names, setNames] = createSignal<Names>({});
+  const nameIn = (code: string, name: string) => setNames((held) => ({ ...held, [code]: name }));
   // An action a newer cloud sent is an open token this console cannot label; it is kept on save.
   const [actions, setActions] = createSignal<string[]>([]);
   const [active, setActive] = createSignal(true);
@@ -113,14 +143,7 @@ export function ReasonCodes() {
   const form = createEditForm(editor, [
     formField<ReasonCode, string>("reasonCodes.code", code, setCode, (row) => row.code),
     formField<ReasonCode, string>("reasonCodes.name", name, setName, (row) => row.display_name),
-    ...TRANSLATED.map((code) =>
-      formField<ReasonCode, string>(
-        () => t("common.nameIn", { language: localeName(code) }),
-        () => names()[code] ?? "",
-        (value) => setNames((held) => ({ ...held, [code]: value })),
-        (row) => row.display_name_translations?.[code] ?? "",
-      ),
-    ),
+    ...TRANSLATED.map((code) => nameField(code, names, nameIn)),
     formField<ReasonCode, string[]>("reasonCodes.appliesTo", actions, setActions, (row) => [...(row.applies_to ?? [])]),
     formField<ReasonCode, boolean>("reasonCodes.activeLabel", active, setActive, (row) => row.active ?? true),
   ]);
@@ -405,16 +428,7 @@ export function ReasonCodes() {
               onInput={setName}
               placeholder={t("reasonCodes.namePlaceholder")}
             />
-            <For each={TRANSLATED}>
-              {(code) => (
-                <TextField
-                  label={t("common.nameIn", { language: localeName(code) })}
-                  value={names()[code] ?? ""}
-                  onInput={(value) => setNames((held) => ({ ...held, [code]: value }))}
-                />
-              )}
-            </For>
-            <p class="text-sm text-ink-muted">{t("reasonCodes.nameInHint")}</p>
+            <TranslatedNameFields names={names()} onChange={nameIn} />
 
             <fieldset class="border-t border-line pt-4">
               <legend class="mb-1 text-sm font-medium text-ink">
