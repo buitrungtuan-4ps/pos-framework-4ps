@@ -64,6 +64,7 @@ mod ota;
 mod packages;
 mod people;
 mod people_republishes;
+mod pool;
 mod qr_guest;
 mod qr_progress;
 mod reason_codes;
@@ -120,7 +121,9 @@ pub use custom_values::{
 pub use devices::{DeviceProposalRow, PostgresDeviceProposals};
 pub use einvoice_correction_requests::{CorrectionRequestRow, PostgresCorrectionRequests};
 pub use einvoice_held_voids::{HeldVoidRow, PostgresHeldVoids};
-pub use einvoice_submissions::{PostgresEInvoiceSubmissions, SubmissionRow};
+pub use einvoice_submissions::{
+    OverdueStore, PostgresEInvoiceSubmissions, RecordOutcome, SubmissionRow,
+};
 pub use einvoice_symbols::{EInvoiceSymbolRow, PostgresEInvoiceSymbols, SYMBOL_LIST_LIMIT};
 pub use event_archive::{
     ArchiveMonth, ArchiveRunRow, MonthTable, PartitionEnsured, PartitionState, RetentionPolicyRow,
@@ -152,6 +155,7 @@ pub use people::{
     AssignmentRow, EmployeeOrder, EmployeeRow, PostgresPeople, RoleTemplateRow, RoleTemplateWrite,
 };
 pub use people_republishes::{PeopleRepublishRow, PostgresPeopleRepublishes};
+pub use pool::PoolSettings;
 pub use qr_guest::{PostgresQrGuest, SoldOutMarkRow, TableCountKey, TableCountRow};
 pub use qr_progress::{ProgressRow, ProgressStepKind, ProgressStepRow};
 pub use reason_codes::{PostgresReasonCodes, ReasonCodeRow};
@@ -161,7 +165,9 @@ pub use rollup_rows::{
     PostgresRollups, RollupDayColumn, RollupDayText, RollupKeptText, RollupRowsWrite,
     RollupWriteError,
 };
-pub use scheduling::{NewScheduledPublishRow, PostgresScheduledPublishes, ScheduledPublishRow};
+pub use scheduling::{
+    NewScheduledPublishRow, PostgresScheduledPublishes, ReleasePairRow, ScheduledPublishRow,
+};
 pub use settings::{PostgresSettings, SettingSlot};
 pub use store::{PostgresStore, RowUpdate};
 pub use store_groups::{BatchResultRow, ConfigBatchRow, PostgresStoreGroups, StoreGroupRow};

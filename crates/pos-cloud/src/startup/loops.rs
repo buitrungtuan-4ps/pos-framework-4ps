@@ -80,7 +80,7 @@ impl Loops {
         jobs.push(alert_evaluator(&Arc::new(config.clone()), store, consumer));
         jobs.push(scheduled_publish_activator(config, store));
         jobs.push(people_republisher(store, inputs.audit));
-        jobs.push(einvoice_submitter(store));
+        jobs.push(einvoice_submitter(config, store));
         jobs.extend(super::keys::reseal_job(inputs.keys, store, inputs.audit));
         let metrics = metrics_heartbeat(config);
         let timings = config.job_lease.timings();
@@ -131,10 +131,15 @@ where
 /// The e-invoice submitter (ADR-0241), which always runs: it reads each active store's log for
 /// issued invoices and submits them through the sandbox provider, the only one until the owner
 /// chooses a vendor. `POS_DEMO_EINVOICE=refuse` or `=timeout` scripts the sandbox for a demo.
-pub(crate) fn einvoice_submitter(store: &PostgresStore) -> LeasedJob {
-    tracing::info!("e-invoice submitter started, through the sandbox provider");
+pub(crate) fn einvoice_submitter(config: &CloudConfig, store: &PostgresStore) -> LeasedJob {
+    let at_once = core::num::NonZeroUsize::new(config.einvoice.submissions_at_once)
+        .unwrap_or(core::num::NonZeroUsize::MIN);
+    tracing::info!(
+        at_once,
+        "e-invoice submitter started, through the sandbox provider"
+    );
     let store = store.clone();
-    job("einvoice_submitter", move || {
+    job(pos_cloud::health::EINVOICE_SUBMITTER, move || {
         let provider = pos_cloud::einvoice::sandbox::SandboxEInvoice::new();
         match std::env::var("POS_DEMO_EINVOICE").as_deref() {
             Ok("refuse") => provider.set_mode(pos_cloud::einvoice::sandbox::SandboxMode::Refuse),
@@ -161,8 +166,8 @@ pub(crate) fn einvoice_submitter(store: &PostgresStore) -> LeasedJob {
                     clock: SystemClock,
                 }),
             },
-            provider,
-            SystemClock,
+            (provider, at_once),
+            (store.task_health(), SystemClock),
             shutdown_signal(),
         )
     })

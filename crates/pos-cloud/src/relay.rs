@@ -52,9 +52,10 @@ use store_postgres::ORDER_EXPIRED;
 
 use crate::auth::apikey::{ApiKeyStore, Scope};
 use crate::auth::bearer::{authenticate, require_scope, require_store};
-use crate::config_tree::{CapabilityValidator, ConfigTree, ConfigTreeStore};
+use crate::config_tree::ConfigTreeStore;
 use crate::http::{api_error, parse_ulid_fields};
 use crate::orders::StoreDirectory;
+use crate::published_nodes::PublishedNodes;
 use crate::wake::RelayWake;
 
 /// The default the relay parks for when a store publishes no `store.order_relay.wait_ms`.
@@ -388,6 +389,8 @@ pub trait OrderQueueStore: Send + Sync {
 pub struct OrderRelay<D, T, Q, C, W> {
     directory: D,
     config_trees: T,
+    /// What the relay reads of each store's configuration, held while its version stands.
+    published: PublishedNodes,
     queue: Q,
     clock: C,
     /// The signal a parked `submit` waits on, shared with the store-facing router that raises it
@@ -422,7 +425,7 @@ impl Default for RelayConfig {
 impl<D, T, Q, C, W> OrderRelay<D, T, Q, C, W>
 where
     D: StoreDirectory + Clone,
-    T: ConfigTreeStore + Clone,
+    T: ConfigTreeStore + Clone + Sync,
     Q: OrderQueueStore + Clone,
     C: ClockSource + Clone,
     W: RelayWake,
@@ -432,10 +435,11 @@ where
     ///
     /// The wake must be the **same instance** the store-facing router holds, or a park will only ever
     /// resolve on its fallback timer.
-    pub const fn new(directory: D, config_trees: T, queue: Q, clock: C, wake: W) -> Self {
+    pub fn new(directory: D, config_trees: T, queue: Q, clock: C, wake: W) -> Self {
         Self {
             directory,
             config_trees,
+            published: PublishedNodes::default(),
             queue,
             clock,
             wake,
@@ -458,18 +462,14 @@ where
     /// Reads `store.order_relay.{enabled,wait_ms}` from the store's effective config, tolerating any
     /// shape: an absent or malformed value falls back to the default rather than failing intake.
     async fn config_for(&self, tenant: TenantId, store_id: StoreId) -> RelayConfig {
-        let Ok(Some(state)) = self
-            .config_trees
-            .load(tenant, store_id)
+        let Some(published) = self
+            .published
+            .read(&self.config_trees, tenant, store_id)
             .await
-            .map(crate::http::strip_tree_version)
         else {
             return RelayConfig::default();
         };
-        let tree = ConfigTree::from_state(store_id, CapabilityValidator, state);
-        let Some(effective) = tree.current_effective() else {
-            return RelayConfig::default();
-        };
+        let effective = published.nodes;
         let node = effective.get("order_relay");
         let default = RelayConfig::default();
         RelayConfig {

@@ -3471,6 +3471,59 @@ test("a settle answered after the cashier left the pay screen does not pull them
   }
 });
 
+// A fee waived from the order screen is a money act as the pay screen's is (ADR-0204): one the edge
+// did, whose answer was lost, used to be said to have failed, with the reason ready to be tapped again.
+// It is sent again under the same key, which the edge carries out once (ADR-0354). The example store
+// charges no fee, so one is added to its checks here until the edge is asked to waive it, and the second
+// send is told what the edge says when it no longer has the first one's answer: the bill is read.
+test("a fee waive the edge did not answer is made once from the order screen, and read off the bill", async ({ page }) => {
+  const edge = await startEdge();
+  try {
+    await pair(page, edge);
+    await signIn(page, edge);
+    await seatTable(page);
+    await addItem(page);
+    await sendThenTakePayment(page);
+    const table = new URL(page.url()).pathname.replace(/\/pay$/, "");
+    const waives = [];
+    const charged = (currency) => ({
+      fee_id: "01J0000000000000000000FEE1",
+      display_name: "Service charge",
+      amount: { amount_minor: 5_000, currency_code: currency },
+      waivable: true,
+    });
+    await page.route(/\/api\/(tables|bills)\/[^/]+\/check$/, async (route) => {
+      const response = await fetchWhole(route);
+      const check = await response.json();
+      const fees = waives.length === 0 ? [charged(check.total_due.currency_code)] : [];
+      await route.fulfill({ response, json: { ...check, fee_lines: fees } });
+    });
+    await page.route("**/api/bills/*/fees/*/waive", async (route) => {
+      waives.push(route.request().headers()["idempotency-key"]);
+      await (waives.length === 1
+        ? route.abort("connectionreset")
+        : route.fulfill({ status: 200, headers: { "idempotency-replayed": "true" }, body: "" }));
+    });
+    await page.locator(`a[href="${table}"]`).first().click();
+    await page.locator('[data-outcome="order-open"]').waitFor();
+    await page.locator('[data-step="askWaiveFee"]').click();
+    if ((await page.locator("#waive-fee-approver-code").count()) > 0) {
+      await page.locator("#waive-fee-approver-code").fill(edge.staffCode);
+      await page.locator("#waive-fee-approver-pin").fill(edge.staffPin);
+    }
+    await page.locator('[data-step="waiveFeeReason"]').first().click();
+    await expect(page.locator('[data-outcome="waive-pending"]')).toBeVisible();
+    await expect(page.locator('[data-step="waiveFeeReason"]').first()).toBeDisabled();
+    await expect(page.locator('[data-outcome="check-fee-waived"]')).toHaveText("Service charge waived");
+    await expect(page.locator('[data-outcome="check-fee"]')).toHaveCount(0);
+    expect(waives).toHaveLength(2);
+    expect(waives[1]).toBe(waives[0]);
+    await page.unrouteAll({ behavior: "wait" });
+  } finally {
+    await edge.stop();
+  }
+});
+
 // A copy of a receipt whose answer is lost is said not confirmed and not sent again; the edge, which
 // made it, counts it, and Today shows the edge's count.
 test("a receipt copy whose answer is lost is said not confirmed, and the edge's count shows it made once", async ({
@@ -6467,6 +6520,39 @@ test("a counter tip on a bill that is not a round number still settles", async (
   }
 });
 
+// The counter's list is a store's home where it has no tables, and an order from a kiosk, a delivery
+// app or another till used to appear on it only once the cashier left the screen and came back. The
+// other till here is a second tab. The read is the live link's event, not the 15-second one: the wait
+// below is shorter than that. A card already listed stays the same element, and a read that fails
+// keeps the list, which it used to empty under "No orders waiting".
+test("an order opened on another till reaches the open counter list, and a failed read keeps it", async ({ page }) => {
+  const edge = await startEdge();
+  try {
+    await pair(page, edge);
+    await signIn(page, edge);
+    await aWalkInToCharge(page);
+    const cards = page.locator('[data-step="charge"]');
+    await expect(cards).toHaveCount(1);
+    await cards.first().evaluate((card) => {
+      card.dataset.seen = "yes";
+    });
+
+    const other = await page.context().newPage();
+    await other.goto(`${edge.baseURL}/counter`);
+    await aWalkInToCharge(other);
+    await expect(cards).toHaveCount(2, { timeout: 8_000 });
+    await expect(page.locator('[data-step="charge"][data-seen="yes"]')).toHaveCount(1);
+
+    await page.route("**/api/orders/open", (route) => route.fulfill({ status: 500, body: "" }));
+    await aWalkInToCharge(other);
+    await expect(page.locator('[data-outcome="read-failed"]')).toBeVisible();
+    await expect(cards).toHaveCount(2);
+    await other.close();
+  } finally {
+    await edge.stop();
+  }
+});
+
 // The counter's Exact behaves as the table's (ADR-0336 decision 2). It waits until the order's bill
 // is open on the edge, since before that there is nothing to settle and a tap would be lost; with a
 // tip chosen it reads the sale plus the tip and takes exactly that, the tip as its own figure, in its
@@ -6577,6 +6663,130 @@ test("the counter's Take cash sends one settle for a double tap, and says it is 
     await expect(take).toHaveAttribute("aria-busy", "true");
     await expect(page.locator('[data-step="payCard"]')).toBeDisabled();
     settle.release();
+    await expect(page.locator('[data-outcome="settled"]')).toBeVisible();
+    expect(settles).toBe(1);
+  } finally {
+    await edge.stop();
+  }
+});
+
+// A counter settle whose answer is lost is the table's money act (ADR-0204): the till said "The store
+// did not respond." over a payment the edge had taken, and gave every tender back to be tapped again.
+// It asks again under the same key, which the edge takes once (ADR-0354).
+test("a counter settle whose answer is lost is taken once, and shows its receipt and change", async ({ page }) => {
+  const edge = await startEdge();
+  try {
+    await pair(page, edge);
+    await signIn(page, edge);
+    await aWalkInToCharge(page);
+    const keys = [];
+    await page.route("**/api/bills/*/settle", async (route) => {
+      keys.push(route.request().headers()["idempotency-key"]);
+      const response = await route.fetch();
+      await (keys.length === 1 ? route.abort("connectionreset") : route.fulfill({ response }));
+    });
+    await page.locator('[data-step="charge"]').first().click();
+    await page.locator('[data-step="typeTender"]').click();
+    for (const digit of "200000") {
+      await page.locator('[data-step="tenderKeypad"]').getByRole("button", { name: digit, exact: true }).click();
+    }
+    await page.locator('[data-step="payCash"]').click();
+    await expect(page.locator('[data-outcome="settle-pending"]')).toBeVisible();
+    await expect(page.locator('[data-step="payCard"]')).toHaveCount(0);
+    await expect(page.locator('[data-outcome="settled"]')).toBeVisible();
+    await expect(page.getByText(/Receipt #\d+/)).toBeVisible();
+    await expect(page.locator('[data-outcome="change-due"]')).toHaveText("VND 102,100");
+    expect(keys).toHaveLength(2);
+    expect(keys[1]).toBe(keys[0]);
+  } finally {
+    await edge.stop();
+  }
+});
+
+// The open list can be older than its order, as after a dish added on another till: the pad charges the
+// bill's own figure, where it charged the list's and the edge refused it.
+test("the counter charges what the bill says, not what the list said when it was read", async ({ page }) => {
+  const edge = await startEdge();
+  try {
+    await pair(page, edge);
+    await signIn(page, edge);
+    await page.route("**/api/orders/open", async (route) => {
+      const response = await fetchWhole(route);
+      const orders = await response.json();
+      await route.fulfill({ response, json: orders.map((order) => ({ ...order, total_due: { ...order.total_due, amount_minor: 1_000 } })) });
+    });
+    await aWalkInToCharge(page);
+    await page.locator('[data-step="charge"]').first().click();
+    const sent = page.waitForRequest((request) => /\/api\/bills\/[^/]+\/settle$/.test(request.url()));
+    await page.locator('[data-step="payExact"]').click();
+    expect((await sent).postDataJSON().payments[0].applied_to_bill.amount_minor).toBeGreaterThan(1_000);
+    await expect(page.locator('[data-outcome="settled"]')).toBeVisible();
+  } finally {
+    await edge.stop();
+  }
+});
+
+// A company that buys at the counter asks for a tax invoice there too (ADR-0107): the pad had no
+// fields for one. The buyer goes with its own order's settle and is gone from the next. Fake company.
+test("a company buyer's details go with the counter's settle, and not with the next order's", async ({ page }) => {
+  const edge = await startEdge();
+  try {
+    await pair(page, edge);
+    await signIn(page, edge);
+    await aWalkInToCharge(page);
+    await aWalkInToCharge(page);
+    const bodies = [];
+    page.on("request", (request) => {
+      if (request.method() === "POST" && /\/api\/bills\/[^/]+\/settle$/.test(request.url())) {
+        bodies.push(request.postDataJSON());
+      }
+    });
+    const exact = page.locator('[data-step="payExact"]');
+    await page.locator('[data-step="charge"]').first().click();
+    await page.getByText("Company invoice").click();
+    await page.getByLabel("Company name").fill(" Example Trading Co ");
+    await page.getByLabel("Tax registration number").fill("0100000000");
+    await exact.click();
+    await expect(page.locator('[data-outcome="settled"]')).toBeVisible();
+    await page.getByRole("button", { name: "Next order" }).click();
+    await page.locator('[data-step="charge"]').first().click();
+    await exact.click();
+    await expect.poll(() => bodies.length).toBe(2);
+    expect(bodies[0].buyer).toEqual({ name: "Example Trading Co", tax_code: "0100000000" });
+    expect(bodies[1].buyer).toBeUndefined();
+  } finally {
+    await edge.stop();
+  }
+});
+
+// A store that takes payment only against a printed check (ADR-0218) refuses it at the counter too, and
+// the counter had no way to print one. The till says so before it sends, then prints and is paid. The
+// example does not ask for a check, so the store's setting is turned on in the till's read of it.
+test("a store that asks for a printed check gets it at the counter, before the payment", async ({ page }) => {
+  const edge = await startEdge();
+  try {
+    await page.route(/\/api\/menu(\?|$)/, async (route) => {
+      const response = await fetchWhole(route);
+      await route.fulfill({ response, json: { ...(await response.json()), check_before_payment: true } });
+    });
+    await pair(page, edge);
+    await signIn(page, edge);
+    await aWalkInToCharge(page);
+    let settles = 0;
+    page.on("request", (request) => {
+      if (request.method() === "POST" && /\/api\/bills\/[^/]+\/settle$/.test(request.url())) {
+        settles += 1;
+      }
+    });
+    await page.locator('[data-step="charge"]').first().click();
+    const exact = page.locator('[data-step="payExact"]');
+    await exact.click();
+    await expect(page.locator('[data-outcome="money-refused"]')).toBeVisible();
+    expect(settles).toBe(0);
+    await page.locator('[data-step="dismissRefusal"]').click();
+    await page.locator('[data-outcome="bill-pre-bill"]').click();
+    await expect(page.locator('[data-outcome="check-printed"]')).toContainText("copy 1");
+    await exact.click();
     await expect(page.locator('[data-outcome="settled"]')).toBeVisible();
     expect(settles).toBe(1);
   } finally {
@@ -8670,37 +8880,68 @@ test("a drawer open past its business day is flagged, and a change of model wait
   }
 });
 
+// The example shares its drawers, so the two shift reads are rewritten to say the store assigns them
+// and that this till's drawer is another person's.
+async function anotherPersonsDrawers(page) {
+  const another = (shift) =>
+    shift === null ? null : { ...shift, assigned_employee_id: "01ANOTHERPERS0NAAAAAAAAAAA" };
+  await page.route("**/api/shifts/current", async (route) => {
+    const response = await fetchWhole(route);
+    await route.fulfill({ response, json: another(await response.json()) });
+  });
+  await page.route("**/api/shifts", async (route) => {
+    if (route.request().method() !== "GET") {
+      await route.fallback();
+      return;
+    }
+    const response = await fetchWhole(route);
+    const read = await response.json();
+    await route.fulfill({
+      response,
+      json: {
+        ...read,
+        drawer_access: "DRAWER_ACCESS_ASSIGNED",
+        drawers: read.drawers.map((drawer) => ({ ...drawer, shift: another(drawer.shift) })),
+      },
+    });
+  });
+}
+
+// The counter takes money into the same drawer the table does, and asked nobody: on another person's
+// drawer the edge refused every payment there, and no field took the approver it asks for.
+test("the counter asks for the approver on another person's drawer, and the payment carries it", async ({ page }) => {
+  const edge = await startEdge("drawers");
+  try {
+    await anotherPersonsDrawers(page);
+    await pair(page, edge);
+    await signIn(page, edge);
+    await bindTill(page, "Counter till");
+    await page.locator('[data-step="openShift"]').click();
+    await expect(page.locator('[data-outcome="shift-open"]')).toBeVisible();
+    await navigateTo(page, "/");
+    await aWalkInToCharge(page);
+    await page.locator('[data-step="charge"]').first().click();
+    await expect(page.locator('[data-drawer-owner="other"]')).toBeVisible();
+    await page.locator("#override-approver-code").fill(edge.staffCode);
+    await page.locator("#override-approver-pin").fill(edge.staffPin);
+    const sent = page.waitForRequest((request) => /\/api\/bills\/[^/]+\/settle$/.test(request.url()));
+    await page.locator('[data-step="payExact"]').click();
+    expect((await sent).postDataJSON()).toMatchObject({ approver_code: edge.staffCode, approver_pin: edge.staffPin });
+    await expect(page.locator('[data-outcome="settled"]')).toBeVisible();
+  } finally {
+    await edge.stop();
+  }
+});
+
 // Where a store assigns drawers (ADR-0167 decision 9), the till says whose a drawer is by id alone,
 // asks for the override approver on another person's, and asks whom another till's drawer is for by
-// staff code. The example shares its drawers, so the two shift reads are rewritten to say the store
-// assigns them and that the counter's drawer is another person's.
+// staff code.
 test("an assigned drawer says whose it is and asks for the override on another person's", async ({
   page,
 }) => {
   const edge = await startEdge("drawers");
   try {
-    const another = (shift) =>
-      shift === null ? null : { ...shift, assigned_employee_id: "01ANOTHERPERS0NAAAAAAAAAAA" };
-    await page.route("**/api/shifts/current", async (route) => {
-      const response = await fetchWhole(route);
-      await route.fulfill({ response, json: another(await response.json()) });
-    });
-    await page.route("**/api/shifts", async (route) => {
-      if (route.request().method() !== "GET") {
-        await route.fallback();
-        return;
-      }
-      const response = await fetchWhole(route);
-      const read = await response.json();
-      await route.fulfill({
-        response,
-        json: {
-          ...read,
-          drawer_access: "DRAWER_ACCESS_ASSIGNED",
-          drawers: read.drawers.map((drawer) => ({ ...drawer, shift: another(drawer.shift) })),
-        },
-      });
-    });
+    await anotherPersonsDrawers(page);
     await pair(page, edge);
     await signIn(page, edge);
     await bindTill(page, "Counter till");

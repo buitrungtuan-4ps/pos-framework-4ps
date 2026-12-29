@@ -33,11 +33,17 @@ fn a_partition_is_made_ahead_unless_the_default_already_holds_the_month() {
 
         let january = month(2031, 1);
         assert_eq!(
-            store.ensure_month_partition(january).await.expect("ensure"),
+            store
+                .ensure_month_partition(january, 5_000)
+                .await
+                .expect("ensure"),
             PartitionEnsured::Created
         );
         assert_eq!(
-            store.ensure_month_partition(january).await.expect("ensure"),
+            store
+                .ensure_month_partition(january, 5_000)
+                .await
+                .expect("ensure"),
             PartitionEnsured::Present,
             "a second call is a no-op"
         );
@@ -55,7 +61,7 @@ fn a_partition_is_made_ahead_unless_the_default_already_holds_the_month() {
         );
         assert_eq!(
             store
-                .ensure_month_partition(month(2031, 2))
+                .ensure_month_partition(month(2031, 2), 5_000)
                 .await
                 .expect("ensure"),
             PartitionEnsured::DefaultHoldsRows,
@@ -67,6 +73,40 @@ fn a_partition_is_made_ahead_unless_the_default_already_holds_the_month() {
         );
         admin
             .batch_execute("DROP TABLE events_p_2031_01")
+            .await
+            .expect("tidy up");
+    });
+}
+
+/// Making a partition gives up its place in the queue for the log's lock rather than hold every append behind
+/// a long read, and the next run makes it.
+#[test]
+fn a_partition_does_not_wait_behind_a_long_read() {
+    block_on(async {
+        let (store, admin) = prepared().await.expect("prepare the database");
+        let march = month(2031, 3);
+        admin
+            .batch_execute("DROP TABLE IF EXISTS events_p_2031_03; BEGIN; SELECT 1 FROM events")
+            .await
+            .expect("a long read");
+        let made = store.ensure_month_partition(march, 200);
+        let made = tokio::time::timeout(std::time::Duration::from_secs(10), made)
+            .await
+            .expect("it gives up its wait");
+        assert_eq!(
+            made.map_err(|error| error.status()),
+            Err(ErrorStatus::Unavailable)
+        );
+        admin.batch_execute("COMMIT").await.expect("the read ends");
+        assert_eq!(
+            store
+                .ensure_month_partition(march, 200)
+                .await
+                .expect("ensure"),
+            PartitionEnsured::Created
+        );
+        admin
+            .batch_execute("DROP TABLE events_p_2031_03")
             .await
             .expect("tidy up");
     });
@@ -85,7 +125,10 @@ fn a_month_is_detached_read_out_and_dropped_and_late_rows_leave_by_exact_key() {
             .batch_execute("DROP TABLE IF EXISTS events_p_2031_04")
             .await
             .expect("a clean slate");
-        store.ensure_month_partition(april).await.expect("ensure");
+        store
+            .ensure_month_partition(april, 5_000)
+            .await
+            .expect("ensure");
         let first = append_dated(&store, store_id, 30, 2031, 4, 1).await;
         let second = append_dated(&store, store_id, 20, 2031, 4, 30).await;
         append_dated(&store, other, 10, 2031, 4, 15).await;

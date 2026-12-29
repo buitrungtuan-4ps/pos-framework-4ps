@@ -222,7 +222,7 @@ export function GatewayEndpoints() {
     if (row) {
       form.open(row);
     } else {
-      editor.create();
+      form.create(() => undefined);
     }
   };
 
@@ -286,7 +286,7 @@ export function GatewayEndpoints() {
           editTitle={t("gateway.edit")}
           submitLabel={t("action.save")}
           onSubmit={save}
-          dirty={() => draft().name !== "" || draft().headers !== ""}
+          dirty={() => form.dirty() || draft().headers !== "" || draft().clearing.length > 0}
         >
           <EndpointForm draft={draft()} set={setDraft} secretsSet={editor.subject()?.secret_headers_set ?? []} />
         </FormPanel>

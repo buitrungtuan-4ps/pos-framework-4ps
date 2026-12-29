@@ -395,13 +395,10 @@ where
     compiler
         .after_publish(tenant_id, store_id, country_before, &published)
         .await;
-    // A draft left behind by a failure here equals what the store now runs: not pending.
-    if let Err(error) = state
-        .drafts
-        .store()
-        .delete(tenant_id, store_id, &draft.node)
-        .await
-    {
+    // A draft left behind by a failure here equals what the store now runs: not pending. One saved over it
+    // while it was published stays, and reads as stale.
+    let drafts = state.drafts.store();
+    if let Err(error) = drafts.delete_saved(tenant_id, store_id, &draft).await {
         tracing::warn!(%error, "a published draft could not be deleted");
     }
     let after = published_after(after, &id.to_string(), &draft);

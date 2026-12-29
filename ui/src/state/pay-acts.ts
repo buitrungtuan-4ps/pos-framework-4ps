@@ -19,6 +19,14 @@ import { applySettled } from "./store";
 import { type Share, useTakeAct } from "./take-act";
 import { useVoidAct } from "./void-act";
 
+/**
+ * The tender that is out, or null: an act's (`usePayActs`), or a card the terminal is being asked for,
+ * by this till or another. The edge refuses every other tender meanwhile, so the pad offers none.
+ */
+export function tenderOut(acts: { busy: () => string | null }, card: { busy: () => boolean }): string | null {
+  return acts.busy() ?? (card.busy() ? "PAYMENT_METHOD_CARD" : null);
+}
+
 export function usePayActs(options: {
   readonly billId: Accessor<string | null>;
   readonly onSettled: (bill: BillResponse, change: number) => void;

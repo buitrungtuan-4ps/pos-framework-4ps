@@ -5,11 +5,13 @@
 // with console.alerts.manage (Owner/Admin/Ops) can acknowledge or resolve a row; both are audited on
 // the server and both are idempotent, so a double-click is harmless. Read-only for everyone else.
 
-import { createSignal, onCleanup, onMount, Show } from "solid-js";
+import { createSignal, Show } from "solid-js";
 
 import { api } from "../api/client";
 import { type MessageKey, t } from "../i18n";
 import { formatInstant, formatRelativeAge } from "../lib/format";
+import { ageAt } from "../lib/clock";
+import { createAdminResource, failureOf } from "../lib/resource";
 import { actingAdmin } from "../state/session";
 import { Banner, Button, Card, PageHeader, Skeleton, StatusBadge } from "../components/ui";
 import {
@@ -88,11 +90,6 @@ function alertState(alert: Alert): AlertState {
   return "firing";
 }
 
-/** The age, in whole seconds, of a Unix-ms instant against the browser clock (clamped at zero). */
-function ageSeconds(atMs: number): number {
-  return Math.max(0, (Date.now() - atMs) / 1000);
-}
-
 /** The absolute instant, in the reader's locale, for the detail drawer. */
 function absolute(atMs: number): string {
   return formatInstant(atMs);
@@ -156,11 +153,24 @@ function ChainIntegrityLink(props: { alert: Alert }) {
   );
 }
 
+const POLL_MS = 60_000;
+
 export function Alerts() {
-  const [alerts, setAlerts] = createSignal<Alert[] | null>(null);
   const [error, setError] = createSignal("");
   const [busy, setBusy] = createSignal(false);
   const [recent, setRecent] = createSignal(false);
+  // An alert list is a live screen: it re-reads when the tab comes back and on a slow timer, so a
+  // console left open on a wall is not showing an hour-old picture of the fleet. Sixty seconds
+  // because the evaluator's own loop is coarser than that.
+  const list = createAdminResource(
+    async () => {
+      const loaded = await api.listAlerts(recent(), recent() ? ALERT_LIMIT : undefined);
+      setNames(await loadScopeNames(loaded));
+      return loaded;
+    },
+    { intervalMs: POLL_MS, revalidateOnFocus: true, rowKey: "id" },
+  );
+  const alerts = list.value;
   const [selected, setSelected] = createSignal<Alert | null>(null);
 
   // Whether the signed-in admin may acknowledge/resolve. Absent until whoami loads (the Shell fetches
@@ -170,57 +180,13 @@ export function Alerts() {
     return role !== undefined && ALERT_MANAGERS.has(role);
   };
 
-  const load = async () => {
-    setError("");
-    setBusy(true);
-    try {
-      const loaded = await api.listAlerts(recent(), recent() ? ALERT_LIMIT : undefined);
-      setNames(await loadScopeNames(loaded));
-      setAlerts(loaded);
-    } catch (caught) {
-      const message = apiMessage(caught);
-      setError(message);
-      toast.error(message);
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  onMount(() => void load());
-
-  // D5's other half, and what makes removing the Refresh button honest rather than merely tidier:
-  // an alert list is a live screen, so it re-reads when the tab comes back — bounded by staleness,
-  // so alt-tabbing twice costs one request — and on a slow timer, so a console left open on a wall
-  // is not showing an hour-old picture of the fleet. Sixty seconds because the evaluator's own loop
-  // is coarser than that: polling faster would cost requests without changing an answer.
-  const STALE_AFTER_MS = 30_000;
-  const POLL_MS = 60_000;
-  let lastReadAt = Date.now();
-  const revalidate = () => {
-    lastReadAt = Date.now();
-    void load();
-  };
-  onMount(() => {
-    const onFocus = () => {
-      if (Date.now() - lastReadAt >= STALE_AFTER_MS) {
-        revalidate();
-      }
-    };
-    window.addEventListener("focus", onFocus);
-    const handle = setInterval(revalidate, POLL_MS);
-    onCleanup(() => {
-      window.removeEventListener("focus", onFocus);
-      clearInterval(handle);
-    });
-  });
-
   // Swap the active/recent scope, then reload from the server (the two are different reads).
   const setScope = (next: boolean) => {
     if (next === recent()) {
       return;
     }
     setRecent(next);
-    void load();
+    void list.reload();
   };
 
   const acknowledge = async (alert: Alert) => {
@@ -229,7 +195,7 @@ export function Alerts() {
       await api.acknowledgeAlert(alert.id);
       toast.ok(t("alerts.acknowledged"));
       setSelected(null);
-      await load();
+      await list.refetch();
     } catch (caught) {
       const message = apiMessage(caught);
       setError(message);
@@ -245,7 +211,7 @@ export function Alerts() {
       await api.resolveAlert(alert.id);
       toast.ok(t("alerts.resolved"));
       setSelected(null);
-      await load();
+      await list.refetch();
     } catch (caught) {
       const message = apiMessage(caught);
       setError(message);
@@ -314,7 +280,7 @@ export function Alerts() {
       sortValue: (row) => row.last_seen_at_ms,
       cell: (row) => (
         <span class="text-sm text-ink-muted" title={absolute(row.last_seen_at_ms)}>
-          {formatRelativeAge(ageSeconds(row.last_seen_at_ms))}
+          {formatRelativeAge(ageAt(row.last_seen_at_ms))}
         </span>
       ),
     },
@@ -377,7 +343,7 @@ export function Alerts() {
         ]}
       />
       <Card title={recent() ? t("alerts.recent") : t("alerts.active")}>
-        <Show when={error()}>{(message) => <Banner tone="danger" message={message()} />}</Show>
+        <Show when={error() || failureOf(list)}>{(message) => <Banner tone="danger" message={message()} />}</Show>
         <Show when={alerts()} fallback={<Skeleton label={t("common.loading")} rows={5} />}>
           {(loaded) => (
             <DataTable
