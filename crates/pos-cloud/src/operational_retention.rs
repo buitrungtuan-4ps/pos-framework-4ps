@@ -6,7 +6,8 @@
 //! decision 6).
 //!
 //! Daily, it deletes alerts resolved earlier than the window, console sessions that expired
-//! earlier than it, and guest QR order progress unchanged since before it (ADR-0317 decision 2). The sessions matter most: each carries the IP address and user agent of a
+//! earlier than it, guest QR order progress unchanged since before it (ADR-0317 decision 2), and
+//! orders queued before it ([ADR-0367](../../../docs/adr/0367-a-queued-orders-content-is-dropped-once-the-store-has-answered.md)). The sessions matter most: each carries the IP address and user agent of a
 //! console sign-in, and they were kept forever. Open alerts and live sessions are never touched.
 //! `audit_log` is evidence, not an operational record, and is not swept here (ADR-0069).
 
@@ -28,6 +29,10 @@ pub struct Pruned {
     pub sessions: u64,
     /// Guest QR order progress rows unchanged past the window.
     pub guest_orders: u64,
+    /// Queued orders past the window that were answered or had expired (ADR-0367).
+    pub orders: u64,
+    /// Queued orders past the window that still waited: nobody served them.
+    pub unserved_orders: u64,
 }
 
 /// Where the operational records live.
@@ -47,10 +52,25 @@ impl OperationalRecords for store_postgres::PostgresStore {
             .prune_progress(cutoff.as_milliseconds_since_epoch())
             .await
             .map_err(|error| error.to_string())?;
+        let orders = self
+            .order_queue()
+            .prune(cutoff.as_milliseconds_since_epoch())
+            .await
+            .map_err(|error| error.to_string())?;
+        if orders.unserved > 0 {
+            // By the cloud's own ids: a sender chooses its reference, which may be a phone number.
+            tracing::warn!(
+                orders = orders.unserved,
+                queued_ids = ?orders.unserved_ids,
+                "removed queued orders no store ever answered"
+            );
+        }
         Ok(Pruned {
             alerts,
             sessions,
             guest_orders,
+            orders: orders.answered,
+            unserved_orders: orders.unserved,
         })
     }
 }
@@ -91,13 +111,15 @@ pub async fn run<R, C, H>(
                         alerts = pruned.alerts,
                         sessions = pruned.sessions,
                         guest_orders = pruned.guest_orders,
+                        orders = pruned.orders,
+                        unserved_orders = pruned.unserved_orders,
                         "operational retention removed records past the window"
                     );
                 }
                 crate::health::tick_detail(
                     true,
                     INTERVAL.as_secs(),
-                    serde_json::json!({ "alerts": pruned.alerts, "sessions": pruned.sessions, "guest_orders": pruned.guest_orders, "days": days }),
+                    serde_json::json!({ "alerts": pruned.alerts, "sessions": pruned.sessions, "guest_orders": pruned.guest_orders, "orders": pruned.orders, "unserved_orders": pruned.unserved_orders, "days": days }),
                 )
             }
             Err(error) => {
@@ -152,6 +174,8 @@ mod tests {
                 alerts: 2,
                 sessions: 3,
                 guest_orders: 4,
+                orders: 5,
+                unserved_orders: 6,
             })
         }
     }

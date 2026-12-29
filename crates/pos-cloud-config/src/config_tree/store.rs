@@ -109,8 +109,8 @@ pub trait ConfigTreeStore: Sync {
         self.load(tenant, store)
     }
 
-    /// Every version the store still keeps, oldest first — the console's version list (ADR-0069
-    /// G2) — or `None` when the store has no tree.
+    /// Every version the store still keeps that a person published, and the current one, oldest first — the
+    /// console's version list (ADR-0069 G2, ADR-0368 decision 3) — or `None` when the store has no tree.
     ///
     /// [`Self::load`] returns only the newest versions a delta can be computed from (ADR-0306
     /// decision 3); this is the whole retained history.
@@ -128,9 +128,11 @@ pub trait ConfigTreeStore: Sync {
     {
         async move {
             Ok(self.load(tenant, store).await?.map(|tree| {
-                tree.record
-                    .history
+                let history = &tree.record.history;
+                let last = history.last().map(|version| version.id);
+                history
                     .iter()
+                    .filter(|version| !version.automatic || Some(version.id) == last)
                     .map(|version| version.id)
                     .collect()
             }))
@@ -681,6 +683,7 @@ mod tests {
             id: version(n),
             effective: json!({ "n": n }),
             nodes: nodes.iter().map(|node| (*node).to_owned()).collect(),
+            automatic: false,
         }
     }
 

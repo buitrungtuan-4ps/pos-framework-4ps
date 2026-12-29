@@ -1414,6 +1414,7 @@ mod preview_diff_tests {
                     .map(|map| map.keys().cloned().collect())
                     .unwrap_or_default(),
                 effective: store_layer,
+                automatic: false,
             }],
             k: 8,
         }

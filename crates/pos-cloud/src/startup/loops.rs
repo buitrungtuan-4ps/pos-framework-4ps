@@ -422,6 +422,7 @@ async fn evaluate_alerts(
             chain_findings: Some(Arc::new(store.chain_anchors())),
             einvoice_submissions: Some(Arc::new(store.einvoice_submissions())),
             late_events: Some(Arc::new(store.clone())),
+            unserved_orders: Some(Arc::new(store.order_queue())),
         },
         store.task_health(),
         store.alerts(),
