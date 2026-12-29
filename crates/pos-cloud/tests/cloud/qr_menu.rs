@@ -6,6 +6,7 @@
 //! order budget.
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use axum::http::StatusCode;
 use pos_cloud::Cloud;
@@ -649,11 +650,14 @@ async fn replicas_sharing_the_counters_hold_a_table_to_one_limit() {
     );
 }
 
-/// Shared counters whose readers wait for each other, so every request has read before any is counted.
+/// Shared counters whose first readers wait for each other, so every request has read before any is
+/// counted. A refused one reads again, for when to come back, and waits for nobody.
 #[derive(Debug)]
 struct ReadTogether {
     counters: pos_cloud::qr_http::limit::MemoryWindowCounters,
     readers: tokio::sync::Barrier,
+    /// How many of those first reads are still to come.
+    first: AtomicUsize,
 }
 
 impl WindowCounterStore for ReadTogether {
@@ -663,7 +667,14 @@ impl WindowCounterStore for ReadTogether {
     ) -> BoxFuture<'a, Result<Option<pos_cloud::qr_http::limit::WindowCounts>, String>> {
         Box::pin(async move {
             let row = self.counters.read(key).await;
-            self.readers.wait().await;
+            let first = self
+                .first
+                .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |left| {
+                    left.checked_sub(1)
+                });
+            if first.is_ok() {
+                self.readers.wait().await;
+            }
             row
         })
     }
@@ -696,6 +707,7 @@ async fn orders_sent_together_share_the_tables_limit() {
             table_limits: Arc::new(SharedLimits::new(ReadTogether {
                 counters: MemoryWindowCounters::default(),
                 readers: tokio::sync::Barrier::new(4),
+                first: 4.into(),
             })),
             ..GuestServices::default()
         },
