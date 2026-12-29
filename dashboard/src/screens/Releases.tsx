@@ -53,12 +53,13 @@ import {
 } from "../components/ui";
 import {
   type Column,
+  ConfirmDialog,
   DataTable,
   EmptyState,
   FormPanel,
   TechnicalDetails,
 } from "../components/kit";
-import { useEntityCrud } from "../lib/entity-crud";
+import { type EntityCrud, useEntityCrud } from "../lib/entity-crud";
 import { toast } from "../components/Toast";
 import type {
   Release,
@@ -120,6 +121,36 @@ function momentOf(release: Release): string {
   return t("releases.momentNone");
 }
 
+/** Asks before a release is cancelled: nothing schedules its stores again but a person, one by one. */
+function CancelRelease(props: { crud: EntityCrud<Release>; onCancelled: (report: ReleaseReport) => void }) {
+  const cancel = async (release: Release) => {
+    await props.crud.run(async () => {
+      const report = await api.cancelRelease(tenantId(), release.release_id);
+      toast.ok(t("releases.cancelled", { name: report.release.name }));
+      props.onCancelled(report);
+    });
+  };
+  return (
+    <ConfirmDialog
+      open={props.crud.mode() === "confirming"}
+      title={t("releases.cancelTitle", { name: props.crud.subject()?.name ?? "" })}
+      message={t("releases.cancelMessage")}
+      confirmLabel={t("releases.cancel")}
+      // "Cancel" would read as the act itself here.
+      cancelLabel={t("releases.keep")}
+      closeLabel={t("action.close")}
+      danger
+      busy={props.crud.saving()}
+      error={props.crud.error()}
+      onConfirm={() => {
+        const release = props.crud.subject();
+        if (release) void cancel(release);
+      }}
+      onCancel={props.crud.close}
+    />
+  );
+}
+
 export function Releases() {
   // A publish bar can hand this screen a node — "Tax rates is ready to go into a release" (L1). It is
   // remembered rather than acted on: the node is chosen when a release is *scheduled*, which is also
@@ -158,6 +189,7 @@ export function Releases() {
   // and one slow schedule must not disable the list.
   const [creating, setCreating] = createSignal(Boolean(arrivedGroup()));
   const scheduling = useEntityCrud<Release>();
+  const cancelling = useEntityCrud<Release>();
   const [error, setError] = createSignal("");
 
   // The schedule form.
@@ -301,17 +333,6 @@ export function Releases() {
       .catch((cause: unknown) => setError(apiMessage(cause)));
   };
 
-  const cancel = (release: Release) => {
-    void api
-      .cancelRelease(tenantId(), release.release_id)
-      .then((cancelled) => {
-        setReport(cancelled);
-        toast.ok(t("releases.cancelled", { name: cancelled.release.name }));
-        void centre.refetch();
-      })
-      .catch((cause: unknown) => setError(apiMessage(cause)));
-  };
-
   const columns = (): Column<Release>[] => [
     {
       key: "name",
@@ -359,7 +380,7 @@ export function Releases() {
             <Button onClick={() => openSchedule(row)}>{t("releases.schedule")}</Button>
           </Show>
           <Show when={row.status === "draft" || row.status === "scheduled"}>
-            <Button variant="ghost" onClick={() => cancel(row)}>
+            <Button variant="ghost" onClick={() => cancelling.confirm(row)}>
               {t("releases.cancel")}
             </Button>
           </Show>
@@ -494,6 +515,8 @@ export function Releases() {
             onCancel={() => setCreating(false)}
           />
         </Show>
+
+        <CancelRelease crud={cancelling} onCancelled={(report) => (setReport(report), void centre.refetch())} />
 
         <FormPanel
           crud={scheduling}

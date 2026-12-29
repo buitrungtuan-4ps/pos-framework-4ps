@@ -8,11 +8,13 @@ import { A } from "@solidjs/router";
 
 import { api } from "../api/client";
 import { t } from "../i18n";
+import { usePageName } from "../lib/page-place";
 import { Banner, Button, Card, TextField } from "../components/ui";
 import { apiMessage } from "../lib/errors";
 import type { Enrolment } from "../api/schemas";
 
 export function Setup() {
+  usePageName(() => [t("auth.setup.title")]);
   const [token, setToken] = createSignal("");
   const [password, setPassword] = createSignal("");
   const [error, setError] = createSignal("");
