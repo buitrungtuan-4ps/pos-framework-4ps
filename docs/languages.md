@@ -65,10 +65,14 @@ word. A new word is a new entry there, with the catalogues changed in the same p
 
 The guest page's catalogues (`guest/i18n/`) are held to the same register as the two front ends: `cargo
 xtask i18n` fails when a supported language has no guest catalogue or one ships that the register
-does not list, when a guest catalogue lacks a key `en.json` has or carries one it does not, when
-`LANGUAGES` in `guest/ui.js` is not the register's list, or when the cloud does not compile in and
-serve a supported language's catalogue (`crates/pos-cloud/src/qr_http/page.rs`). A language is
-added in the register, and the check names every place it is still missing.
+does not list, when a guest catalogue lacks a key `en.json` has or carries one it does not, or when
+`LANGUAGES` in `crates/pos-cloud/src/qr_http/page.rs` is not the register's list. That is the guest
+page's one list: the cloud compiles in and serves a catalogue for each tag in it, and writes the tags
+into the page's shell, so the page's scripts name no language but English, their fallback.
+
+A menu can be in a language the page has no words in, such as a Korean menu under English buttons.
+Each name off it (a dish, a category, a choice, an order's line) then carries the menu's `lang` and
+`dir="auto"`, so a screen reader speaks it, and a phone draws it, in its own language.
 
 ## Languages a country declares
 

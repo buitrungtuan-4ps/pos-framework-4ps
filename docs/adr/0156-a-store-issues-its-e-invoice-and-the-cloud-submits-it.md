@@ -1,6 +1,6 @@
 # ADR-0156 — A store issues its e-invoice from a range, and the cloud submits it
 
-**Status** Proposed · **Owner** @maintainers-architecture · **Date** 2026-09-29
+**Status** Superseded by [ADR-0225](0225-a-vietnamese-store-issues-its-e-invoice-and-the-cloud-submits-it.md) for Vietnam and [ADR-0227](0227-an-indian-invoice-is-registered-through-a-port-and-upi-is-confirmed.md) for India · **Owner** @maintainers-architecture · **Date** 2026-09-29
 · Relates to [ADR-0153](0153-a-vendor-is-a-provider-the-cloud-chooses.md),
 [ADR-0152](0152-a-receipt-number-belongs-to-a-series-and-each-country-sets-its-rules.md),
 [ADR-0107](0107-the-buyer-is-a-subject.md), [ADR-0027](0027-country-modules.md),

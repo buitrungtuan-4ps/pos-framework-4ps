@@ -7,8 +7,12 @@
 //! broken is worse than one with none: a reader who follows a dead link concludes
 //! the rule does not exist. Only repository-relative links are checked — no
 //! network, so this stays in the fast pull-request job.
+//!
+//! A document nobody links is as lost as a dead link: every one under `docs/` must be linked from
+//! `docs/README.md` or from the `README.md` of its own directory.
 
 use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
 
 use super::{Error, repo_root};
 use crate::Finding;
@@ -52,7 +56,58 @@ pub fn run(_args: &[String]) -> Result<Vec<Finding>, Error> {
             }
         }
     }
+    findings.extend(unlisted(&root)?);
     Ok(findings)
+}
+
+/// The index of every document.
+const INDEX: &str = "docs/README.md";
+
+/// The documents under `docs/` no index links. The decision records have an index and a check of
+/// their own (`xtask gen-docs`), and the archive is frozen.
+fn unlisted(root: &Path) -> Result<Vec<Finding>, Error> {
+    let docs = root.join("docs");
+    let mut listed = BTreeSet::new();
+    let mut documents = Vec::new();
+    for path in markdown_files(&docs)? {
+        let rel = path.strip_prefix(root).unwrap_or(&path).to_path_buf();
+        if rel.starts_with("docs/adr") || rel.starts_with(ARCHIVE) {
+            continue;
+        }
+        if rel.file_name().is_some_and(|name| name == "README.md") {
+            let dir = rel.parent().unwrap_or(&rel).to_path_buf();
+            let text = std::fs::read_to_string(&path)?;
+            listed.extend(listed_by(&dir, &text));
+        }
+        documents.push(rel);
+    }
+    Ok(missing(&documents, &listed))
+}
+
+/// The files an index in `dir` links, in `dir` and below.
+fn listed_by(dir: &Path, text: &str) -> BTreeSet<PathBuf> {
+    text.lines()
+        .flat_map(link_targets)
+        .filter_map(|target| target.split('#').next())
+        .filter(|target| !target.is_empty() && !target.starts_with(".."))
+        .map(|target| dir.join(target))
+        .collect()
+}
+
+/// A finding for each document that is not listed; [`INDEX`] itself is the start.
+fn missing(documents: &[PathBuf], listed: &BTreeSet<PathBuf>) -> Vec<Finding> {
+    documents
+        .iter()
+        .filter(|document| !document.ends_with(INDEX) && !listed.contains(*document))
+        .map(|document| {
+            Finding::new(
+                document.display().to_string(),
+                "links",
+                "is in no index of documents",
+            )
+            .with_hint(format!("add a row for it to {INDEX}"))
+        })
+        .collect()
 }
 
 /// Whether a decision record names one of the numbered schema files the baselines replaced. A merged record
@@ -116,4 +171,33 @@ fn markdown_files(root: &std::path::Path) -> std::io::Result<Vec<std::path::Path
     }
     out.sort();
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::{Path, PathBuf};
+
+    use super::{listed_by, missing};
+
+    #[test]
+    fn a_document_no_index_links_is_a_finding() {
+        let mut listed = listed_by(
+            Path::new("docs"),
+            "| [a](guides/a.md#top) | [isms](isms/README.md) | [out](../README.md) |\n",
+        );
+        listed.extend(listed_by(Path::new("docs/isms"), "- [one](01-one.md)\n"));
+        let documents = [
+            "docs/README.md",
+            "docs/guides/a.md",
+            "docs/isms/README.md",
+            "docs/isms/01-one.md",
+            "docs/metrics/b.md",
+        ]
+        .map(PathBuf::from);
+        let files: Vec<String> = missing(&documents, &listed)
+            .into_iter()
+            .map(|finding| finding.file)
+            .collect();
+        assert_eq!(files, ["docs/metrics/b.md"]);
+    }
 }
