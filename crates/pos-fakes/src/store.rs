@@ -21,13 +21,15 @@
 //! *below* an earlier one's. A fake that assigned positions at append time, or ordered by
 //! `event_id`, would fail that case — which is the case existing for the right reason.
 
+use core::num::NonZeroU32;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
 use pos_ports::config_store::{ConfigSnapshot, ConfigStore, ConfigUpdate};
 use pos_ports::device_registry::{DeviceRegistry, DeviceSession, PairedDevice, TokenDigest};
 use pos_ports::event_store::{
-    AppendOutcome, ChainAnchor, EventQuery, EventStore, OutboxPosition, OutboxRecord,
+    AppendOutcome, ChainAnchor, CommittedEvent, EventQuery, EventStore, LogPosition,
+    OutboxPosition, OutboxRecord,
 };
 use pos_ports::intake_ledger::{IntakeLedger, IntakeRecord};
 use pos_ports::subject_store::{SubjectRecord, SubjectStore};
@@ -363,6 +365,33 @@ impl EventStore for FakeStore {
             .collect())
     }
 
+    async fn read_committed(
+        &self,
+        store_id: StoreId,
+        after: Option<LogPosition>,
+        limit: NonZeroU32,
+    ) -> Result<Vec<CommittedEvent>, PortError> {
+        let state = lock(&self.state);
+        let mut events: Vec<_> = state
+            .events
+            .get(&store_id)
+            .into_iter()
+            .flat_map(BTreeMap::values)
+            .map(|envelope| CommittedEvent {
+                position: LogPosition {
+                    // The link it was given at its commit, as SQLite reads its `seq`.
+                    position: envelope.chain.as_ref().map_or(0, |link| link.seq),
+                    event_id: envelope.event_id,
+                },
+                envelope: envelope.clone(),
+            })
+            .filter(|event| after.is_none_or(|after| event.position > after))
+            .collect();
+        events.sort_by_key(|event| event.position);
+        events.truncate(usize::try_from(limit.get()).unwrap_or(usize::MAX));
+        Ok(events)
+    }
+
     /// This store's chain head (ADR-0131). The fake chains, so a test exercises the same shape
     /// the real adapter produces rather than a stand-in that quietly never fires.
     async fn chain_head(&self, store_id: StoreId) -> Result<Option<ChainAnchor>, PortError> {
@@ -387,7 +416,7 @@ impl EventStore for FakeStore {
         &self,
         store_id: StoreId,
         after: OutboxPosition,
-        limit: core::num::NonZeroU32,
+        limit: NonZeroU32,
     ) -> Result<Vec<OutboxRecord>, PortError> {
         let state = lock(&self.state);
         let limit = usize::try_from(limit.get()).unwrap_or(usize::MAX);

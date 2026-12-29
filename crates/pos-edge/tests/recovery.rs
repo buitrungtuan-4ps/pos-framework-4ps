@@ -18,6 +18,7 @@ use pos_edge::{Edge, EdgeSession, InMemoryReceipts, StoreIdentity};
 use pos_fakes::FakeStore;
 use pos_ports::event_store::{EventQuery, EventStore};
 use pos_ports::{Transactional, TxContext};
+use pos_proto::envelope::EventEnvelope;
 use pos_proto::ids::{DeviceId, EmployeeId, EventId, MenuItemId, StationId, StoreId, TableId};
 use pos_proto::money::{Money, Ratio};
 use pos_proto::quantity::Quantity;
@@ -220,6 +221,61 @@ fn a_restart_writes_after_the_log_even_when_the_clock_went_back() {
             first.len(),
             "every event of the second seating sorts after the log's last"
         );
+    });
+}
+
+/// A clock set back between two sales leaves lower ids after higher ones. The replay takes the log in the
+/// order it was committed, and new events are still written above the highest id (ADR-0349 decisions 8
+/// and 9).
+#[test]
+fn a_restart_replays_what_was_committed_in_the_order_it_was_committed() {
+    pos_fakes::executor::run_ready(async {
+        let page = |store_id| EventQuery::first(store_id, NonZeroU32::new(100).expect("positive"));
+        let store_id = StoreId::new(Ulid::from_u128(1));
+        let table = TableId::new(Ulid::from_u128(805));
+        let lived = FakeStore::default();
+        let edge = edge_over(lived.clone());
+        edge.seat_table(actor(), table, None).await.expect("seats");
+        edge.add_line(actor(), table, a_line()).await.expect("adds");
+        let state = edge.table_state(table);
+        let owed = format!("{:?}", edge.check_totals(table));
+        assert!(owed.starts_with("Ok"), "{owed}");
+
+        // The same log, each event under a lower id than the one before it.
+        let store = FakeStore::default();
+        let mut highest = None;
+        let log = lived.read(&page(store_id)).await.expect("reads");
+        // Counted down from one instant: from each event's own, two a millisecond apart would share an id.
+        let first = log.first().expect("the log is not empty").event_id;
+        let tomorrow = first.as_ulid().timestamp_ms() + 86_400_000;
+        for (event, below) in log.into_iter().zip(1_u64..) {
+            let event_id = EventId::new(Ulid::from_parts(tomorrow - below, 1));
+            highest = highest.max(Some(event_id));
+            let mut tx = store.begin().await.expect("begins");
+            store
+                .append(&mut tx, &[EventEnvelope { event_id, ..event }])
+                .await
+                .expect("appends");
+            tx.commit().await.expect("commits");
+        }
+
+        let edge = edge_over(store.clone());
+        edge.rebuild().await.expect("replays");
+        assert_eq!(edge.table_state(table), state);
+        assert_eq!(
+            format!("{:?}", edge.check_totals(table)),
+            owed,
+            "the line is on its order"
+        );
+
+        edge.seat_table(actor(), TableId::new(Ulid::from_u128(806)), None)
+            .await
+            .expect("seats");
+        let above = store
+            .read(&page(store_id).after(highest.expect("the log is not empty")))
+            .await
+            .expect("reads");
+        assert!(!above.is_empty(), "the new events are above the highest id");
     });
 }
 
