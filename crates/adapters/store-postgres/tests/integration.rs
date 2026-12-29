@@ -151,7 +151,7 @@ impl EventStoreHarness for StoreHarness {
                  integration_connections, integration_runs, inventory_items, kitchen_stations, media_assets, order_queue, ota_releases, \
                  people_republishes, reconcile_runs, \
                  reason_codes, releases, role_templates, rollup_days, rollup_heads, rollup_kept, rollups, scheduled_publishes, setting_values, station_routing_rules, \
-                 store_group_members, store_groups, store_lease, \
+                 store_group_members, store_groups, store_lease, store_log_heads, \
              store_liveness, stores, \
                  subjects, super_admin, task_health, tenant_keys, tenants, translations, vouchers, webhook_endpoints RESTART IDENTITY;",
             )
@@ -225,7 +225,7 @@ async fn prepared() -> Setup<(PostgresStore, Client)> {
              integration_connections, integration_runs, inventory_items, kitchen_stations, media_assets, order_queue, ota_releases, \
              people_republishes, reconcile_runs, \
              reason_codes, releases, role_templates, rollup_days, rollup_heads, rollup_kept, rollups, scheduled_publishes, setting_values, station_routing_rules, \
-                 store_group_members, store_groups, store_lease, \
+                 store_group_members, store_groups, store_lease, store_log_heads, \
              store_liveness, stores, \
              subjects, super_admin, task_health, tenant_keys, tenants, translations, vouchers, webhook_endpoints RESTART IDENTITY",
         )
@@ -238,8 +238,8 @@ async fn prepared() -> Setup<(PostgresStore, Client)> {
 async fn seed_row(admin: &Client, seed: i32, tenant: &str, store: &str) -> Setup<()> {
     admin
         .execute(
-            "INSERT INTO events (business_date, event_id, tenant_id, store_id, envelope) \
-             VALUES (DATE '2026-01-01', $1, $2, $3, '{}'::json)",
+            "INSERT INTO events (business_date, event_id, tenant_id, store_id, envelope, position) \
+             VALUES (DATE '2026-01-01', $1, $2, $3, '{}'::json, nextval('events_position_seq'))",
             &[&format!("EVT{seed:022}"), &tenant, &store],
         )
         .await
@@ -257,8 +257,8 @@ async fn seed_row_on(
 ) -> Setup<()> {
     admin
         .execute(
-            "INSERT INTO events (business_date, event_id, tenant_id, store_id, envelope) \
-             VALUES (to_date($4, 'YYYY-MM-DD'), $1, $2, $3, '{}'::json)",
+            "INSERT INTO events (business_date, event_id, tenant_id, store_id, envelope, position) \
+             VALUES (to_date($4, 'YYYY-MM-DD'), $1, $2, $3, '{}'::json, nextval('events_position_seq'))",
             &[&format!("EVT{seed:022}"), &tenant, &store, &business_date],
         )
         .await
@@ -556,6 +556,8 @@ mod batched_append;
 
 #[path = "integration/event_archive.rs"]
 mod event_archive;
+#[path = "integration/log_positions.rs"]
+mod log_positions;
 
 // ---------------------------------------------------------------------------
 // The super-admin credential and session store (ADR-0034).
