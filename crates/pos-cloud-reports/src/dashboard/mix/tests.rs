@@ -16,7 +16,7 @@ use pos_proto::ids::{StoreId, TenantId};
 use pos_proto::ulid::Ulid;
 use serde_json::json;
 
-use crate::dashboard::projection::{RollupError, RollupStore, StoredRollups, project};
+use crate::dashboard::projection::{RollupError, StoredRollups, WholeRollup, project};
 use crate::types::ItemMix;
 
 const ORDER: u128 = 0x0D;
@@ -76,7 +76,7 @@ fn updated(seed: u32, line: u128, qty: i64, total: i64) -> EventEnvelope<RawPayl
 #[derive(Default)]
 struct OneRollup(Mutex<StoredRollups>);
 
-impl RollupStore for OneRollup {
+impl WholeRollup for OneRollup {
     async fn load(&self, _: TenantId, _: StoreId) -> Result<StoredRollups, RollupError> {
         Ok(self.0.lock().expect("lock").clone())
     }

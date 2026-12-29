@@ -28,7 +28,7 @@ use pos_proto::time::{BusinessDate, Timestamp};
 use pos_proto::ulid::Ulid;
 
 use crate::schema::{self, SchemaError};
-use crate::tx::SqliteTx;
+use crate::tx::{SqliteTx, Writes};
 use crate::writer::{
     self, ClaimedPrintJob, Command, DeviceSessionRow, IntakeWrite, PairedDeviceRow,
     PrintAgentBacklog, PrintAgentClaim, PrintAgentStanding, PrintEnqueue, QueuedPrintJob,
@@ -620,10 +620,7 @@ impl Transactional for SqliteStore {
     async fn begin(&self) -> Result<Self::Tx, PortError> {
         Ok(SqliteTx {
             commands: self.inner.commands.clone(),
-            events: Vec::new(),
-            config: None,
-            intake: None,
-            subjects: Vec::new(),
+            writes: Writes::default(),
         })
     }
 }
@@ -648,6 +645,7 @@ impl EventStore for SqliteStore {
         for envelope in events {
             let already_committed = self.contains(envelope.store_id, envelope.event_id).await?;
             let already_pending = tx
+                .writes
                 .events
                 .iter()
                 .any(|pending| pending.event_id == envelope.event_id);
@@ -655,7 +653,7 @@ impl EventStore for SqliteStore {
                 outcome.duplicates = outcome.duplicates.saturating_add(1);
             } else {
                 outcome.appended = outcome.appended.saturating_add(1);
-                tx.events.push(envelope.clone());
+                tx.writes.events.push(envelope.clone());
             }
         }
         Ok(outcome)
@@ -788,7 +786,7 @@ impl ConfigStore for SqliteStore {
                 delta.to_config_version_id
             }
         };
-        tx.config = Some(update.clone());
+        tx.writes.config = Some(update.clone());
         Ok(reached)
     }
 }
@@ -1019,7 +1017,7 @@ impl SubjectStore for SqliteStore {
             )
             .with_source(error)
         })?;
-        tx.subjects.push(SubjectWrite {
+        tx.writes.subjects.push(SubjectWrite {
             store_id,
             subject_id: subject_id.to_string(),
             collected_at_ms: record.collected_at.as_milliseconds_since_epoch(),
@@ -1106,7 +1104,7 @@ impl IntakeLedger for SqliteStore {
             PortError::internal(PortName::IntakeLedger, "could not encode the intake record")
                 .with_source(error)
         })?;
-        tx.intake = Some(IntakeWrite {
+        tx.writes.intake = Some(IntakeWrite {
             store_id,
             sales_channel: sales_channel.to_owned(),
             external_reference: external_reference.to_owned(),

@@ -16,7 +16,6 @@ use axum::response::{IntoResponse, Response};
 use serde::{Deserialize, Serialize};
 
 use pos_core::decision::Actor;
-use pos_ports::event_store::EventStore;
 use pos_ports::subject_store::SubjectStore;
 use pos_proto::PaymentMethod;
 use pos_proto::ids::{BillId, PaymentId};
@@ -26,6 +25,7 @@ use crate::app::{CardAsk, CardOutcome, CardRefusal, CardResolution, Edge, TillSc
 use crate::http::bills::{BillResponse, print_receipt_for};
 use crate::http::{bad_request, error_response, parse_ulid, shifts};
 use crate::printing::Printers;
+use pos_edge_app::store::EdgeStore;
 
 /// The most equal shares an even split records (ADR-0220 decision 3).
 const SPLIT_WAYS: std::ops::RangeInclusive<u8> = 2..=20;
@@ -122,7 +122,7 @@ pub(crate) async fn take_card<S>(
     Json(request): Json<CardRequest>,
 ) -> Response
 where
-    S: EventStore + SubjectStore + Send + Sync + 'static,
+    S: EdgeStore + SubjectStore + Send + Sync + 'static,
 {
     let Some(bill_id) = parse_ulid(&id).map(BillId::new) else {
         return bad_request("a bill id is a ULID");
@@ -171,7 +171,7 @@ pub(crate) async fn parked_card<S>(
     Path(id): Path<String>,
 ) -> Response
 where
-    S: EventStore + SubjectStore + Send + Sync + 'static,
+    S: EdgeStore + SubjectStore + Send + Sync + 'static,
 {
     let Some(bill_id) = parse_ulid(&id).map(BillId::new) else {
         return bad_request("a bill id is a ULID");
@@ -225,7 +225,7 @@ pub(crate) async fn resolve_card<S>(
     Json(request): Json<ResolveRequest>,
 ) -> Response
 where
-    S: EventStore + SubjectStore + Send + Sync + 'static,
+    S: EdgeStore + SubjectStore + Send + Sync + 'static,
 {
     let (Some(bill_id), Some(payment_id)) = (
         parse_ulid(&id).map(BillId::new),
@@ -278,7 +278,7 @@ async fn till_scope<S>(
     actor: Actor,
 ) -> TillScope
 where
-    S: EventStore + SubjectStore + Send + Sync + 'static,
+    S: EdgeStore + SubjectStore + Send + Sync + 'static,
 {
     match shifts::till_scope(edge, printers, actor, None).await {
         Ok(scope) => scope,
@@ -298,7 +298,7 @@ async fn answer<S>(
     outcome: CardOutcome,
 ) -> Response
 where
-    S: EventStore + SubjectStore + Send + Sync + 'static,
+    S: EdgeStore + SubjectStore + Send + Sync + 'static,
 {
     let response = match outcome {
         CardOutcome::Captured { payment_id, taken } => {

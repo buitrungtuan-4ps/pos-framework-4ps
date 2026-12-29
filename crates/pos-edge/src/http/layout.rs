@@ -39,13 +39,13 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use serde::Serialize;
 
-use pos_ports::event_store::EventStore;
 use pos_proto::display::{DisplayButton, DisplayCategory, DisplayPlan};
 use pos_proto::ids::{DisplayCategoryId, DisplaySubcategoryId, MenuItemId};
 use pos_proto::menu_screen::PublishedMenuScreen;
 use pos_proto::text::DisplayName;
 
 use crate::app::Edge;
+use pos_edge_app::store::EdgeStore;
 
 /// The store's presentation plan for this channel, as the in-store UI reads it.
 #[derive(Debug, Serialize)]
@@ -206,7 +206,7 @@ fn respond_with(plan: &DisplayPlan, menu_screen: &PublishedMenuScreen) -> Layout
 /// `GET /api/layout` — the store's published presentation plan, read from the live session.
 pub(crate) async fn layout_plan<S>(State(edge): State<Arc<Edge<S>>>) -> Response
 where
-    S: EventStore + Send + Sync + 'static,
+    S: EdgeStore + Send + Sync + 'static,
 {
     let session = edge.session();
     (

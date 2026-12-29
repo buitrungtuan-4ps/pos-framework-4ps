@@ -44,8 +44,8 @@ use core::time::Duration;
 use pos_ports::{
     BlobStore, CloudSync, ConfigStore, DeliveryVendor, DeviceRegistry, ErpSink, EventStore,
     Fiscalization, IntakeLedger, KeyKeeper, KeyVault, MessageLink, MetricsSink, OrderIn,
-    PaymentTerminal, PrinterDriver, PublicKey, Scale, ShippingDispatch, Signature, Signer,
-    StoreWake, SubjectStore, UpdateReport,
+    PaymentTerminal, PrinterDriver, PublicKey, RequestLedger, Scale, ShippingDispatch, Signature,
+    Signer, StoreWake, SubjectStore, UpdateReport,
 };
 use pos_proto::wake::ConfigWake;
 use pos_proto::{ClockSource, DeviceId, IdGenerator, ReleaseTag, StoreId};
@@ -271,6 +271,19 @@ pub trait IntakeLedgerHarness: Send + Sync {
     type Ledger: IntakeLedger;
 
     /// A ledger with nothing recorded in it.
+    fn fresh(&self) -> impl Future<Output = Setup<Self::Ledger>> + Send;
+
+    /// A store identifier the cases may use.
+    fn store_id(&self) -> StoreId;
+}
+
+/// Supplies a fresh [`RequestLedger`] with every key free. It is the event store too: the suite asks
+/// whether a refused key's events landed.
+pub trait RequestLedgerHarness: Send + Sync {
+    /// The implementation under test.
+    type Ledger: RequestLedger + EventStore;
+
+    /// A ledger with no key used.
     fn fresh(&self) -> impl Future<Output = Setup<Self::Ledger>> + Send;
 
     /// A store identifier the cases may use.

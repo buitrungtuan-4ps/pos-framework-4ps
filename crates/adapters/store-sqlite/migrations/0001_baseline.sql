@@ -87,6 +87,24 @@ CREATE TABLE intake_ledger (
     PRIMARY KEY (store_id, sales_channel, external_reference)
 ) WITHOUT ROWID;
 
+-- One row per request key a device used, written with the act it was sent for, and the answer it got.
+-- ADR-0354.
+CREATE TABLE request_ledger (
+    store_id TEXT NOT NULL,
+    request_key TEXT NOT NULL,
+    fingerprint BLOB NOT NULL,
+    device_id TEXT NOT NULL,
+    employee_id TEXT,
+    received_at_ms INTEGER NOT NULL,
+    answer_status INTEGER,
+    answer_reason TEXT,
+    answer_content_type TEXT,
+    answer_body TEXT,
+    PRIMARY KEY (store_id, request_key)
+);
+
+CREATE INDEX request_ledger_received ON request_ledger (store_id, received_at_ms);
+
 -- One row per device paired with the store server: token digest, pairing time and who admitted it.
 -- ADR-0091, ADR-0118.
 CREATE TABLE paired_devices (

@@ -67,7 +67,6 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde::Serialize;
 
-use pos_ports::event_store::EventStore;
 use pos_ports::printer::{PrintJob, PrinterCapabilities, PrinterConnection};
 use pos_proto::ClockSource;
 use pos_proto::ids::{DeviceId, EventId};
@@ -79,6 +78,7 @@ use crate::print_agent::{AGENT_PARK, CLAIM_LEASE, PrintAgents};
 use crate::print_queue::PrintQueue;
 use crate::print_wake::PrintWake;
 use crate::printing::{Printers, assumed_capabilities, connection_of};
+use pos_edge_app::store::EdgeStore;
 
 /// The edge (for the published printer a job names), the binding, the queue and the wake, plus who
 /// is currently parked.
@@ -126,7 +126,7 @@ struct LeasedJobs {
 /// The two routes, over the edge, the binding, the queue and the wake.
 pub(crate) fn router<S, A, Q, W>(edge: Arc<Edge<S>>, agents: A, queue: Q, wake: W) -> Router
 where
-    S: EventStore + Send + Sync + 'static,
+    S: EdgeStore + Send + Sync + 'static,
     A: PrintAgents + 'static,
     Q: PrintQueue + 'static,
     W: PrintWake + 'static,
@@ -214,7 +214,7 @@ async fn claim_now<S, Q: PrintQueue>(
     (can_rasterise, carries_kick): (bool, bool),
 ) -> Result<Vec<LeasedJob>, Response>
 where
-    S: EventStore + Send + Sync,
+    S: EdgeStore + Send + Sync,
 {
     let lease_ms = i64::try_from(CLAIM_LEASE.as_millis()).unwrap_or(i64::MAX);
     let claimed = match queue
@@ -293,7 +293,7 @@ pub(super) async fn claim_print_jobs<S, A, Q, W>(
     printers: Option<Extension<Arc<Printers>>>,
 ) -> Response
 where
-    S: EventStore + Send + Sync,
+    S: EdgeStore + Send + Sync,
     A: PrintAgents,
     Q: PrintQueue,
     W: PrintWake,
@@ -399,7 +399,7 @@ pub(super) async fn acknowledge_print_job<S, A, Q, W>(
     printers: Option<Extension<Arc<Printers>>>,
 ) -> Response
 where
-    S: EventStore + Send + Sync,
+    S: EdgeStore + Send + Sync,
     A: PrintAgents,
     Q: PrintQueue,
     W: PrintWake,

@@ -7,7 +7,6 @@
 use pos_core::decision::{Actor, LineCommand, decide_line};
 use pos_core::error::DomainError;
 use pos_core::permission::Permission;
-use pos_ports::event_store::EventStore;
 use pos_proto::OrderLineState;
 use pos_proto::events::{SalesOrderLineRemoved, SalesOrderLineUpdated, SalesOrderLineVoided};
 use pos_proto::ids::{OrderLineId, ReasonCodeId};
@@ -16,8 +15,9 @@ use pos_proto::quantity::Quantity;
 use pos_proto::reason_codes::ReasonAction;
 
 use crate::app::{AppError, Approval, Edge, LineView};
+use crate::store::EdgeStore;
 
-impl<S: EventStore> Edge<S> {
+impl<S: EdgeStore> Edge<S> {
     /// Voids one order line, citing a reason from the store's managed list (`docs/pos-spec.md` §5,
     /// §11 item 2; [ADR-0115](../../../../../docs/adr/0115-reason-codes-are-a-managed-list.md), roadmap
     /// B2.2).

@@ -13,7 +13,6 @@ use pos_core::business_date::derive_business_date;
 use pos_core::decision::Actor;
 use pos_core::error::DomainError;
 use pos_core::permission::Permission;
-use pos_ports::event_store::EventStore;
 use pos_proto::ids::ShiftId;
 use pos_proto::money::{CurrencyCode, Money};
 use pos_proto::{ClockSource, PaymentMethod};
@@ -22,8 +21,9 @@ use crate::app::views::sort_lines;
 use crate::app::{
     AppError, ChannelLine, Edge, InAppTotal, ShiftRecord, ShiftX, StoreX, TenderTotals, XFigures,
 };
+use crate::store::EdgeStore;
 
-impl<S: EventStore> Edge<S> {
+impl<S: EdgeStore> Edge<S> {
     /// Whether `actor` may read an X at all: whoever sees the day's takings, or holds
     /// `reports.shift.read_x`, by their own role, as the takings read asks.
     #[must_use]

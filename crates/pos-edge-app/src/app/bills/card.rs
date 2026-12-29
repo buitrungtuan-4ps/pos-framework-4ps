@@ -27,7 +27,6 @@ use pos_core::machines::{Bill, BillTrigger};
 use pos_core::permission::Permission;
 use pos_ports::dynamic::DynPaymentTerminal;
 use pos_ports::error::PortError;
-use pos_ports::event_store::EventStore;
 use pos_ports::payment::{PaymentAttempt, PaymentReference, PaymentRequest};
 use pos_ports::subject_store::SubjectStore;
 use pos_proto::error::ErrorStatus;
@@ -39,6 +38,7 @@ use pos_proto::{BillState, Open, PaymentMethod, PaymentOutcome};
 
 use super::PaymentTaken;
 use crate::app::{AppError, Edge, Projection, TillScope};
+use crate::store::EdgeStore;
 
 /// The terminal an edge takes cards through, behind a trait object.
 #[derive(Clone)]
@@ -318,7 +318,7 @@ fn terminal_error(error: &PortError) -> AppError {
     AppError::Card(CardRefusal::TerminalUnavailable)
 }
 
-impl<S: EventStore> Edge<S> {
+impl<S: EdgeStore> Edge<S> {
     /// Refuses an act on `bill_id` while a card attempt holds it (ADR-0230 decision 2): a tender, and
     /// everything that would change what the bill owes or covers, since a card that turns out captured
     /// must still fit it (ADR-0353 decision 3). A capture reported after its bill closed holds nothing.
@@ -345,12 +345,12 @@ impl<S: EventStore> Edge<S> {
 
 /// An attempt the terminal is being asked about. Dropped with the ask, whether it was answered or not,
 /// so a hold never reads as in progress when nobody is asking.
-struct Asking<'a, S: EventStore> {
+struct Asking<'a, S: EdgeStore> {
     edge: &'a Edge<S>,
     payment_id: PaymentId,
 }
 
-impl<S: EventStore> Asking<'_, S> {
+impl<S: EdgeStore> Asking<'_, S> {
     /// The outcome a person closed the attempt with meanwhile, or `None` while it holds its bill.
     fn closed(&self) -> Option<PaymentOutcome> {
         let projection = self.edge.lock_projection();
@@ -358,7 +358,7 @@ impl<S: EventStore> Asking<'_, S> {
     }
 }
 
-impl<S: EventStore> Drop for Asking<'_, S> {
+impl<S: EdgeStore> Drop for Asking<'_, S> {
     fn drop(&mut self) {
         self.edge
             .lock_projection()
@@ -367,7 +367,7 @@ impl<S: EventStore> Drop for Asking<'_, S> {
     }
 }
 
-impl<S: EventStore + SubjectStore> Edge<S> {
+impl<S: EdgeStore + SubjectStore> Edge<S> {
     /// The attempt that holds `bill_id`, for every till's read.
     #[must_use]
     pub fn parked_card(&self, bill_id: BillId) -> Option<ParkedCard> {

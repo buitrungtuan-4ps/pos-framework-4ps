@@ -8,12 +8,12 @@
 //! from taking money, discounting or opening a drawer. These answer the second half: a guest at a
 //! kiosk reads and changes only the order the kiosk opened for them, never another till's.
 
-use pos_ports::event_store::EventStore;
 use pos_proto::ids::{EmployeeId, OrderId, OrderLineId};
 
 use crate::app::Edge;
+use crate::store::EdgeStore;
 
-impl<S: EventStore> Edge<S> {
+impl<S: EdgeStore> Edge<S> {
     /// Whether `employee_id` is a kiosk's own staff record rather than a person.
     #[must_use]
     pub fn is_kiosk(&self, employee_id: EmployeeId) -> bool {

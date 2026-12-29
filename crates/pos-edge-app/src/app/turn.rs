@@ -14,9 +14,9 @@ use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
 use pos_ports::Transactional;
-use pos_ports::event_store::EventStore;
 
 use crate::app::{AppError, Edge};
+use crate::store::EdgeStore;
 
 /// How long a command waits for its turn before it is refused, not having started. Far past any queue
 /// of SQLite commits, and well inside a request's own time limit, so the device hears the refusal.
@@ -60,7 +60,7 @@ impl Drop for Turn<'_> {
     }
 }
 
-impl<S: EventStore> Edge<S> {
+impl<S: EdgeStore> Edge<S> {
     /// Waits for this command's turn, or answers at once when the command that called it has it.
     ///
     /// # Errors

@@ -7,14 +7,14 @@
 
 use pos_core::billing;
 use pos_core::error::DomainError;
-use pos_ports::event_store::EventStore;
 use pos_proto::BillState;
 use pos_proto::ids::OrderLineId;
 
 use super::reductions::reducible_base;
 use crate::app::{AppError, Edge};
+use crate::store::EdgeStore;
 
-impl<S: EventStore> Edge<S> {
+impl<S: EdgeStore> Edge<S> {
     /// Refuses a change to a line an open or paid bill covers (decision 1).
     pub(in crate::app) fn refuse_billed_line(
         &self,
