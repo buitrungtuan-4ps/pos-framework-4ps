@@ -18,6 +18,7 @@ import { describePublish } from "../lib/publish-copy";
 import { usePublishedNodes } from "../lib/published";
 import { RequireContext } from "../lib/scoped";
 import { createScreenError } from "../lib/screen-error";
+import { useStartingCurrency } from "../lib/starting-currency";
 import { storeId, storeName, tenantId } from "../state/session";
 import {
   Banner,
@@ -118,7 +119,9 @@ export function Campaigns() {
   const [fActionType, setFActionType] = createSignal<"percentage" | "amount_off">("percentage");
   const [fPercent, setFPercent] = createSignal("10");
   const [fAmount, setFAmount] = createSignal("");
-  const [fCurrency, setFCurrency] = createSignal("VND");
+  const [typedCurrency, setFCurrency] = createSignal<string | null>(null); // `null`: not touched, so the chain's
+  const chainCurrency = useStartingCurrency();
+  const fCurrency = () => typedCurrency() ?? chainCurrency();
   const [fMinBill, setFMinBill] = createSignal("");
   const [fChannels, setFChannels] = createSignal<string[]>([]);
   const [fScheduleOn, setFScheduleOn] = createSignal(false);
@@ -172,7 +175,7 @@ export function Campaigns() {
     setFActionType("percentage");
     setFPercent("10");
     setFAmount("");
-    setFCurrency("VND");
+    setFCurrency(null);
     setFMinBill("");
     setFChannels([]);
     setFScheduleOn(false);
@@ -194,7 +197,7 @@ export function Campaigns() {
       setFActionType("percentage");
       setFPercent(String(denominator === 0 ? 0 : (numerator / denominator) * 100));
       setFAmount("");
-      setFCurrency("VND");
+      setFCurrency(null);
     } else {
       setFActionType("amount_off");
       setFAmount(String(campaign.action.amount.amount_minor));

@@ -9,12 +9,16 @@ import { Show, createEffect, createSignal, type Accessor } from "solid-js";
 import type { CatalogItem, ItemCodesBody } from "../../api/schemas";
 import { CheckboxField, MoneyField, NumberField, TextField } from "../../components/ui";
 import { t } from "../../i18n";
+import { useStartingCurrency } from "../../lib/starting-currency";
 
 /** The drawer's draft of the codes of `item`, put back each time another item is opened. */
 export function createCodesDraft(item: Accessor<CatalogItem | null>) {
   const [barcodes, setBarcodes] = createSignal("");
   const [plu, setPlu] = createSignal("");
-  const [currency, setCurrency] = createSignal("VND");
+  // `null` until one is typed or read, so a box somebody emptied stays empty.
+  const [typed, setCurrency] = createSignal<string | null>(null);
+  const chain = useStartingCurrency();
+  const currency = () => typed() ?? chain();
   const [minimum, setMinimum] = createSignal<number | null>(null);
   const [maximum, setMaximum] = createSignal<number | null>(null);
   const [byWeight, setByWeight] = createSignal(false);
@@ -22,7 +26,7 @@ export function createCodesDraft(item: Accessor<CatalogItem | null>) {
   const reset = (opened: CatalogItem) => {
     setBarcodes((opened.barcodes ?? []).join(" "));
     setPlu(opened.plu ?? "");
-    setCurrency(opened.open_price?.minimum.currency_code ?? "VND");
+    setCurrency(opened.open_price?.minimum.currency_code ?? null);
     setMinimum(opened.open_price?.minimum.amount_minor ?? null);
     setMaximum(opened.open_price?.maximum.amount_minor ?? null);
     setByWeight(opened.sold_by === "SOLD_BY_WEIGHT");

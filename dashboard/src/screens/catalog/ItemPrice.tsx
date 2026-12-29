@@ -9,18 +9,23 @@ import { createEffect, createSignal, For, Show, type Accessor } from "solid-js";
 
 import { api } from "../../api/client";
 import type { CatalogItem, Menu, MenuPlacement } from "../../api/schemas";
+import { CurrencyField } from "../../components/currency-field";
 import { MoneyField, SelectField } from "../../components/ui";
 import { t } from "../../i18n";
 import { SALES_CHANNELS, channelLabel } from "../../lib/channels";
 import { withStaleReload } from "../../lib/errors";
 import { joinPrices, type PriceForm, samePrices, splitPrices } from "../../lib/item-price";
+import { useStartingCurrency } from "../../lib/starting-currency";
 
 /** The drawer's draft of the open item's price, read from its menu each time an item is opened. */
 export function createPriceDraft(item: Accessor<CatalogItem | null>, tenant: Accessor<string>) {
   const [menus, setMenus] = createSignal<Menu[]>([]);
   const [menuId, setMenuId] = createSignal("");
   const [placement, setPlacement] = createSignal<MenuPlacement | null>(null);
-  const [currency, setCurrency] = createSignal("VND");
+  // The currency of the price it has, or the one chosen here for its first; until then the chain's.
+  const [chosen, setCurrency] = createSignal("");
+  const chain = useStartingCurrency();
+  const currency = () => chosen() || chain();
   const [form, setForm] = createSignal<PriceForm>({ default: null, overrides: {} });
 
   /** Reads `menu`'s placement of the open item into the form. */
@@ -30,7 +35,7 @@ export function createPriceDraft(item: Accessor<CatalogItem | null>, tenant: Acc
     const placements = menu && opened ? await api.listPlacements(tenant(), menu) : [];
     const found = placements.find((row) => row.menu_item_id === opened?.menu_item_id) ?? null;
     setPlacement(found);
-    setCurrency(found?.prices[0]?.unit_price.currency_code ?? "VND");
+    setCurrency(found?.prices[0]?.unit_price.currency_code ?? "");
     setForm(splitPrices(found?.prices ?? [], SALES_CHANNELS));
   };
 
@@ -53,6 +58,9 @@ export function createPriceDraft(item: Accessor<CatalogItem | null>, tenant: Acc
     menuId,
     readMenu,
     currency,
+    setCurrency,
+    /** Whether the form asks which currency: a first price, in a chain that does not answer by itself. */
+    asksCurrency: () => (placement()?.prices.length ?? 0) === 0 && chain() === "",
     form,
     setDefault: (amount: number | null) => setForm({ ...form(), default: amount }),
     setChannel: (channel: string, amount: number | null) => {
@@ -112,32 +120,37 @@ export function ItemPriceFields(props: { draft: ReturnType<typeof createPriceDra
           options={draft.menus().map((menu) => ({ value: menu.menu_id, label: menu.name }))}
           onChange={(menu) => void draft.readMenu(menu)}
         />
-        <MoneyField
-          label={t("catalog.itemPriceDefault")}
-          currencyCode={draft.currency()}
-          value={draft.form().default}
-          onChange={draft.setDefault}
-        />
-        <details class="rounded-token border border-line p-2">
-          <summary class="cursor-pointer text-sm text-ink">{t("catalog.itemPricePerChannel")}</summary>
-          <p class="my-2 text-xs text-ink-muted">{t("catalog.itemPricePerChannelHint")}</p>
-          <div class="grid gap-2">
-            <For each={SALES_CHANNELS}>
-              {(channel) => (
-                <MoneyField
-                  label={channelLabel(channel)}
-                  currencyCode={draft.currency()}
-                  value={
-                    channel in draft.form().overrides
-                      ? (draft.form().overrides[channel] ?? null)
-                      : draft.form().default
-                  }
-                  onChange={(amount) => draft.setChannel(channel, amount)}
-                />
-              )}
-            </For>
-          </div>
-        </details>
+        <Show when={draft.asksCurrency()}>
+          <CurrencyField value={draft.currency()} onChange={draft.setCurrency} />
+        </Show>
+        <Show when={draft.currency()}>
+          <MoneyField
+            label={t("catalog.itemPriceDefault")}
+            currencyCode={draft.currency()}
+            value={draft.form().default}
+            onChange={draft.setDefault}
+          />
+          <details class="rounded-token border border-line p-2">
+            <summary class="cursor-pointer text-sm text-ink">{t("catalog.itemPricePerChannel")}</summary>
+            <p class="my-2 text-xs text-ink-muted">{t("catalog.itemPricePerChannelHint")}</p>
+            <div class="grid gap-2">
+              <For each={SALES_CHANNELS}>
+                {(channel) => (
+                  <MoneyField
+                    label={channelLabel(channel)}
+                    currencyCode={draft.currency()}
+                    value={
+                      channel in draft.form().overrides
+                        ? (draft.form().overrides[channel] ?? null)
+                        : draft.form().default
+                    }
+                    onChange={(amount) => draft.setChannel(channel, amount)}
+                  />
+                )}
+              </For>
+            </div>
+          </details>
+        </Show>
         <p class="text-xs text-ink-muted">{t("catalog.itemPriceApplyHint")}</p>
       </Show>
     </div>

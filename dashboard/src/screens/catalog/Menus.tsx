@@ -15,7 +15,9 @@ import { describePublish, previewNode } from "../../lib/publish-copy";
 import { usePublishedNodes } from "../../lib/published";
 import { ArchiveButton } from "../../components/archive-button";
 import { toggleArchived } from "../../lib/archive";
+import { CurrencyField } from "../../components/currency-field";
 import { createAdminResource, failureOf } from "../../lib/resource";
+import { createCurrencyChoice } from "../../lib/starting-currency";
 import { storeId, storeName, tenantId } from "../../state/session";
 import {
   Banner,
@@ -86,13 +88,13 @@ export function CatalogMenus() {
   const [bulkAppliedCount, setBulkAppliedCount] = createSignal(0);
   const [bulkSection, setBulkSection] = createSignal("");
   const [bulkChannel, setBulkChannel] = createSignal<KnownSalesChannel>("SALES_CHANNEL_DINE_IN");
-  const [bulkCurrency, setBulkCurrency] = createSignal("VND");
+  const [bulkCurrency, setBulkCurrency] = createCurrencyChoice();
   const [bulkAmount, setBulkAmount] = createSignal<number | null>(null);
 
   // Publish.
   const [publishMenu, setPublishMenu] = createSignal("");
 
-  // The screen's top level: the menu tree, the item master, and the country list. One read, because
+  // The screen's top level: the menu tree and the item master. One read, because
   // the table names a menu's parent and a placement's item, and a half-arrived set renders ULIDs.
   //
   // `listItems` and not `listItemsPage`, deliberately, and this is the one place in the console
@@ -111,19 +113,14 @@ export function CatalogMenus() {
   // screen entry over a table that cannot name its own rows.
   const catalogue = createAdminResource(
     async (tenant) => {
-      const [menus, items, countries] = await Promise.all([
-        api.listMenus(tenant),
-        api.listItems(tenant),
-        api.listCountries(),
-      ]);
-      return { menus, items, countries };
+      const [menus, items] = await Promise.all([api.listMenus(tenant), api.listItems(tenant)]);
+      return { menus, items };
     },
     { scope: "tenant" },
   );
   const published = usePublishedNodes();
   const menus = () => catalogue.value()?.menus ?? null;
   const items = () => catalogue.value()?.items ?? [];
-  const countries = () => catalogue.value()?.countries ?? [];
 
   // Memoized maps for O(1) lookups instead of O(N) linear scans on every table cell render/filter.
   //
@@ -412,7 +409,7 @@ export function CatalogMenus() {
     setBulkAppliedCount(0);
     setBulkSection("");
     setBulkChannel("SALES_CHANNEL_DINE_IN");
-    setBulkCurrency("VND");
+    setBulkCurrency("");
     setBulkAmount(null);
     setBulkOpen(true);
   };
@@ -447,8 +444,12 @@ export function CatalogMenus() {
       return;
     }
     const channel = bulkChannel();
-    const currency = bulkCurrency().trim() || "VND";
+    const currency = bulkCurrency();
     const amount = bulkAmount();
+    if (amount !== null && currency === "") {
+      toast.error(t("fees.pickCurrency"));
+      return;
+    }
     setBusy(true);
     setBulkRefused(null);
     const refused: { item: string; message: string }[] = [];
@@ -523,13 +524,8 @@ export function CatalogMenus() {
     }
   };
 
-  // Memoized getters for active items, sections, and currency options to prevent O(N) array filtering
+  // Memoized getters for active items and sections to prevent O(N) array filtering
   // and sorting re-evaluations on every template render / signal dependency access.
-  const currencyOptions = createMemo(() => {
-    const codes = new Set(countries().map((country) => country.currency_code));
-    codes.add("VND");
-    return [...codes].sort((a, b) => a.localeCompare(b));
-  });
   const activeItems = createMemo(() => items().filter((item) => item.status === "active"));
   const activeSections = createMemo(() => sections().filter((row) => row.status === "active"));
 
@@ -891,7 +887,6 @@ export function CatalogMenus() {
             menuId={selectedMenu()}
             items={activeItems()}
             sections={activeSections()}
-            currencies={currencyOptions()}
             busy={busy()}
             setBusy={setBusy}
             onClose={resetPlacementEditor}
@@ -968,12 +963,7 @@ export function CatalogMenus() {
             }))}
             onChange={(value) => setBulkChannel(value as KnownSalesChannel)}
           />
-          <SelectField
-            label={t("catalog.currency")}
-            value={bulkCurrency()}
-            options={currencyOptions().map((code) => ({ value: code, label: code }))}
-            onChange={setBulkCurrency}
-          />
+          <CurrencyField value={bulkCurrency()} onChange={setBulkCurrency} />
           <MoneyField
             label={t("catalog.amount")}
             currencyCode={bulkCurrency()}
