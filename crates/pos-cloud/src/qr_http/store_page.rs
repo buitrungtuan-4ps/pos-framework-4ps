@@ -109,7 +109,10 @@ where
     let now = state.clock.now();
     let config = qr_config_from(&effective);
     if !config.enabled
-        || !config.store_online
+        || !state
+            .services
+            .reachable(&config, tenant, store, now.as_milliseconds_since_epoch())
+            .await
         || !config.within_business_hours(now.as_milliseconds_since_epoch())
     {
         return page::shell(&headers);

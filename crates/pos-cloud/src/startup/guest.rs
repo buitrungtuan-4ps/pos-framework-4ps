@@ -55,6 +55,7 @@ pub(crate) fn with_guest_ordering(service: Router, deps: &RouteDeps<'_>) -> Rout
                     progress: Arc::new(store.qr_guest()),
                     status_streams_max: config.guest_qr.status_streams_max,
                     old_addresses: Arc::clone(&old_addresses),
+                    contact: Arc::new(store.config_trees()),
                 },
             ))
             // Table QR minting (ADR-0072): each table's signed token, for the console's QR sheet.

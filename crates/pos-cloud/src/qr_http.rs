@@ -59,6 +59,7 @@ use crate::sold_out::{MemorySoldOut, SoldOutStore};
 use limit::{Budget, ProcessLimits, TableBudget, TableLimiter};
 
 mod cache;
+pub mod contact;
 pub mod limit;
 mod menu;
 mod page;
@@ -119,7 +120,11 @@ struct BusinessHours {
 struct QrConfig {
     /// QR ordering's switch ([`crate::qr_ordering::switch_of`]).
     enabled: bool,
+    /// The store takes relayed orders: the published switch. Whether it can be reached is
+    /// [`contact::in_contact`]'s.
     store_online: bool,
+    /// How long the store may be silent before it is taken to be offline; `None` for ever.
+    offline_after_secs: Option<u32>,
     /// `None` means the store has configured no hours, i.e. always open.
     business_hours: Option<BusinessHours>,
     staff_confirmation_required: bool,
@@ -134,6 +139,7 @@ impl Default for QrConfig {
             // ordering on takes no QR order.
             enabled: false,
             store_online: true,
+            offline_after_secs: PublishedQr::default().offline_after_secs(),
             business_hours: None,
             // On by default — ADR-0057: a guest order waits for a member of staff unless the store
             // has explicitly turned that off.
@@ -197,6 +203,29 @@ pub struct GuestServices {
     /// When each table's code was last opened at the old address, which the console's QR sheet
     /// reads ([`crate::old_codes`], ADR-0332 decision 3).
     pub old_addresses: Arc<crate::old_codes::OldAddresses>,
+    /// When each store was last in contact ([`contact`], ADR-0348 decision 1).
+    pub contact: Arc<dyn contact::StoreContact>,
+}
+
+impl GuestServices {
+    /// Whether the store can take a guest's order now: its switch is on and it is in contact.
+    async fn reachable(
+        &self,
+        config: &QrConfig,
+        tenant: TenantId,
+        store: StoreId,
+        now_ms: i64,
+    ) -> bool {
+        config.store_online
+            && contact::in_contact(
+                self.contact.as_ref(),
+                tenant,
+                store,
+                config.offline_after_secs,
+                now_ms,
+            )
+            .await
+    }
 }
 
 impl Default for GuestServices {
@@ -210,6 +239,7 @@ impl Default for GuestServices {
             progress: Arc::new(MemoryProgress::new()),
             status_streams_max: status::DEFAULT_STATUS_STREAMS_MAX,
             old_addresses: Arc::default(),
+            contact: Arc::new(contact::AlwaysInContact),
         }
     }
 }
@@ -402,7 +432,10 @@ where
 
     let facts = QrFacts {
         token_valid: true,
-        store_online: config.store_online,
+        store_online: state
+            .services
+            .reachable(&config, table.tenant_id, table.store_id, now_ms)
+            .await,
         within_business_hours: config.within_business_hours(now_ms),
         submissions_in_window,
         per_table_limit: config.per_table_limit,
@@ -581,7 +614,10 @@ where
     let limits = &state.services.table_limits;
     let facts = QrFacts {
         token_valid: true,
-        store_online: config.store_online,
+        store_online: state
+            .services
+            .reachable(&config, table.tenant_id, table.store_id, now_ms)
+            .await,
         within_business_hours: config.within_business_hours(now_ms),
         submissions_in_window: limits.count(&budget, now_ms, config.window).await,
         per_table_limit: menu::qr_node(effective.as_ref()).guest_reads_per_window(),
@@ -615,6 +651,7 @@ fn qr_config_from(effective: &serde_json::Value) -> QrConfig {
     QrConfig {
         enabled: crate::qr_ordering::switch_of(effective),
         store_online,
+        offline_after_secs: qr.offline_after_secs(),
         business_hours: qr.business_hours.and_then(business_hours),
         staff_confirmation_required: qr
             .staff_confirmation_required

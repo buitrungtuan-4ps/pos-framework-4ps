@@ -577,6 +577,18 @@ qr.menu_refresh_secs	scope=SETTING_SCOPE_STORE_GROUP
 qr.menu_refresh_secs	scope=SETTING_SCOPE_TENANT
 qr.menu_refresh_secs	since=0.0.0
 qr.menu_refresh_secs	unit=SETTING_UNIT_SECONDS
+qr.offline_after_secs
+qr.offline_after_secs	default=180
+qr.offline_after_secs	kind=SETTING_KIND_INT
+qr.offline_after_secs	max=3600
+qr.offline_after_secs	min=0
+qr.offline_after_secs	scope=SETTING_SCOPE_BRAND
+qr.offline_after_secs	scope=SETTING_SCOPE_COUNTRY
+qr.offline_after_secs	scope=SETTING_SCOPE_STORE
+qr.offline_after_secs	scope=SETTING_SCOPE_STORE_GROUP
+qr.offline_after_secs	scope=SETTING_SCOPE_TENANT
+qr.offline_after_secs	since=0.0.0
+qr.offline_after_secs	unit=SETTING_UNIT_SECONDS
 qr.sold_out_display
 qr.sold_out_display	default=SOLD_OUT_DISPLAY_SHOW
 qr.sold_out_display	kind=SETTING_KIND_CHOICE
