@@ -13,7 +13,10 @@ use tokio::sync::{mpsc, oneshot};
 use pos_ports::config_store::{ConfigSnapshot, ConfigStore, ConfigUpdate};
 use pos_ports::device_registry::{DeviceRegistry, DeviceSession, PairedDevice, TokenDigest};
 use pos_ports::event_store::ChainAnchor;
-use pos_ports::event_store::{AppendOutcome, EventQuery, EventStore, OutboxPosition, OutboxRecord};
+use pos_ports::event_store::{
+    AppendOutcome, CommittedEvent, EventQuery, EventStore, LogPosition, OutboxPosition,
+    OutboxRecord,
+};
 use pos_ports::intake_ledger::{IntakeLedger, IntakeRecord};
 use pos_ports::subject_store::{SubjectRecord, SubjectStore};
 use pos_ports::{PortError, PortName, Transactional};
@@ -701,6 +704,21 @@ impl EventStore for SqliteStore {
     async fn read(&self, query: &EventQuery) -> Result<Vec<EventEnvelope<RawPayload>>, PortError> {
         let (store_id, after, limit) = (query.store_id, query.after, query.limit);
         self.ask(PortName::EventStore, move |reply| Command::Read {
+            store_id,
+            after,
+            limit,
+            reply,
+        })
+        .await
+    }
+
+    async fn read_committed(
+        &self,
+        store_id: StoreId,
+        after: Option<LogPosition>,
+        limit: NonZeroU32,
+    ) -> Result<Vec<CommittedEvent>, PortError> {
+        self.ask(PortName::EventStore, move |reply| Command::ReadCommitted {
             store_id,
             after,
             limit,

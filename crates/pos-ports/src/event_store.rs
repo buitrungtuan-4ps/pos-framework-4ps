@@ -139,6 +139,29 @@ impl EventQuery {
     }
 }
 
+/// Where an event stands in a store's log: the position it was committed at, then its id.
+///
+/// The position orders events by when they reached this log, so an event that arrives late stands after
+/// those already read, whatever its id. Several events may share a position, which only rows restored
+/// from an archive do, at 0; the id then orders them
+/// ([ADR-0349](../../../docs/adr/0349-a-reader-of-the-log-pages-by-where-the-event-was-stored.md)).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct LogPosition {
+    /// The order it was committed in. Not a count: positions have gaps.
+    pub position: u64,
+    /// The event's id.
+    pub event_id: EventId,
+}
+
+/// One event of the log, with the position that a reader continues from.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CommittedEvent {
+    /// Where the event stands.
+    pub position: LogPosition,
+    /// The event.
+    pub envelope: EventEnvelope<RawPayload>,
+}
+
 /// Appends and reads events, and drains the outbox.
 ///
 /// # Contract
@@ -160,6 +183,10 @@ impl EventQuery {
 /// 4. **Outbox monotonicity.** Positions increase in commit order, and
 ///    [`Self::acknowledge_outbox`] is a high-water mark: acknowledging the same position
 ///    twice is a no-op rather than an error or a double-removal.
+/// 5. **Every event once, in the order it arrived.** A reader that continues
+///    [`Self::read_committed`] from the last position it was given is given every event stored in the
+///    meantime exactly once, whatever the ids of the events stored later. [`Self::read`] does not
+///    promise this: it passes over an event stored behind its cursor.
 ///
 /// # Which stores keep an outbox
 ///
@@ -202,6 +229,21 @@ pub trait EventStore: Transactional {
         &self,
         query: &EventQuery,
     ) -> impl Future<Output = Result<Vec<EventEnvelope<RawPayload>>, PortError>> + Send;
+
+    /// Reads up to `limit` events of a store's log after `after`, in the order they were committed.
+    /// `None` starts at the beginning. A reader that keeps a cursor reads this and keeps the last
+    /// [`LogPosition`] it was given; [`Self::read`] is for scans of a whole log that keep none.
+    ///
+    /// # Errors
+    ///
+    /// [`PortError::unavailable`] if the store cannot be reached. An unknown `store_id` yields an empty
+    /// page, as [`Self::read`] does.
+    fn read_committed(
+        &self,
+        store_id: StoreId,
+        after: Option<LogPosition>,
+        limit: NonZeroU32,
+    ) -> impl Future<Output = Result<Vec<CommittedEvent>, PortError>> + Send;
 
     /// The head of this store's hash chain, or `None` when it holds none
     /// ([ADR-0131](../../../docs/adr/0131-a-chained-event-log.md)).

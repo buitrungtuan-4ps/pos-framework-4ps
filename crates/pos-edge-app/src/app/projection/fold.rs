@@ -7,7 +7,7 @@
 use std::num::NonZeroU32;
 
 use pos_core::billing;
-use pos_ports::event_store::{EventQuery, EventStore};
+use pos_ports::event_store::{EventStore, LogPosition};
 use pos_proto::envelope::{EventEnvelope, RawPayload};
 use pos_proto::events::{
     BillingBillMerged, BillingBillOpened, BillingBillSettled, BillingBillSplit, BillingBillVoided,
@@ -22,6 +22,7 @@ use pos_proto::events::{
     SalesOrderRejectedByStaff, SalesTableClosed, SalesTableMerged, SalesTableOpened,
     SalesTableTransferred,
 };
+use pos_proto::ids::EventId;
 use pos_proto::time::Timestamp;
 use pos_proto::{BillState, PaymentMethod, ShiftState, TableState};
 
@@ -63,10 +64,10 @@ impl<S: EventStore> Edge<S> {
     /// Rebuilds the in-memory projection from the durable event log (P5 crash recovery).
     ///
     /// The log in the store is the truth; the projection is a cache. On boot the edge replays every
-    /// event in `event_id` order and folds it back, so a committed sale — a seated table, a fired
+    /// event in the order the store committed it (ADR-0349 decision 9) and folds it back, so a committed sale — a seated table, a fired
     /// line, a settled bill with its receipt, an open shift and the cash it has taken — survives a
     /// restart, and only an *uncommitted* transaction is lost. Idempotent: replaying committed facts
-    /// lands on the same state each time.
+    /// lands on the same state each time. Ids minted afterwards continue above the log's highest one.
     ///
     /// An e-invoice sequence also continues after the last number retention kept when it deleted the
     /// event that recorded it (ADR-0347).
@@ -79,19 +80,24 @@ impl<S: EventStore> Edge<S> {
         // A page large enough that a normal store's day is a handful of reads, small enough that the
         // batch and its decode stay bounded.
         let limit = NonZeroU32::new(512).unwrap_or(NonZeroU32::MIN);
-        let mut after: Option<pos_proto::ids::EventId> = None;
+        let mut after: Option<LogPosition> = None;
+        let mut highest: Option<EventId> = None;
         loop {
-            let mut query = EventQuery::first(self.identity.store_id, limit);
-            if let Some(cursor) = after {
-                query = query.after(cursor);
-            }
-            let batch = self.store.read(&query).await?;
+            let batch = self
+                .store
+                .read_committed(self.identity.store_id, after, limit)
+                .await?;
             let Some(last) = batch.last() else { break };
-            after = Some(last.event_id);
+            after = Some(last.position);
             let mut projection = self.lock_projection();
-            for envelope in &batch {
-                Self::fold(&mut projection, envelope)?;
+            for event in &batch {
+                highest = highest.max(Some(event.envelope.event_id));
+                Self::fold(&mut projection, &event.envelope)?;
             }
+        }
+        // The highest id, not the last one: a clock set back leaves lower ids after higher ones.
+        if let Some(highest) = highest {
+            self.resume_ids_after(highest.as_ulid());
         }
         let counters = self
             .receipts
