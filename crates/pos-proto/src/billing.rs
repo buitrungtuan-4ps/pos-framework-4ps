@@ -139,6 +139,16 @@ pub struct PublishedBilling {
     /// through [`PublishedBilling::card_confirm_approval`]: anything but `NONE` is a manager.
     #[serde(default, deserialize_with = "token", skip_serializing_if = "is_absent")]
     pub card_confirm_approval: Open<CardConfirmApproval>,
+    /// How long the card terminal has to answer, in seconds, before the store records that it does not
+    /// know the result ([ADR-0353](../../../docs/adr/0353-a-card-attempt-is-recorded-before-the-terminal-is-asked-and-holds-its-bill.md)).
+    /// Read it through [`PublishedBilling::card_answer_wait_seconds`]: absent, or not a whole number
+    /// within [`CARD_ANSWER_WAIT_SECONDS`], is [`DEFAULT_CARD_ANSWER_WAIT_SECONDS`].
+    #[serde(
+        default,
+        deserialize_with = "whole",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub card_answer_wait_seconds: Option<i64>,
     /// How a discount entered as a rate rounds (ADR-0314 decision 4). Read it through
     /// [`PublishedBilling::discount_rate_rounding`]: absent or unknown is half-up.
     #[serde(default, deserialize_with = "token", skip_serializing_if = "is_absent")]
@@ -155,6 +165,12 @@ pub const PRICE_OVERRIDE_MAX_MULTIPLE: RangeInclusive<i64> = 1..=100;
 /// The ceiling until a store publishes its own: a new unit price at most a hundred times the price
 /// the line was added at (ADR-0219, accepted by the owner on 2026-11-18).
 pub const DEFAULT_PRICE_OVERRIDE_MAX_MULTIPLE: i64 = 100;
+
+/// How long a store may let its card terminal take to answer, in seconds (ADR-0353).
+pub const CARD_ANSWER_WAIT_SECONDS: RangeInclusive<i64> = 30..=300;
+
+/// The wait until a store publishes its own. To be confirmed with the terminal's vendor (ADR-0353).
+pub const DEFAULT_CARD_ANSWER_WAIT_SECONDS: i64 = 120;
 
 impl PublishedBilling {
     /// The node's key in a store's configuration document.
@@ -191,6 +207,15 @@ impl PublishedBilling {
                 CardConfirmApproval::Manager
             }
         }
+    }
+
+    /// How long the card terminal has to answer, in seconds: the node's number within
+    /// [`CARD_ANSWER_WAIT_SECONDS`], and [`DEFAULT_CARD_ANSWER_WAIT_SECONDS`] otherwise.
+    #[must_use]
+    pub fn card_answer_wait_seconds(&self) -> i64 {
+        self.card_answer_wait_seconds
+            .filter(|seconds| CARD_ANSWER_WAIT_SECONDS.contains(seconds))
+            .unwrap_or(DEFAULT_CARD_ANSWER_WAIT_SECONDS)
     }
 
     /// How a discount entered as a rate rounds to the minor unit (ADR-0314): the node's mode, and
