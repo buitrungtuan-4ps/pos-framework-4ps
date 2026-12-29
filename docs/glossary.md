@@ -32,6 +32,15 @@ One concept has one word on every screen: the till, the console and the guest pa
 | Send to the kitchen, and its done state | Send to kitchen → Sent to kitchen | **Gửi bếp → Đã gửi bếp** | 厨房へ送信 → 厨房へ送信済み | Báo bếp, Đã báo bếp, Fired |
 | The list of dishes | Menu | **Thực đơn** | メニュー | Menu (in vi) |
 | The till's nav overflow on a phone | More | **Khác** | その他 | Menu, Thêm (*Thêm* means add, nothing else) |
+| Dishes meant to reach the table together | Course | **Lượt món** | コース | Theo món (*by dish*), Theo phần |
+| The class that decides a tax rate | Tax class | **Nhóm thuế** | 税区分 | Hạng thuế, Loại thuế |
+| A guest ordering from the table's QR code | QR ordering | **Gọi món bằng QR** | QR注文 | Đặt món qua QR, Gọi món QR |
+| Cash into or out of a drawer that is not a sale or a refund | Paid in, Paid out | **Thu ngoài bán hàng, Chi ngoài bán hàng** | 入金, 出金 | Thu tiền (*taking a payment*), Nộp tiền vào |
+| Stop offering an entry, keeping it readable | Retire | **Ngừng dùng** | 廃止 | Ngưng dùng |
+| One entry of a kind of data a package adds | Record | **Bản ghi** | 記録 | レコード |
+| The kitchen, its screens, tickets and staff | Kitchen | **Bếp** | 厨房 | キッチン |
+| The chain a store belongs to | Chain | **Chuỗi** | チェーン | Đơn vị, Khách thuê |
+| Every store and the state it is in | Fleet | **Đội cửa hàng** | 店舗の状態 | Đội tàu |
 | A bill | bill | **hóa đơn** | (no rule) | hoá đơn |
 
 The terms register, [`packages/shared/i18n/terms.json`](../packages/shared/i18n/terms.json), holds these words and the tone-mark style, and `cargo xtask i18n` fails a catalogue that drifts from them ([languages](languages.md#words-used-the-same-way-everywhere)).

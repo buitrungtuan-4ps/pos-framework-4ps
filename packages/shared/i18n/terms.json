@@ -22,6 +22,69 @@
       "forbidden": { "vi": ["menu"] }
     },
     {
+      "concept": "course",
+      "meaning": "Dishes meant to reach the table together, and the sending of them",
+      "words": { "en": "Course", "vi": "Lượt món", "ja": "コース" },
+      "keys": { "ui": ["order.courses"], "dashboard": ["stations.courseRule"] },
+      "key_words": { "en": "By course", "vi": "Theo lượt món", "ja": "コース別" }
+    },
+    {
+      "concept": "tax_class",
+      "meaning": "The class that decides which tax rate an item or a fee takes",
+      "words": { "en": "Tax class", "vi": "Nhóm thuế", "ja": "税区分" },
+      "forbidden": { "vi": ["hạng thuế", "loại thuế"] }
+    },
+    {
+      "concept": "qr_ordering",
+      "meaning": "A guest ordering from the QR code on the table",
+      "words": { "en": "QR ordering", "vi": "Gọi món bằng QR", "ja": "QR注文" },
+      "forbidden": { "vi": ["đặt món qua qr", "đặt món bằng qr", "đặt món qr", "gọi món qr"] }
+    },
+    {
+      "concept": "paid_in",
+      "meaning": "Cash put into a drawer that is not a sale (not «Thu tiền», which means taking a payment)",
+      "words": { "en": "Paid in", "vi": "Thu ngoài bán hàng", "ja": "入金" },
+      "keys": { "ui": ["shift.paid_in", "x.paid_in"], "dashboard": ["reports.drawerPaidIn"] }
+    },
+    {
+      "concept": "paid_out",
+      "meaning": "Cash taken out of a drawer that is not a refund",
+      "words": { "en": "Paid out", "vi": "Chi ngoài bán hàng", "ja": "出金" },
+      "keys": { "ui": ["shift.paid_out", "x.paid_out"], "dashboard": ["reports.drawerPaidOut"] }
+    },
+    {
+      "concept": "retire",
+      "meaning": "Stop offering an entry and keep it readable where it was used",
+      "words": { "en": "Retire", "vi": "Ngừng dùng", "ja": "廃止" },
+      "forbidden": { "vi": ["ngưng dùng"] }
+    },
+    {
+      "concept": "record",
+      "meaning": "One entry of a kind of data a package adds",
+      "words": { "en": "Record", "vi": "Bản ghi", "ja": "記録" },
+      "forbidden": { "ja": ["レコード"] }
+    },
+    {
+      "concept": "kitchen",
+      "meaning": "Where dishes are made, and its screens, tickets and staff",
+      "words": { "en": "Kitchen", "vi": "Bếp", "ja": "厨房" },
+      "forbidden": { "ja": ["キッチン"] }
+    },
+    {
+      "concept": "tenant",
+      "meaning": "The chain a store belongs to, as the context and the audit trail name it",
+      "words": { "en": "Chain", "vi": "Chuỗi", "ja": "チェーン" },
+      "forbidden": { "vi": ["khách thuê"] },
+      "keys": { "dashboard": ["audit.tenant", "context.tenant"] }
+    },
+    {
+      "concept": "fleet",
+      "meaning": "Every store of a chain and the state it is in",
+      "words": { "en": "Fleet", "vi": "Đội cửa hàng", "ja": "店舗の状態" },
+      "forbidden": { "vi": ["đội tàu"] },
+      "keys": { "dashboard": ["fleet.title", "nav.fleet", "hub.region.link"] }
+    },
+    {
       "concept": "nav_overflow",
       "meaning": "The till's nav overflow on a phone (not «Thêm», which means add)",
       "words": { "en": "More", "vi": "Khác", "ja": "その他" },
