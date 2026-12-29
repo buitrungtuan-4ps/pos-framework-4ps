@@ -12,8 +12,8 @@ use pos_proto::ErrorStatus;
 use pos_proto::determinism::ClockSource;
 
 use crate::auth::admin::{
-    AdminRole, AdminStore, IMPLICIT_OWNER_EMAIL, IMPLICIT_OWNER_ID, LoginRequest, NewAdminUser,
-    SessionMint, authenticate_session, authenticated_admin, login, logout,
+    AdminContext, AdminRole, AdminStore, IMPLICIT_OWNER_EMAIL, IMPLICIT_OWNER_ID, LoginRequest,
+    NewAdminUser, SessionMint, authenticate_session, authenticated_admin, login, logout,
 };
 use crate::auth::enrol::{
     MAX_PASSWORD_LEN, MIN_PASSWORD_LEN, SetupRequest, build_enrolment, constant_time_eq,
@@ -196,8 +196,21 @@ where
         password_phc: phc.clone(),
         totp_secret: secret.to_vec(),
     };
+    let context = AdminContext::enrolling(&owner);
     match app.admin.create_admin_user(owner).await {
         Ok(true) => {
+            audit_action(
+                &app.audit,
+                &app.clock,
+                &context,
+                None,
+                "admin.setup",
+                "admin",
+                &context.admin.id,
+                None,
+                Some(serde_json::json!({ "role": context.admin.role.as_token() })),
+            )
+            .await;
             // The legacy `super_admin` row, now written second and best-effort: nothing reads it
             // (ADR-0119 §8 keeps it in the schema and stops reading it), so a failure here costs
             // only the ability to downgrade to a build that did read it.

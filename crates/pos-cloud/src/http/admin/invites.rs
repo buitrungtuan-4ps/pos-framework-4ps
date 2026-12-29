@@ -502,8 +502,27 @@ where
         password_phc: phc,
         totp_secret: secret.to_vec(),
     };
+    // Whoever accepts has no session yet: the trail names the administrator they become.
+    let context = AdminContext::enrolling(&user);
     match app.admin.create_admin_user(user).await {
-        Ok(true) => (StatusCode::CREATED, Json(build_enrolment(&secret))).into_response(),
+        Ok(true) => {
+            audit_action(
+                &app.audit,
+                &app.clock,
+                &context,
+                None,
+                "admin.accept_invite",
+                "admin_invite",
+                &invite.id,
+                None,
+                Some(serde_json::json!({
+                    "admin_id": context.admin.id,
+                    "role": context.admin.role.as_token(),
+                })),
+            )
+            .await;
+            (StatusCode::CREATED, Json(build_enrolment(&secret))).into_response()
+        }
         Ok(false) => api_error_with_details(
             ErrorStatus::AlreadyExists,
             "an admin with that email already exists",

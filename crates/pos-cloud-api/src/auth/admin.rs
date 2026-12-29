@@ -275,6 +275,23 @@ pub struct AdminContext {
     pub admin: AdminUser,
 }
 
+impl AdminContext {
+    /// The administrator `user` is about to become, for the audit entry of the act that enrols them:
+    /// that act carries a token and no session.
+    #[must_use]
+    pub fn enrolling(user: &NewAdminUser) -> Self {
+        Self {
+            admin: AdminUser {
+                id: user.id.clone(),
+                email: user.email.clone(),
+                name: user.name.clone(),
+                role: user.role,
+                status: AdminStatus::Active,
+            },
+        }
+    }
+}
+
 /// The columns of a session to mint, computed at the HTTP edge and handed to
 /// [`AdminStore::create_session`] ([ADR-0067](../../../../docs/adr/0067-multi-admin-console-rbac.md)
 /// slice 4). `expires_at` is the first idle boundary (`now + idle_ttl`), `absolute_expires_at` the
