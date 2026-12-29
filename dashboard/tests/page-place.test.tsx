@@ -22,6 +22,8 @@ vi.mock("../src/api/client", () => ({
     listStores: () => Promise.resolve([]),
     listCountries: () => Promise.resolve([]),
   },
+  // The bar of changes not applied asks for the store's drafts.
+  requestJson: () => Promise.resolve({ drafts: [] }),
   ApiError: class ApiError extends Error {},
 }));
 
