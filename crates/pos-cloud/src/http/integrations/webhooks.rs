@@ -8,6 +8,7 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use pos_cloud_api::console::{audit_action, mint_ulid, require_permission};
 use pos_cloud_api::response::{api_error_with_details, parse_ulid_fields, service_unavailable};
+use pos_ports::event_store::LogPosition;
 use pos_proto::ErrorStatus;
 use pos_proto::determinism::ClockSource;
 use pos_proto::events::EventType;
@@ -177,18 +178,9 @@ where
         Err(refusal) => return refusal,
     };
 
-    // The history is sent only when it is asked for; otherwise delivery starts after the last event
-    // the log holds now.
-    let cursor = if request.include_past_events {
-        None
-    } else {
-        match app.webhooks.end_of_log(store_id).await {
-            Ok(end) => end,
-            Err(error) => {
-                tracing::error!(%error, "reading where the store's log ends failed");
-                return service_unavailable("webhook");
-            }
-        }
+    let cursor = match start_of(&app.webhooks, store_id, request.include_past_events).await {
+        Ok(cursor) => cursor,
+        Err(refusal) => return refusal,
     };
 
     let now_ms = app.clock.now().as_milliseconds_since_epoch();
@@ -468,6 +460,22 @@ where
             service_unavailable("webhook")
         }
     }
+}
+
+/// Where a new endpoint starts: after the last event the store's log holds now, or from the first one
+/// (`None`) when the past was asked for.
+async fn start_of<W: WebhookEndpointStore>(
+    webhooks: &W,
+    store_id: StoreId,
+    include_past_events: bool,
+) -> Result<Option<LogPosition>, Response> {
+    if include_past_events {
+        return Ok(None);
+    }
+    webhooks.end_of_log(store_id).await.map_err(|error| {
+        tracing::error!(%error, "reading where the store's log ends failed");
+        service_unavailable("webhook")
+    })
 }
 
 /// The tenant's endpoint `id` as its listing shows it, or `None` when the tenant has none.
