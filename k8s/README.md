@@ -103,6 +103,13 @@ skeleton's `Ingress` carries placeholder annotations to fill in.
 kubectl apply -f k8s/pos-cloud.yaml
 ```
 
+## Size
+
+The limits and claims in `pos-cloud.yaml` suit a cell of a few dozen stores. For a larger one take the figures
+of size `a` or `b` from [`capacity-and-reliability.md`](../docs/capacity-and-reliability.md) §2, and add
+`shared_buffers` and `effective_cache_size` from [`deploy/sizes/`](../deploy/sizes/) to the `postgres` arguments. A volume claim
+grows only where the storage class allows it, so size `pgdata` for the fleet you expect.
+
 ## More than one `pos-cloud` replica
 
 `replicas` may be raised above one ([ADR-0309](../docs/adr/0309-the-clouds-background-jobs-run-on-one-node-under-a-postgresql-lease.md)).
