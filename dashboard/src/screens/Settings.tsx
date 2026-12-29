@@ -111,6 +111,7 @@ import type {
   SettingPublishResult,
 } from "../api/schemas";
 import { HiddenNotices } from "../components/hidden-notices";
+import { chainStores } from "../lib/registry";
 
 const TENANT: SettingScope = "SETTING_SCOPE_TENANT";
 const BRAND: SettingScope = "SETTING_SCOPE_BRAND";
@@ -334,7 +335,7 @@ export function Settings() {
     async (tenant) => {
       const [catalogue, stores, brands, groups] = await Promise.all([
         api.settingsCatalogue(),
-        api.listStores(tenant),
+        chainStores(api, tenant),
         api.listBrands(tenant),
         api.listStoreGroups(tenant),
       ]);
@@ -870,6 +871,12 @@ export function Settings() {
       const picked = draft();
       return typeof picked === "number" && !takes(setting(), picked);
     };
+    const rangeError = () => {
+      const limits = numberRefused() ? bounds() : null;
+      return limits
+        ? t("settings.outOfRange", { min: valueLabel(setting(), limits.min), max: valueLabel(setting(), limits.max) })
+        : undefined;
+    };
     const rangeHint = () => {
       const limits = bounds();
       if (limits === null) {
@@ -962,17 +969,8 @@ export function Settings() {
                     placeholder={here() ? undefined : t("settings.notSet")}
                     disabled={writing.saving()}
                     hint={rangeHint()}
+                    error={rangeError()}
                   />
-                  <Show when={numberRefused() ? bounds() : null}>
-                    {(limits) => (
-                      <p class="text-sm text-danger">
-                        {t("settings.outOfRange", {
-                          min: valueLabel(setting(), limits().min),
-                          max: valueLabel(setting(), limits().max),
-                        })}
-                      </p>
-                    )}
-                  </Show>
                 </Match>
                 <Match when={setting().kind === BOOL}>
                   <SwitchField

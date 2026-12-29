@@ -11,6 +11,7 @@ import { For, Show, createSignal } from "solid-js";
 import type { CheckResponse } from "../api/schemas";
 import { t } from "../i18n";
 import { Button } from "../../../packages/ui-kit/src/Button";
+import { Check, chosen } from "../kit/Chosen";
 import { ReasonList, reasonChoices } from "../kit/ReasonList";
 import { Sheet } from "../kit/Sheet";
 import { useCompAct } from "../state/line-money-acts";
@@ -24,20 +25,22 @@ import { RefusalPanel } from "./RefusalPanel";
 export const COMP = "REASON_ACTION_COMP";
 
 // The bill's lines as buttons, the one picked marked.
-function LinePicker(props: { readonly lineIds: readonly string[]; readonly picked: string | null; readonly onPick: (id: string) => void }) {
+function LinePicker(props: { readonly lineIds: readonly string[]; readonly picked: string | null; readonly compLine: (id: string) => void }) {
   return (
           <div class="mt-2 flex flex-col gap-2">
             <For each={props.lineIds}>
               {(id) => (
                 <button
                   type="button"
-                  class="flex min-h-touch items-center justify-between gap-2 rounded-token border border-line px-3 text-start"
-                  classList={{ "border-accent": props.picked === id }}
+                  class={`flex min-h-touch items-center justify-between gap-2 rounded-token border px-3 text-start ${chosen(props.picked === id)}`}
                   aria-pressed={props.picked === id}
                   data-step="compLine"
-                  onClick={() => props.onPick(id)}
+                  onClick={() => props.compLine(id)}
                 >
-                  <span>{state.lines[id]?.name}</span>
+                  <span>
+                    <Show when={props.picked === id}><Check /> </Show>
+                    {state.lines[id]?.name}
+                  </span>
                   <span class="tabular-nums">{formatAmount(state.lines[id]?.lineTotal ?? { currency_code: "", amount_minor: 0 })}</span>
                 </button>
               )}
@@ -64,13 +67,17 @@ export function CompPanel(props: {
     setPicked(null);
     approver.clear();
   };
+  const askComp = () => {
+    setComped(null);
+    setOpen(true);
+  };
   const act = useCompAct((totals) => {
     setComped(state.lines[picked() ?? ""]?.name ?? null);
     props.onComped(totals);
     close();
   });
   const lines = () => props.lineIds.filter((id) => state.lines[id] !== undefined && state.lines[id]?.state !== "ORDER_LINE_STATE_VOIDED");
-  const send = (reasonCodeId: string) => {
+  const compReason = (reasonCodeId: string) => {
     const id = props.billId;
     const line = picked();
     if (id !== null && line !== null) {
@@ -87,7 +94,7 @@ export function CompPanel(props: {
             class="mt-2 min-h-touch w-full rounded-token border border-line text-sm disabled:opacity-50"
             disabled={props.billId === null || props.disabled}
             data-step="askComp"
-            onClick={() => (setComped(null), setOpen(true))}
+            onClick={() => askComp()}
           >
             {t("pay.comp_ask")}
           </button>
@@ -106,7 +113,7 @@ export function CompPanel(props: {
                 reasons={reasonChoices(reasonsFor(COMP))}
                 disabled={picked() === null || (asks() && !approver.typed()) || act.phase() !== "idle"}
                 data-step="compReason"
-                onChange={(reason) => send(reason)}
+                onChange={(reason) => compReason(reason)}
               />
               <RefusalPanel message={act.refusal()} onDismiss={act.dismiss} />
               <Button class="mt-3 w-full" onClick={close}>
@@ -115,7 +122,7 @@ export function CompPanel(props: {
             </>
           }
         >
-          <LinePicker lineIds={lines()} picked={picked()} onPick={setPicked} />
+          <LinePicker lineIds={lines()} picked={picked()} compLine={setPicked} />
           <Show when={asks()}>
             <ApproverFields
               id="comp-approver"

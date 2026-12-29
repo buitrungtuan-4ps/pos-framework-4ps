@@ -2,12 +2,14 @@
 // outgoing count to the incoming opening, whose state and acts are `state/handover.ts`. Nobody is
 // named on screen; the edge prints the handover slip as the incoming shift opens.
 
-import { For, Show, createSignal } from "solid-js";
+import { Show, createSignal } from "solid-js";
 import { Dynamic } from "solid-js/web";
 
 import { api } from "../api/client";
 import type { DrawerEntry } from "../api/schemas";
 import { t } from "../i18n";
+import { Notice } from "../kit/Notice";
+import { ReasonList, reasonChoices } from "../kit/ReasonList";
 import { money } from "../lib/money";
 import { printOutcomeKey } from "../lib/print";
 import {
@@ -46,7 +48,7 @@ export { handingOver } from "../state/handover";
 const CASH_VARIANCE = "REASON_ACTION_CASH_VARIANCE";
 
 /** The flow's button, which says so while its act is with the edge. */
-function Act(props: { label: string; step: string; disabled: boolean; onClick: () => void; plain?: boolean }) {
+function Act(props: { label: string; "data-step": string; disabled: boolean; onClick: () => void; plain?: boolean }) {
   return (
     <button
       type="button"
@@ -56,7 +58,7 @@ function Act(props: { label: string; step: string; disabled: boolean; onClick: (
         "border border-line": props.plain === true,
       }}
       disabled={props.disabled || busy()}
-      data-step={props.step}
+      data-step={props["data-step"]}
       onClick={() => props.onClick()}
     >
       {props.label}
@@ -87,7 +89,7 @@ function HandOut() {
       </Show>
       <Act
         label={t("handover.close_out")}
-        step="handOut"
+        data-step="handOut"
         disabled={countingOut() && typed() === null}
         onClick={() => handOut()}
       />
@@ -99,21 +101,14 @@ function Reasons() {
   return (
     <>
       <p class="mt-2 text-sm text-ink-muted">{t("shift.variance_reason")}</p>
-      <div class="mt-2 grid grid-cols-2 gap-2">
-        <For each={reasonsFor(CASH_VARIANCE)}>
-          {(reason) => (
-            <button
-              type="button"
-              class="min-h-touch rounded-token border border-line bg-surface px-3 text-start disabled:opacity-50"
-              disabled={busy()}
-              data-step="handoverReason"
-              onClick={() => closeOut(reason.reason_code_id)}
-            >
-              {reason.display_name}
-            </button>
-          )}
-        </For>
-      </div>
+      <ReasonList
+        class="mt-2"
+        label={t("shift.variance_reason")}
+        reasons={reasonChoices(reasonsFor(CASH_VARIANCE))}
+        disabled={busy()}
+        data-step="handoverReason"
+        onChange={(reason) => closeOut(reason)}
+      />
     </>
   );
 }
@@ -121,6 +116,11 @@ function Reasons() {
 function SignIn() {
   const [code, setCode] = createSignal("");
   const [pin, setPin] = createSignal("");
+  const handoverSignIn = () => {
+    const typedPin = pin();
+    setPin("");
+    void signInIncoming(code().trim(), typedPin);
+  };
   const counted = () => formatAmount(outgoing()?.counted ?? money(storeCurrency(), 0));
   return (
     <>
@@ -139,13 +139,9 @@ function SignIn() {
       />
       <Act
         label={t("handover.sign_in_button")}
-        step="handoverSignIn"
+        data-step="handoverSignIn"
         disabled={code().trim() === "" || pin() === ""}
-        onClick={() => {
-          const typedPin = pin();
-          setPin("");
-          void signInIncoming(code().trim(), typedPin);
-        }}
+        onClick={() => handoverSignIn()}
       />
     </>
   );
@@ -164,11 +160,11 @@ function HandIn() {
           </p>
         )}
       </Show>
-      <Act label={t("handover.open_in")} step="handIn" disabled={typed() === null} onClick={() => handIn(false)} />
+      <Act label={t("handover.open_in")} data-step="handIn" disabled={typed() === null} onClick={() => handIn(false)} />
       <Show when={ask() === "confirm"}>
         <Act
           label={t("handover.confirm_in")}
-          step="confirmHandIn"
+          data-step="confirmHandIn"
           disabled={typed() === null}
           plain
           onClick={() => handIn(true)}
@@ -201,6 +197,7 @@ function Done() {
 const STEPS = { out: HandOut, reason: Reasons, signin: SignIn, in: HandIn, done: Done } as const;
 
 export function Handover() {
+  const beginHandover = () => goTo("out");
   return (
     <div class="mt-4" data-outcome="handover">
       <Show
@@ -210,7 +207,7 @@ export function Handover() {
             type="button"
             class="min-h-touch w-full rounded-token border border-line bg-surface font-semibold"
             data-step="beginHandover"
-            onClick={() => goTo("out")}
+            onClick={() => beginHandover()}
           >
             {t("handover.begin")}
           </button>
@@ -224,13 +221,7 @@ export function Handover() {
               {(out) => <PendingSettle act={out().act} phase={out().phase} amount="" onLeave={() => goTo(null)} />}
             </Show>
             <RefusalPanel message={refusal()} onDismiss={dismiss} />
-            <Show when={error()}>
-              {(message) => (
-                <p class="mt-3 rounded-token border border-danger px-3 py-2 text-danger" role="alert">
-                  {message()}
-                </p>
-              )}
-            </Show>
+            <Notice message={error()} class="mt-3" />
           </div>
         )}
       </Show>

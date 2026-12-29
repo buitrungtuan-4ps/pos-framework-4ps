@@ -19,6 +19,8 @@ export function RowMenu(props: {
   readonly onOpenChange: (open: boolean) => void;
   /** Whether the `⋯` says something is open; `open` unless given. */
   readonly expanded?: boolean;
+  /** The name of the tap on the `⋯`, for the step gate (ADR-0109). */
+  readonly openStep?: string;
   /** The acts, each a button. */
   readonly children: JSX.Element;
 }): JSX.Element {
@@ -27,9 +29,10 @@ export function RowMenu(props: {
       <button
         type="button"
         ref={createPress()}
-        class="min-h-touch w-11 rounded-token border border-line text-lg text-ink-muted touch-manipulation data-pressed:bg-surface-raised"
+        class="min-h-touch w-touch rounded-token border border-line text-lg text-ink-muted touch-manipulation data-pressed:bg-surface-raised"
         aria-label={props.label}
         aria-expanded={props.expanded ?? props.open}
+        data-step={props.openStep}
         onClick={() => props.onOpenChange(!props.open)}
       >
         {"⋯"}

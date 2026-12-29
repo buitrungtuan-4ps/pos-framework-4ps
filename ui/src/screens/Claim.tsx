@@ -4,6 +4,7 @@ import { api } from "../api/client";
 import type { ClaimStatus } from "../api/schemas";
 import { ReadFailed } from "../components/StoreData";
 import { PageHeader } from "../components/ui";
+import { Notice } from "../kit/Notice";
 import { Screen } from "../kit/Screen";
 import { ScrollRegion } from "../kit/ScrollRegion";
 import { t } from "../i18n";
@@ -72,11 +73,7 @@ export function Claim() {
         </Match>
         <Match when={status()?.state === "UNREACHABLE" && status()}>
           {(unreachable) => (
-            <p class="rounded-token border border-danger px-3 py-2 text-danger" role="alert">
-              {t("claim.unreachable", {
-                cloud: (unreachable() as Extract<ClaimStatus, { state: "UNREACHABLE" }>).cloud,
-              })}
-            </p>
+            <Notice message={t("claim.unreachable", { cloud: (unreachable() as Extract<ClaimStatus, { state: "UNREACHABLE" }>).cloud })} />
           )}
         </Match>
         <Match when={status()}>

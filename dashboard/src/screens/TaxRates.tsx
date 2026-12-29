@@ -20,12 +20,14 @@ import { api, ApiError } from "../api/client";
 import { type MessageKey, t } from "../i18n";
 import { createAdminResource, failureOf } from "../lib/resource";
 import { storeId, storeName, tenantId } from "../state/session";
-import { Banner, Button, Card, CellField, PageHeader } from "../components/ui";
+import { Banner, Button, Card, PageHeader } from "../components/ui";
+import { GridCell } from "../components/GridCell";
 import { EmptyState, PublishBar } from "../components/kit";
 import { toast } from "../components/Toast";
 import { apiMessage, isStale } from "../lib/errors";
 import { describePublish, previewNode } from "../lib/publish-copy";
 import { usePublishedNodes } from "../lib/published";
+import { createTypedGrid } from "../lib/typed-grid";
 import { TaxSections } from "./tax/PriceBasis";
 import { isTaxComponentName } from "../lib/tax-components";
 import { CHANNEL_LABEL, SALES_CHANNELS, type KnownSalesChannel } from "../lib/channels";
@@ -39,6 +41,9 @@ const MAX_BPS = 10_000;
 function cellKey(taxClassId: string, channel: string): string {
   return `${taxClassId}|${channel}`;
 }
+
+/** The id of the text saying what is wrong with a cell. */
+const problemId = (taxClassId: string, channel: string) => `tax-problem-${cellKey(taxClassId, channel)}`;
 
 /** A basis-points rate as a percent string for the input (`1000` → `"10"`, `850` → `"8.5"`). */
 function bpsToPercent(bps: number): string {
@@ -146,13 +151,29 @@ function misnamed(caught: unknown): boolean {
   );
 }
 
+/** The grid's header: the tax class, then one column per channel. */
+function GridHead() {
+  return (
+    <thead>
+      <tr class="border-b border-line text-ink-muted">
+        <th class="py-2 pr-4 font-medium">{t("taxRates.taxClass")}</th>
+        <For each={SALES_CHANNELS}>
+          {(channel) => (
+            <th class="py-2 pr-4 font-medium">{t(CHANNEL_LABEL[channel])}</th>
+          )}
+        </For>
+      </tr>
+    </thead>
+  );
+}
+
 export function TaxRates() {
   const [classes, setClasses] = createSignal<TaxClass[]>([]);
-  // The edited grid: cellKey → the percent text in the input (empty string means "not priced").
-  const [cells, setCells] = createSignal<Record<string, string>>({});
-  // The breakdown beside each cell: cellKey → `CGST 2.5, SGST 2.5`. Empty means one printed line,
-  // which is most of the world (ADR-0104).
-  const [breakdowns, setBreakdowns] = createSignal<Record<string, string>>({});
+  // What is typed, in two rows of cells by `cellKey`: the rate as a percent (empty means "not priced"),
+  // and the breakdown beside it, `CGST 2.5, SGST 2.5`, empty for one printed line (ADR-0104).
+  const grid = createTypedGrid();
+  const cells = () => grid.row("rate");
+  const breakdowns = () => grid.row("breakdown");
   // The cells the read marked as saved with a part named otherwise than by a code (ADR-0168):
   // cellKey → the breakdown as it was read, so the mark lasts until the operator changes it.
   const [marked, setMarked] = createSignal<Record<string, string>>({});
@@ -170,9 +191,8 @@ export function TaxRates() {
   // The version the grid was read at, or `null` for a tenant that has never saved rates (ADR-0095).
   const [version, setVersion] = createSignal<string | null>(null);
 
-  // A `412` means somebody else saved the grid while this one was open. The screen reloads rather
-  // than offering a retry: retrying would re-apply the overwrite the refusal exists to prevent, and
-  // the operator needs to see what actually changed before deciding again.
+  // A `412` means somebody else saved the grid while this one was open. The read lays what is typed
+  // over theirs and marks the cells both changed, so saving again is not a blind overwrite.
   const fail = async (caught: unknown) => {
     if (isStale(caught)) {
       const message = t("taxRates.stale");
@@ -194,7 +214,7 @@ export function TaxRates() {
         api.listTaxClasses(tenant),
         api.listTaxRates(tenant),
       ]);
-      return { classes: taxClasses.filter((row) => row.status === "active"), rates };
+      return { tenant, classes: taxClasses.filter((row) => row.status === "active"), rates };
     },
     { scope: "tenant" },
   );
@@ -202,9 +222,7 @@ export function TaxRates() {
   // The editable grid, primed from the read.
   //
   // Two states rather than one, because they answer different questions: the resource holds what
-  // the server said, and `cells` holds what the operator has typed over it. Priming on each read
-  // keeps today's behaviour exactly — a re-read after a save or a `412` replaces the draft, which
-  // is the point of reloading after a conflict.
+  // the server said, and `grid` holds what the operator has typed over it.
   createEffect(() => {
     const read = table.value();
     if (read === null) {
@@ -212,27 +230,22 @@ export function TaxRates() {
     }
     setClasses(read.classes);
     setVersion(read.rates.etag);
-    const grid: Record<string, string> = {};
+    const rates: Record<string, string> = {};
     const parts: Record<string, string> = {};
     const misnamedRows: Record<string, string> = {};
     for (const rate of read.rates.value) {
       const key = cellKey(rate.tax_class_id, rate.sales_channel);
-      grid[key] = bpsToPercent(rate.rate_bps);
+      rates[key] = bpsToPercent(rate.rate_bps);
       parts[key] = formatComponents(rate.components ?? []);
       if (rate.component_name_invalid === true) {
         misnamedRows[key] = parts[key];
       }
     }
-    setCells(grid);
-    setBreakdowns(parts);
+    grid.read({ rate: rates, breakdown: parts }, read.tenant);
     setMarked(misnamedRows);
   });
 
   // Load on open and whenever the tenant changes — never with an empty context (F0).
-
-  const setCell = (taxClassId: string, channel: KnownSalesChannel, value: string) => {
-    setCells({ ...cells(), [cellKey(taxClassId, channel)]: value });
-  };
 
   // Upper-cased as it is typed, where the operator sees it, because a part's name is a code in
   // capitals: `cgst 2.5` becomes `CGST 2.5` in the input rather than a refusal. Only ASCII letters,
@@ -252,7 +265,7 @@ export function TaxRates() {
       input.value = upper;
       input.setSelectionRange(selectionStart, selectionEnd);
     }
-    setBreakdowns({ ...breakdowns(), [cellKey(taxClassId, channel)]: upper });
+    grid.set("breakdown", cellKey(taxClassId, channel), upper);
   };
 
   /** Whether the read marked this cell and the operator has not changed its breakdown since. */
@@ -262,6 +275,9 @@ export function TaxRates() {
     return read !== undefined && read === (breakdowns()[key] ?? "");
   };
 
+  /** The id of the text under a cell that says what is wrong with it, while there is one. */
+  const shownProblem = (taxClassId: string, channel: KnownSalesChannel) =>
+    stillMarked(taxClassId, channel) || cellProblem(taxClassId, channel) ? problemId(taxClassId, channel) : undefined;
   const cellProblem = (taxClassId: string, channel: KnownSalesChannel): MessageKey | null => {
     const key = cellKey(taxClassId, channel);
     return problemOf(cells()[key] ?? "", breakdowns()[key] ?? "");
@@ -300,7 +316,9 @@ export function TaxRates() {
     setError("");
     setBusy(true);
     try {
+      const sent = grid.cells();
       await api.setTaxRates(tenantId(), rows(), version());
+      grid.saved(sent);
       // Re-read rather than trusting the save's own `ETag`: the next edit has to be made against
       // what is stored, and the reload is one request either way.
       await table.refetch();
@@ -351,16 +369,7 @@ export function TaxRates() {
                 }
               >
                 <table class="w-full text-left text-sm">
-                  <thead>
-                    <tr class="border-b border-line text-ink-muted">
-                      <th class="py-2 pr-4 font-medium">{t("taxRates.taxClass")}</th>
-                      <For each={SALES_CHANNELS}>
-                        {(channel) => (
-                          <th class="py-2 pr-4 font-medium">{t(CHANNEL_LABEL[channel])}</th>
-                        )}
-                      </For>
-                    </tr>
-                  </thead>
+                  <GridHead />
                   <tbody>
                     <For each={classes()}>
                       {(taxClass) => (
@@ -370,26 +379,26 @@ export function TaxRates() {
                             {(channel) => (
                               <td class="py-2 pr-4">
                                 <div class="flex items-center gap-1">
-                                  <CellField
+                                  <GridCell
                                     label={`${taxClass.name} ${t(CHANNEL_LABEL[channel])}`}
                                     class="w-20"
                                     value={cells()[cellKey(taxClass.tax_class_id, channel)] ?? ""}
-                                    onInput={(value) =>
-                                      setCell(taxClass.tax_class_id, channel, value)
-                                    }
+                                    onInput={(value) => grid.set("rate", cellKey(taxClass.tax_class_id, channel), value)}
+                                    theirs={grid.theirs("rate", cellKey(taxClass.tax_class_id, channel))}
+                                    errorId={shownProblem(taxClass.tax_class_id, channel)}
                                   />
                                   <span aria-hidden="true" class="text-ink-muted">
                                     %
                                   </span>
                                 </div>
-                                <CellField
+                                <GridCell
                                   label={`${taxClass.name} ${t(CHANNEL_LABEL[channel])} ${t("taxRates.breakdown")}`}
                                   class="mt-1 w-40"
                                   placeholder={t("taxRates.breakdownPlaceholder")}
                                   value={breakdowns()[cellKey(taxClass.tax_class_id, channel)] ?? ""}
-                                  onInput={(value, input) =>
-                                    setBreakdown(taxClass.tax_class_id, channel, value, input)
-                                  }
+                                  onInput={(value, input) => setBreakdown(taxClass.tax_class_id, channel, value, input)}
+                                  theirs={grid.theirs("breakdown", cellKey(taxClass.tax_class_id, channel))}
+                                  errorId={shownProblem(taxClass.tax_class_id, channel)}
                                 />
                                 {/* A marked row says what its name costs until it is renamed,
                                     which the check below would only call a misnamed part. */}
@@ -398,12 +407,12 @@ export function TaxRates() {
                                   fallback={
                                     <Show when={cellProblem(taxClass.tax_class_id, channel)}>
                                       {(problem) => (
-                                        <p class="mt-1 w-40 text-xs text-danger">{t(problem())}</p>
+                                        <p id={problemId(taxClass.tax_class_id, channel)} class="mt-1 w-40 text-xs text-danger">{t(problem())}</p>
                                       )}
                                     </Show>
                                   }
                                 >
-                                  <p class="mt-1 w-40 text-xs text-danger">
+                                  <p id={problemId(taxClass.tax_class_id, channel)} class="mt-1 w-40 text-xs text-danger">
                                     {t("taxRates.breakdownMarked")}
                                   </p>
                                 </Show>

@@ -114,7 +114,7 @@ where
             .services
             .reachable(&config, tenant, store, now.as_milliseconds_since_epoch())
             .await
-        || !config.within_business_hours(now.as_milliseconds_since_epoch())
+        || !config.within_business_hours(now)
     {
         return page::shell(&headers);
     }

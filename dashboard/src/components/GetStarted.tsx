@@ -28,6 +28,7 @@ import { onScopedContext } from "../lib/scoped";
 import { placeHref } from "../lib/node-groups";
 import { storeId, tenantId } from "../state/session";
 import { Button, Card } from "./ui";
+import { chainStores } from "../lib/registry";
 
 /** The hue for a status. `todo` is deliberately not a danger colour: it is work, not a fault. */
 function statusClass(status: StepStatus): string {
@@ -104,7 +105,7 @@ function useSetupStatuses() {
       setBrands,
     );
     void panelOf(
-      api.listStores(tenant).then((list) => list.length),
+      chainStores(api, tenant).then((list) => list.length),
       setStores,
     );
   });

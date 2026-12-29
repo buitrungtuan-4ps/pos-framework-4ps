@@ -1,15 +1,17 @@
-import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount } from "solid-js";
+import { For, Show, createEffect, createMemo, createSignal, onMount } from "solid-js";
 import { useSearchParams } from "@solidjs/router";
 
 import type { MenuItemResponse } from "../api/schemas";
 import { PageHeader } from "../components/ui";
 import { TicketChoices } from "../components/ChoiceList";
 import { t } from "../i18n";
+import { useStoreNow } from "../lib/store-now";
 import { chime, chimeReady, unlockChime } from "../lib/chime";
 import { errorMessage } from "../lib/errors";
-import { TicketNote } from "../components/TicketNote";
+import { TicketNote, ToldReady } from "../components/TicketNote";
 import { formatQuantity } from "../lib/money";
 import { moreCue } from "../lib/more-cue";
+import { ticketName } from "../lib/ticket-name";
 import { useDarkTakeover } from "../lib/screen";
 import { fold, matches } from "../lib/search";
 import { can } from "../state/permissions";
@@ -23,6 +25,7 @@ import {
   type KitchenTicket,
 } from "../state/store";
 import { createBumper } from "../state/kitchen-writes";
+import { BumpedStrip } from "../components/BumpedStrip";
 import { WriteRefused } from "../components/WriteRefused";
 import { setItemSoldOut } from "../state/floor-writes";
 import { queueNumberFor, refreshQueueNumbers } from "../state/queue-numbers";
@@ -50,17 +53,6 @@ import { Ticket } from "../kit/Ticket";
 // middle of being replaced. Cards are keyed by the ticket's stable key now, and each one reads its
 // lines out of the store, so a change updates the card it touches and nothing else.
 
-/// The board's clock, ticking once a second.
-///
-/// One timer for the whole screen rather than one per ticket: the tickets all age together, and a
-/// board with twenty timers redraws twenty times a second for no more information.
-function useNow(): () => number {
-  const [now, setNow] = createSignal(Date.now());
-  const timer = setInterval(() => setNow(Date.now()), 1000);
-  onCleanup(() => clearInterval(timer));
-  return now;
-}
-
 /// Seconds between a fired time and now, or `null` for a line the edge did not date.
 function waitedSeconds(firedTime: string | undefined, now: number): number | null {
   if (firedTime === undefined) {
@@ -70,8 +62,8 @@ function waitedSeconds(firedTime: string | undefined, now: number): number | nul
   if (Number.isNaN(fired)) {
     return null;
   }
-  // A clock that disagrees with the edge's can read a fresh ticket as fired in the future. Clamp at
-  // zero rather than draw "-0:03", which says nothing true and looks like a bug.
+  // The two clocks agree to a second or two, so a fresh ticket can read as fired in the future. Clamp
+  // at zero rather than draw "-0:03", which says nothing true and looks like a bug.
   return Math.max(0, Math.round((now - fired) / 1000));
 }
 
@@ -85,6 +77,11 @@ function formatWaited(seconds: number): string {
   }
   const hours = Math.floor(minutes / 60);
   return `${hours}:${String(minutes % 60).padStart(2, "0")}:${rest}`;
+}
+
+/// The lines on `tickets`.
+function linesOn(tickets: KitchenTicket[]): Set<string> {
+  return new Set(tickets.flatMap((ticket) => ticket.lineIds));
 }
 
 /// Two key lists are the same board.
@@ -115,23 +112,12 @@ function rememberSound(on: boolean): void {
   }
 }
 
-// A counter ticket's heading: the guest's queue number, or the order's last four characters until
-// the counter list has numbered it.
-function counterLabel(orderId: string): string {
-  const number = queueNumberFor(orderId);
-  return number === undefined
-    ? t("kds.counter_order", { ref: orderId.slice(-4) })
-    : t("counter.queue_number", { number });
-}
-
 // A ticket's heading: its table, or a counter order's number with the vendor's badge on a delivery
 // order (ADR-0248 decision 5).
 function TicketHeading(props: { ticket: KitchenTicket }) {
   return (
     <>
-      {props.ticket.tableLabel === ""
-        ? counterLabel(props.ticket.orderId)
-        : t("common.table", { label: props.ticket.tableLabel })}
+      {ticketName(props.ticket.orderId, props.ticket.tableLabel)}
       <VendorBadge vendor={orderVendor(props.ticket.orderId)} />
     </>
   );
@@ -196,7 +182,7 @@ function TicketDishes(props: { lineIds: string[] }) {
 
 export function Kds() {
   useDarkTakeover();
-  const now = useNow();
+  const now = useStoreNow();
 
   // Which station this screen is for, from `?station=` so a board mounted over the grill can be
   // bookmarked as the grill's. Absent means every station — the screen a single-kitchen store has,
@@ -239,24 +225,25 @@ export function Kds() {
   // "New" means a line that reached the board after the board's own first read of what is open.
   // The lines already there when it came on — a reload mid-service, a tablet waking — are not news,
   // and a board that rang for every ticket at start-up would teach a kitchen to ignore it. Kept as
-  // the set on the board now, replaced every time, so it is never larger than the board.
+  // every station's lines waiting now, not only the shown station's, so choosing another station
+  // shows its food without ringing for it. Replaced every time, so it is never larger than that.
   const [sound, setSound] = createSignal(soundChosen());
   const [soundLive, setSoundLive] = createSignal(chimeReady());
   const [armed, setArmed] = createSignal(false);
-  let onBoard = new Set<string>();
+  let waiting = new Set<string>();
   const shownLines = () => shownKeys().flatMap((key) => byKey().get(key)?.lineIds ?? []);
   onMount(() => {
     void loadLiveOrders().finally(() => {
-      onBoard = new Set(shownLines());
+      waiting = linesOn(tickets());
       setArmed(true);
     });
   });
   createEffect(() => {
     const lines = shownLines();
-    if (armed() && sound() && lines.some((lineId) => !onBoard.has(lineId))) {
+    if (armed() && sound() && lines.some((lineId) => !waiting.has(lineId))) {
       chime();
     }
-    onBoard = new Set(lines);
+    waiting = linesOn(tickets());
   });
   // Any tap on the board wakes the sound once it is chosen, since a board that reloaded cannot
   // start it by itself. The toggle is a tap too, and rings once so the cook hears it working.
@@ -444,11 +431,10 @@ export function Kds() {
     // One line that scrolls sideways; the edge with stations past it fades, and the shown one is
     // kept in view (`../lib/more-cue.ts`).
     kds_stations: () => <Show when={state.stations.length > 1}>
-      <div ref={moreCue} class="-mx-1 mb-3 overflow-x-auto px-1 pb-1" role="tablist" aria-label={t("kds.stations")}><div class="flex w-max gap-2">
+      <div ref={moreCue} class="-mx-1 mb-3 overflow-x-auto px-1 pb-1" role="group" aria-label={t("kds.stations")}><div class="flex w-max gap-2">
         <button
           type="button"
-          role="tab"
-          aria-selected={station() === ""}
+          aria-pressed={station() === ""}
           class="min-h-touch shrink-0 rounded-token border px-3 text-sm"
           classList={{
             "border-primary bg-selected text-selected-ink font-semibold": station() === "",
@@ -462,8 +448,7 @@ export function Kds() {
           {(option) => (
             <button
               type="button"
-              role="tab"
-              aria-selected={station() === option.id}
+              aria-pressed={station() === option.id}
               class="min-h-touch shrink-0 rounded-token border px-3 text-sm"
               classList={{
                 "border-primary bg-selected text-selected-ink font-semibold": station() === option.id,
@@ -478,7 +463,7 @@ export function Kds() {
       </div></div>
     </Show>,
     kds_tickets: () => <>
-    <BumpNotAllowed tickets={shownKeys().length} />
+    <><BumpNotAllowed tickets={shownKeys().length} /><BumpedStrip station={station()} recall={bumper.recall} /></>
     <Board columns={4}>
       <For
         each={shownKeys()}
@@ -541,7 +526,7 @@ export function Kds() {
                     </Show>
                   }
                 >
-                  <TicketDishes lineIds={current().lineIds} />
+                  <><ToldReady orderId={current().orderId} /><TicketDishes lineIds={current().lineIds} /></>
                 </Ticket>
               )}
             </Show>

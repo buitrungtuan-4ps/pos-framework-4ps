@@ -17,6 +17,7 @@ import { apiMessage } from "../lib/errors";
 import { createAdminResource, failureOf } from "../lib/resource";
 import { RequireContext } from "../lib/scoped";
 import { storeId, tenantId } from "../state/session";
+import { chainStores } from "../lib/registry";
 
 const SCOPES: readonly { wire: string; key: MessageKey }[] = [
   { wire: "read_config", key: "scope.read_config" },
@@ -29,7 +30,7 @@ const SCOPES: readonly { wire: string; key: MessageKey }[] = [
 
 export function StoreTechnician() {
   const store = createAdminResource(
-    async (tenant, chosen) => (await api.listStores(tenant)).find((row) => row.store_id === chosen) ?? null,
+    async (tenant, chosen) => (await chainStores(api, tenant)).find((row) => row.store_id === chosen) ?? null,
     { scope: "store" },
   );
   return (

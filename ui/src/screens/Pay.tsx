@@ -11,9 +11,11 @@ import { CompPanel } from "../components/CompPanel";
 import { PendingSettle } from "../components/PendingSettle";
 import { BillRefusal } from "../components/BillRefusal";
 import { RefusalPanel } from "../components/RefusalPanel";
-import { ObjectFields } from "../components/ObjectFields";
-import { PrintedCheck } from "../components/PrintedCheck";
-import { usePayActs } from "../state/pay-acts";
+import { lazyScreen } from "../components/LazyScreen";
+import { PreBill } from "../components/PreBill";
+import { tenderOut, usePayActs } from "../state/pay-acts";
+import { useBuyer } from "../state/buyer";
+import { usePayPad } from "../state/pay-pad";
 import { announcePaid } from "../state/paid-toast";
 import { useWaiveAct, waiveRefusal } from "../state/reduction-acts";
 import { DrawerOwner } from "../components/DrawerOwner";
@@ -26,13 +28,13 @@ import { TipKeys } from "../components/TipKeys";
 import { PayAmount } from "../components/PayAmount";
 import { CashTender, TakeCash } from "../components/CashTender";
 import { ActionBar } from "../kit/ActionBar";
+import { Notice } from "../kit/Notice";
 import { PayPanes, PayScroll } from "../components/PayPanes";
 import { OtherTenders } from "../components/OtherTenders";
 import { PaySettled } from "../components/PaySettled";
 import { PayVoided } from "../components/PayVoided";
 import type {
   BillResponse,
-  BuyerRequest,
   CheckResponse,
   FeeLine,
   PaymentRequest,
@@ -40,34 +42,24 @@ import type {
 } from "../api/schemas";
 import { t } from "../i18n";
 import { ReadFailed, WhyNoReason } from "../components/StoreData";
+import { formatQuantity, money } from "../lib/money";
 import {
-  formatQuantity,
-  money,
-  parseWhole,
-  percentOf,
-  quickCashFor,
-} from "../lib/money";
-import {
-  cashDenominations,
-  cashRoundingIncrement,
-  currencyExponent,
   linesForTable,
   openBillFor,
   openBillsFor,
   reasonsFor,
   seatsEnabled,
   tenderAccepted,
-  tipPercents,
   formatAmount,
 } from "../state/store";
 import { endedElsewhere } from "../state/closing";
 import { createBillRead } from "../state/bill-read";
 import { PartPayments } from "../components/PartPayments";
 import { useSplitActs } from "../state/split-acts";
-import { printOutcomeKey } from "../lib/print";
 import { RegionsContext, type Regions } from "../../../packages/package-renderer/src/regions";
 import { NO_ACTS, PackageScreen } from "../package/screen";
 import { KitFrame } from "../package/screen-frame";
+import { customData, fieldsOn } from "../state/custom-data";
 import { asksApprover, can } from "../state/permissions";
 import { createPrint } from "../state/print-writes";
 import {
@@ -75,8 +67,12 @@ import {
   givenBackLine,
   seatPartition,
   shareOf,
-  spendableTipKeys,
 } from "../state/pay-figures";
+
+// The bill's Details, for a package that adds fields to a bill: few do, so its form is a chunk of its
+// own, asked for only there, and not weight every till loads at boot.
+const BILL = "DATA_OBJECT_BILL";
+const BillDetails = lazyScreen<{ object: string; objectId: string | undefined }>(() => import("../components/ObjectFields").then((module) => module.ObjectFields));
 
 // The pay screen: the amount owed large, a cash pad with this currency's quick-cash denominations
 // and its change, an optional tip, or card for the exact amount. On settlement it shows the gapless
@@ -114,12 +110,6 @@ export function Pay() {
   const navigate = useNavigate();
   const [billId, setBillId] = createSignal<string | null>(openBillFor(params.id) ?? null);
   const [error, setError] = createSignal<string | null>(null);
-  const [tender, setTender] = createSignal<number | null>(null);
-  // "Other amount": the cashier types what the guest handed over, for the pile no quick key names.
-  // A string for the reason the discount's is one — a half-typed figure must stay as typed — and
-  // only read while the pad is open, so tapping a quick key again puts that key back in charge.
-  const [typing, setTyping] = createSignal(false);
-  const [typedText, setTypedText] = createSignal("");
   // Splitting the bill evenly between guests who each pay their own share (ADR-0220). `ways` is how
   // many shares; each share but the last is a payment the edge records as it is taken, and the last
   // settles, so what is paid is the bill's read on every till, after a reload too, never this tab's.
@@ -129,20 +119,10 @@ export function Pay() {
   // The change handed back on the settle that closed the bill, summed over its payments, for the
   // settled panel: one payment's change, or what a split's cash shares were owed between them.
   const [givenChange, setGivenChange] = createSignal(0);
-  // The tip, in minor units. Zero rather than null: there is no difference between "no tip" and "a
-  // tip of nothing", and `Payment.tip` is optional on the wire so zero is what the edge would have
-  // defaulted to anyway.
-  const [tip, setTip] = createSignal(0);
   const [done, setDone] = createSignal<BillResponse | null>(null);
-  // The corporate buyer, when a company asks for a tax invoice (ADR-0107). Behind a disclosure the
-  // cashier only opens on request, so an ordinary sale costs no extra tap and the step budget for
-  // the cash flow is untouched. Held here for the length of one settle and never stored: the till
-  // keeps no customer list, which is the point — a cross-bill index of buyers is a profiling
-  // feature with its own consent posture, not a side effect of issuing invoices.
-  const [buyerName, setBuyerName] = createSignal("");
-  const [buyerTaxCode, setBuyerTaxCode] = createSignal("");
-  const [buyerAddress, setBuyerAddress] = createSignal("");
-  const [buyerEmail, setBuyerEmail] = createSignal("");
+  // The company asking for a tax invoice (`../state/buyer`), behind a disclosure the cashier opens on
+  // request, so an ordinary sale costs no extra tap.
+  const buyer = useBuyer();
   // What the guest owes, as the edge assembled it (E5). Null until it arrives; the screen shows no
   // amount rather than a guess, because the till no longer has the means to guess one.
   const [check, setCheck] = createSignal<CheckResponse | null>(null);
@@ -167,9 +147,6 @@ export function Pay() {
   const [waiving, setWaiving] = createSignal<FeeLine | null>(null);
   const [waivedFee, setWaivedFee] = createSignal<string | null>(null);
 
-  // This bill's pre-bill, for the guest who wants to check it on paper before paying — on a split
-  // table, their own part (roadmap-v3 B2.1). What came of it, or null before the first press.
-  const [preBill, setPreBill] = createSignal<string | null>(null);
   // A copy of the receipt just settled, for the guest who asks for one before they leave
   // (ADR-0164): what came of the last press, or null before the first. The same act as the Today
   // screen's reprint, marked COPY and counted the same way.
@@ -177,18 +154,6 @@ export function Pay() {
   const print = createPrint(setError);
   const printAgain = (id: string) =>
     print.run("billing.receipt.reprint", () => api.reprintReceipt(id), setCopy);
-  const printPreBill = async () => {
-    const id = billId();
-    if (id === null) {
-      return;
-    }
-    setPreBill(null);
-    await print.run("billing.check.print", () => api.printBillCheck(id), (printed) => {
-      setPreBill(printed.prints[0] ?? null);
-      // The check read now carries it, fresh (ADR-0218), and the pay pad reads it before it pays.
-      void showBill();
-    });
-  };
 
   // The bill on screen: opened where the table has none, then read (`../state/bill-read`).
   const billRead = createBillRead({
@@ -227,96 +192,9 @@ export function Pay() {
     const n = ways();
     return n === null ? total() : shareOf(remaining(), n - taken().length);
   };
-  // What the guest handed over: the typed figure while "other amount" is open, otherwise the key the
-  // cashier tapped. Null is "nothing chosen", which the settle reads as the exact amount; a typed
-  // figure the till cannot read is null too, and the take-cash button refuses it below.
-  const typedTender = () => parseWhole(typedText(), currencyExponent());
-  const offered = () => (typing() ? typedTender() : tender());
-  // Change is a subtraction of two amounts the operator can see — the edge's total and the note they
-  // chose — shown as they tap. The authoritative figure is the one the settle records per payment
-  // (`change_given`), which the receipt carries.
-  // The tip comes out of the change, not out of the bill: the guest hands over one amount, the sale
-  // takes its total and the tip is what is left behind on purpose. Subtracting it here is what makes
-  // the figure on screen the same one the edge records — B1.3's second defect was exactly this
-  // subtraction missing on the edge, so a till told a cashier to hand back money the guest had left.
-  const change = () => {
-    const chosen = offered();
-    const owed = due() + tip();
-    return chosen !== null && chosen >= owed ? chosen - owed : 0;
-  };
-  // How much a typed figure falls short of the sale plus the tip, or null when it covers them (or
-  // nothing is typed yet). Shown, not only refused: "not enough" without the gap sends a cashier
-  // back to the guest to do the subtraction the till could have done.
-  const shortBy = () => {
-    const typed = typing() ? typedTender() : null;
-    const owed = due() + tip();
-    return typed !== null && typed < owed ? owed - typed : null;
-  };
-  // A typed tender the edge would refuse: unreadable, or less than is owed. The button stays
-  // disabled rather than answering with a refusal after the guest's money is on the counter.
-  const typedTenderInvalid = () => typing() && (typedTender() === null || shortBy() !== null);
-  // Opens the pad. A figure already typed survives a quick key closing the pad and this opening it
-  // again, so a cashier who changes their mind twice does not type it twice.
-  const typeTender = () => setTyping(true);
-
-  // Tip keys as a share of the bill, plus a clear. Percentages rather than fixed amounts so they
-  // scale with the check. The store's own keys, in its order: five, ten and fifteen percent until it
-  // sets its own (ADR-0160 decision 2). At most three, because the row has four columns and one of
-  // them is "none" — a fourth percentage would cost a line break on a phone for a choice a cashier
-  // makes by tapping the nearest of three.
-  //
-  // `(total * percent) / 100` is what this line used to say, and it is a float division wearing an
-  // integer's clothes. It was invisible for as long as every figure on the check was a round
-  // thousand: a bill of 304,733₫ makes the 5% key 15,236.65, `Money.amount_minor` is an `i64`, and
-  // the edge's deserializer refuses it — *"invalid type: floating point"*. What the cashier saw was
-  // the generic store error, on the settle, with the guest's money already on the counter. Nothing
-  // about the message said which of the four buttons they had pressed was the problem, and tapping
-  // "no tip" made it go away, which is the kind of fix that becomes folklore.
-  //
-  // `percentOf` is the whole-minor-unit answer, rounded the way the edge rounds so the two agree.
-  //
-  // Whole is not yet spendable, which is the second half. 15,237₫ is an integer and still not an
-  // amount a guest can leave: Vietnam's smallest note is 1,000 đồng, India's smallest coin is the
-  // rupee. Where the store's country rounds its cash the keys round with it, so the button reads
-  // 15,000₫ — what somebody would actually put on the table — and where it does not, Japan and the
-  // United States among them, nothing is snapped and the exact share stands.
-  //
-  // The snap stands down on a small bill. Under about 20,000₫ a 1,000₫ increment swallows the gap
-  // between 5% and 15% and the row collapses onto one amount; `distinctAndSpendable` catches that
-  // and the exact figures are used instead. Better a key of 400₫ a cashier rounds in their head
-  // than three identical buttons they cannot choose between.
-  const tipKeys = () =>
-    spendableTipKeys(tipPercents().map((percent) => percentOf(total(), percent)), cashRoundingIncrement());
-
-  // The exact amount, plus this bill's own currency's banknotes that would cover it (roadmap E5).
-  // These were VND's three notes regardless of where the store was, so a store on any other
-  // currency was offered keys for amounts its guests cannot hand over. Keyed on `currency()` — the
-  // bill's, not the store's — for the same reason every other figure here is: it is the edge's
-  // answer for *this* bill. Before the check loads that is `""`, which has no note table and so
-  // offers the exact amount alone; the total is zero then anyway.
-  // Keyed on the sale *plus* the tip: with a tip added, a note that only covers the sale is not
-  // enough money, and offering it would hand the cashier a key that cannot settle.
-  const quickCash = () => {
-    const owed = due() + tip();
-    return [owed, ...quickCashFor(cashDenominations(), owed)];
-  };
-
-  // What the cashier typed, or nothing. A blank name means no buyer: the one field both Japan's
-  // qualified invoice and India's Rule 46 require is the name, so a tax code with no name beside it
-  // is an incomplete document rather than a partial one.
-  const buyer = (): BuyerRequest | undefined => {
-    const name = buyerName().trim();
-    if (name === "") {
-      return undefined;
-    }
-    const optional = (value: string) => (value.trim() === "" ? undefined : value.trim());
-    return {
-      name,
-      tax_code: optional(buyerTaxCode()),
-      address: optional(buyerAddress()),
-      email: optional(buyerEmail()),
-    };
-  };
+  // The tip and what the guest hands over (`../state/pay-pad`), shared with the counter's pad.
+  const pad = usePayPad({ total, due, currency });
+  const { tender, typing, tip } = pad;
 
   // A bill settled here. With nothing left to say (ADR-0339) the till is back on the floor at once,
   // under its "Paid" toast; change to hand back, a split table's next part or a failed print or
@@ -338,9 +216,7 @@ export function Pay() {
     },
     onTaken: (_answer, change) => {
       setShareChange(change);
-      setTender(null);
-      setTyping(false);
-      setTypedText("");
+      pad.clearTender();
       void showBill();
     },
   });
@@ -348,6 +224,7 @@ export function Pay() {
   onMount(() => {
     acts.resume();
     shape.resume();
+    if (billId() !== null) waiveAct.resume(billId() ?? "");
   });
   // The bill on screen settled or voided on another till; not asked while this till's own act is out.
   const ended = () => (done() === null && !voided() && paying.busy() === null ? endedElsewhere(params.id, billId()) : null);
@@ -361,32 +238,19 @@ export function Pay() {
       acts.take({ payment, ways: n, remaining: remaining(), before: taken().length }, check()?.check_printed);
       return;
     }
-    acts.pay([payment], remaining(), buyer(), check()?.check_printed);
+    acts.pay([payment], remaining(), buyer.request(), check()?.check_printed);
   };
 
   // Starts an even split. The tip row goes with it and the tip is cleared: a tip is taken on a
   // tender, and which guest's tender carries it is a question this screen does not ask yet.
   const splitEvenly = (n: number) => {
     setWays(n);
-    setTip(0);
-    setTender(null);
-    setTyping(false);
-    setTypedText("");
+    pad.clear();
   };
 
   const cancelSplit = () => setWays(null);
 
-  const payCash = () => {
-    // No note chosen means "exact", and exact now means the sale plus the tip — otherwise adding a
-    // tip and tapping straight through would tender less than the guest owes.
-    const chosen = offered() ?? due() + tip();
-    record({
-      method: "PAYMENT_METHOD_CASH",
-      tendered: money(currency(), chosen),
-      applied_to_bill: money(currency(), due()),
-      tip: money(currency(), tip()),
-    });
-  };
+  const payCash = () => record(pad.cash());
 
   // Exact cash in one tap (ADR-0321 decision 8): the key for exactly what is owed is the cash tender
   // itself, not a choice that Take cash then confirms. A mis-tap is bounded the way every settle is:
@@ -394,8 +258,7 @@ export function Pay() {
   // tip chosen the key reads the sale plus the tip and takes that, tip and all, in the same one tap
   // (ADR-0336): one rule for the key, whatever was added before it.
   const payExact = (amount: number) => {
-    setTyping(false);
-    setTender(amount);
+    pad.choose(amount);
     payCash();
   };
 
@@ -404,28 +267,17 @@ export function Pay() {
     onChanged: (bill) => (bill.settled ? settled(bill.settled) : void showBill()),
     onByHand: () => cardByHand() });
   const payCard = () => void card.take();
-  const cardByHand = () =>
-    record({
-      method: "PAYMENT_METHOD_CARD",
-      // A card takes the sale plus whatever tip was added — there is no note to choose and no
-      // change to give, so the tendered amount is the whole of what the terminal will capture.
-      tendered: money(currency(), due() + tip()),
-      applied_to_bill: money(currency(), due()),
-      tip: money(currency(), tip()),
-    });
+  const out = () => tenderOut(acts, card);
+  // A card takes the sale plus whatever tip was added: there is no note to choose and no change to
+  // give, so the tendered amount is the whole of what the terminal will capture.
+  const cardByHand = () => record(pad.exactly("PAYMENT_METHOD_CARD"));
 
   // A bank transfer to the store's QR, which the cashier records once they have seen it arrive. The
   // exact amount, like a card: the guest scans for what the bill says and there is no change to give.
   // Nothing here reaches a bank, which is why the button says the money *arrived* rather than asking
   // for it: no integration yet has a bank or gateway tell the edge a transfer landed (roadmap B10.2
   // is India's UPI equivalent).
-  const payQr = () =>
-    record({
-      method: "PAYMENT_METHOD_QR",
-      tendered: money(currency(), due() + tip()),
-      applied_to_bill: money(currency(), due()),
-      tip: money(currency(), tip()),
-    });
+  const payQr = () => record(pad.exactly("PAYMENT_METHOD_QR"));
 
   // Puts another of the table's bills on screen — the part just split off, or the next one to pay —
   // carrying nothing over from the last: its own amount, and no tender, tip, share, buyer, open
@@ -436,17 +288,11 @@ export function Pay() {
     setDone(null);
     setError(null);
     setCopy(null);
-    setTender(null);
-    setTyping(false);
-    setTypedText("");
-    setTip(0);
+    pad.clear();
     setWays(null);
     setShareChange(0);
     setGivenChange(0);
-    setBuyerName("");
-    setBuyerTaxCode("");
-    setBuyerAddress("");
-    setBuyerEmail("");
+    buyer.clear();
     discount.closeDiscount();
     voiding.closeVoid();
     setBillId(id);
@@ -507,9 +353,7 @@ export function Pay() {
       }
     },
     onMerged: () => {
-      setTender(null);
-      setTyping(false);
-      setTypedText("");
+      pad.clearTender();
       void showBill();
     },
   });
@@ -641,6 +485,7 @@ export function Pay() {
             act={waiveAct}
             waiveFeeReason={waiveFeeReason}
             closeWaive={closeWaive}
+            leave={() => navigate("/")}
           />
           <Show when={waivedFee()}>
             {(name) => (
@@ -673,40 +518,15 @@ export function Pay() {
               {t("pay.put_back", { count: otherParts().length + 1 })}
             </button>
           </Show>
-          {/* Before any money is taken: once a payment is against the bill, the guest has agreed
-              the figure and the receipt is the paper that follows. */}
-          <Show when={taken().length === 0 && can("billing.bill.open")}>
-            <button
-              type="button"
-              class="mt-2 min-h-touch w-full rounded-token border border-line text-sm text-ink-muted disabled:opacity-50"
-              disabled={billId() === null || check() === null || print.printing()}
-              onClick={() => void printPreBill()}
-            >
-              {t(print.printing() ? "common.sending" : "order.pre_bill")}
-            </button>
-          </Show>
-          <Show when={preBill()}>
-            {(outcome) => (
-              <p class="mt-1 text-sm text-ink-muted" role="status" data-outcome="bill-pre-bill-print">
-                {t(printOutcomeKey(outcome(), "order.pre_bill_printed"))}
-              </p>
-            )}
-          </Show>
-          <PrintedCheck printed={check()?.check_printed} class="mt-1" />
-          <ObjectFields object="DATA_OBJECT_BILL" objectId={billId() ?? undefined} />
+          <PreBill billId={billId()} check={check()} report={setError} onPrinted={() => void showBill()} />
+          <Show when={fieldsOn(customData().custom_fields ?? [], BILL).length > 0}><BillDetails object={BILL} objectId={billId() ?? undefined} /></Show>
           <BillRefusal billId={billId()} message={voiding.open() ? null : acts.refusal()} onDismiss={acts.dismiss} onRetaxed={() => void showBill()} />
           <Show when={shape.pending()}>
             {(out) => <PendingSettle act={out().act} phase={out().phase} amount="" onLeave={() => navigate("/")} />}
           </Show>
           <RefusalPanel message={shape.refusal()} onDismiss={shape.dismiss} />
           <ReadFailed read={billRead} />
-          <Show when={error()}>
-            {(message) => (
-              <p class="mt-3 rounded-token border border-danger px-3 py-2 text-danger" role="alert">
-                {message()}
-              </p>
-            )}
-          </Show>
+          <Notice message={error()} class="mt-3" />
           </div><div class="order-3">
           {/* Splitting the bill evenly, then by item or by seat (ADR-0220, ADR-0128): each its own part. */}
           <SplitEvenly ways={ways()} takenCount={taken().length} picking={picking()} splitEvenly={splitEvenly} />
@@ -731,17 +551,8 @@ export function Pay() {
           />
           {/* The tip and the buyer are taking payment (ADR-0158), as the tenders are. */}
           <Show when={can("billing.payment.take")}>
-          <TipKeys ways={ways()} tip={tip()} keys={tipKeys()} currency={currency()} setTip={setTip} />
-          <BuyerFields
-            name={buyerName()}
-            taxCode={buyerTaxCode()}
-            address={buyerAddress()}
-            email={buyerEmail()}
-            setName={setBuyerName}
-            setTaxCode={setBuyerTaxCode}
-            setAddress={setBuyerAddress}
-            setEmail={setBuyerEmail}
-          />
+          <TipKeys ways={ways()} tip={tip()} keys={pad.tipKeys()} currency={currency()} setTip={pad.setTip} />
+          <BuyerFields buyer={buyer} />
           </Show>
           </div><div class="order-5">
           {/* Giving a whole line away (ADR-0219), its own panel. */}
@@ -795,29 +606,26 @@ export function Pay() {
           <div class="order-2">
           <DrawerOwner own approver />
           <Show when={tenderAccepted("PAYMENT_METHOD_CASH")}>
-          <CashTender currency={currency()} typing={typing()} typedText={typedText()} typed={typedTender()} shortBy={shortBy()} change={change()} setTypedText={setTypedText}>
+          <CashTender currency={currency()} typing={typing()} typedText={pad.typedText()} typed={pad.typedTender()} shortBy={pad.shortBy()} change={pad.change()} setTypedText={pad.setTypedText}>
             <CashKeys
-              amounts={quickCash()}
+              amounts={pad.quickCash()}
               due={due() + tip()}
               currency={currency()}
               tender={tender()}
               typing={typing()}
               waiting={check() === null}
-              busy={paying.busy() !== null}
-              setTender={(amount) => {
-                setTyping(false);
-                setTender(amount);
-              }}
+              busy={out() !== null}
+              setTender={pad.choose}
               payExact={payExact}
-              typeTender={typeTender}
+              typeTender={pad.typeTender}
             />
           </CashTender>
           </Show>
           </div><div class="order-4">
-          <OtherTenders card={card} waiting={check() === null} busy={paying.busy()} payCard={payCard} payQr={payQr} />
+          <OtherTenders card={card} waiting={check() === null} busy={out()} payCard={payCard} payQr={payQr} />
           </div></Show>}
             actions={<Show when={can("billing.payment.take")}><Show when={tenderAccepted("PAYMENT_METHOD_CASH")}>
-            <ActionBar class="mt-4 bg-canvas py-2"><TakeCash waiting={check() === null} invalid={typedTenderInvalid()} busy={paying.busy()} payCash={payCash} /></ActionBar>
+            <ActionBar class="mt-4 bg-canvas py-2"><TakeCash waiting={check() === null} invalid={pad.invalid()} busy={out()} payCash={payCash} /></ActionBar>
           </Show></Show>}
           />
         </Show>

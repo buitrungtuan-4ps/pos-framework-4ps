@@ -6,7 +6,7 @@
 
 use axum::http::StatusCode;
 use pos_cloud::auth::admin::AdminRole;
-use pos_cloud::config_tree::ConfigTreeState;
+use pos_cloud::config_tree::{ConfigTreeState, ConfigTreeStore as _};
 use pos_cloud::people::EmployeeStore;
 use pos_cloud::registry::EntityStatus;
 use pos_cloud::store_groups::{StoreGroup, StoreGroupId};
@@ -18,8 +18,8 @@ use tower::ServiceExt;
 use crate::{
     FakeCatalog, FakeConfigTrees, FakePeople, FakeRegistry, FakeStoreGroups, admin_cookie,
     author_a_menu, json_body, people_preview_app, post_with_cookie, provisioned_admin,
-    role_session_cookie, seed_a_cashier, seed_menu_prerequisites, seed_store, store_group_app,
-    store_id, tenant,
+    put_with_cookie, role_session_cookie, seed_a_cashier, seed_menu_prerequisites, seed_store,
+    store_group_app, store_id, tenant,
 };
 
 // ---------------------------------------------------------------------------------------------
@@ -512,4 +512,38 @@ async fn a_preview_shows_prices_only_to_a_role_that_reads_revenue() {
             );
         }
     }
+}
+
+/// A publish of campaigns is refused and saves nothing: no store applies them (ADR-0366).
+#[tokio::test]
+async fn a_publish_of_campaigns_is_refused() {
+    let trees = FakeConfigTrees::default();
+    let router = people_preview_app(provisioned_admin(), FakePeople::default(), trees.clone());
+    let cookie = admin_cookie(&router).await;
+    let (tenant_id, store_id) = (
+        TenantId::new(Ulid::from_u128(4)),
+        StoreId::new(Ulid::from_u128(41)),
+    );
+    let refused = router
+        .oneshot(put_with_cookie(
+            "/admin/config/campaigns",
+            &serde_json::json!({
+                "tenant_id": tenant_id.as_ulid().to_string(),
+                "store_id": store_id.as_ulid().to_string(),
+            }),
+            &cookie,
+        ))
+        .await
+        .expect("route the publish");
+    assert_eq!(refused.status(), StatusCode::CONFLICT);
+    let error = json_body(refused).await["error"].take();
+    assert_eq!(error["details"][0]["reason"], "CAMPAIGNS_NOT_APPLIED");
+    assert!(
+        trees
+            .load(tenant_id, store_id)
+            .await
+            .expect("load")
+            .is_none(),
+        "nothing was saved"
+    );
 }

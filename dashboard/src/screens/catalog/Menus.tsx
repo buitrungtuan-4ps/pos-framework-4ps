@@ -13,7 +13,11 @@ import { t } from "../../i18n";
 import { formatAmount } from "../../state/money";
 import { describePublish, previewNode } from "../../lib/publish-copy";
 import { usePublishedNodes } from "../../lib/published";
+import { ArchiveButton } from "../../components/archive-button";
+import { toggleArchived } from "../../lib/archive";
+import { CurrencyField } from "../../components/currency-field";
 import { createAdminResource, failureOf } from "../../lib/resource";
+import { createCurrencyChoice } from "../../lib/starting-currency";
 import { storeId, storeName, tenantId } from "../../state/session";
 import {
   Banner,
@@ -34,6 +38,7 @@ import {
   TechnicalDetails,
 } from "../../components/kit";
 import { toast } from "../../components/Toast";
+import { Waiting } from "../../components/Region";
 import { errorMessage, isStale, StatusCell, unsellableMessage } from "./shared";
 import { SALES_CHANNELS, channelLabel } from "../../lib/channels";
 import type { KnownSalesChannel } from "../../lib/channels";
@@ -84,13 +89,13 @@ export function CatalogMenus() {
   const [bulkAppliedCount, setBulkAppliedCount] = createSignal(0);
   const [bulkSection, setBulkSection] = createSignal("");
   const [bulkChannel, setBulkChannel] = createSignal<KnownSalesChannel>("SALES_CHANNEL_DINE_IN");
-  const [bulkCurrency, setBulkCurrency] = createSignal("VND");
+  const [bulkCurrency, setBulkCurrency] = createCurrencyChoice();
   const [bulkAmount, setBulkAmount] = createSignal<number | null>(null);
 
   // Publish.
   const [publishMenu, setPublishMenu] = createSignal("");
 
-  // The screen's top level: the menu tree, the item master, and the country list. One read, because
+  // The screen's top level: the menu tree and the item master. One read, because
   // the table names a menu's parent and a placement's item, and a half-arrived set renders ULIDs.
   //
   // `listItems` and not `listItemsPage`, deliberately, and this is the one place in the console
@@ -109,19 +114,14 @@ export function CatalogMenus() {
   // screen entry over a table that cannot name its own rows.
   const catalogue = createAdminResource(
     async (tenant) => {
-      const [menus, items, countries] = await Promise.all([
-        api.listMenus(tenant),
-        api.listItems(tenant),
-        api.listCountries(),
-      ]);
-      return { menus, items, countries };
+      const [menus, items] = await Promise.all([api.listMenus(tenant), api.listItems(tenant)]);
+      return { menus, items };
     },
     { scope: "tenant" },
   );
   const published = usePublishedNodes();
   const menus = () => catalogue.value()?.menus ?? null;
   const items = () => catalogue.value()?.items ?? [];
-  const countries = () => catalogue.value()?.countries ?? [];
 
   // Memoized maps for O(1) lookups instead of O(N) linear scans on every table cell render/filter.
   //
@@ -224,28 +224,28 @@ export function CatalogMenus() {
   const applyMenu = async (
     menu: Menu,
     fields: { name?: string; parentMenuId?: string | null; status?: "active" | "archived" },
-  ): Promise<boolean> => {
+  ): Promise<Menu | null> => {
     const name = (fields.name ?? menu.name).trim();
     if (!name) {
       toast.error(t("catalog.nameRequired"));
-      return false;
+      return null;
     }
     setBusy(true);
     try {
-      await api.updateMenu(menu.menu_id, tenantId(), {
+      const saved = await api.updateMenu(menu.menu_id, tenantId(), {
         name,
         parentMenuId: fields.parentMenuId === undefined ? menu.parent_menu_id : fields.parentMenuId,
         status: fields.status ?? menu.status,
       }, menu.etag);
       await reload();
-      return true;
+      return saved;
     } catch (caught) {
       toast.error(errorMessage(caught));
       // A stale copy is recovered by reloading, so the reader sees what actually changed.
       if (isStale(caught)) {
         await reload();
       }
-      return false;
+      return null;
     } finally {
       setBusy(false);
     }
@@ -272,13 +272,11 @@ export function CatalogMenus() {
     }
   };
 
-  const toggleMenu = async (menu: Menu) => {
-    const archiving = menu.status !== "archived";
-    const ok = await applyMenu(menu, { status: archiving ? "archived" : "active" });
-    if (ok) {
-      toast.ok(archiving ? t("catalog.menuArchived") : t("catalog.menuRestored"));
-    }
-  };
+  const toggleMenu = (menu: Menu) =>
+    toggleArchived(menu, (at, status) => applyMenu(at, { status }), {
+      archived: t("catalog.menuArchived"),
+      restored: t("catalog.menuRestored"),
+    });
 
   // --- sections ---
 
@@ -315,28 +313,28 @@ export function CatalogMenus() {
   const applySection = async (
     section: MenuSection,
     fields: { name?: string; sort?: number; status?: "active" | "archived" },
-  ): Promise<boolean> => {
+  ): Promise<MenuSection | null> => {
     const name = (fields.name ?? section.name).trim();
     if (!name) {
       toast.error(t("catalog.nameRequired"));
-      return false;
+      return null;
     }
     setBusy(true);
     try {
-      await api.updateMenuSection(tenantId(), selectedMenu(), section.menu_section_id, {
+      const saved = await api.updateMenuSection(tenantId(), section.menu_id, section.menu_section_id, {
         name,
         sort: fields.sort ?? section.sort,
         status: fields.status ?? section.status,
       }, section.etag);
       await loadMenuDetail(selectedMenu());
-      return true;
+      return saved;
     } catch (caught) {
       toast.error(errorMessage(caught));
       // A stale copy is recovered by reloading, so the reader sees what actually changed.
       if (isStale(caught)) {
         await loadMenuDetail(selectedMenu());
       }
-      return false;
+      return null;
     } finally {
       setBusy(false);
     }
@@ -365,13 +363,11 @@ export function CatalogMenus() {
     }
   };
 
-  const toggleSection = async (section: MenuSection) => {
-    const archiving = section.status !== "archived";
-    const ok = await applySection(section, { status: archiving ? "archived" : "active" });
-    if (ok) {
-      toast.ok(archiving ? t("catalog.sectionArchived") : t("catalog.sectionRestored"));
-    }
-  };
+  const toggleSection = (section: MenuSection) =>
+    toggleArchived(section, (at, status) => applySection(at, { status }), {
+      archived: t("catalog.sectionArchived"),
+      restored: t("catalog.sectionRestored"),
+    });
 
   // --- placements ---
 
@@ -414,7 +410,7 @@ export function CatalogMenus() {
     setBulkAppliedCount(0);
     setBulkSection("");
     setBulkChannel("SALES_CHANNEL_DINE_IN");
-    setBulkCurrency("VND");
+    setBulkCurrency("");
     setBulkAmount(null);
     setBulkOpen(true);
   };
@@ -449,8 +445,12 @@ export function CatalogMenus() {
       return;
     }
     const channel = bulkChannel();
-    const currency = bulkCurrency().trim() || "VND";
+    const currency = bulkCurrency();
     const amount = bulkAmount();
+    if (amount !== null && currency === "") {
+      toast.error(t("fees.pickCurrency"));
+      return;
+    }
     setBusy(true);
     setBulkRefused(null);
     const refused: { item: string; message: string }[] = [];
@@ -525,13 +525,8 @@ export function CatalogMenus() {
     }
   };
 
-  // Memoized getters for active items, sections, and currency options to prevent O(N) array filtering
+  // Memoized getters for active items and sections to prevent O(N) array filtering
   // and sorting re-evaluations on every template render / signal dependency access.
-  const currencyOptions = createMemo(() => {
-    const codes = new Set(countries().map((country) => country.currency_code));
-    codes.add("VND");
-    return [...codes].sort((a, b) => a.localeCompare(b));
-  });
   const activeItems = createMemo(() => items().filter((item) => item.status === "active"));
   const activeSections = createMemo(() => sections().filter((row) => row.status === "active"));
 
@@ -626,7 +621,7 @@ export function CatalogMenus() {
       >
         <Show
           when={menus()}
-          fallback={<p class="text-sm text-ink-muted">{t("catalog.loadHint")}</p>}
+          fallback={<Waiting of={catalogue} />}
         >
           {(loaded) => (
             <DataTable
@@ -648,13 +643,7 @@ export function CatalogMenus() {
                   <Button variant="secondary" disabled={busy()} onClick={() => openEditMenu(row)}>
                     {t("action.edit")}
                   </Button>
-                  <Button
-                    variant={row.status === "archived" ? "secondary" : "danger"}
-                    disabled={busy()}
-                    onClick={() => void toggleMenu(row)}
-                  >
-                    {row.status === "archived" ? t("catalog.restore") : t("catalog.archive")}
-                  </Button>
+                  <ArchiveButton row={row} busy={busy()} onToggle={() => void toggleMenu(row)} />
                 </div>
               )}
             />
@@ -684,13 +673,7 @@ export function CatalogMenus() {
                 <Button variant="secondary" disabled={busy()} onClick={() => openEditSection(row)}>
                   {t("action.edit")}
                 </Button>
-                <Button
-                  variant={row.status === "archived" ? "secondary" : "danger"}
-                  disabled={busy()}
-                  onClick={() => void toggleSection(row)}
-                >
-                  {row.status === "archived" ? t("catalog.restore") : t("catalog.archive")}
-                </Button>
+                <ArchiveButton row={row} busy={busy()} onToggle={() => void toggleSection(row)} />
               </div>
             )}
           />
@@ -905,7 +888,6 @@ export function CatalogMenus() {
             menuId={selectedMenu()}
             items={activeItems()}
             sections={activeSections()}
-            currencies={currencyOptions()}
             busy={busy()}
             setBusy={setBusy}
             onClose={resetPlacementEditor}
@@ -982,12 +964,7 @@ export function CatalogMenus() {
             }))}
             onChange={(value) => setBulkChannel(value as KnownSalesChannel)}
           />
-          <SelectField
-            label={t("catalog.currency")}
-            value={bulkCurrency()}
-            options={currencyOptions().map((code) => ({ value: code, label: code }))}
-            onChange={setBulkCurrency}
-          />
+          <CurrencyField value={bulkCurrency()} onChange={setBulkCurrency} />
           <MoneyField
             label={t("catalog.amount")}
             currencyCode={bulkCurrency()}

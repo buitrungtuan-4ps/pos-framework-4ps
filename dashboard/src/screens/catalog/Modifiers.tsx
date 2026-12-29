@@ -14,13 +14,18 @@
 import { createEffect, createMemo, createSignal, on, Show } from "solid-js";
 
 import { api } from "../../api/client";
+import { modifierGroupBody } from "../../api/option-group-body";
 import type { ModifierGroup } from "../../api/schemas";
 import { t } from "../../i18n";
+import { ArchiveButton } from "../../components/archive-button";
+import { toggleArchived } from "../../lib/archive";
 import { createAdminResource, failureOf } from "../../lib/resource";
+import { useStartingCurrency } from "../../lib/starting-currency";
 import { actingAdmin, storeId, tenantId } from "../../state/session";
 import { Banner, Button, Card, SelectField } from "../../components/ui";
 import { type Column, DataTable, Drawer, EmptyState } from "../../components/kit";
 import { toast } from "../../components/Toast";
+import { Waiting } from "../../components/Region";
 import { SALES_CHANNELS, channelLabel } from "../../lib/channels";
 import {
   draftFromGroup,
@@ -28,7 +33,6 @@ import {
   fieldsFromDraft,
   type GroupDraft,
   newGroupDraft,
-  modifierGroupBody,
   NEGATIVE_OPTION_PRICE_PERMISSION,
   setsNegativePrice,
 } from "../../lib/option-groups";
@@ -93,15 +97,10 @@ export function CatalogModifiers() {
   );
 
   // The preview: what each option comes to on one menu and channel. The compiled menu is the record.
+  const chainCurrency = useStartingCurrency();
   const [previewMenu, setPreviewMenu] = createSignal("");
   const [previewChannel, setPreviewChannel] = createSignal<string>("SALES_CHANNEL_DINE_IN");
-  createEffect(
-    on(menus, (loaded) => {
-      if (previewMenu() === "" && loaded[0] !== undefined) {
-        setPreviewMenu(loaded[0].menu_id);
-      }
-    }),
-  );
+  createEffect(on(menus, (loaded) => previewMenu() === "" && loaded[0] !== undefined && setPreviewMenu(loaded[0].menu_id)));
 
   // Write-in-flight only; the read's refusal is `failureOf` below.
   const [busy, setBusy] = createSignal(false);
@@ -181,12 +180,11 @@ export function CatalogModifiers() {
     }
   };
 
-  const toggleArchive = async (group: ModifierGroup) => {
-    const archiving = group.status !== "archived";
+  const writeStatus = async (group: ModifierGroup, status: "active" | "archived"): Promise<ModifierGroup | null> => {
     setBusy(true);
     try {
       // The rule and lists re-ship as they are; the ADR-0291 fields are left out, so they are kept.
-      await api.updateModifierGroup(
+      const saved = await api.updateModifierGroup(
         group.modifier_group_id,
         tenantId(),
         {
@@ -195,21 +193,28 @@ export function CatalogModifiers() {
           maxSelect: group.max_select,
           memberItemIds: group.member_item_ids,
           attachedItemIds: group.attached_item_ids,
-          status: archiving ? "archived" : "active",
+          status,
         },
         group.etag,
       );
-      toast.ok(archiving ? t("catalog.modifierGroupArchived") : t("catalog.modifierGroupRestored"));
       await catalogue.refetch();
+      return saved;
     } catch (caught) {
       toast.error(errorMessage(caught));
       if (isStale(caught)) {
         await catalogue.refetch();
       }
+      return null;
     } finally {
       setBusy(false);
     }
   };
+
+  const toggleArchive = (group: ModifierGroup) =>
+    toggleArchived(group, writeStatus, {
+      archived: t("catalog.modifierGroupArchived"),
+      restored: t("catalog.modifierGroupRestored"),
+    });
 
   const columns = (): Column<ModifierGroup>[] => [
     {
@@ -270,7 +275,7 @@ export function CatalogModifiers() {
         </Show>
         <Show
           when={groups()}
-          fallback={<p class="text-sm text-ink-muted">{t("catalog.loadHint")}</p>}
+          fallback={<Waiting of={catalogue} />}
         >
           {(loaded) => (
             <DataTable
@@ -290,13 +295,7 @@ export function CatalogModifiers() {
                   >
                     {t("action.edit")}
                   </Button>
-                  <Button
-                    variant={row.status === "archived" ? "secondary" : "danger-ghost"}
-                    disabled={busy()}
-                    onClick={() => void toggleArchive(row)}
-                  >
-                    {row.status === "archived" ? t("catalog.restore") : t("catalog.archive")}
-                  </Button>
+                  <ArchiveButton row={row} busy={busy()} onToggle={() => void toggleArchive(row)} />
                 </div>
               )}
             />
@@ -353,7 +352,7 @@ export function CatalogModifiers() {
             items={editorItems()}
             preview={quote.view()}
             moneyOff={{ may: mayTakeMoneyOff(), stored: storedOf(open()) }}
-            currency={quote.view()?.items.find((item) => item.base_unit_price)?.base_unit_price?.currency_code ?? "VND"}
+            currency={quote.view()?.items.find((item) => item.base_unit_price)?.base_unit_price?.currency_code ?? chainCurrency()}
           />
         </div>
       </Drawer>

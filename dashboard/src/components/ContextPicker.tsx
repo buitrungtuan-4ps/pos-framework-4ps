@@ -31,6 +31,7 @@ import {
 } from "../state/screens";
 import { Button, Skeleton } from "./ui";
 import type { Store, Tenant } from "../api/schemas";
+import { chainStores } from "../lib/registry";
 
 
 // The org switcher's search: filter each list by name as the operator types.
@@ -38,6 +39,22 @@ const matchesSearch = (name: string, needle: string) =>
   name.toLowerCase().includes(needle.trim().toLowerCase());
 const filterList = <T extends { name: string }>(all: T[], query: string) =>
   query.trim() ? all.filter((item) => matchesSearch(item.name, query)) : all;
+
+/** What the button shows, and its name: the words on it first, then what it does. */
+function PickerLabel() {
+  return (
+    <>
+      <span class="text-ink-muted">{t("context.workingIn")}</span>
+      <span class="font-medium">{tenantName() || t("context.chooseTenant")}</span>
+      <span class="text-ink-muted" aria-hidden="true">·</span>
+      <span class="font-medium">{storeName() || t("context.chooseStore")}</span>
+      <span class="text-accent" aria-hidden="true">▾</span>
+      {/* After the visible words, so a person who says what they read reaches the button (WCAG
+          2.5.3), and a screen reader hears which chain and store are in use. */}
+      <span class="sr-only">{t("context.change")}</span>
+    </>
+  );
+}
 
 export function ContextPicker() {
   const navigate = useNavigate();
@@ -137,7 +154,7 @@ export function ContextPicker() {
     setBusy(true);
     setStores(null);
     try {
-      setStores(await api.listStores(forTenant));
+      setStores(await chainStores(api, forTenant));
     } catch (caught) {
       setFailed(caught instanceof ApiError || caught instanceof Error);
     } finally {
@@ -232,17 +249,12 @@ export function ContextPicker() {
       <button
         ref={trigger}
         type="button"
-        aria-label={t("context.change")}
         aria-haspopup="dialog"
         aria-expanded={open()}
         onClick={toggle}
         class="flex min-h-touch items-center gap-2 rounded-token border border-line bg-surface-raised px-3 text-sm text-ink"
       >
-        <span class="text-ink-muted">{t("context.workingIn")}</span>
-        <span class="font-medium">{tenantName() || t("context.chooseTenant")}</span>
-        <span class="text-ink-muted" aria-hidden="true">·</span>
-        <span class="font-medium">{storeName() || t("context.chooseStore")}</span>
-        <span class="text-accent" aria-hidden="true">▾</span>
+        <PickerLabel />
       </button>
 
       <Show when={open()}>

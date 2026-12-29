@@ -8,6 +8,7 @@ import { t } from "../i18n";
 import { errorMessage } from "../lib/errors";
 import { createScreenRead, onStatus } from "../state/screen-read";
 import { RegionsContext, type Regions } from "../../../packages/package-renderer/src/regions";
+import { Notice } from "../kit/Notice";
 import { NO_ACTS, PackageScreen } from "../package/screen";
 import { KitFrame } from "../package/screen-frame";
 
@@ -205,11 +206,7 @@ export function Setup() {
         <p class="mt-2 text-center text-ink-muted tabular-nums">
           {t("setup.code_progress", { entered: symbolCount(code()), total: CODE_LENGTH })}
         </p>
-        {error() !== null && (
-          <p class="mt-3 rounded-token border border-danger px-3 py-2 text-danger" role="alert">
-            {error()}
-          </p>
-        )}
+        <Notice message={error()} class="mt-3" />
         <Button kind="primary" class="mt-3 w-full" disabled={busy() || symbolCount(code()) !== CODE_LENGTH} onClick={() => void submit()}>
           {t("setup.submit")}
         </Button>

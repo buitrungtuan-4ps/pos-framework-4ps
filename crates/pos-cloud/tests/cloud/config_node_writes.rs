@@ -89,7 +89,11 @@ async fn a_layer_write_is_refused_at_the_first_node_out_of_the_roles_reach() {
     assert_eq!(error["details"][0]["field"], "campaigns");
 
     for cookie in [&ops, &owner] {
-        let typed = with("permissions", json!({ "staff": [] }));
+        let mut typed = with("permissions", json!({ "staff": [] }));
+        // The owner is shown the campaigns, so leaving them out would be a write of its own.
+        if cookie == &owner {
+            typed["campaigns"] = json!({ "campaigns": [] });
+        }
         let refused = write(typed, cookie.clone()).await;
         assert_eq!(
             refused.status(),

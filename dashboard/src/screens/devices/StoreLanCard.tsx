@@ -15,6 +15,7 @@ import { formatCount, formatInstant } from "../../lib/format";
 import { createAdminResource, failureOf } from "../../lib/resource";
 import { Banner, Card, Skeleton, StatusBadge } from "../../components/ui";
 import { type Column, DataTable, EmptyState } from "../../components/kit";
+import { chainStores } from "../../lib/registry";
 
 /** The words for each mode. An unknown or unspecified mode is `OFF`, as the store server reads it. */
 export const MODE_LABEL: Record<StoreLanTlsMode, MessageKey> = {
@@ -38,7 +39,7 @@ export function httpDevicesLabel(row: StoreLanTlsStore): string {
 type Row = StoreLanTlsStore & { store_name: string };
 
 async function readAll(tenantId: string) {
-    const [view, stores] = await Promise.all([readStoreLanTls(tenantId), api.listStores(tenantId)]);
+    const [view, stores] = await Promise.all([readStoreLanTls(tenantId), chainStores(api, tenantId)]);
     const names = new Map(stores.map((store) => [store.store_id, store.name]));
     const rows: Row[] = view.stores.map((row) => ({
         ...row,

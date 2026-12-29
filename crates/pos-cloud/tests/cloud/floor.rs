@@ -721,7 +721,7 @@ async fn a_stations_ticket_language_is_checked_guarded_audited_and_published() {
         })
     };
 
-    for refused in ["RECEIPT_LANGUAGE_JA", "RECEIPT_LANGUAGE_UNSPECIFIED", "EN"] {
+    for refused in ["RECEIPT_LANGUAGE_XX", "RECEIPT_LANGUAGE_UNSPECIFIED", "EN"] {
         let response = router
             .clone()
             .oneshot(post_with_cookie(
@@ -787,7 +787,7 @@ async fn a_stations_ticket_language_is_checked_guarded_audited_and_published() {
         .clone()
         .oneshot(patch_with_etag(
             &format!("/admin/kitchen/stations/{oven_id}"),
-            &update("RECEIPT_LANGUAGE_JA"),
+            &update("RECEIPT_LANGUAGE_XX"),
             &cookie,
             &oven_etag,
         ))

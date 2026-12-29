@@ -13,7 +13,7 @@
 
 import { For, Show, createEffect, createSignal, on } from "solid-js";
 
-import { api } from "../api/client";
+import { ApiError, api } from "../api/client";
 import type { CustomDataResponse, CustomField, ObjectType, ValueRequest } from "../api/schemas";
 import { ConsentBoxes, FieldInput, refusalKey } from "../components/FieldInputs";
 import { ReadFailed } from "../components/StoreData";
@@ -66,6 +66,8 @@ type FormProps = {
   kind: ObjectType;
   record: CustomDataResponse | null;
   onSaved: (saved: CustomDataResponse) => void;
+  /** A save the edge did not answer: the list is read again, to show whether it was made. */
+  onUnanswered: () => void;
   onCancel: () => void;
 };
 
@@ -124,6 +126,7 @@ function createRecordForm(props: FormProps) {
       props.onSaved(await (recordId === undefined ? api.createCustomRecord(body) : api.changeCustomRecord(recordId, body)));
     } catch (caught) {
       setError(refusalKey(caught));
+      if (!(caught instanceof ApiError)) props.onUnanswered();
     } finally {
       setSaving(false);
     }
@@ -200,17 +203,16 @@ function summary(kind: ObjectType, record: CustomDataResponse): string {
     .join(" · ");
 }
 
-/** The object types, as tabs. */
+/** The object types, one pressed. */
 function KindTabs(props: { shown: ObjectType; onChoose: (objectTypeId: string) => void }) {
   return (
-    <div class="flex flex-wrap gap-2" role="tablist">
+    <div class="flex flex-wrap gap-2" role="group" aria-label={t("nav.records")}>
       <For each={customData().object_types ?? []}>
         {(each) => (
           <button
             type="button"
-            role="tab"
-            aria-selected={each.object_type_id === props.shown.object_type_id}
-            class="min-h-touch rounded-token border border-line px-3 aria-selected:bg-primary aria-selected:text-primary-ink"
+            aria-pressed={each.object_type_id === props.shown.object_type_id}
+            class="min-h-touch rounded-token border border-line px-3 aria-pressed:bg-primary aria-pressed:text-primary-ink"
             onClick={() => props.onChoose(each.object_type_id)}
           >
             {packageLabel(each.label_key)}
@@ -234,7 +236,8 @@ function RecordsBody() {
     const shown = kind();
     return shown === undefined ? [] : (await api.customRecords(shown.object_type_id)).records;
   }, setRecords);
-  createEffect(on(() => kind()?.object_type_id, () => void read.run()));
+  // Another type's records are not this one's: the list is empty until its own read lands.
+  createEffect(on(() => kind()?.object_type_id, () => (setRecords(null), setSaved(null), void read.run())));
 
   const newRecord = () => (setSaved(null), setEditing("new"));
   const chooseRecord = (record: CustomDataResponse) => (setSaved(null), setEditing(record));
@@ -265,14 +268,14 @@ function RecordsBody() {
             )}
           </Show>
           <Show when={editing()} keyed>
-            {(form) => <RecordForm kind={shown()} record={form === "new" ? null : form} onSaved={onSaved} onCancel={() => setEditing(null)} />}
+            {(form) => <RecordForm kind={shown()} record={form === "new" ? null : form} onSaved={onSaved} onUnanswered={() => void read.run()} onCancel={() => setEditing(null)} />}
           </Show>
           <ReadFailed read={read} />
           <ul class="mt-4 divide-y divide-line">
             <For each={records() ?? []}>
               {(record) => (
                 <li>
-                  <button type="button" class="min-h-touch w-full px-2 py-3 text-left" data-step="chooseRecord" onClick={() => chooseRecord(record)}>
+                  <button type="button" class="min-h-touch w-full px-2 py-3 text-start" data-step="chooseRecord" onClick={() => chooseRecord(record)}>
                     {summary(shown(), record) || t("records.no_values")}
                   </button>
                 </li>

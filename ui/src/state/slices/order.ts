@@ -1,6 +1,7 @@
 // The order lines: a table's lines and the unsent ones, the words for their choices, sold-out
 // items, modifier groups, courses, and the orders still live at boot (`GET /api/orders/live`).
 
+import { createMemo, createRoot } from "solid-js";
 import { produce } from "solid-js/store";
 import { load } from "../engine";
 import { recordAllGuests } from "../flows";
@@ -63,15 +64,24 @@ export function noteLost(line: OrderLine): boolean {
 // ticket does: a cook can still match it to a screen, and a silently empty modifier is how the wrong
 // dish gets made.
 export function modifierNames(line: OrderLine): string[] {
-  const named = (id: string) =>
-    (
-      state.menu.find((item) => item.menu_item_id === id) ??
-      Object.values(state.walkInMenu)
-        .flat()
-        .find((item) => item.menu_item_id === id)
-    )?.display_name;
-  return line.modifierMenuItemIds.map((id) => named(id) ?? id);
+  return line.modifierMenuItemIds.map((id) => named().get(id) ?? id);
 }
+
+// Every dish's name by its id, and every option group, from the store's own price book and then the
+// counter's (the first to name an id wins). Built once per price book: the order screen and the
+// pass ask for each choice of each line, and used to walk the whole menu every time.
+const { named, groups } = createRoot(() => ({
+  named: createMemo(() => {
+    const names = new Map<string, string>();
+    for (const item of [state.menu, ...Object.values(state.walkInMenu)].flat()) {
+      if (!names.has(item.menu_item_id)) {
+        names.set(item.menu_item_id, item.display_name);
+      }
+    }
+    return names;
+  }),
+  groups: createMemo(() => [...state.modifierGroups, ...Object.values(state.walkInModifierGroups).flat()]),
+}));
 
 // The rows a line's options read as, nested and with halves and kitchen notes marked
 // (`./line-choices`), against the live price book and the published groups.
@@ -81,15 +91,7 @@ export function lineChoiceRows(line: OrderLine): ChoiceRow[] {
 
 // The same rows for a line that is no `OrderLine`: one on a guest order waiting for staff.
 export function choiceRowsOf(choices: OrderLine["modifierChoices"], flatIds: readonly string[]): ChoiceRow[] {
-  const named = (id: string) =>
-    (
-      state.menu.find((item) => item.menu_item_id === id) ??
-      Object.values(state.walkInMenu)
-        .flat()
-        .find((item) => item.menu_item_id === id)
-    )?.display_name;
-  const groups = [...state.modifierGroups, ...Object.values(state.walkInModifierGroups).flat()];
-  return choiceRows(choices, flatIds, named, groups);
+  return choiceRows(choices, flatIds, (id) => named().get(id), groups());
 }
 
 // Marks an item sold out, or back, in the price book this device holds.
@@ -220,6 +222,9 @@ export function applyLiveOrders(read: LiveOrdersRead): void {
       if (kitchen !== null) {
         draft.kitchenOrders = Object.fromEntries(waiting.map((order) => [order.order_id, true]));
       }
+      draft.toldReady = Object.fromEntries(
+        [...orders, ...waiting].flatMap((order) => (order.told_ready === true ? [[order.order_id, true]] : [])),
+      );
       for (const order of [...orders, ...waiting]) {
         // Every part still open on a split table, or on an edge older than that list, the one bill
         // it names.
@@ -262,7 +267,11 @@ export function applyLiveOrders(read: LiveOrdersRead): void {
             note: line.note ?? undefined,
           });
           if (line.bumped) {
-            draft.bumped[line.order_line_id] = true;
+            draft.bumped[line.order_line_id] = line.bumped_time ?? "";
+          } else if (draft.bumped[line.order_line_id] !== "") {
+            // Brought back while this device was not listening. A bump of its own still on the way
+            // stays painted.
+            delete draft.bumped[line.order_line_id];
           }
         }
       }

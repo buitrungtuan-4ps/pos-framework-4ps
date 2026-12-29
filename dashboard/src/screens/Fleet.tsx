@@ -11,6 +11,7 @@ import type { AdmittedDevice, FleetStore, StoreArchive, TaskHealthEntry } from "
 import { t, type MessageKey } from "../i18n";
 import { formatCount, formatRelativeAge } from "../lib/format";
 import { configVerdict, onlineVerdict, type Tone } from "../lib/posture";
+import { ageAt } from "../lib/clock";
 import { createAdminResource, failureOf } from "../lib/resource";
 import { RequireContext } from "../lib/scoped";
 import { tenantId } from "../state/session";
@@ -72,16 +73,11 @@ const healthTone = (entry: TaskHealthEntry): "active" | "disabled" =>
 const healthLabel = (entry: TaskHealthEntry) =>
   entry.healthy ? t("fleet.healthy") : t("fleet.unhealthy");
 
-/** The age, in whole seconds, of a Unix-ms instant against the browser clock (clamped at zero). */
-function ageSeconds(atMs: number): number {
-  return Math.max(0, (Date.now() - atMs) / 1000);
-}
-
 /** How long ago the store was last heard from, or that it never was. */
 function lastSeen(row: FleetStore): string {
   return row.last_seen_at_ms === null
     ? t("fleet.never")
-    : formatRelativeAge(ageSeconds(row.last_seen_at_ms));
+    : formatRelativeAge(ageAt(row.last_seen_at_ms));
 }
 
 export function Fleet() {
@@ -94,7 +90,7 @@ export function Fleet() {
       const [stores, health] = await Promise.all([api.listFleet(tenant), api.taskHealth()]);
       return { stores, health };
     },
-    { scope: "tenant", intervalMs: POLL_MS, revalidateOnFocus: true },
+    { scope: "tenant", intervalMs: POLL_MS, revalidateOnFocus: true, rowKey: "store_id" },
   );
   const stores = () => fleet.value()?.stores ?? null;
   const health = () => fleet.value()?.health ?? null;
@@ -394,7 +390,7 @@ export function Fleet() {
           <Show when={row.relay_backlog > 0 && row.relay_oldest_pending_at_ms !== null}>
             <span class="text-xs text-ink-muted">
               {t("fleet.oldest", {
-                age: formatRelativeAge(ageSeconds(row.relay_oldest_pending_at_ms ?? Date.now())),
+                age: formatRelativeAge(ageAt(row.relay_oldest_pending_at_ms ?? Date.now())),
               })}
             </span>
           </Show>
@@ -417,7 +413,7 @@ export function Fleet() {
             <Show when={(row.outbox_depth ?? 0) > 0 && row.outbox_reported_at_ms !== null}>
               <span class="text-xs text-ink-muted">
                 {t("fleet.reportedAge", {
-                  age: formatRelativeAge(ageSeconds(row.outbox_reported_at_ms ?? Date.now())),
+                  age: formatRelativeAge(ageAt(row.outbox_reported_at_ms ?? Date.now())),
                 })}
               </span>
             </Show>
@@ -542,7 +538,7 @@ export function Fleet() {
                     t("fleet.lastConfigPull"),
                     store().last_config_pull_at_ms === null
                       ? t("fleet.never")
-                      : formatRelativeAge(ageSeconds(store().last_config_pull_at_ms ?? Date.now())),
+                      : formatRelativeAge(ageAt(store().last_config_pull_at_ms ?? Date.now())),
                   )}
                   {detailRow(t("fleet.versionHeld"), store().config_version_held ?? t("fleet.none"))}
                   {detailRow(
@@ -555,7 +551,7 @@ export function Fleet() {
                     store().relay_oldest_pending_at_ms === null
                       ? t("fleet.none")
                       : formatRelativeAge(
-                          ageSeconds(store().relay_oldest_pending_at_ms ?? Date.now()),
+                          ageAt(store().relay_oldest_pending_at_ms ?? Date.now()),
                         ),
                   )}
                   {detailRow(
@@ -568,7 +564,7 @@ export function Fleet() {
                     t("fleet.outboxReported"),
                     store().outbox_reported_at_ms === null
                       ? t("fleet.never")
-                      : formatRelativeAge(ageSeconds(store().outbox_reported_at_ms ?? Date.now())),
+                      : formatRelativeAge(ageAt(store().outbox_reported_at_ms ?? Date.now())),
                   )}
                   {/* The print agents this store reported (ADR-0112). Three states, and the screen
                       must not collapse them: a store that never said (an in-shop edge, or one on an
@@ -621,7 +617,7 @@ export function Fleet() {
                   <Show when={store().retired_at_ms !== null}>
                     {detailRow(
                       t("fleet.handoverRetiredAt"),
-                      formatRelativeAge(ageSeconds(store().retired_at_ms ?? Date.now())),
+                      formatRelativeAge(ageAt(store().retired_at_ms ?? Date.now())),
                     )}
                     {detailRow(t("fleet.handoverRetiredBy"), store().retired_by ?? t("fleet.none"))}
                   </Show>
@@ -687,7 +683,7 @@ export function Fleet() {
                                   />
                                   <span class="text-sm">
                                     {device.admitted_at_ms > 0
-                                      ? formatRelativeAge(ageSeconds(device.admitted_at_ms))
+                                      ? formatRelativeAge(ageAt(device.admitted_at_ms))
                                       : t("fleet.admittedUnknownWhen")}
                                   </span>
                                 </div>
@@ -764,7 +760,7 @@ export function Fleet() {
                                     />
                                   </Show>
                                   <span class="text-sm">
-                                    {formatRelativeAge(ageSeconds(archive.taken_at_ms))}
+                                    {formatRelativeAge(ageAt(archive.taken_at_ms))}
                                   </span>
                                 </div>
                                 <p class="text-xs text-ink-muted">

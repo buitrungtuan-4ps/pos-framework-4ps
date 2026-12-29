@@ -193,7 +193,12 @@ export function navDestinations(): readonly { href: string; key: MessageKey }[] 
   return allowedDestinations(NAV);
 }
 
-export function StatusBar() {
+/**
+ * The link to the store's edge: a dot and its words. On a phone the bar is one row while all is well
+ * (it took two, on every screen), so there a link that is up is its dot, named to a screen reader,
+ * and one that is not says so in words.
+ */
+function LinkState() {
   const linkKey = (): MessageKey => {
     switch (state.link) {
       case "open":
@@ -205,7 +210,15 @@ export function StatusBar() {
     }
   };
   const linkColour = () => (state.link === "open" ? "bg-ok" : "bg-awaiting");
+  return (
+    <span class="inline-flex shrink-0 items-center gap-2 whitespace-nowrap text-ink-muted" data-link={state.link}>
+      <span class={`inline-block h-2.5 w-2.5 rounded-full ${linkColour()}`} aria-hidden="true" />
+      <span classList={{ "sr-only tablet:not-sr-only": state.link === "open" }}>{t(linkKey())}</span>
+    </span>
+  );
+}
 
+export function StatusBar() {
   // Poll the cloud link while this device is paired. A paired device that nobody has signed in to
   // yet is refused the read, which costs nothing and leaves the bar as it was.
   onMount(() => {
@@ -246,17 +259,14 @@ export function StatusBar() {
         >
           {t("app.brand")}
         </A>
-        <span class="inline-flex shrink-0 items-center gap-2 whitespace-nowrap text-ink-muted" data-link={state.link}>
-          <span class={`inline-block h-2.5 w-2.5 rounded-full ${linkColour()}`} aria-hidden="true" />
-          {t(linkKey())}
-        </span>
+        <LinkState />
         <Show when={cloudNotice()}>
           {(notice) => (
             <span
-              class="inline-flex shrink-0 items-center gap-2 whitespace-nowrap"
+              class="order-last inline-flex w-full shrink-0 items-center gap-2 whitespace-nowrap tablet:order-none tablet:w-auto"
               classList={{
                 "text-ink-muted": notice().tone === "muted",
-                "text-awaiting": notice().tone === "warn",
+                "text-warning-ink": notice().tone === "warn",
                 "text-danger font-semibold": notice().tone === "danger",
               }}
               role="status"

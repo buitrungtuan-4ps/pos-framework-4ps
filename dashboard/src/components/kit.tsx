@@ -5,8 +5,6 @@
 // passed in already translated by the caller, so the no-hardcoded-strings lint (ADR-0020) has
 // nothing to flag here. Write outcomes are surfaced through the F1 `toast` primitive by the caller.
 
-import { stage, type StagedNode } from "../lib/staged";
-import { storeId } from "../state/session";
 import { DateInput } from "./DateInput";
 import {
   createEffect,
@@ -15,15 +13,18 @@ import {
   createUniqueId,
   For,
   type JSX,
+  on,
   onCleanup,
   type ParentProps,
   Show,
 } from "solid-js";
 
 import { t } from "../i18n";
+import { useDialog } from "../lib/dialog";
 import { useClickOutside } from "../lib/dismiss";
 import type { EntityCrud } from "../lib/entity-crud";
 import { useEscape } from "../lib/escape";
+import { useUnsaved } from "../lib/unsaved";
 import { Banner, Button, TextField } from "./ui";
 import { PanelRefusal } from "./panel-parts";
 import { useTechnicalColumns } from "./technical-column";
@@ -474,7 +475,7 @@ export function DataTable<T>(props: {
                           <Show when={sortable(column)} fallback={<span>{column.header}</span>}>
                             <button
                               type="button"
-                              class="inline-flex items-center gap-1 font-medium transition-colors hover:text-ink"
+                              class="inline-flex min-h-6 min-w-6 items-center gap-1 font-medium transition-colors hover:text-ink"
                               onClick={() => toggleSort(column)}
                             >
                               <span>{column.header}</span>
@@ -528,109 +529,125 @@ export function DataTable<T>(props: {
 
 // --- Overlays: Modal, Drawer --------------------------------------------------------------------
 
-/** A centred modal dialog. Backdrop click and Escape both close it. */
-export function Modal(
-  props: ParentProps<{
-    open: boolean;
-    title: string;
-    closeLabel: string;
-    onClose: () => void;
-    footer?: JSX.Element;
-    /** Why the form was refused, drawn above the footer, where the person pressing Save looks. */
-    error?: string;
-  }>,
-) {
-  // The dialog's accessible name is its title, so a screen reader announces what opened.
-  const titleId = createUniqueId();
-  useEscape(
-    () => props.open,
-    () => props.onClose(),
+type OverlayProps = ParentProps<{
+  title: string;
+  closeLabel: string;
+  onClose: () => void;
+  footer?: JSX.Element;
+  /** Why the form was refused, drawn above the footer, where the person pressing Save looks. */
+  error?: string;
+  /**
+   * Whether Escape, the scrim and ✕ ask first once something was typed in it: yes, unless the caller
+   * says no. For a panel whose inputs are not a form (a search, a typed confirmation) or that asks
+   * for itself.
+   */
+  asks?: boolean;
+}>;
+
+/**
+ * The question before typed input is thrown away. `dirty` says whether there is any, `close` closes
+ * for good. It is asked in the footer: a dialog over the form would hide what it is about.
+ */
+function useDiscard(dirty: () => boolean, close: () => void) {
+  const [asking, setAsking] = createSignal(false);
+  return {
+    asking,
+    keep: () => setAsking(false),
+    discard: () => {
+      setAsking(false);
+      close();
+    },
+    /** A close the operator did not ask for by name. */
+    request: () => (dirty() ? void setAsking(true) : close()),
+  };
+}
+
+/** The footer while `useDiscard` asks. */
+function DiscardPrompt(props: { onKeep: () => void; onDiscard: () => void }) {
+  return (
+    <div class="flex w-full items-center justify-between gap-4">
+      <p class="text-sm text-ink">{t("form.discardPrompt")}</p>
+      <div class="flex gap-2">
+        {/* The button that asked is gone, and the focus with it. */}
+        <Button variant="secondary" ref={(button) => queueMicrotask(() => button.focus())} onClick={() => props.onKeep()}>
+          {t("form.keepEditing")}
+        </Button>
+        <Button variant="danger" onClick={() => props.onDiscard()}>
+          {t("form.discard")}
+        </Button>
+      </div>
+    </div>
   );
+}
+
+/** Where a panel sits in the `<dialog>`, which fills the window and is the scrim itself. */
+const OVERLAY = {
+  modal: { scrim: "items-start justify-center p-4 pt-24", panel: "max-h-full max-w-lg rounded-token border" },
+  drawer: { scrim: "justify-end", panel: "h-full max-w-md border-s" },
+} as const;
+
+/**
+ * A modal panel: its title, its body, which scrolls, a refusal and a footer. `lib/dialog.ts` opens
+ * it and looks after the focus, which starts on the title so that opening a form chooses nothing.
+ */
+function Overlay(props: OverlayProps & { place: keyof typeof OVERLAY }) {
+  const titleId = createUniqueId();
+  const [touched, setTouched] = createSignal(false);
+  const typed = () => props.asks !== false && touched();
+  const discard = useDiscard(typed, () => props.onClose());
+  useUnsaved(typed);
+  const dialog = useDialog(discard.request);
+  return (
+    <dialog
+      {...dialog}
+      onInput={() => setTouched(true)}
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby={titleId}
+      class={`m-0 h-full max-h-none w-full max-w-none border-0 bg-black/40 p-0 text-ink open:flex backdrop:bg-transparent ${OVERLAY[props.place].scrim}`}
+    >
+      <div class={`flex w-full flex-col border-line bg-surface shadow-overlay ${OVERLAY[props.place].panel}`}>
+        <header class="flex shrink-0 items-center justify-between gap-4 border-b border-line px-4 py-3">
+          <h2 id={titleId} tabindex="-1" autofocus class="text-lg font-semibold text-ink outline-none">
+            {props.title}
+          </h2>
+          <button
+            type="button"
+            aria-label={props.closeLabel}
+            class="rounded-token text-ink-muted transition-colors hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+            onClick={discard.request}
+          >
+            <span aria-hidden="true">✕</span>
+          </button>
+        </header>
+        <div class="min-h-0 flex-1 overflow-y-auto p-4">{props.children}</div>
+        <PanelRefusal message={props.error} />
+        <Show when={props.footer || discard.asking()}>
+          <footer class="flex shrink-0 justify-end gap-2 border-t border-line px-4 py-3">
+            <Show when={discard.asking()} fallback={props.footer}>
+              <DiscardPrompt onKeep={discard.keep} onDiscard={discard.discard} />
+            </Show>
+          </footer>
+        </Show>
+      </div>
+    </dialog>
+  );
+}
+
+/** A centred modal dialog. A press on the scrim and Escape both close it. */
+export function Modal(props: OverlayProps & { open: boolean }) {
   return (
     <Show when={props.open}>
-      <div
-        class="fixed inset-0 z-50 flex items-start justify-center bg-black/40 p-4 pt-24"
-        onClick={() => props.onClose()}
-      >
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby={titleId}
-          class="w-full max-w-lg rounded-token border border-line bg-surface shadow-overlay"
-          onClick={(event) => event.stopPropagation()}
-        >
-          <header class="flex items-center justify-between gap-4 border-b border-line px-4 py-3">
-            <h2 id={titleId} class="text-lg font-semibold text-ink">{props.title}</h2>
-            <button
-              type="button"
-              aria-label={props.closeLabel}
-              class="rounded-token text-ink-muted transition-colors hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
-              onClick={() => props.onClose()}
-            >
-              <span aria-hidden="true">✕</span>
-            </button>
-          </header>
-          <div class="p-4">{props.children}</div>
-          <PanelRefusal message={props.error} />
-          <Show when={props.footer}>
-            <footer class="flex justify-end gap-2 border-t border-line px-4 py-3">
-              {props.footer}
-            </footer>
-          </Show>
-        </div>
-      </div>
+      <Overlay {...props} place="modal" />
     </Show>
   );
 }
 
-/** A right-hand drawer, for longer edit forms. Backdrop click and Escape both close it. */
-export function Drawer(
-  props: ParentProps<{
-    open: boolean;
-    title: string;
-    closeLabel: string;
-    onClose: () => void;
-    footer?: JSX.Element;
-    /** Why the form was refused, drawn above the footer, where the person pressing Save looks. */
-    error?: string;
-  }>,
-) {
-  // The dialog's accessible name is its title, so a screen reader announces what opened.
-  const titleId = createUniqueId();
-  useEscape(
-    () => props.open,
-    () => props.onClose(),
-  );
+/** A right-hand drawer, for longer edit forms. A press on the scrim and Escape both close it. */
+export function Drawer(props: OverlayProps & { open: boolean }) {
   return (
     <Show when={props.open}>
-      <div class="fixed inset-0 z-50 flex justify-end bg-black/40" onClick={() => props.onClose()}>
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby={titleId}
-          class="flex h-full w-full max-w-md flex-col border-s border-line bg-surface shadow-overlay"
-          onClick={(event) => event.stopPropagation()}
-        >
-          <header class="flex items-center justify-between gap-4 border-b border-line px-4 py-3">
-            <h2 id={titleId} class="text-lg font-semibold text-ink">{props.title}</h2>
-            <button
-              type="button"
-              aria-label={props.closeLabel}
-              class="rounded-token text-ink-muted transition-colors hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
-              onClick={() => props.onClose()}
-            >
-              <span aria-hidden="true">✕</span>
-            </button>
-          </header>
-          <div class="flex-1 overflow-y-auto p-4">{props.children}</div>
-          <PanelRefusal message={props.error} />
-          <Show when={props.footer}>
-            <footer class="flex justify-end gap-2 border-t border-line px-4 py-3">
-              {props.footer}
-            </footer>
-          </Show>
-        </div>
-      </div>
+      <Overlay {...props} place="drawer" />
     </Show>
   );
 }
@@ -648,11 +665,11 @@ export function Drawer(
  * field schema, and the short version is that the floor editor, the layout grid and the translation
  * matrix would all have had to escape a schema.
  *
- * Renders as a drawer by default. `as="modal"` suits a form of about three fields or fewer; a modal
- * does not scroll its body, so a long form in one is a form with a cut-off bottom.
+ * Renders as a drawer by default. `as="modal"` suits a form of about three fields or fewer; a longer
+ * one wants the drawer's height.
  *
- * `dirty` is optional and, when given, is asked before any close the operator did not ask for by
- * name — Escape, the backdrop, Cancel. The prompt replaces the footer rather than stacking a second
+ * Any close the operator did not ask for by name — Escape, the backdrop, Cancel — asks first when the
+ * form holds unsaved input. The prompt replaces the footer rather than stacking a second
  * dialog: a nested `role="dialog"` inside an `aria-modal` one is a focus-trap argument nobody wins,
  * and the question is small enough to ask in place.
  */
@@ -664,37 +681,32 @@ export function FormPanel<T>(
     submitLabel: string;
     onSubmit: () => void;
     as?: "drawer" | "modal";
-    /** Whether the form holds unsaved input. Omitted means closing never asks. */
+    /** Whether the form holds unsaved input. Omitted means: anything was typed or picked since it opened. */
     dirty?: () => boolean;
   }>,
 ) {
-  const [confirmingDiscard, setConfirmingDiscard] = createSignal(false);
-
   // Open for `creating` and `editing` only. `confirming` is the same lifecycle in a different shape
   // and belongs to `ConfirmDialog`, so a panel must not appear over it.
   const open = () => props.crud.mode() === "creating" || props.crud.mode() === "editing";
 
-  const finish = () => {
-    setConfirmingDiscard(false);
-    props.crud.close();
-  };
+  const [touched, setTouched] = createSignal(false);
+  createEffect(on(open, () => setTouched(false)));
+  const dirty = () => (props.dirty === undefined ? touched() : props.dirty());
+  useUnsaved(() => open() && dirty());
+  const discard = useDiscard(dirty, () => props.crud.close());
 
   // Every close the operator did not spell out goes through here. A save in flight ignores it: the
   // write is already gone to the server, and closing would leave them unable to see how it landed.
   const requestClose = () => {
-    if (props.crud.saving()) {
-      return;
+    if (!props.crud.saving()) {
+      discard.request();
     }
-    if (props.dirty?.()) {
-      setConfirmingDiscard(true);
-      return;
-    }
-    finish();
   };
 
   const body = (
     <form
       class="flex flex-col gap-4"
+      onInput={() => setTouched(true)}
       onSubmit={(event) => {
         event.preventDefault();
         props.onSubmit();
@@ -709,7 +721,7 @@ export function FormPanel<T>(
 
   const footer = (
     <Show
-      when={confirmingDiscard()}
+      when={discard.asking()}
       fallback={
         <>
           <Button variant="secondary" onClick={requestClose} disabled={props.crud.saving()}>
@@ -721,17 +733,7 @@ export function FormPanel<T>(
         </>
       }
     >
-      <div class="flex w-full items-center justify-between gap-4">
-        <p class="text-sm text-ink">{t("form.discardPrompt")}</p>
-        <div class="flex gap-2">
-          <Button variant="secondary" onClick={() => setConfirmingDiscard(false)}>
-            {t("form.keepEditing")}
-          </Button>
-          <Button variant="danger" onClick={finish}>
-            {t("form.discard")}
-          </Button>
-        </div>
-      </div>
+      <DiscardPrompt onKeep={discard.keep} onDiscard={discard.discard} />
     </Show>
   );
 
@@ -746,6 +748,7 @@ export function FormPanel<T>(
           title={title()}
           closeLabel={t("action.close")}
           onClose={requestClose}
+          asks={false}
           footer={footer}
           error={props.crud.error()}
         >
@@ -758,6 +761,7 @@ export function FormPanel<T>(
         title={title()}
         closeLabel={t("action.close")}
         onClose={requestClose}
+        asks={false}
         footer={footer}
         error={props.crud.error()}
       >
@@ -820,6 +824,7 @@ export function ConfirmDialog(props: {
       title={props.title}
       closeLabel={props.closeLabel}
       onClose={props.onCancel}
+      asks={false}
       error={props.error}
       footer={
         <>
@@ -879,12 +884,16 @@ export function TechnicalDetails(props: ParentProps<{ label: string }>) {
 
 /** A labelled control with an optional field error, wired for assistive tech via `role="alert"`. */
 export function FormField(props: ParentProps<{ label: string; error?: string }>) {
+  const labelId = createUniqueId();
+  const errorId = createUniqueId();
   return (
-    <div>
-      <span class="mb-1 block text-sm font-medium text-ink">{props.label}</span>
+    // A group, because it holds several controls with labels of their own: a screen reader says which
+    // field they belong to, and what is wrong with it, on the way in.
+    <div role="group" aria-labelledby={labelId} aria-describedby={props.error ? errorId : undefined}>
+      <span id={labelId} class="mb-1 block text-sm font-medium text-ink">{props.label}</span>
       {props.children}
       <Show when={props.error}>
-        {(message) => <p role="alert" class="mt-1 text-xs text-danger">{message()}</p>}
+        {(message) => <p id={errorId} role="alert" class="mt-1 text-xs text-danger">{message()}</p>}
       </Show>
     </div>
   );
@@ -950,7 +959,7 @@ export function ReorderList<T>(props: {
                 type="button"
                 aria-label={props.upLabel(item)}
                 disabled={index() === 0}
-                class="rounded-token text-ink-muted transition-colors hover:text-ink focus-visible:outline-2 focus-visible:outline-focus disabled:opacity-30"
+                class="min-h-6 min-w-6 rounded-token text-ink-muted transition-colors hover:text-ink focus-visible:outline-2 focus-visible:outline-focus disabled:opacity-30"
                 onClick={() => props.onReorder(index(), index() - 1)}
               >
                 <span aria-hidden="true">▲</span>
@@ -959,7 +968,7 @@ export function ReorderList<T>(props: {
                 type="button"
                 aria-label={props.downLabel(item)}
                 disabled={index() === props.items.length - 1}
-                class="rounded-token text-ink-muted transition-colors hover:text-ink focus-visible:outline-2 focus-visible:outline-focus disabled:opacity-30"
+                class="min-h-6 min-w-6 rounded-token text-ink-muted transition-colors hover:text-ink focus-visible:outline-2 focus-visible:outline-focus disabled:opacity-30"
                 onClick={() => props.onReorder(index(), index() + 1)}
               >
                 <span aria-hidden="true">▼</span>
@@ -1122,10 +1131,14 @@ export function Toolbar(props: ParentProps<{ trailing?: JSX.Element }>) {
  * — which is a table whose widest column is its verbs. Folded into a menu the row is its data
  * again, and the destructive entry can be named plainly rather than shortened to fit.
  *
+ * A disclosure and not an ARIA menu: its entries are the row's ordinary buttons and links, reached
+ * with Tab, while `role="menu"` promises entries of its own kind moved through with the arrow keys.
+ *
  * Closes on Escape and on a click outside, both of which a menu that only closes on its own button
  * fails at the moment a second row's menu is opened.
  */
 export function RowActions(props: { label: string; children: JSX.Element }) {
+  const panel = createUniqueId();
   const [open, setOpen] = createSignal(false);
   let container: HTMLDivElement | undefined;
   let trigger: HTMLButtonElement | undefined;
@@ -1150,7 +1163,8 @@ export function RowActions(props: { label: string; children: JSX.Element }) {
         size="sm"
         aria-label={props.label}
         aria-expanded={open()}
-        aria-haspopup="true"
+        aria-controls={open() ? panel : undefined}
+        data-row-actions
         onClick={() => setOpen((value) => !value)}
       >
         <span aria-hidden="true">⋯</span>
@@ -1159,7 +1173,9 @@ export function RowActions(props: { label: string; children: JSX.Element }) {
         {/* `onClick` on the panel rather than on each entry: every entry closes the menu, and a
             caller that had to remember to close it would eventually forget on one row. */}
         <div
-          role="menu"
+          id={panel}
+          role="group"
+          aria-label={props.label}
           onClick={() => setOpen(false)}
           class="absolute end-0 z-20 mt-1 flex min-w-40 flex-col items-stretch gap-1 rounded-token border border-line bg-surface p-1 shadow-overlay"
         >
@@ -1436,11 +1452,6 @@ export function PublishBar(props: {
   preview?: () => Promise<NodePreview | null>;
   onPublish: () => void;
   /**
-   * A form-driven node's current publish body, offered to the pending-changes bar while this bar is
-   * on screen (ADR-0262 decision 1, `lib/staged.ts`), for the store in context.
-   */
-  staged?: { node: StagedNode; args: () => unknown };
-  /**
    * The step gate's handle on the Publish button, for a flow that declares this click
    * (`scripts/step-tasks.mjs`).
    */
@@ -1454,8 +1465,6 @@ export function PublishBar(props: {
   "data-outcome"?: string;
 }) {
   const state = () => publishState(props.publishedAtMs, props.editedAtMs);
-  // A form-driven node offers its current body to the pending-changes bar (ADR-0262).
-  createEffect(() => props.staged && storeId() && stage({ ...props.staged, storeId: storeId(), args: props.staged.args() }));
   return (
     <div class="flex flex-col gap-2 rounded-token border border-line bg-surface-raised p-3">
       <div class="flex flex-wrap items-center justify-between gap-3">

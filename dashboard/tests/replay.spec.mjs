@@ -132,7 +132,7 @@ async function openNavGroupFor(page, screen) {
 async function openRowMenu(page) {
   // The row's menu, not the screen's: a list screen also carries kebabs on its panels (the
   // organisation card has one), and the flows here act on a row.
-  const closed = 'button[aria-haspopup="true"][aria-expanded="false"]';
+  const closed = 'button[data-row-actions][aria-expanded="false"]';
   const inARow = page.locator(`tbody ${closed}`).first();
   const kebab = (await inARow.count()) > 0 ? inARow : page.locator(closed).first();
   if ((await kebab.count()) === 0) {
@@ -1053,6 +1053,45 @@ test("the raw configuration editor sits at /settings/advanced, and /config still
   await page.goto(`${cloud.consoleURL}/t/${tenant}/settings?store=${store}`);
   await page.locator("[data-settings-advanced]").click();
   await expect(page).toHaveURL(/\/settings\/advanced/);
+  await context.close();
+});
+
+// What only a browser can show of a modal (ADR-0320 decision 6; WCAG 2.4.3): the focus goes in, stays
+// in, and comes back, and letting go of a text selection outside does not close the form.
+test("a drawer takes the focus, holds it, and gives it back", async ({ browser }) => {
+  const { context, page } = await openConsole(browser);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`${cloud.consoleURL}/t/${fixtures.tenant.tenant_id}/stations?store=${fixtures.store.store_id}`);
+  const opener = page.getByRole("button", { name: /^(Add a station|Thêm trạm)$/ });
+  await opener.focus();
+  await page.keyboard.press("Enter");
+  const drawer = page.getByRole("dialog");
+  await expect(drawer).toBeVisible();
+  const inside = () => page.evaluate(() => document.querySelector("dialog")?.contains(document.activeElement) ?? false);
+  expect(await inside()).toBe(true);
+  // Around the drawer more than once, forwards and back: the browser's own bars are outside the page,
+  // so the focus may leave the document, and must never land on the page behind.
+  for (const key of ["Tab", "Shift+Tab"]) {
+    for (let step = 0; step < 14; step += 1) {
+      await page.keyboard.press(key);
+      expect(await page.evaluate(() => document.activeElement === document.body || document.querySelector("dialog").contains(document.activeElement))).toBe(true);
+    }
+  }
+
+  const name = drawer.getByRole("textbox").first();
+  await name.fill("Oven");
+  const box = await name.boundingBox();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(200, 400, { steps: 5 });
+  await page.mouse.up();
+  await expect(drawer).toBeVisible();
+  await expect(name).toHaveValue("Oven");
+
+  await name.fill("");
+  await page.keyboard.press("Escape");
+  await expect(drawer).toHaveCount(0);
+  await expect(opener).toBeFocused();
   await context.close();
 });
 

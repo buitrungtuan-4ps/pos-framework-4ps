@@ -32,6 +32,7 @@ use crate::releases::{PairTally, ReleaseStatus, ReleaseStore, status_from_tally}
 use crate::version::UpdateOutcome;
 
 mod confirm;
+mod withdrawn;
 
 pub use confirm::check_confirmations;
 
@@ -498,7 +499,7 @@ where
     Cfg: ConfigTreeStore,
 {
     let mut applied = 0_usize;
-    for publish in in_dependency_order(due) {
+    for publish in in_dependency_order(withdrawn::set_aside(scheduled, due).await) {
         match apply_one(config_trees, register, &publish, now_ms).await {
             Ok(version_id) => {
                 if let Err(error) = scheduled

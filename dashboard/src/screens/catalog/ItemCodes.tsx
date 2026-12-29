@@ -4,37 +4,38 @@
 // and refuses a code another item already carries, naming it, so the console sends what was typed
 // and shows that refusal rather than guessing at the rule.
 
-import { Show, createEffect, createSignal, type Accessor } from "solid-js";
+import { Show, createSignal } from "solid-js";
 
 import type { CatalogItem, ItemCodesBody } from "../../api/schemas";
 import { CheckboxField, MoneyField, NumberField, TextField } from "../../components/ui";
 import { t } from "../../i18n";
+import { useStartingCurrency } from "../../lib/starting-currency";
+import { formField } from "../../lib/edit-form";
 
-/** The drawer's draft of the codes of `item`, put back each time another item is opened. */
-export function createCodesDraft(item: Accessor<CatalogItem | null>) {
+/** The drawer's draft of an item's codes. Its `fields` are part of the item form's (`item-form.ts`). */
+export function createCodesDraft() {
   const [barcodes, setBarcodes] = createSignal("");
   const [plu, setPlu] = createSignal("");
-  const [currency, setCurrency] = createSignal("VND");
+  // `null` until one is typed or read, so a box somebody emptied stays empty.
+  const [typed, setCurrency] = createSignal<string | null>(null);
+  const chain = useStartingCurrency();
+  const currency = () => typed() ?? chain();
   const [minimum, setMinimum] = createSignal<number | null>(null);
   const [maximum, setMaximum] = createSignal<number | null>(null);
   const [byWeight, setByWeight] = createSignal(false);
   const [tare, setTare] = createSignal<number | null>(null);
-  const reset = (opened: CatalogItem) => {
-    setBarcodes((opened.barcodes ?? []).join(" "));
-    setPlu(opened.plu ?? "");
-    setCurrency(opened.open_price?.minimum.currency_code ?? "VND");
-    setMinimum(opened.open_price?.minimum.amount_minor ?? null);
-    setMaximum(opened.open_price?.maximum.amount_minor ?? null);
-    setByWeight(opened.sold_by === "SOLD_BY_WEIGHT");
-    setTare(opened.tare_grams ?? null);
-  };
-  createEffect(() => {
-    const opened = item();
-    if (opened !== null) {
-      reset(opened);
-    }
-  });
+  const bound = (which: "minimum" | "maximum") => (item: CatalogItem) => item.open_price?.[which].amount_minor ?? null;
+  const fields = [
+    formField<CatalogItem, string>("catalog.barcodes", barcodes, setBarcodes, (item) => (item.barcodes ?? []).join(" ")),
+    formField<CatalogItem, string>("catalog.plu", plu, setPlu, (item) => item.plu ?? ""),
+    formField<CatalogItem, string | null>("catalog.openPriceCurrency", typed, setCurrency, (item) => item.open_price?.minimum.currency_code ?? null),
+    formField<CatalogItem, number | null>("catalog.openPriceMinimum", minimum, setMinimum, bound("minimum")),
+    formField<CatalogItem, number | null>("catalog.openPriceMaximum", maximum, setMaximum, bound("maximum")),
+    formField<CatalogItem, boolean>("catalog.soldByWeight", byWeight, setByWeight, (item) => item.sold_by === "SOLD_BY_WEIGHT"),
+    formField<CatalogItem, number | null>("catalog.tareGrams", tare, setTare, (item) => item.tare_grams ?? null),
+  ];
   return {
+    fields,
     barcodes, setBarcodes, plu, setPlu, currency, setCurrency, minimum, setMinimum, maximum, setMaximum,
     byWeight, setByWeight, tare, setTare,
     /** The draft as the cloud takes it: no open price unless both bounds are typed. */

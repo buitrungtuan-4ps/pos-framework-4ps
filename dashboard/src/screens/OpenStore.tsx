@@ -10,6 +10,7 @@ import { api } from "../api/client";
 import { Banner, Card, PageHeader } from "../components/ui";
 import { t } from "../i18n";
 import { readiness, type StoreFacts, symbolNeeded } from "../lib/open-store";
+import { Waiting } from "../components/Region";
 import { createAdminResource, failureOf } from "../lib/resource";
 import { RequireContext } from "../lib/scoped";
 import { placeHref } from "../lib/node-groups";
@@ -74,7 +75,7 @@ export function OpenStore() {
       <PageHeader title={t("nav.openStore")} description={t("openStore.description")} />
       <RequireContext need="store">
         <Show when={failureOf(facts)}>{(message) => <Banner tone="danger" message={message()} />}</Show>
-        <Show when={steps().length > 0}>
+        <Show when={steps().length > 0} fallback={<Waiting of={facts} rows={8} />}>
           <Card title={t("openStore.ready", { store: storeName(), done: doneCount(), total: steps().length })}>
             <ol class="flex flex-col gap-2" data-testid="open-store">
               <For each={steps()}>

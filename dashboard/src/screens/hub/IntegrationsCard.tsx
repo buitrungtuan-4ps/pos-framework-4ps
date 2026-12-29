@@ -16,6 +16,7 @@ import { LOADING, type Panel, panelOf } from "../../lib/panel";
 import { onScopedContext } from "../../lib/scoped";
 import { healthCount, reasonWords } from "../integrations/health";
 import { HubCard } from "./HubCard";
+import { chainStores } from "../../lib/registry";
 
 /** Whether `connection` serves `store` of `brand`. */
 export function serves(connection: Connection, store: string, brand: string | null): boolean {
@@ -34,7 +35,7 @@ async function storeHealth(tenant: string, store: string): Promise<ConnectionHea
   const [health, connections, stores] = await Promise.all([
     integrationHealth(tenant),
     api.listConnections(tenant),
-    api.listStores(tenant),
+    chainStores(api, tenant),
   ]);
   const brand = stores.find((row) => row.store_id === store)?.brand_id ?? null;
   const serving = new Set(

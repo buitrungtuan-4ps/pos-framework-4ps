@@ -5,15 +5,16 @@
 // answers with the line's new total, which the line shows. Offered only while the order has no bill,
 // on a line the edge has, and only where the store publishes a reason to cite.
 
-import { For, Show, createSignal } from "solid-js";
+import { Show, createSignal } from "solid-js";
 
 import { t } from "../i18n";
+import { ReasonList, reasonChoices } from "../kit/ReasonList";
 import { money, parseWhole } from "../lib/money";
 import { reveal } from "../lib/reveal";
 import { RowMenu } from "../kit/RowMenu";
 import { useRepriceAct } from "../state/line-money-acts";
 import { asksApprover, can } from "../state/permissions";
-import { currencyExponent, reasonsFor, storeCurrency, type OrderLine } from "../state/store";
+import { PENDING, currencyExponent, reasonsFor, storeCurrency, type OrderLine } from "../state/store";
 import { ApproverFields, createApprover } from "./ApproverFields";
 import { Keypad } from "./Keypad";
 import { RefusalPanel } from "./RefusalPanel";
@@ -34,14 +35,19 @@ export function RepriceLine(props: { readonly line: OrderLine; readonly billOpen
     setTyped("");
     approver.clear();
   };
+  const openMenu = (next: boolean) => (open() ? close() : setMenu(next));
+  const askReprice = () => {
+    setMenu(false);
+    setOpen(true);
+  };
   const act = useRepriceAct(close);
   const offered = () =>
     can("billing.price.override") &&
     !props.billOpen &&
     props.line.state !== "ORDER_LINE_STATE_VOIDED" &&
-    !props.line.orderLineId.startsWith("PENDING") &&
+    !props.line.orderLineId.startsWith(PENDING) &&
     reasonsFor(PRICE_OVERRIDE).length > 0;
-  const send = (reasonCodeId: string) => {
+  const repriceReason = (reasonCodeId: string) => {
     const minor = price();
     if (minor !== null && minor > 0) {
       act.send({
@@ -61,16 +67,14 @@ export function RepriceLine(props: { readonly line: OrderLine; readonly billOpen
         label={t("order.line_menu", { item: props.line.name })}
         open={menu()}
         expanded={menu() || open()}
-        onOpenChange={(next) => (open() ? close() : setMenu(next))}
+        openStep="openMenu"
+        onOpenChange={(next) => openMenu(next)}
       >
         <button
           type="button"
           class="min-h-touch rounded-token border border-line px-3 text-sm text-ink-muted"
           data-step="askReprice"
-          onClick={() => {
-            setMenu(false);
-            setOpen(true);
-          }}
+          onClick={() => askReprice()}
         >
           {t("order.reprice")}
         </button>
@@ -94,21 +98,14 @@ export function RepriceLine(props: { readonly line: OrderLine; readonly billOpen
             />
           </Show>
           <p class="mt-3 text-sm text-ink-muted">{t("order.reprice_reason")}</p>
-          <div class="mt-2 grid grid-cols-2 gap-2">
-            <For each={reasonsFor(PRICE_OVERRIDE)}>
-              {(reason) => (
-                <button
-                  type="button"
-                  class="min-h-touch rounded-token border border-line bg-surface px-3 text-start disabled:opacity-50"
-                  disabled={(price() ?? 0) <= 0 || (asks() && !approver.typed()) || act.phase() !== "idle"}
-                  data-step="repriceReason"
-                  onClick={() => send(reason.reason_code_id)}
-                >
-                  {reason.display_name}
-                </button>
-              )}
-            </For>
-          </div>
+          <ReasonList
+            class="mt-2"
+            label={t("order.reprice_reason")}
+            reasons={reasonChoices(reasonsFor(PRICE_OVERRIDE))}
+            disabled={(price() ?? 0) <= 0 || (asks() && !approver.typed()) || act.phase() !== "idle"}
+            data-step="repriceReason"
+            onChange={(reason) => repriceReason(reason)}
+          />
           <RefusalPanel message={act.refusal()} onDismiss={act.dismiss} />
         </div>
       </Show>

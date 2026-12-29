@@ -48,6 +48,14 @@ describe("a print", () => {
     expect(reported).toEqual([null, errorMessage(refusal)]);
   });
 
+  it("says a print the edge gave up answering (408) is not confirmed", async () => {
+    const { reported, print } = screen();
+    const late = new ApiError(408, "Request Timeout");
+    await print.run("billing.check.print", () => Promise.reject(late), () => undefined);
+    expect(reported).toEqual([null, t("print.unconfirmed")]);
+    expect(errorMessage(late)).toBe(t("common.store_error"));
+  });
+
   it("says a print with no answer is not confirmed, and sends it once", async () => {
     const { reported, print } = screen();
     let sent = 0;

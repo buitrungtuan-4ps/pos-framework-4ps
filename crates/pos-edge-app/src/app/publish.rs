@@ -149,15 +149,20 @@ impl<S: EdgeStore> Edge<S> {
 
     /// Forgets every note no screen can show any more: a voided line's, and every line's on an
     /// order that has left the open orders (ADR-0157 decision 2), except a line the kitchen board
-    /// still shows for a paid order without a table, until it is bumped or its day ends (ADR-0161).
+    /// still shows for a paid order without a table, until it is bumped or its day ends (ADR-0161),
+    /// and then for as long as that bump can be recalled (ADR-0364 decision 8).
+    ///
+    /// Every act that can end a note calls it, and so does the edge's own clock each second, which
+    /// is what drops a note whose time to recall ran out in a store where nothing happens.
     ///
     /// A line the projection has not folded yet is kept, because its note is held a moment before
     /// its write commits.
-    pub(in crate::app) fn forget_notes_off_screen(&self) {
+    pub fn forget_notes_off_screen(&self) {
         let held = self.lock_notes().held();
         if held.is_empty() {
             return;
         }
+        let window = self.recall_window();
         let gone: Vec<OrderLineId> = {
             let projection = self.lock_projection();
             // Each line's order as the projection holds it now, rather than the one its note was
@@ -167,7 +172,8 @@ impl<S: EdgeStore> Edge<S> {
                     projection.line(*order_line_id).is_some_and(|record| {
                         record.state == OrderLineState::Voided
                             || (!projection.live.contains(&record.order_id)
-                                && !projection.still_cooking(*order_line_id, &record))
+                                && !projection.still_cooking(*order_line_id, &record)
+                                && !projection.recallable(*order_line_id, window))
                     })
                 })
                 .map(|(order_line_id, _)| order_line_id)

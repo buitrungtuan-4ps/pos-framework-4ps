@@ -27,11 +27,15 @@ import {
   PageHeader,
 } from "../components/ui";
 import { apiMessage } from "../lib/errors";
-import { applyVnPreset, copyFromStore, stageCopy, type TemplateReport } from "../lib/store-template";
+import { applyVnPreset, copyFromStore, copySetup, type TemplateReport } from "../lib/store-template";
 import { pendingNodeName } from "../components/PendingBar";
 import { PRESET_VN, StepOne } from "./new-store/StepOne";
-import { stage } from "../lib/staged";
+import { saveNodeDraft } from "../api/config-drafts";
+import { saveSetting } from "../api/settings-save";
+import { notePendingChange } from "../lib/apply-scope";
+import { copyMenu } from "../lib/copied-menu";
 import type { Brand, Country, Store } from "../api/schemas";
+import { chainStores, forgetStores } from "../lib/registry";
 
 // Scopes offered for the store's key, each mapped to a static i18n key (a template-literal key would
 // not be a MessageKey and would defeat the type check).
@@ -232,19 +236,21 @@ async function fillFromTemplate(choice: string, store: string, done: (state: Tem
         ? await applyVnPreset(api, tenantId(), store)
         : {
             ...(await copyFromStore(api, tenantId(), choice, store)),
-            // What a write would apply at once is staged for Áp dụng instead (ADR-0262 decision 6).
-            staged: await stageCopy(api, tenantId(), choice, store, stage),
+            // What a publish would apply at once is saved for Áp dụng instead (ADR-0262 decision 6).
+            staged: await copySetup({ ...api, saveNodeDraft, saveSetting, copyMenu }, tenantId(), choice, store),
           };
     done({ state: "filled", report });
   } catch (caught) {
     done({ state: "failed", message: apiMessage(caught) });
   }
+  // The bar reads what the copy saved for it.
+  notePendingChange();
 }
 
 /**
- * What the template filled in, then what it staged for the bar, named kind by kind, so the count
+ * What the template filled in, then what it saved for the bar, named kind by kind, so the count
  * and the kinds always agree (UX Phase 4: it said "3 mục" beside four kinds whenever the source
- * named no menu). A preset stages nothing and says nothing about the bar.
+ * named no menu). A preset saves nothing for it and says nothing about the bar.
  */
 function templateMessage(report: TemplateReport): string {
   const { staged, ...filled } = report;
@@ -298,7 +304,7 @@ export function NewStore() {
   // The reference country (ZZ) is a template for pack authors, not a place, so it is not offered.
   if (tenantId()) {
     void api.listBrands(tenantId()).then(setBrands, fail);
-    void api.listStores(tenantId()).then((list) => setStores(list.filter((row) => row.status === "active")), fail);
+    void chainStores(api, tenantId()).then((list) => setStores(list.filter((row) => row.status === "active")), fail);
     void api
       .listCountries()
       .then((list) => setCountries(list.filter((row) => row.code !== "ZZ")), fail);
@@ -339,7 +345,7 @@ export function NewStore() {
     setError("");
     setBusy(true);
     try {
-      const store = await api.createStore(tenantId(), storeName, brandId() || undefined);
+      const store = await api.createStore(tenantId(), storeName, brandId() || undefined).finally(forgetStores);
       setCreated(store);
       // The cloud gives a new store its values as it creates it (ADR-0266 decision 1) and says
       // what it wrote. Only when it says nothing, because they could not be written, does the

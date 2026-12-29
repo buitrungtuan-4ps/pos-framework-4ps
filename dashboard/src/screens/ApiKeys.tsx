@@ -43,6 +43,7 @@ import type { ApiKeySummary, Store } from "../api/schemas";
 import { technicalColumn } from "../components/technical-column";
 import { createPartnerKey } from "../api/partner-keys";
 import { ReferenceLink, partnerColumn, usePartnerFields, useRotation } from "./api-keys/partner";
+import { chainStores } from "../lib/registry";
 
 // The scopes that gate a live route. `relay_orders` belongs here because a store key without it
 // leaves the order relay answering 403 on every poll while config-pull works fine — a half-connected
@@ -84,7 +85,7 @@ export function ApiKeys() {
     try {
       const [keys, registered] = await Promise.all([
         api.listApiKeys(tenantId()),
-        api.listStores(tenantId()),
+        chainStores(api, tenantId()),
       ]);
       setStores(registered);
       setRows(keys);

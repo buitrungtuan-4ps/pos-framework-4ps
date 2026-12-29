@@ -198,6 +198,26 @@ async fn an_open_order_keeps_everything_since_it_began() {
     assert_eq!(live[0].lines.len(), 1);
 }
 
+/// The hourly sweep keeps memory to the last days of trade, while the log keeps its 90: a bill of
+/// days ago is no longer one the till knows, and its events are all still there.
+#[tokio::test]
+async fn the_sweep_drops_an_ended_order_from_memory_and_not_from_the_log() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let store = SqliteStore::open(dir.path().join("store.db")).expect("open");
+    let edge = edge_over(&store);
+    a_finished_table(&edge).await;
+    a_finished_table(&edge).await;
+    assert_eq!(edge.takings_today().expect("reads").bill_count, 2);
+    let written = kept(&store).await;
+
+    pos_edge::retention::sweep_once(&edge, in_days(3))
+        .await
+        .expect("sweeps");
+    // The one left is the order its table still names.
+    assert_eq!(edge.takings_today().expect("reads").bill_count, 1);
+    assert_eq!(kept(&store).await, written);
+}
+
 /// The store's retention is a floor: a synced, finished day younger than it stays.
 #[tokio::test]
 async fn nothing_goes_inside_the_store_s_retention() {

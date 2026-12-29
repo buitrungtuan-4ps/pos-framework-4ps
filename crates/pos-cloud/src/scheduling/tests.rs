@@ -275,8 +275,8 @@ pub(super) fn new_publish(id: &str, effective_at_ms: i64) -> NewScheduledPublish
         id: id.to_owned(),
         tenant_id: tenant(),
         store_id: store(),
-        node_key: "campaigns".to_owned(),
-        node_value: serde_json::json!({ "campaigns": [] }),
+        node_key: "inventory".to_owned(),
+        node_value: serde_json::json!({ "ingredients": [] }),
         effective_at_ms,
         created_by: "admin-1".to_owned(),
         release_id: None,
@@ -436,7 +436,7 @@ async fn a_pass_applies_a_due_publish_to_the_config_tree_and_marks_it_applied() 
         .expect("pass");
     assert_eq!(applied, 1);
 
-    // The config tree now carries the `campaigns` key on the Store layer (index 2).
+    // The config tree now carries the `inventory` key on the Store layer (index 2).
     let state = config_trees
         .load(tenant(), store())
         .await
@@ -445,8 +445,8 @@ async fn a_pass_applies_a_due_publish_to_the_config_tree_and_marks_it_applied() 
     assert!(
         state.record.layers[2]
             .as_object()
-            .is_some_and(|map| map.contains_key("campaigns")),
-        "the scheduled campaigns node was published onto the Store layer"
+            .is_some_and(|map| map.contains_key("inventory")),
+        "the scheduled inventory node was published onto the Store layer"
     );
 
     // The row is now applied and out of the due set, so a second pass is a no-op.
@@ -576,11 +576,11 @@ fn a_standalone_schedule_keeps_the_order_the_store_gave_it() {
     // reordering it would be a behaviour change this slice has no reason to make.
     let due = vec![
         release_row("menu", None, 2),
-        release_row("campaigns", None, 2),
+        release_row("inventory", None, 2),
     ];
     let ordered = super::in_dependency_order(due);
     let nodes: Vec<&str> = ordered.iter().map(|row| row.node_key.as_str()).collect();
-    assert_eq!(nodes, vec!["menu", "campaigns"]);
+    assert_eq!(nodes, vec!["menu", "inventory"]);
 }
 
 #[tokio::test]
@@ -752,7 +752,7 @@ async fn a_pass_applies_every_store_that_is_due() {
     let shops = [11, 12, 13].map(|seed| StoreId::new(Ulid::from_u128(seed)));
     for (n, shop) in shops.into_iter().enumerate() {
         for (node, node_value) in [
-            ("campaigns", serde_json::json!({ "campaigns": [] })),
+            ("inventory", serde_json::json!({ "ingredients": [] })),
             (
                 "channels",
                 serde_json::json!({ "enabled": ["SALES_CHANNEL_DINE_IN"] }),
@@ -773,6 +773,6 @@ async fn a_pass_applies_every_store_that_is_due() {
     for shop in shops {
         let tree = config_trees.load(tenant(), shop).await.expect("load");
         let layer = &tree.expect("a tree was saved").record.layers[2];
-        assert!(layer.get("campaigns").is_some() && layer.get("channels").is_some());
+        assert!(layer.get("inventory").is_some() && layer.get("channels").is_some());
     }
 }

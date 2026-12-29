@@ -8,6 +8,7 @@ import { httpsAnswers, moveTo, storeTrustDecision } from "../lib/store-lan-tls";
 import { TrustStep } from "../components/TrustStep";
 import { Button } from "../../../packages/ui-kit/src/Button";
 import { RegionsContext, type Regions } from "../../../packages/package-renderer/src/regions";
+import { Notice } from "../kit/Notice";
 import { NO_ACTS, PackageScreen } from "../package/screen";
 import { KitFrame } from "../package/screen-frame";
 
@@ -115,13 +116,7 @@ export function Pairing() {
         value={code()}
         onInput={(event) => setCode(event.currentTarget.value.replace(/\D/g, ""))}
       />
-      <Show when={error()}>
-        {(message) => (
-          <p class="mt-3 rounded-token border border-danger px-3 py-2 text-danger" role="alert">
-            {message()}
-          </p>
-        )}
-      </Show>
+      <Notice message={error()} class="mt-3" />
       {/* Ids, not a `data-step`: pairing is not one of the selling flows the step budget measures
           (`ui/scripts/step-tasks.mjs`), and giving it a step attribute would put it in a
           vocabulary it is not part of. The browser harness reaches this screen by id, the way any

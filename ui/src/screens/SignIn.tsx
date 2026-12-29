@@ -6,6 +6,7 @@ import { CodePad } from "../components/CodePad";
 import { homeRoute } from "../components/ScreenReactions";
 import { PageHeader } from "../components/ui";
 import { Button } from "../../../packages/ui-kit/src/Button";
+import { Notice } from "../kit/Notice";
 import { PinField, pinDigits } from "../kit/PinField";
 import { Screen } from "../kit/Screen";
 import { ScrollRegion } from "../kit/ScrollRegion";
@@ -86,13 +87,7 @@ function SignInFields(props: {
         onFocus={() => props.onFilling("pin")}
         onInput={props.onPin}
       />
-      <Show when={props.error}>
-        {(message) => (
-          <p class="mt-3 rounded-token border border-danger px-3 py-2 text-danger" role="alert">
-            {message()}
-          </p>
-        )}
-      </Show>
+      <Notice message={props.error} class="mt-3" />
       <Button
         kind="primary"
         class="mt-4 w-full"

@@ -39,7 +39,7 @@ export function MenuTile(props: {
     <button
       ref={createPress()}
       type="button"
-      class={`flex min-h-touch flex-wrap items-center justify-between gap-x-2 gap-y-1 rounded-token border bg-surface px-3 py-2 text-left touch-manipulation data-pressed:bg-surface-raised disabled:opacity-50 ${
+      class={`flex min-h-touch flex-wrap items-center justify-between gap-x-2 gap-y-1 rounded-token border bg-surface px-3 py-2 text-start touch-manipulation data-pressed:bg-surface-raised disabled:opacity-50 ${
         props.pressed === true ? "border-2 border-danger" : "border-line"
       }`}
       disabled={props.disabled}

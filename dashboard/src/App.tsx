@@ -39,6 +39,7 @@ import { api } from "./api/client";
 import { Shell } from "./components/Shell";
 import { Skeleton } from "./components/ui";
 import { locale, t } from "./i18n";
+import { useDocumentTitle } from "./lib/page-place";
 import {
   authed,
   setAuthed,
@@ -69,9 +70,6 @@ const Audit = lazy(() =>
 );
 const ApiKeys = lazy(() =>
   import("./screens/ApiKeys").then((module) => ({ default: module.ApiKeys })),
-);
-const Campaigns = lazy(() =>
-  import("./screens/Campaigns").then((module) => ({ default: module.Campaigns })),
 );
 const CatalogShell = lazy(() =>
   import("./screens/catalog/CatalogShell").then((module) => ({ default: module.CatalogShell })),
@@ -227,7 +225,6 @@ const COMPONENTS: Record<ScreenId, Component> = {
   stores: Stores,
   newStore: NewStore,
   catalog: CatalogShell,
-  campaigns: Campaigns,
   inventory: Inventory,
   reasonCodes: ReasonCodes,
   integrations: Integrations,
@@ -327,8 +324,8 @@ export function App() {
 
   // Keep the document title and `<html lang>` in step with the active locale — set on first render
   // (not only on a later switch) so a deep-linked, freshly loaded tab is already correct (F1).
+  useDocumentTitle();
   createEffect(() => {
-    document.title = t("app.title");
     document.documentElement.lang = locale();
   });
 

@@ -47,6 +47,7 @@ import { useEntityCrud } from "../lib/entity-crud";
 import { toast } from "../components/Toast";
 import type { ConfigBatchReport, StoreGroup, BatchOutcome } from "../api/schemas";
 import { technicalColumn } from "../components/technical-column";
+import { chainStores } from "../lib/registry";
 
 /** How each outcome is drawn. `skipped` is neutral on purpose: it is not a failure. */
 const OUTCOME_TONE: Record<BatchOutcome, "active" | "archived" | "danger"> = {
@@ -68,7 +69,7 @@ export function StoreGroups() {
     async (tenant) => {
       const [groups, stores] = await Promise.all([
         api.listStoreGroups(tenant),
-        api.listStores(tenant),
+        chainStores(api, tenant),
       ]);
       return { groups, stores };
     },
@@ -101,10 +102,7 @@ export function StoreGroups() {
       .filter((row) => row.status === "active")
       .map((row) => ({ value: row.store_id, label: row.name, keywords: [row.store_id] }));
 
-  const openCreate = () => {
-    setName("");
-    editor.create();
-  };
+  const openCreate = () => nameForm.create(() => setName(""));
 
   const save = () => {
     const label = name().trim();
@@ -358,7 +356,7 @@ export function StoreGroups() {
           editTitle={t("storeGroups.edit")}
           submitLabel={t("action.save")}
           onSubmit={save}
-          dirty={() => name() !== ""}
+          dirty={nameForm.dirty}
         >
           <div class="flex flex-col gap-4">
             <TextField
@@ -377,7 +375,7 @@ export function StoreGroups() {
           editTitle={t("storeGroups.editMembers")}
           submitLabel={t("action.save")}
           onSubmit={saveMembers}
-          dirty={() => members().length > 0}
+          dirty={memberForm.dirty}
         >
           <div class="flex flex-col gap-4">
             <MultiComboboxField

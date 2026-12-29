@@ -7,19 +7,20 @@
 use super::{
     Capability, CapabilityContext, CurrencyCode, CutoffHour, DeviceOtaConfig, EdgeSession,
     FleetUpdateConfig, FloorPlan, LayoutBook, LeaseConfig, LocaleSettings, MenuBook,
-    PublishedBackup, PublishedCampaigns, PublishedChannels, PublishedCounter, PublishedDevices,
-    PublishedFees, PublishedIntegrations, PublishedInventory, PublishedLocale,
-    PublishedNumberFormat, PublishedPermissions, PublishedPrinting, PublishedQr,
-    PublishedReasonCodes, PublishedRetention, PublishedSession, PublishedShift, PublishedTender,
-    PublishedTenderKeys, SalesChannel, StationPlan, StoreProfile, StoreTimeZone, TaxRateTable,
-    accepted_tender, campaigns_from_published, enabled_channels, inventory_from_published,
-    localized_book, roster_from,
+    PublishedBackup, PublishedChannels, PublishedCounter, PublishedDevices, PublishedFees,
+    PublishedIntegrations, PublishedInventory, PublishedLocale, PublishedNumberFormat,
+    PublishedPermissions, PublishedPrinting, PublishedQr, PublishedReasonCodes, PublishedRetention,
+    PublishedSession, PublishedShift, PublishedTender, PublishedTenderKeys, SalesChannel,
+    StationPlan, StoreProfile, StoreTimeZone, TaxRateTable, accepted_tender, enabled_channels,
+    inventory_from_published, localized_book, roster_from,
 };
 
 use crate::origins::Origins;
 use pos_proto::billing::PublishedBilling;
 use pos_proto::einvoice::PublishedEInvoice;
 use pos_proto::kiosk::PublishedKiosk;
+use pos_proto::kitchen::PublishedKitchen;
+use pos_proto::locale::{DateFormat, PublishedDateFormat};
 use pos_proto::menu_screen::PublishedMenuScreen;
 use pos_proto::order_channels::PublishedOrderChannels;
 use pos_proto::receipt::PublishedReceipt;
@@ -298,8 +299,8 @@ pub(super) fn apply_settings(session: &mut EdgeSession, document: &serde_json::V
     }
 }
 
-/// The `tax`, `campaigns`, `inventory` and `reason_codes` nodes: what a line costs and why it
-/// changes.
+/// The `tax`, `inventory` and `reason_codes` nodes: what a line costs and why it changes. The
+/// `campaigns` node is not read: nothing prices with it (ADR-0366).
 pub(super) fn apply_pricing(session: &mut EdgeSession, document: &serde_json::Value) {
     // The `tax` node the tax publish writes (ADR-0074, Track M4): the per-(tax class × channel) rate
     // table the edge reprices and bills against. Until M4 this was only ever the hardcoded bootstrap
@@ -323,18 +324,6 @@ pub(super) fn apply_pricing(session: &mut EdgeSession, document: &serde_json::Va
             );
         }
         session.tax_rates = tax_rates;
-    }
-    // The `campaigns` node the campaign publish writes (ADR-0077, Track M3): the store's authored
-    // promotions, converted to the runtime `Campaign`s the pricing engine (`pos_core::campaign`)
-    // evaluates. Absent or unparseable leaves the base list untouched — a bad publish never drops a
-    // trading store's promotions. (Applying them to a live bill — building the eval context, timing,
-    // and voucher redemption — is the flagged follow-up; this delivers the campaigns to the session.)
-    if let Some(published) = document
-        .get("campaigns")
-        .and_then(|value| serde_json::to_string(value).ok())
-        .and_then(|text| serde_json::from_str::<PublishedCampaigns>(&text).ok())
-    {
-        session.campaigns = campaigns_from_published(&published);
     }
     // The `inventory` node the inventory publish writes (ADR-0079, Track M6): the store's ingredients,
     // per-item recipes (bill of materials), and auto-86 thresholds, converted to the runtime RecipeBook
@@ -431,6 +420,19 @@ pub(super) fn apply_bill_rules(session: &mut EdgeSession, document: &serde_json:
     }
 }
 
+/// The `kitchen` node (ADR-0364): how long a bump can be brought back. A node of settings, read as
+/// `scan` is.
+fn apply_kitchen(session: &mut EdgeSession, document: &serde_json::Value) {
+    match document.get(PublishedKitchen::NODE) {
+        None => session.kitchen = PublishedKitchen::default(),
+        Some(value) => {
+            if let Ok(kitchen) = serde_json::from_value::<PublishedKitchen>(value.clone()) {
+                session.kitchen = kitchen;
+            }
+        }
+    }
+}
+
 /// The `menu_screen` node ([ADR-0312](../../../../docs/adr/0312-the-order-screens-menu-is-arranged-in-the-catalog-and-drawn-per-device-class-from-the-package.md)):
 /// the order screen's opening and favourites categories, read as `scan` is: absent resets to the
 /// default, and a node this release cannot read leaves the last one in place.
@@ -519,6 +521,7 @@ pub(super) fn apply_till_settings(session: &mut EdgeSession, document: &serde_js
             }
         }
     }
+    apply_kitchen(session, document);
     apply_menu_screen(session, document);
     // The `tabs` node (ADR-0221): whether a tab may carry a label. A node of settings like `scan`.
     match document.get(PublishedTabs::NODE) {
@@ -580,6 +583,16 @@ pub(super) fn apply_qr_and_retention(session: &mut EdgeSession, document: &serde
     {
         session.event_log_days = days;
     }
+}
+
+/// How `locale`'s country dates paper. A node that names no form, or one this release cannot write,
+/// dates it as every store did before a country could say (ADR-0370).
+fn date_format_of(locale: &PublishedLocale) -> DateFormat {
+    locale
+        .date_format
+        .as_ref()
+        .and_then(PublishedDateFormat::validate)
+        .unwrap_or_default()
 }
 
 /// The `locale` node and its settings (ADR-0074, ADR-0160).
@@ -647,6 +660,7 @@ pub(super) fn apply_locale(session: &mut EdgeSession, document: &serde_json::Val
         {
             session.number_format = format;
         }
+        session.date_format = date_format_of(&locale);
         // Applied as stated, absent included: a locale that names no country language leaves a
         // country receipt nothing to follow but the display language, whatever an earlier one said.
         session.country_language = locale

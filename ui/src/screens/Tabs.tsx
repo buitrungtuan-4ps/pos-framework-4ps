@@ -49,10 +49,10 @@ function TabCard(props: {
 }) {
   return (
     <li class="rounded-token border border-line bg-surface p-4" data-outcome="tab">
-      <button type="button" class="flex min-h-touch w-full items-baseline justify-between gap-3 text-left" onClick={() => props.onOpen()}>
+      <button type="button" class="flex min-h-touch w-full items-baseline justify-between gap-3 text-start" data-step="onOpen" onClick={() => props.onOpen()}>
         <span class="text-lg font-semibold">
           {t("tabs.number", { number: props.tab.tab_number })}
-          <Show when={props.tab.label}>{(label) => <span class="ml-2 font-normal">{label()}</span>}</Show>
+          <Show when={props.tab.label}>{(label) => <span class="ms-2 font-normal">{label()}</span>}</Show>
         </span>
         <span class="flex gap-3 tabular-nums">
           <Show when={props.tab.last_round_time}>
@@ -125,7 +125,7 @@ export function Tabs() {
   // A store that asks each walk-in guest whether they eat in or take away asks a tab's guest too
   // (ADR-0160 decision 2), as the counter's New order does: the channel sets the price and the tax.
   const [asking, setAsking] = createSignal(false);
-  const open = () => (walkInAsks() ? setAsking(!asking()) : openOn());
+  const newTab = () => (walkInAsks() ? setAsking(!asking()) : openOn());
   const saveLabel = (orderId: string) => {
     setLabelling(null);
     act(labelTab(list, orderId, draft(), refresh));
@@ -142,7 +142,7 @@ export function Tabs() {
     tabs_list: () => <>
       <div class="flex items-center justify-between gap-3">
         <p class="text-ink-muted">{t(tabLabelsEnabled() ? "tabs.subtitle_labels" : "tabs.subtitle")}</p>
-        <Button kind="primary" data-outcome="tab-open" aria-expanded={walkInAsks() ? asking() : undefined} onClick={open}>
+        <Button kind="primary" data-outcome="tab-open" data-step="newTab" aria-expanded={walkInAsks() ? asking() : undefined} onClick={() => newTab()}>
           {t("tabs.open")}
         </Button>
       </div>

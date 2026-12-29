@@ -39,6 +39,7 @@ import {
   sameKey,
 } from "../../lib/price-rules";
 import { createAdminResource, failureOf } from "../../lib/resource";
+import { useStartingCurrency } from "../../lib/starting-currency";
 import { exponentFor, formatAmount, parseAmount } from "../../state/money";
 import { storeId, tenantId } from "../../state/session";
 import { errorMessage } from "./shared";
@@ -349,7 +350,8 @@ function usePriceRules() {
   createEffect(on(menus, (loaded) => menuId() === "" && loaded[0] !== undefined && setMenuId(loaded[0].menu_id)));
   createEffect(on(menuId, (menu) => void readMenu(menu)));
 
-  const currency = createMemo(() => placements()[0]?.prices[0]?.unit_price.currency_code ?? "VND");
+  const chain = useStartingCurrency();
+  const currency = createMemo(() => placements()[0]?.prices[0]?.unit_price.currency_code ?? chain());
   const free = () =>
     SALES_CHANNELS.filter((channel) => !(rules() ?? []).some((rule) => sameKey(rule, { channel, priceList: "" })));
 

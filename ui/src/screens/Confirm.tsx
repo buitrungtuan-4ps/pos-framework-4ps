@@ -1,6 +1,6 @@
 import { For, Show, createSignal, onCleanup, onMount } from "solid-js";
 
-import { ApiError, api } from "../api/client";
+import { api } from "../api/client";
 import type { RejectReason, WaitingOrder } from "../api/schemas";
 import { KeyedFor } from "../components/KeyedFor";
 import { ReadFailed } from "../components/StoreData";
@@ -9,6 +9,7 @@ import { TicketNote } from "../components/TicketNote";
 import { parseChoices } from "../state/line-choices";
 import { choiceRowsOf, formatAmount, tableLabel } from "../state/store";
 import { errorMessage } from "../lib/errors";
+import { isRefusal } from "../state/money-act";
 import { can } from "../state/permissions";
 import { createScreenRead } from "../state/screen-read";
 import { confirmGuestOrder, rejectGuestOrder } from "../state/kitchen-writes";
@@ -127,7 +128,7 @@ export function Confirm() {
       .then(() => refresh())
       .catch((caught: unknown) => {
         // A refusal brings the reason picker back; with no answer the queue's read decides.
-        if (caught instanceof ApiError) {
+        if (isRefusal(caught)) {
           onRefused?.();
         }
         explain(caught);
@@ -135,6 +136,7 @@ export function Confirm() {
       .finally(() => setBusy(false));
   };
   const confirm = (order: WaitingOrder) => answer(confirmGuestOrder(list, order.order_id, refresh));
+  const askRefuse = (order: WaitingOrder) => setRefusing(order);
   const reject = (order: WaitingOrder, reason: RejectReason) => {
     setRefusing(null);
     const refused = () => setRefusing(order);
@@ -159,7 +161,7 @@ export function Confirm() {
       when={(orders() ?? []).length > 0}
       fallback={
         <Show when={orders() !== null}>
-          <p class="mt-6 text-ink-muted">{t("confirm.empty")}</p>
+          <p class="mt-6 text-ink-muted" data-outcome="guests-clear">{t("confirm.empty")}</p>
         </Show>
       }
     >
@@ -173,15 +175,15 @@ export function Confirm() {
                   {(line) => <WaitingLine line={line} />}
                 </For>
               </ul>
-              <p class="mt-2 text-right text-lg font-semibold tabular-nums">
+              <p class="mt-2 text-end text-lg font-semibold tabular-nums">
                 {formatAmount(order().total)}
               </p>
               <Show when={can("sales.order.confirm_qr")}>
               <div class="mt-3 grid grid-cols-2 gap-2">
-                <Button kind="primary" disabled={busy()} onClick={() => confirm(order())}>
+                <Button kind="primary" disabled={busy()} data-step="confirm" onClick={() => confirm(order())}>
                   {t(order().confirm_fires ? "confirm.accept_and_send" : "confirm.accept")}
                 </Button>
-                <Button disabled={busy() || reasons().length === 0} onClick={() => setRefusing(order())}>
+                <Button disabled={busy() || reasons().length === 0} data-step="askRefuse" onClick={() => askRefuse(order())}>
                   {t("confirm.refuse")}
                 </Button>
               </div>
@@ -204,8 +206,9 @@ export function Confirm() {
               {(reason) => (
                 <button
                   type="button"
-                  class="min-h-touch rounded-token border border-line bg-surface px-3 text-left disabled:opacity-50"
+                  class="min-h-touch rounded-token border border-line bg-surface px-3 text-start disabled:opacity-50"
                   disabled={busy()}
+                  data-step="reject"
                   onClick={() => reject(order(), reason)}
                 >
                   {reason.display_name}

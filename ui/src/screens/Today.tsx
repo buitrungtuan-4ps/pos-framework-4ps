@@ -30,6 +30,8 @@ import {
 } from "../state/store";
 import { createPrint } from "../state/print-writes";
 import { RegionsContext, type Regions } from "../../../packages/package-renderer/src/regions";
+import { Notice } from "../kit/Notice";
+import { ReasonList, reasonChoices } from "../kit/ReasonList";
 import { NO_ACTS, PackageScreen } from "../package/screen";
 import { KitFrame } from "../package/screen-frame";
 
@@ -192,21 +194,14 @@ function VoidPaidBill(props: {
           />
         </Show>
         <p class="mt-3 text-sm text-ink-muted">{t("pay.void_reason")}</p>
-        <div class="mt-2 grid grid-cols-2 gap-2">
-          <For each={reasons()}>
-            {(reason) => (
-              <button
-                type="button"
-                class="min-h-touch rounded-token border border-line bg-surface px-3 text-left disabled:opacity-50"
-                disabled={(asks() && !typed()) || voiding.phase() !== "idle" || voiding.refusal() !== null}
-                data-step="voidPaidBillReason"
-                onClick={() => voidPaidBillReason(reason.reason_code_id)}
-              >
-                {reason.display_name}
-              </button>
-            )}
-          </For>
-        </div>
+        <ReasonList
+          class="mt-2"
+          label={t("pay.void_reason")}
+          reasons={reasonChoices(reasons())}
+          disabled={(asks() && !typed()) || voiding.phase() !== "idle" || voiding.refusal() !== null}
+          data-step="voidPaidBillReason"
+          onChange={(reason) => voidPaidBillReason(reason)}
+        />
         <Show when={voiding.phase() !== "idle"}>
           <PendingSettle act="void" phase={voiding.phase()} amount="" onLeave={() => setOpen(false)} />
         </Show>
@@ -373,13 +368,7 @@ export function Today() {
         button asks for its own (ADR-0158). */}
     <Show when={canAny(["billing.receipt.reprint", "billing.bill.void_settled"])}>
     <h2 class="mt-6 mb-2 text-sm font-semibold text-ink-muted">{t("today.recent_bills")}</h2>
-    <Show when={error()}>
-      {(message) => (
-        <p class="mb-3 rounded-token border border-danger px-3 py-2 text-danger" role="alert">
-          {message()}
-        </p>
-      )}
-    </Show>
+    <Notice message={error()} class="mb-3" />
     <ReadFailed read={billsRead} />
     <Show when={bills()}>
       {(listed) => (
@@ -397,7 +386,7 @@ export function Today() {
                 <li>
                   <button
                     type="button"
-                    class="flex min-h-touch w-full items-center gap-3 rounded-token border border-line bg-surface px-3 text-left"
+                    class="flex min-h-touch w-full items-center gap-3 rounded-token border border-line bg-surface px-3 text-start"
                     classList={{ "border-2 border-accent font-semibold": chosen() === bill.bill_id }}
                     aria-pressed={chosen() === bill.bill_id}
                     data-step="chooseBill"
@@ -411,7 +400,7 @@ export function Today() {
                       <span class="text-sm font-semibold text-danger">{t("today.voided")}</span>
                     </Show>
                     <Show when={bill.total_due}>{(total) => <span class="tabular-nums" data-outcome="settled-total" /* absent for a person who may not see the takings (ADR-0360) */>{formatAmount(total())}</span>}</Show>
-                    <span class="w-12 text-right text-sm tabular-nums text-ink-muted">
+                    <span class="w-12 text-end text-sm tabular-nums text-ink-muted">
                       {bill.settle_clock ?? ""}
                     </span>
                   </button>

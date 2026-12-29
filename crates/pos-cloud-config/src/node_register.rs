@@ -103,6 +103,7 @@ pub const NODES: &[ConfigNode] = &[
     authored("integrations", ConsolePermission::ManageIntegrations),
     authored("inventory", ConsolePermission::ManageInventory),
     authored("kiosk", ConsolePermission::PublishConfig),
+    authored("kitchen", ConsolePermission::PublishConfig),
     authored("layout", ConsolePermission::ManageCatalog),
     compiled("lease", ConsolePermission::ManageStores),
     authored("locale", ConsolePermission::PublishConfig),
@@ -189,6 +190,17 @@ pub fn unregistered(keys: &[String]) -> Option<&str> {
         .find(|key| node(key).is_none())
 }
 
+/// The nodes the framework does not publish any more, or not yet, because no store does anything with
+/// them ([ADR-0366](../../../docs/adr/0366-campaigns-are-not-offered-until-a-till-applies-them.md)):
+/// every path that writes one refuses it, and a rollback leaves it as it is.
+const WITHDRAWN: &[&str] = &["campaigns"];
+
+/// Whether `key` is a node no path may write now.
+#[must_use]
+pub fn is_withdrawn(key: &str) -> bool {
+    WITHDRAWN.contains(&key)
+}
+
 /// The register as `docs/snapshots/config_nodes.txt` holds it. A bare key is the contract: a published
 /// document carries it and an edge on an older release reads it.
 #[must_use]
@@ -222,7 +234,7 @@ mod tests {
 
     use pos_proto::einvoice::PublishedEInvoice;
 
-    use super::{NODES, NodeKind, kept_fields, node, render_snapshot, unregistered};
+    use super::{NODES, NodeKind, WITHDRAWN, kept_fields, node, render_snapshot, unregistered};
 
     #[test]
     fn the_register_is_sorted_and_names_each_node_once() {
@@ -282,6 +294,11 @@ mod tests {
                 || node(key).is_some_and(|node| node.kind == NodeKind::Authored);
             assert!(known, "{key} is not a node HQ authors");
         }
+    }
+
+    #[test]
+    fn a_withdrawn_node_is_still_in_the_register() {
+        assert!(WITHDRAWN.iter().all(|key| node(key).is_some()));
     }
 
     #[test]

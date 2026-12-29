@@ -15,12 +15,14 @@ import {
 import { t } from "../../i18n";
 import { apiMessage } from "../../lib/errors";
 import { formatInstant, formatMinor } from "../../lib/format";
-import { createAdminResource, failureOf } from "../../lib/resource";
+import { createAdminResource } from "../../lib/resource";
 import { exponentFor } from "../../state/money";
 import { tenantId } from "../../state/session";
 import { Banner, Button, StatusBadge } from "../../components/ui";
 import { DataTable, Tabs } from "../../components/kit";
+import { Region } from "../../components/Region";
 import { toast } from "../../components/Toast";
+import { chainStores } from "../../lib/registry";
 
 type Status = "PENDING" | "APPROVED" | "DECLINED";
 
@@ -50,7 +52,7 @@ export function CorrectionQueue() {
     async (tenant) => {
       const [rows, stores, reasons] = await Promise.all([
         listCorrectionRequests(tenant, statusFilter(choice())),
-        api.listStores(tenant),
+        chainStores(api, tenant),
         api.listReasonCodes(tenant),
       ]);
       return {
@@ -90,51 +92,54 @@ export function CorrectionQueue() {
         ]}
         onSelect={(key) => {
           setChoice(key);
-          void read.refetch();
+          void read.reload();
         }}
       />
-      <Show when={failureOf(read)}>{(message) => <Banner tone="danger" message={message()} />}</Show>
       <Show when={error()}>{(message) => <Banner tone="danger" message={message()} />}</Show>
-      <DataTable
-        rows={read.value()?.rows ?? []}
-        empty={<p class="text-sm text-ink-muted">{t("einvoices.queueEmpty")}</p>}
-        pageSize={25}
-        searchText={(row) => `${read.value()?.stores.get(row.store_id) ?? row.store_id} ${row.bill_id}`}
-        columns={[
-          { key: "store", header: t("einvoices.colStore"), cell: (row) => <>{read.value()?.stores.get(row.store_id) ?? row.store_id}</> },
-          { key: "bill", header: t("einvoices.colBill"), cell: (row) => <span class="font-mono">{shortId(row.bill_id)}</span> },
-          { key: "amount", header: t("einvoices.colTotal"), cell: (row) => <>{formatMinor(row.amount_minor, exponentFor(row.currency_code))} {row.currency_code}</> },
-          { key: "kind", header: t("einvoices.colKind"), cell: (row) => <>{t(`einvoices.kind.${row.kind}` as never)}</> },
-          { key: "reason", header: t("einvoices.colReason"), cell: (row) => <>{row.reason_code_id ? (read.value()?.reasons.get(row.reason_code_id) ?? shortId(row.reason_code_id)) : "—"}</> },
-          { key: "by", header: t("einvoices.colRequestedBy"), cell: (row) => <span class="font-mono">{shortId(row.requested_by)}</span> },
-          { key: "time", header: t("einvoices.colRequestedAt"), cell: (row) => <>{formatInstant(row.requested_time_ms)}</>, sortValue: (row) => row.requested_time_ms },
-          {
-            key: "status",
-            header: t("einvoices.colDecision"),
-            cell: (row) => (
-              <span class="flex flex-col gap-1">
-                <StatusBadge tone={requestTone(row.status)} label={t(`einvoices.request.${row.status}` as never)} />
-                <Show when={row.decided_by_user_id}>
-                  {(user) => <span class="text-xs text-ink-muted">{t("einvoices.decidedBy", { user: shortId(user()) })}</span>}
-                </Show>
-              </span>
-            ),
-          },
-        ]}
-        actions={(row) => (
-          <Show when={row.status === "PENDING"}>
-            <div class="flex gap-2">
-              <Button onClick={() => void decide(row, "approve")} disabled={busy() !== null}>
-                {t("einvoices.queueApprove")}
-              </Button>
-              <Button variant="secondary" onClick={() => void decide(row, "decline")} disabled={busy() !== null}>
-                {t("einvoices.queueDecline")}
-              </Button>
-            </div>
-          </Show>
+      <Region of={read}>
+        {(rows) => (
+          <DataTable
+            rows={rows().rows}
+            empty={<p class="text-sm text-ink-muted">{t("einvoices.queueEmpty")}</p>}
+            pageSize={25}
+            searchText={(row) => `${read.value()?.stores.get(row.store_id) ?? row.store_id} ${row.bill_id}`}
+            columns={[
+              { key: "store", header: t("einvoices.colStore"), cell: (row) => <>{read.value()?.stores.get(row.store_id) ?? row.store_id}</> },
+              { key: "bill", header: t("einvoices.colBill"), cell: (row) => <span class="font-mono">{shortId(row.bill_id)}</span> },
+              { key: "amount", header: t("einvoices.colTotal"), cell: (row) => <>{formatMinor(row.amount_minor, exponentFor(row.currency_code))} {row.currency_code}</> },
+              { key: "kind", header: t("einvoices.colKind"), cell: (row) => <>{t(`einvoices.kind.${row.kind}` as never)}</> },
+              { key: "reason", header: t("einvoices.colReason"), cell: (row) => <>{row.reason_code_id ? (read.value()?.reasons.get(row.reason_code_id) ?? shortId(row.reason_code_id)) : "—"}</> },
+              { key: "by", header: t("einvoices.colRequestedBy"), cell: (row) => <span class="font-mono">{shortId(row.requested_by)}</span> },
+              { key: "time", header: t("einvoices.colRequestedAt"), cell: (row) => <>{formatInstant(row.requested_time_ms)}</>, sortValue: (row) => row.requested_time_ms },
+              {
+                key: "status",
+                header: t("einvoices.colDecision"),
+                cell: (row) => (
+                  <span class="flex flex-col gap-1">
+                    <StatusBadge tone={requestTone(row.status)} label={t(`einvoices.request.${row.status}` as never)} />
+                    <Show when={row.decided_by_user_id}>
+                      {(user) => <span class="text-xs text-ink-muted">{t("einvoices.decidedBy", { user: shortId(user()) })}</span>}
+                    </Show>
+                  </span>
+                ),
+              },
+            ]}
+            actions={(row) => (
+              <Show when={row.status === "PENDING"}>
+                <div class="flex gap-2">
+                  <Button onClick={() => void decide(row, "approve")} disabled={busy() !== null}>
+                    {t("einvoices.queueApprove")}
+                  </Button>
+                  <Button variant="secondary" onClick={() => void decide(row, "decline")} disabled={busy() !== null}>
+                    {t("einvoices.queueDecline")}
+                  </Button>
+                </div>
+              </Show>
+            )}
+            actionsHeader={t("einvoices.colActions")}
+          />
         )}
-        actionsHeader={t("einvoices.colActions")}
-      />
+      </Region>
     </div>
   );
 }
