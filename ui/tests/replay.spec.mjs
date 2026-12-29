@@ -5406,6 +5406,35 @@ for (const device of [
   });
 }
 
+// A bright kitchen chooses light on the board, and a board that restarts comes back in it. The floor's
+// screens on the same device are not touched, and a board nobody chose for stays dark.
+test("a kitchen screen keeps the theme chosen on it across a reload, and is dark until then", async ({ page }) => {
+  const edge = await startEdge();
+  try {
+    await pair(page, edge);
+    await signIn(page, edge);
+    const html = page.locator("html");
+    await navigateTo(page, "/kds");
+    await expect(html).toHaveAttribute("data-theme", "dark");
+    await page.reload();
+    await expect(html).toHaveAttribute("data-theme", "dark");
+
+    await openDeviceMenu(page);
+    await page.locator("#device-menu").getByRole("button", { name: "Light theme" }).click();
+    await expect(html).toHaveAttribute("data-theme", "light");
+    await page.reload();
+    await untilStoreLoaded(page);
+    await expect(page.locator('a[href="/expo"]').first()).toBeVisible();
+    await expect(html).toHaveAttribute("data-theme", "light");
+    await navigateTo(page, "/expo");
+    await expect(html).toHaveAttribute("data-theme", "light");
+    await navigateTo(page, "/");
+    await expect(html).not.toHaveAttribute("data-theme");
+  } finally {
+    await edge.stop();
+  }
+});
+
 // The text size is the device's (step 3.9): the device menu steps it standard, large, largest and
 // back; the type grows with it and the page still does not scroll sideways; and it is still chosen
 // after a reload, before anyone signs in again, because it is this screen's and not the person's.

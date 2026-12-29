@@ -109,7 +109,7 @@ function LanguageButton() {
 
 /** The row the button opens, under the status bar: the language, the theme and the text size. */
 export function DeviceMenuPanel() {
-  // Read each time the row opens: a kitchen board draws dark whatever the device chose.
+  // Read each time the row opens: a kitchen board has a theme of its own.
   const [dark, setDark] = createSignal(false);
   createEffect(() => void (open() && setDark(drawnDark())));
   const cycleTheme = () => {
