@@ -9,6 +9,7 @@ import type { EdgeMethod, EdgeUrlFor } from "./paths";
 import { clearDeviceToken, deviceToken, edgeBase, rememberPairing } from "./credentials";
 import { observeEdgeVersion } from "./edgeVersion";
 import { type LeaseStanding, observeLeaseStanding } from "./leaseStanding";
+import { observeStoreClock } from "./storeClock";
 import type { Money } from "../lib/money";
 import type {
   RecipientBody,
@@ -163,6 +164,14 @@ function authHeaders(hasBody: boolean): Record<string, string> {
   return headers;
 }
 
+// What every answer says about the store server itself: its release, whether another machine has
+// taken the store, and its clock.
+function observe(response: Response): void {
+  observeEdgeVersion(response);
+  observeLeaseStanding(response);
+  observeStoreClock(response);
+}
+
 // `text` read as JSON, or `undefined` where it is not.
 function jsonOf(text: string): unknown {
   try {
@@ -218,17 +227,23 @@ export const READ_LIMIT_MS = 10_000;
 // Longer than the 20 s a command waits its turn on the edge (ADR-0346), so its "busy, nothing was
 // changed" still arrives and is not taken for no answer.
 export const WRITE_LIMIT_MS = 25_000;
-// A card waits for its guest and an activation for the cloud. Just past the edge's own 60 s limit, so
-// the edge's answer comes first where there is one.
-export const SLOW_WRITE_LIMIT_MS = 65_000;
-const SLOW_WRITE = /^\/api\/(activate$|bills\/[^/]+\/card(\/|$))/;
+// An activation waits for the cloud. Just past the edge's own 60 s limit, so the edge's answer comes
+// first where there is one.
+export const ACTIVATION_LIMIT_MS = 65_000;
+// A card waits for its guest: past the 120 s a terminal is given unless the store says otherwise
+// (ADR-0353), so a guest still at the terminal is not told the result is unknown.
+export const CARD_LIMIT_MS = 130_000;
+const CARD = /^\/api\/bills\/[^/]+\/card(\/|$)/;
 
 /** Gives a request up at its limit. The edge finishes a command it has started all the same (ADR-0346). */
 function timeLimit(method: EdgeMethod, path: string): AbortSignal {
   if (method === "GET") {
     return AbortSignal.timeout(READ_LIMIT_MS);
   }
-  return AbortSignal.timeout(SLOW_WRITE.test(path) ? SLOW_WRITE_LIMIT_MS : WRITE_LIMIT_MS);
+  if (CARD.test(path)) {
+    return AbortSignal.timeout(CARD_LIMIT_MS);
+  }
+  return AbortSignal.timeout(path === "/api/activate" ? ACTIVATION_LIMIT_MS : WRITE_LIMIT_MS);
 }
 
 // What a read that may be revalidated answered: nothing new, or a body and the tag it carries.
@@ -253,8 +268,7 @@ export async function revalidate<T>(
   }
   const signal = timeLimit("GET", path);
   const response = await fetch(edgeBase() + path, { method: "GET", headers, cache: "no-store", signal });
-  observeEdgeVersion(response);
-  observeLeaseStanding(response);
+  observe(response);
   if (response.status === 304) {
     return { notModified: true };
   }
@@ -322,8 +336,7 @@ async function request<T, M extends EdgeMethod = EdgeMethod>(
   });
   // Which release answered (ADR-0111). Before the `ok` check on purpose: the call that just failed
   // is exactly the one an operator is looking at when they ask which version this box is running.
-  observeEdgeVersion(response);
-  observeLeaseStanding(response);
+  observe(response);
   if (!response.ok) {
     return refused(response, method);
   }
@@ -814,8 +827,7 @@ export const api = {
       body: JSON.stringify({ code, pin }),
       signal: timeLimit("POST", "/api/session/sign-in"),
     });
-    observeEdgeVersion(response);
-    observeLeaseStanding(response);
+    observe(response);
     if (response.ok) {
       const body = (await response.json()) as { employee_id: string };
       return { ok: true, employeeId: body.employee_id };
@@ -850,9 +862,8 @@ export const api = {
       signal: timeLimit("POST", "/api/session/sign-out"),
     });
     // The two session calls bypass `request()` on purpose — one reads a structured refusal, the
-    // other wants no body at all — so each observes the header at its own call site. A client that
+    // other wants no body at all — so each observes the answer at its own call site. A client that
     // only stamped `request()` would learn nothing from the three routes a second origin most needs.
-    observeEdgeVersion(response);
-    observeLeaseStanding(response);
+    observe(response);
   },
 };
