@@ -10,7 +10,9 @@ use axum::response::Response;
 use pos_cloud_api::response::api_error;
 use pos_proto::ErrorStatus;
 
-use crate::auth::admin::{AdminRole, AdminStatus, AdminStore};
+use crate::auth::admin::{
+    AdminContext, AdminRole, AdminStatus, AdminStore, AdminUser, NewAdminUser,
+};
 
 mod admins;
 mod api_key_rotate;
@@ -71,6 +73,20 @@ pub(crate) use sessions::{
 /// surface, with the detail kept to the server's log rather than the client.
 fn admin_service_unavailable() -> Response {
     api_error(ErrorStatus::Unavailable, "the admin service is unavailable")
+}
+
+/// The administrator `user` is about to become, for the audit entry of the act that enrols them: that
+/// act carries a token and no session.
+fn enrolling(user: &NewAdminUser) -> AdminContext {
+    AdminContext {
+        admin: AdminUser {
+            id: user.id.clone(),
+            email: user.email.clone(),
+            name: user.name.clone(),
+            role: user.role,
+            status: AdminStatus::Active,
+        },
+    }
 }
 
 /// Refuses a change that would remove the **last active owner** — a demotion or a suspension of the
