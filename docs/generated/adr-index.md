@@ -30,6 +30,7 @@ A citation is `ADR-NNNN`, or a link to `adr/NNNN-…`, in a tracked file under `
 - [ADR-0338](../adr/0338-making-one-setting-live-takes-five-clicks-the-fifth-is-the-review.md) Making one setting live takes five clicks, and the fifth is the review
 - [ADR-0352](../adr/0352-what-is-published-starts-at-launch-and-code-for-earlier-data-is-removed.md) What is published starts at launch, and code for earlier data is removed
 - [ADR-0367](../adr/0367-a-queued-orders-content-is-dropped-once-the-store-has-answered.md) A queued order's content is dropped once the store has answered, and its row after the operational window
+- [ADR-0368](../adr/0368-a-version-the-cloud-wrote-by-itself-does-not-push-out-one-hq-published.md) A version the cloud wrote by itself does not push out one HQ published
 
 ## Citations of ADRs that do not exist
 
