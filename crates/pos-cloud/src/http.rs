@@ -5,7 +5,7 @@
 //!
 //! Five kinds of route:
 //!
-//!  * `/health` — liveness.
+//!  * `/health` — liveness; `/ready` — whether the database answers.
 //!  * `/internal/*` — the ingest re-push target and the reconciliation diff the fleet uses
 //!    (`docs/roadmap.md` P7): `/internal/ingest` (the primary production path is the NATS cursor
 //!    feed) and `/internal/reconcile` ([ADR-0040](../../../docs/adr/0040-reconciliation.md), an edge
@@ -220,7 +220,7 @@ pub use fleet::fleet_router;
 pub use floor::{floor_publish_router, floor_router, table_qr_router, table_qr_router_seeing};
 pub(crate) use grid_sync::__path_serve_store_grid;
 pub use grid_sync::store_grid_router;
-pub use health::health_router;
+pub use health::{health_router, ready_router};
 pub(crate) use integrations::{
     __path_admin_create_connection, __path_admin_delete_connection, __path_admin_get_connection,
     __path_admin_list_connections, __path_admin_list_providers, __path_admin_publish_integrations,
@@ -1351,30 +1351,18 @@ mod qr_node_tests {
     //! The `qr` node the console's QR form publishes reads back through the type the edge and the
     //! guest intake read it with (`pos_proto::qr::PublishedQr`), every field as it was written.
     use super::config_nodes::compilers::{QrGuardrailFields, qr_guardrail_node};
-    use super::config_nodes::qr::QrBusinessHoursRequest;
-    use pos_proto::qr::{PublishedQr, QrBusinessHours, TableOrder};
+    use pos_proto::qr::{PublishedQr, TableOrder};
 
     #[test]
     fn the_node_the_qr_form_writes_reads_back_through_its_type() {
-        for (enabled, hours) in [
-            (
-                Some(false),
-                Some(QrBusinessHoursRequest {
-                    open_hour: 22,
-                    close_hour: 2,
-                    tz_offset_minutes: 420,
-                }),
-            ),
-            (None, None),
-        ] {
+        for enabled in [Some(false), None] {
             let fields = QrGuardrailFields {
                 enabled,
                 staff_confirmation_required: false,
                 per_table_limit: 5,
                 rate_window_secs: 300,
-                business_hours: hours.clone(),
             };
-            let node = qr_guardrail_node(&fields).expect("a valid publish");
+            let node = qr_guardrail_node(&fields);
             let read: PublishedQr =
                 serde_json::from_str(&node.to_string()).expect("the node parses");
             assert_eq!(read.table_order(), TableOrder::Separate);
@@ -1382,14 +1370,6 @@ mod qr_node_tests {
             assert_eq!(read.staff_confirmation_required, Some(false));
             assert_eq!(read.per_table_limit, Some(5));
             assert_eq!(read.rate_window_secs, Some(300));
-            assert_eq!(
-                read.business_hours,
-                hours.map(|hours| QrBusinessHours {
-                    open_hour: hours.open_hour,
-                    close_hour: hours.close_hour,
-                    tz_offset_minutes: Some(hours.tz_offset_minutes),
-                })
-            );
             assert_eq!(PublishedQr::guardrails(&node), Some(read.clone()));
 
             // Nothing the form writes is lost or renamed on the way through the type.
@@ -1434,6 +1414,7 @@ mod preview_diff_tests {
                     .map(|map| map.keys().cloned().collect())
                     .unwrap_or_default(),
                 effective: store_layer,
+                automatic: false,
             }],
             k: 8,
         }

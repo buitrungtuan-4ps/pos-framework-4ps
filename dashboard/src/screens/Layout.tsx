@@ -42,9 +42,11 @@ import {
   ReorderList,
 } from "../components/kit";
 import { toast } from "../components/Toast";
+import { Waiting } from "../components/Region";
 import { errorMessage, isStale, StatusCell } from "./catalog/shared";
 import { CHANNEL_LABEL, SALES_CHANNELS, type KnownSalesChannel } from "../lib/channels";
 import { type Cell, LayoutGrid } from "./layout/LayoutGrid";
+import { copyButtons } from "./layout/copy-buttons";
 import { DefaultLayoutOffer } from "./layout/DefaultLayoutOffer";
 import { TabOrder } from "./layout/TabOrder";
 import type { DisplayCategory, DisplaySubcategory, LayoutButton } from "../api/schemas";
@@ -90,6 +92,7 @@ export function Layout(props: { embedded?: boolean } = {}) {
   // Copy-between-channels.
   const [copyTarget, setCopyTarget] = createSignal<KnownSalesChannel | "">("");
   const [copyConfirm, setCopyConfirm] = createSignal(false);
+  const [copyRefused, setCopyRefused] = createSignal("");
 
   // Display category create/edit.
   const [creatingCategory, setCreatingCategory] = createSignal(false);
@@ -320,11 +323,12 @@ export function Layout(props: { embedded?: boolean } = {}) {
           );
         }
       }
-      await reloadButtons();
     } catch (caught) {
       toast.error(errorMessage(caught));
     } finally {
       setBusy(false);
+      // Also after a refusal: the buttons before it have moved, at versions this page does not hold.
+      await reloadButtons();
     }
   };
 
@@ -335,49 +339,19 @@ export function Layout(props: { embedded?: boolean } = {}) {
     if (!target) {
       return;
     }
-    const source = channelButtons();
-    // What the target channel already has, by item. A copy still overwrites — that is what the
-    // confirmation promises — but each overwrite now goes through the update at the version the row
-    // was read at, so a button someone edited since this page loaded refuses the write instead of
-    // losing their change (ADR-0095).
-    const onTarget = new Map(
-      (buttons() ?? [])
-        .filter((button) => button.sales_channel === target)
-        .map((button) => [button.menu_item_id, button] as const),
-    );
     setBusy(true);
-    try {
-      for (const button of source) {
-        const fields = {
-          displayCategoryId: button.display_category_id,
-          displaySubcategoryId: button.display_subcategory_id,
-          label: button.label,
-          gridColumn: button.position?.column ?? null,
-          gridRow: button.position?.row ?? null,
-          sort: button.sort,
-        };
-        const already = onTarget.get(button.menu_item_id);
-        if (already) {
-          await api.updateLayoutButton(
-            tenantId(),
-            target,
-            button.menu_item_id,
-            already.etag,
-            fields,
-          );
-        } else {
-          await api.createLayoutButton(tenantId(), target, button.menu_item_id, fields);
-        }
-      }
-      toast.ok(t("layout.copied", { count: source.length, channel: t(CHANNEL_LABEL[target]) }));
-      setCopyConfirm(false);
-      setCopyTarget("");
-      await reloadButtons();
-    } catch (caught) {
-      toast.error(errorMessage(caught));
-    } finally {
-      setBusy(false);
+    setCopyRefused("");
+    const refused = await copyButtons(tenantId(), channelButtons(), target, buttons() ?? [], itemName);
+    // Whatever happened, the page must know the buttons that were made: trying again starts from them.
+    await reloadButtons();
+    setBusy(false);
+    if (refused) {
+      setCopyRefused(refused);
+      return;
     }
+    toast.ok(t("layout.copied", { count: channelButtons().length, channel: t(CHANNEL_LABEL[target]) }));
+    setCopyConfirm(false);
+    setCopyTarget("");
   };
 
   // --- display taxonomy ---
@@ -617,7 +591,7 @@ export function Layout(props: { embedded?: boolean } = {}) {
           >
             <Show
               when={buttons()}
-              fallback={<p class="text-sm text-ink-muted">{t("layout.loadHint")}</p>}
+              fallback={<Waiting of={layout} />}
             >
               <div class="flex flex-col gap-5">
                 <Show when={collisionCells().size > 0}>
@@ -643,7 +617,7 @@ export function Layout(props: { embedded?: boolean } = {}) {
                   <Button
                     variant="secondary"
                     disabled={busy() || !copyTarget() || channelButtons().length === 0}
-                    onClick={() => setCopyConfirm(true)}
+                    onClick={() => { setCopyRefused(""); setCopyConfirm(true); }}
                   >
                     {t("layout.copyAction")}
                   </Button>
@@ -723,7 +697,7 @@ export function Layout(props: { embedded?: boolean } = {}) {
             >
               <Show
                 when={categories()}
-                fallback={<p class="text-sm text-ink-muted">{t("layout.loadHint")}</p>}
+                fallback={<Waiting of={layout} />}
               >
                 {(loaded) => (
                   <DataTable
@@ -760,7 +734,7 @@ export function Layout(props: { embedded?: boolean } = {}) {
             >
               <Show
                 when={subcategories()}
-                fallback={<p class="text-sm text-ink-muted">{t("layout.loadHint")}</p>}
+                fallback={<Waiting of={layout} />}
               >
                 {(loaded) => (
                   <DataTable
@@ -1011,6 +985,7 @@ export function Layout(props: { embedded?: boolean } = {}) {
 
         <ConfirmDialog
           open={copyConfirm()}
+          error={copyRefused()}
           title={t("layout.copyTitle")}
           message={t("layout.copyMessage", {
             from: t(CHANNEL_LABEL[channel()]),

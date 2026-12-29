@@ -32,7 +32,7 @@ sha2 = "0.11"
 pos-contract-tests = { path = "../../pos-contract-tests" }
 # The contract suite supplies its own block_on; the integration tests need a multi-thread runtime
 # because deadpool spawns each connection's driver task.
-tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "time"] }
 
 [lints]
 workspace = true

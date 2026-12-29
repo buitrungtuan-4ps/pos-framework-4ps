@@ -23,16 +23,19 @@ import {
   DataTable,
   Drawer,
   EmptyState,
+  FormPanel,
   Modal,
   TechnicalDetails,
   Toolbar,
 } from "../../components/kit";
 import { toast } from "../../components/Toast";
+import { Waiting } from "../../components/Region";
 import { ImagePicker } from "../../components/ImagePicker";
 import { cleanTranslations, errorMessage, isStale, StatusCell } from "./shared";
 import type { CatalogItem, ItemCodesBody, TaxRate, ItemImportReport } from "../../api/schemas";
-import { ItemCodesFields, createCodesDraft } from "./ItemCodes";
-import { ItemPriceFields, createPriceDraft } from "./ItemPrice";
+import { createItemForm } from "./item-form";
+import { ItemCodesFields } from "./ItemCodes";
+import { ItemPriceFields } from "./ItemPrice";
 import { taxPercent } from "../../lib/item-price";
 
 /**
@@ -60,17 +63,6 @@ type TaxClassRow = { tax_class_id: string; name: string };
 function withRate(row: TaxClassRow, rates: readonly TaxRate[]) {
   const rate = taxPercent(row.tax_class_id, rates);
   return { value: row.tax_class_id, label: rate === null ? row.name : `${row.name} · ${rate}` };
-}
-
-/** Writes the form's price; says why and answers `false` when the cloud refuses it. */
-async function savePrice(price: ReturnType<typeof createPriceDraft>): Promise<boolean> {
-  try {
-    await price.save();
-    return true;
-  } catch (caught) {
-    toast.error(errorMessage(caught));
-    return false;
-  }
 }
 
 export function CatalogItems() {
@@ -136,15 +128,6 @@ export function CatalogItems() {
   const [newCategory, setNewCategory] = createSignal("");
   const [newSubcategory, setNewSubcategory] = createSignal("");
 
-  // Edit drawer — the item being edited, its draft name, and its per-locale names (ADR-0074).
-  const [editing, setEditing] = createSignal<CatalogItem | null>(null);
-  const codes = createCodesDraft(editing); // its barcodes, PLU and open price (ADR-0222)
-  const price = createPriceDraft(editing, tenantId); // its price on a menu (UX Phase 2)
-  const [draftTaxClass, setDraftTaxClass] = createSignal("");
-  const [draftImage, setDraftImage] = createSignal<string | null>(null);
-  const [draftName, setDraftName] = createSignal("");
-  const [draftTranslations, setDraftTranslations] = createSignal<Record<string, string>>({});
-
   // Optimization: Pre-group taxonomy names into Maps using createMemo for O(1) lookups instead of O(T) / O(C) find operations per table cell.
   const taxClassMap = createMemo(() => {
     const map = new Map<string, string>();
@@ -199,6 +182,8 @@ export function CatalogItems() {
       at = Math.max(0, at - PAGE_SIZE);
     }
   };
+
+  const form = createItemForm({ rows: items, reload: () => show(offset()), taxClassName });
 
   /** Applies the typed search and returns to the first page — a page-four offset means nothing now. */
   const applySearch = () => {
@@ -302,30 +287,10 @@ export function CatalogItems() {
     }
   };
 
-  const openEdit = (item: CatalogItem) => {
-    setEditing(item);
-    setDraftName(item.name);
-    setDraftTranslations({ ...item.name_translations });
-    setDraftTaxClass(item.tax_class_id);
-    setDraftImage(item.image_ref ?? null);
-  };
-
   const saveEdit = async () => {
-    const item = editing();
-    if (!item) {
-      return;
-    }
-    const ok = await applyItem(item, {
-      name: draftName(),
-      nameTranslations: draftTranslations(),
-      taxClassId: draftTaxClass() || item.tax_class_id,
-      imageRef: draftImage(),
-      codes: codes.value(),
-    });
-    // The price is the menu's placement, written after the item so a refused item writes no price.
-    if (ok && (await savePrice(price))) {
+    if (await form.save()) {
       toast.ok(t("catalog.itemSaved"));
-      setEditing(null);
+      await show(offset());
     }
   };
 
@@ -529,7 +494,7 @@ export function CatalogItems() {
 
         <Show
           when={items()}
-          fallback={<p class="text-sm text-ink-muted">{t("catalog.loadHint")}</p>}
+          fallback={<Waiting of={catalogue} />}
         >
           {(loaded) => (
             <DataTable
@@ -543,7 +508,7 @@ export function CatalogItems() {
               actionsHeader={t("common.actions")}
               actions={(row) => (
                 <div class="flex flex-wrap gap-2">
-                  <Button variant="secondary" disabled={busy()} onClick={() => openEdit(row)}>
+                  <Button variant="secondary" disabled={busy()} onClick={() => form.open(row)}>
                     {t("action.edit")}
                   </Button>
                   <ArchiveButton row={row} busy={busy()} onToggle={() => void toggleArchive(row)} />
@@ -615,33 +580,21 @@ export function CatalogItems() {
         </div>
       </Drawer>
 
-      <Drawer
-        open={editing() !== null}
-        title={editing()?.name ?? t("action.edit")}
-        closeLabel={t("action.close")}
-        onClose={() => setEditing(null)}
-        footer={
-          <>
-            <Button variant="secondary" onClick={() => setEditing(null)}>
-              {t("action.cancel")}
-            </Button>
-            <Button disabled={busy()} onClick={() => void saveEdit()}>
-              {t("action.save")}
-            </Button>
-          </>
-        }
+      <FormPanel
+        crud={form.editor}
+        createTitle={t("action.edit")}
+        editTitle={form.editor.subject()?.name ?? t("action.edit")}
+        submitLabel={t("action.save")}
+        onSubmit={() => void saveEdit()}
+        dirty={form.dirty}
       >
-        <Show when={editing()}>
-          <ItemEditFields
-            name={draftName()} onName={setDraftName}
-            translations={draftTranslations()} onTranslations={setDraftTranslations}
-            image={draftImage()} onImage={setDraftImage}
-            taxClass={draftTaxClass()} onTaxClass={setDraftTaxClass}
-            taxClassOptions={activeTaxClasses().map(taxClassOption)}
-            canManage={canManageMedia()} busy={busy()} price={price} codes={codes}
-          />
-        </Show>
-      </Drawer>
+        <ItemEditFields
+          form={form}
+          taxClassOptions={activeTaxClasses().map(taxClassOption)}
+          canManage={canManageMedia()}
+          busy={busy() || form.editor.saving()}
+        />
+      </FormPanel>
 
       {/*
         The review dialog: what the file would do, before it does it. The rejected rows are listed
@@ -705,23 +658,14 @@ export function CatalogItems() {
 
 /** The edit drawer's fields: name, photo, price, tax class, and the advanced codes (UX Phase 2). */
 function ItemEditFields(props: {
-  name: string;
-  onName: (name: string) => void;
-  translations: Record<string, string>;
-  onTranslations: (translations: Record<string, string>) => void;
-  image: string | null;
-  onImage: (mediaId: string | null) => void;
+  form: ReturnType<typeof createItemForm>;
   canManage: boolean;
   busy: boolean;
-  price: ReturnType<typeof createPriceDraft>;
-  taxClass: string;
-  onTaxClass: (taxClass: string) => void;
   taxClassOptions: { value: string; label: string }[];
-  codes: ReturnType<typeof createCodesDraft>;
 }) {
   return (
     <div class="flex flex-col gap-4">
-      <TextField label={t("catalog.name")} value={props.name} onInput={props.onName} />
+      <TextField label={t("catalog.name")} value={props.form.name()} onInput={props.form.setName} />
       <div>
         <p class="mb-2 text-xs text-ink-muted">{t("catalog.localizedNamesHint")}</p>
         <div class="flex flex-col gap-2">
@@ -729,8 +673,8 @@ function ItemEditFields(props: {
             {(code) => (
               <TextField
                 label={localeName(code)}
-                value={props.translations[code] ?? ""}
-                onInput={(value) => props.onTranslations({ ...props.translations, [code]: value })}
+                value={props.form.translations()[code] ?? ""}
+                onInput={(value) => props.form.setTranslations({ ...props.form.translations(), [code]: value })}
               />
             )}
           </For>
@@ -740,18 +684,18 @@ function ItemEditFields(props: {
         <p class="text-sm font-medium text-ink">{t("catalog.image")}</p>
         <ImagePicker
           tenantId={tenantId()}
-          value={props.image}
+          value={props.form.image()}
           canManage={props.canManage}
           disabled={props.busy}
-          onChange={props.onImage}
+          onChange={props.form.setImage}
         />
       </div>
-      <ItemPriceFields draft={props.price} />
+      <ItemPriceFields draft={props.form.price} />
       <SelectField
         label={t("catalog.taxClass")}
-        value={props.taxClass}
+        value={props.form.taxClass()}
         options={props.taxClassOptions}
-        onChange={props.onTaxClass}
+        onChange={props.form.setTaxClass}
         hint={t("catalog.taxClassLinkHint")}
       />
       <a href={screenHref("taxRates", tenantId(), "")} class="text-sm text-accent underline">
@@ -761,7 +705,7 @@ function ItemEditFields(props: {
       <details class="rounded-token border border-line p-2" data-testid="item-advanced">
         <summary class="cursor-pointer text-sm text-ink">{t("catalog.advanced")}</summary>
         <div class="mt-2">
-          <ItemCodesFields draft={props.codes} />
+          <ItemCodesFields draft={props.form.codes} />
         </div>
       </details>
     </div>

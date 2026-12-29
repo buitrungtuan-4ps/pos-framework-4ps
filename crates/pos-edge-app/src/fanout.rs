@@ -367,6 +367,10 @@ pub enum ServerMessage {
         #[serde(skip_serializing_if = "Option::is_none")]
         changed_nodes: Option<Vec<String>>,
     },
+    /// The link is alive ([ADR-0365](../../../docs/adr/0365-the-live-link-carries-a-heartbeat.md)).
+    /// The socket sends it to its own device, never [`Fanout::publish`]: it is not part of the
+    /// stream, so it carries no position and is not kept to replay.
+    Heartbeat,
 }
 
 #[cfg(test)]

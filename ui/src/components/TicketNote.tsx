@@ -6,6 +6,7 @@
 import { Show } from "solid-js";
 
 import { t } from "../i18n";
+import { state } from "../state/store";
 
 export function TicketNote(props: { note: string | undefined; lost: boolean }) {
   return (
@@ -23,5 +24,17 @@ export function TicketNote(props: { note: string | undefined; lost: boolean }) {
         </p>
       </Show>
     </>
+  );
+}
+
+// A ticket brought back after its delivery vendor was told the food was ready (ADR-0364 decision 10):
+// a rider may be on the way, so it is said on the card, in words.
+export function ToldReady(props: { orderId: string }) {
+  return (
+    <Show when={state.toldReady[props.orderId] === true}>
+      <p class="text-base font-semibold text-danger" data-outcome="ticket-told-ready">
+        {t("kds.told_ready")}
+      </p>
+    </Show>
   );
 }

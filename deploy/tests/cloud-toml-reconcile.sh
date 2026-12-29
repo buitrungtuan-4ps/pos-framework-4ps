@@ -653,6 +653,31 @@ bus_expect "N8 NATS_PUBLIC=0 closes it again" 0 127.0.0.1:4222
 case "$out" in *"its tls:// url cannot connect"*) pass "N8 it warns that the cursor url no longer fits" ;; *) fail "N8 it warns that the cursor url no longer fits" ;; esac
 
 # --------------------------------------------------------------------------------------------------
+# The cell's size (sizes/<CELL_SIZE>.env): copied into .env, kept by a run that names none, and refused when
+# there is no such size. compose.yml's own defaults are the small size, so a tree with no .env is one.
+# --------------------------------------------------------------------------------------------------
+size_expect() {   # $1 = name, $2 = the size .env must record and carry whole
+  want="$( { echo "CELL_SIZE=$2"; grep '^[A-Z_]*=' "$HERE/../sizes/$2.env"; } | sort)"
+  got="$(grep -E '^(CELL_SIZE|POSTGRES_|POS_CLOUD_(MEMORY|CPUS))' "$first/deploy/.env" | sort)"
+  if [ "$rc" = 0 ] && [ "$got" = "$want" ]; then pass "$1"; else fail "$1"; printf '%s\n' "$got" >&2; fi
+}
+bus_run
+size_expect "Z1 a cell that names no size is small" small
+bus_run CELL_SIZE=b
+size_expect "Z2 CELL_SIZE=b takes that size" b
+bus_run
+size_expect "Z3 a run without CELL_SIZE keeps the size" b
+bus_run CELL_SIZE=../a
+name="Z4 a size there is no file for is refused, and .env stays"
+if [ "$rc" != 0 ] && grep -q '^CELL_SIZE=b$' "$first/deploy/.env"; then pass "$name"; else fail "$name"; fi
+name="Z5 compose.yml's defaults are the small size"
+drift=""
+while IFS='=' read -r key value; do
+  grep -q "\${$key:-$value}" "$HERE/../compose.yml" || drift="$drift $key=$value"
+done < <(grep '^[A-Z_]*=' "$HERE/../sizes/small.env")
+if [ -z "$drift" ]; then pass "$name"; else fail "$name:$drift"; fi
+
+# --------------------------------------------------------------------------------------------------
 # The static rule the fifth blocker earned: read a helper's status through a captured variable, not
 # through `$?`. `cmd || rc=$?` is exempt from `set -e` and captures in one step; a bare `cmd`
 # followed by `case "$?"` exits the script before the `case` runs. The comment on line 111 of

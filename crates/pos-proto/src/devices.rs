@@ -357,7 +357,7 @@ mod tests {
         DeviceClass, DeviceConnection, DeviceKind, PaperWidth, PublishedDevice, PublishedDevices,
     };
     use crate::ids::{DeviceId, StationId};
-    use crate::printing::{ReceiptLanguage, ReceiptSecondLanguage};
+    use crate::printing::{PaperLanguage, ReceiptLanguage, ReceiptSecondLanguage};
     use crate::text::DisplayName;
     use crate::ulid::Ulid;
     use crate::wire_enum::Open;
@@ -625,7 +625,7 @@ mod tests {
              "receipt_second_language":"RECEIPT_SECOND_LANGUAGE_NONE"},
             {"device_id":"00000000000000000000000008","kind":"DEVICE_KIND_TERMINAL",
              "connection":"DEVICE_CONNECTION_UNSPECIFIED","address":"","name":"Terrace till",
-             "receipt_language":"RECEIPT_LANGUAGE_JA",
+             "receipt_language":"RECEIPT_LANGUAGE_XX",
              "receipt_second_language":"RECEIPT_SECOND_LANGUAGE_UNSPECIFIED"}
         ]}"#;
         let node: PublishedDevices = serde_json::from_str(raw).expect("the node parses");
@@ -636,7 +636,10 @@ mod tests {
             bar.receipt_printer_id,
             Some(DeviceId::new(Ulid::from_u128(2)))
         );
-        assert_eq!(bar.receipt_language(), Some(ReceiptLanguage::English));
+        assert_eq!(
+            bar.receipt_language(),
+            Some(ReceiptLanguage::In(PaperLanguage::EN))
+        );
         assert_eq!(
             bar.receipt_second_language(),
             Some(ReceiptSecondLanguage::None),
@@ -654,7 +657,7 @@ mod tests {
             "{json}"
         );
         assert!(
-            json.contains(r#""receipt_language":"RECEIPT_LANGUAGE_JA""#),
+            json.contains(r#""receipt_language":"RECEIPT_LANGUAGE_XX""#),
             "a newer language goes back out as it came: {json}"
         );
         let back: PublishedDevices = serde_json::from_str(&json).expect("round trip");

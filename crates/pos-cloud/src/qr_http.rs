@@ -40,18 +40,21 @@ use axum::response::Response;
 use axum::routing::{get, post};
 use serde::Deserialize;
 
+use pos_core::business_date::{StoreTimeZone, local_time};
+use pos_core::kitchen_hours::within;
 use pos_ports::order_in::{ExternalReference, InboundOrder, OrderIn};
 use pos_proto::determinism::ClockSource;
 use pos_proto::error::ErrorStatus;
-use pos_proto::ids::{ConfigVersionId, StoreId, TableId, TenantId};
-use pos_proto::qr::{PublishedQr, QrBusinessHours};
+use pos_proto::ids::{StoreId, TableId, TenantId};
+use pos_proto::qr::PublishedQr;
 use pos_proto::wire_enum::Open;
 use pos_proto::{SalesChannel, Timestamp};
 
-use crate::config_tree::{CapabilityValidator, ConfigTree, ConfigTreeStore};
+use crate::config_tree::ConfigTreeStore;
 use crate::guest_progress::{MemoryProgress, ProgressStore};
 use crate::http::api_error;
 use crate::orders::{OrderLineRequest, intake_error, order_response, to_inbound_line};
+use crate::published_nodes::{Published, PublishedNodes};
 use crate::qr::{
     QrDecision, QrFacts, QrRejection, TableTokenSecret, verify_store_ref, verify_table_token,
 };
@@ -108,14 +111,6 @@ pub(crate) struct QrOrderRequest {
     placed_at_ms: i64,
 }
 
-/// A store's optional business-hours window, in a fixed minute offset from UTC.
-#[derive(Debug, Clone, Copy)]
-struct BusinessHours {
-    open_hour: u8,
-    close_hour: u8,
-    offset_minutes: i64,
-}
-
 /// The per-store QR guardrail settings, read from the store's effective config.
 struct QrConfig {
     /// QR ordering's switch ([`crate::qr_ordering::switch_of`]).
@@ -125,8 +120,10 @@ struct QrConfig {
     store_online: bool,
     /// How long the store may be silent before it is taken to be offline; `None` for ever.
     offline_after_secs: Option<u32>,
-    /// `None` means the store has configured no hours, i.e. always open.
-    business_hours: Option<BusinessHours>,
+    /// The minutes of the store's day it takes orders in (ADR-0369); equal ends are always open.
+    open_window: (u16, u16),
+    /// The store's time zone, or `None` where it publishes none this release knows.
+    zone: Option<StoreTimeZone>,
     staff_confirmation_required: bool,
     per_table_limit: u32,
     window: Duration,
@@ -140,7 +137,8 @@ impl Default for QrConfig {
             enabled: false,
             store_online: true,
             offline_after_secs: PublishedQr::default().offline_after_secs(),
-            business_hours: None,
+            open_window: PublishedQr::default().open_window(),
+            zone: None,
             // On by default — ADR-0057: a guest order waits for a member of staff unless the store
             // has explicitly turned that off.
             staff_confirmation_required: true,
@@ -151,15 +149,13 @@ impl Default for QrConfig {
 }
 
 impl QrConfig {
-    /// Whether the store is open at `now_ms`. No configured window means always open.
-    fn within_business_hours(&self, now_ms: i64) -> bool {
-        self.business_hours.is_none_or(|hours| {
-            is_open_at(
-                current_hour(now_ms, hours.offset_minutes),
-                hours.open_hour,
-                hours.close_hour,
-            )
-        })
+    /// Whether the store takes orders at `now`, by the clock on its own wall. A store whose zone is
+    /// unknown is taken as open, as its menu's sale windows are (ADR-0369 decision 2).
+    fn within_business_hours(&self, now: Timestamp) -> bool {
+        self.zone
+            .as_ref()
+            .and_then(|zone| local_time(now, zone).ok())
+            .is_none_or(|at| within(self.open_window, at.minute_of_day()))
     }
 }
 
@@ -172,6 +168,8 @@ struct QrState<X, T, C> {
     previous: Option<PreviousTableSecret>,
     intake: X,
     config_trees: T,
+    /// What the guardrails read of each store's configuration, held while its version stands.
+    published: PublishedNodes,
     clock: C,
     /// What the guest routes read beside the config tree.
     services: GuestServices,
@@ -251,6 +249,7 @@ impl<X: Clone, T: Clone, C: Clone> Clone for QrState<X, T, C> {
             previous: self.previous.clone(),
             intake: self.intake.clone(),
             config_trees: self.config_trees.clone(),
+            published: self.published.clone(),
             clock: self.clock.clone(),
             services: self.services.clone(),
             menu_cache: self.menu_cache.clone(),
@@ -389,6 +388,7 @@ where
             previous,
             intake,
             config_trees,
+            published: PublishedNodes::default(),
             clock,
             menu_cache: Arc::new(cache::MenuCache::new(services.menu_cache_entries)),
             page_cache: Arc::new(cache::MenuCache::new(services.menu_cache_entries)),
@@ -415,7 +415,11 @@ where
         return rejection_response(QrRejection::UntrustedTable);
     };
 
-    let config = qr_config_for(&state.config_trees, table.tenant_id, table.store_id).await;
+    let config = state
+        .published
+        .read(&state.config_trees, table.tenant_id, table.store_id)
+        .await
+        .map_or_else(QrConfig::default, |held| qr_config_from(&held.nodes));
     if !config.enabled {
         // A `404`, not a `403`: a guest scanning a code for a store that has QR ordering switched
         // off learns only that there is nothing here, which is what the store wants them to see.
@@ -425,7 +429,8 @@ where
         );
     }
 
-    let now_ms = state.clock.now().as_milliseconds_since_epoch();
+    let now = state.clock.now();
+    let now_ms = now.as_milliseconds_since_epoch();
     let budget = table_budget(&table, Budget::Orders);
     let limits = &state.services.table_limits;
     let submissions_in_window = limits.count(&budget, now_ms, config.window).await;
@@ -436,7 +441,7 @@ where
             .services
             .reachable(&config, table.tenant_id, table.store_id, now_ms)
             .await,
-        within_business_hours: config.within_business_hours(now_ms),
+        within_business_hours: config.within_business_hours(now),
         submissions_in_window,
         per_table_limit: config.per_table_limit,
         staff_confirmation_required: config.staff_confirmation_required,
@@ -520,46 +525,6 @@ fn to_inbound_qr_order(
     })
 }
 
-/// Reads QR ordering's switch, the `qr` guardrail node and `order_relay.enabled` (the store's
-/// participation) from a store's effective config, tolerating any shape: an absent tree or field
-/// falls back to the default, and for the switch that is off.
-async fn qr_config_for<T: ConfigTreeStore>(
-    config_trees: &T,
-    tenant: TenantId,
-    store_id: StoreId,
-) -> QrConfig {
-    store_effective(config_trees, tenant, store_id)
-        .await
-        .as_ref()
-        .map_or_else(QrConfig::default, qr_config_from)
-}
-
-/// A store's effective configuration document, or `None` when it has none or it cannot be read.
-async fn store_effective<T: ConfigTreeStore>(
-    config_trees: &T,
-    tenant: TenantId,
-    store_id: StoreId,
-) -> Option<serde_json::Value> {
-    store_published(config_trees, tenant, store_id).await.1
-}
-
-/// [`store_effective`] with the published version it is, for a cache keyed by it.
-async fn store_published<T: ConfigTreeStore>(
-    config_trees: &T,
-    tenant: TenantId,
-    store_id: StoreId,
-) -> (Option<ConfigVersionId>, Option<serde_json::Value>) {
-    let Ok(Some(state)) = config_trees
-        .load(tenant, store_id)
-        .await
-        .map(crate::http::strip_tree_version)
-    else {
-        return (None, None);
-    };
-    let tree = ConfigTree::from_state(store_id, CapabilityValidator, state);
-    (tree.current_version(), tree.current_effective().cloned())
-}
-
 /// The table token a guest read carries: the `pos-table-token` header first, then the deprecated
 /// `table_token` query parameter (ADR-0324 decision 5). Neither reads as an empty token, which
 /// does not verify.
@@ -580,11 +545,10 @@ fn varies_on_token(mut response: Response) -> Response {
     response
 }
 
-/// A guest read let through the guardrails: the token's table and the store's published document.
+/// A guest read let through the guardrails: the token's table and what the store has published of itself.
 struct Admitted {
     table: crate::qr::TableRef,
-    version: Option<ConfigVersionId>,
-    effective: Option<serde_json::Value>,
+    published: Published,
 }
 
 /// The guardrails every guest read passes, as a send does — the token, QR ordering's switch, the
@@ -592,24 +556,27 @@ struct Admitted {
 /// window, on a counter apart from orders (ADR-0316 decision 5). A read let through is counted.
 async fn admit_read<X, T, C>(state: &QrState<X, T, C>, token: &str) -> Result<Admitted, Response>
 where
-    T: ConfigTreeStore,
+    T: ConfigTreeStore + Sync,
     C: ClockSource,
 {
     let Ok(table) = state.verify(token) else {
         return Err(rejection_response(QrRejection::UntrustedTable));
     };
-    let (version, effective) =
-        store_published(&state.config_trees, table.tenant_id, table.store_id).await;
-    let config = effective
+    let published = state
+        .published
+        .read(&state.config_trees, table.tenant_id, table.store_id)
+        .await;
+    let config = published
         .as_ref()
-        .map_or_else(QrConfig::default, qr_config_from);
-    if !config.enabled {
+        .map_or_else(QrConfig::default, |held| qr_config_from(&held.nodes));
+    let Some(published) = published.filter(|_| config.enabled) else {
         return Err(api_error(
             ErrorStatus::NotFound,
             "QR ordering is not enabled for this store",
         ));
-    }
-    let now_ms = state.clock.now().as_milliseconds_since_epoch();
+    };
+    let now = state.clock.now();
+    let now_ms = now.as_milliseconds_since_epoch();
     let budget = table_budget(&table, Budget::Reads);
     let limits = &state.services.table_limits;
     let facts = QrFacts {
@@ -618,23 +585,21 @@ where
             .services
             .reachable(&config, table.tenant_id, table.store_id, now_ms)
             .await,
-        within_business_hours: config.within_business_hours(now_ms),
+        within_business_hours: config.within_business_hours(now),
         submissions_in_window: limits.count(&budget, now_ms, config.window).await,
-        per_table_limit: menu::qr_node(effective.as_ref()).guest_reads_per_window(),
+        per_table_limit: menu::qr_node(Some(&published.nodes)).guest_reads_per_window(),
         staff_confirmation_required: config.staff_confirmation_required,
     };
     if let QrDecision::Reject(reason) = crate::qr::evaluate(&facts) {
         return Err(rejection_response(reason));
     }
     limits.record(&budget, now_ms, config.window).await;
-    Ok(Admitted {
-        table,
-        version,
-        effective,
-    })
+    Ok(Admitted { table, published })
 }
 
-/// [`qr_config_for`]'s reading of a store's effective document.
+/// Reads QR ordering's switch, the `qr` guardrail node and `order_relay.enabled` (the store's participation)
+/// from a store's document, tolerating any shape: an absent field falls back to the default, and for the
+/// switch that is off.
 fn qr_config_from(effective: &serde_json::Value) -> QrConfig {
     let default = QrConfig::default();
     // Field by field, as the edge reads the same node ([`PublishedQr::guardrails`]): a field that is
@@ -652,7 +617,12 @@ fn qr_config_from(effective: &serde_json::Value) -> QrConfig {
         enabled: crate::qr_ordering::switch_of(effective),
         store_online,
         offline_after_secs: qr.offline_after_secs(),
-        business_hours: qr.business_hours.and_then(business_hours),
+        open_window: qr.open_window(),
+        zone: effective
+            .get("locale")
+            .and_then(|locale| locale.get("timezone"))
+            .and_then(serde_json::Value::as_str)
+            .and_then(|name| StoreTimeZone::from_iana_name(name).ok()),
         staff_confirmation_required: qr
             .staff_confirmation_required
             .unwrap_or(default.staff_confirmation_required),
@@ -660,40 +630,6 @@ fn qr_config_from(effective: &serde_json::Value) -> QrConfig {
         window: qr
             .rate_window_secs
             .map_or(default.window, Duration::from_secs),
-    }
-}
-
-/// The window a node's `qr.business_hours` sets, or `None` (always open) for an hour past 23, which
-/// the console refuses to write, rather than refusing every order. An hour the node does not carry
-/// as a whole number is no hours already ([`QrBusinessHours`]), and an absent offset is UTC.
-fn business_hours(hours: QrBusinessHours) -> Option<BusinessHours> {
-    if hours.open_hour > 23 || hours.close_hour > 23 {
-        return None;
-    }
-    Some(BusinessHours {
-        open_hour: hours.open_hour,
-        close_hour: hours.close_hour,
-        offset_minutes: hours.tz_offset_minutes.unwrap_or(0),
-    })
-}
-
-/// The hour-of-day (0–23) at `now_ms` in a fixed minute offset from UTC.
-fn current_hour(now_ms: i64, offset_minutes: i64) -> u8 {
-    let local_ms = now_ms.saturating_add(offset_minutes.saturating_mul(60_000));
-    let day_ms = local_ms.rem_euclid(86_400_000);
-    u8::try_from(day_ms / 3_600_000).unwrap_or(0)
-}
-
-/// Whether `hour` falls in the `[open, close)` window, handling the overnight wrap. `open == close`
-/// reads as always open.
-fn is_open_at(hour: u8, open: u8, close: u8) -> bool {
-    if open == close {
-        return true;
-    }
-    if open < close {
-        hour >= open && hour < close
-    } else {
-        hour >= open || hour < close
     }
 }
 
@@ -731,117 +667,67 @@ fn rejection_response(reason: QrRejection) -> Response {
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        DEFAULT_PER_TABLE_LIMIT, DEFAULT_WINDOW_SECS, current_hour, is_open_at, qr_config_from,
-    };
-    use serde_json::{Value, json};
-
-    /// The guardrails as the guest intake read them field by field before the `qr` node had a type
-    /// in `pos-proto`: the reference the typed reading is held to below.
-    fn read_before(qr: Option<&Value>) -> (Option<(u8, u8, i64)>, bool, u32, u64) {
-        let hours = (|| {
-            let hours = qr?.get("business_hours")?;
-            let open_hour = u8::try_from(hours.get("open_hour")?.as_u64()?).ok()?;
-            let close_hour = u8::try_from(hours.get("close_hour")?.as_u64()?).ok()?;
-            if open_hour > 23 || close_hour > 23 {
-                return None;
-            }
-            let offset = hours.get("tz_offset_minutes").and_then(Value::as_i64);
-            Some((open_hour, close_hour, offset.unwrap_or(0)))
-        })();
-        let field = |key: &str| qr.and_then(|node| node.get(key));
-        (
-            hours,
-            field("staff_confirmation_required")
-                .and_then(Value::as_bool)
-                .unwrap_or(true),
-            field("per_table_limit")
-                .and_then(Value::as_u64)
-                .and_then(|value| u32::try_from(value).ok())
-                .unwrap_or(DEFAULT_PER_TABLE_LIMIT),
-            field("rate_window_secs")
-                .and_then(Value::as_u64)
-                .unwrap_or(DEFAULT_WINDOW_SECS),
-        )
-    }
+    use super::{DEFAULT_PER_TABLE_LIMIT, DEFAULT_WINDOW_SECS, qr_config_from};
+    use pos_proto::Timestamp;
+    use serde_json::json;
 
     #[test]
-    fn the_typed_reading_of_the_guardrails_is_the_field_by_field_one() {
-        let nodes = [
-            json!({
-                "enabled": true,
-                "staff_confirmation_required": false,
-                "per_table_limit": 5,
-                "rate_window_secs": 300,
-                "business_hours": { "open_hour": 10, "close_hour": 22, "tz_offset_minutes": 420 },
-                "table_order": "TABLE_ORDER_JOIN"
-            }),
-            json!({ "staff_confirmation_required": "no", "per_table_limit": -1, "table_order": 7 }),
-            json!({ "per_table_limit": 5_000_000_000_u64, "rate_window_secs": 2.5 }),
-            json!({ "business_hours": { "open_hour": 24, "close_hour": 2 } }),
-            json!({ "business_hours": { "open_hour": 22, "close_hour": 2, "tz_offset_minutes": "x" } }),
-            json!({ "business_hours": { "open_hour": "9", "close_hour": 17 } }),
-            json!({ "business_hours": [9, 17] }),
-            json!({}),
-            json!([false, 1]),
-            json!(null),
-        ];
-        for node in nodes {
+    fn a_guardrail_that_is_absent_or_malformed_reads_as_its_default() {
+        let read = |node: serde_json::Value| {
             let config = qr_config_from(&json!({ "qr": node }));
-            let read = (
-                config
-                    .business_hours
-                    .map(|hours| (hours.open_hour, hours.close_hour, hours.offset_minutes)),
+            (
+                config.open_window,
                 config.staff_confirmation_required,
                 config.per_table_limit,
                 config.window.as_secs(),
-            );
-            assert_eq!(read, read_before(Some(&node)), "{node}");
-        }
-        let unpublished = qr_config_from(&json!({}));
+            )
+        };
+        let default = ((0, 0), true, DEFAULT_PER_TABLE_LIMIT, DEFAULT_WINDOW_SECS);
         assert_eq!(
-            (
-                unpublished.staff_confirmation_required,
-                unpublished.per_table_limit,
-                unpublished.window.as_secs(),
-            ),
-            (true, DEFAULT_PER_TABLE_LIMIT, DEFAULT_WINDOW_SECS)
+            read(json!({
+                "staff_confirmation_required": false,
+                "per_table_limit": 5,
+                "rate_window_secs": 300,
+                "open_from_minute": 630,
+                "open_until_minute": 1320,
+                "table_order": "TABLE_ORDER_JOIN"
+            })),
+            ((630, 1320), false, 5, 300)
         );
-        assert!(unpublished.business_hours.is_none());
-    }
-
-    #[test]
-    fn a_same_day_window_is_open_only_within_it() {
-        // 09:00–17:00
-        assert!(!is_open_at(8, 9, 17));
-        assert!(is_open_at(9, 9, 17));
-        assert!(is_open_at(16, 9, 17));
-        assert!(!is_open_at(17, 9, 17), "close is exclusive");
-    }
-
-    #[test]
-    fn an_overnight_window_wraps_past_midnight() {
-        // 18:00–02:00
-        assert!(is_open_at(18, 18, 2));
-        assert!(is_open_at(23, 18, 2));
-        assert!(is_open_at(1, 18, 2));
-        assert!(!is_open_at(2, 18, 2), "close is exclusive");
-        assert!(!is_open_at(12, 18, 2));
-    }
-
-    #[test]
-    fn equal_open_and_close_is_always_open() {
-        for hour in 0..24 {
-            assert!(is_open_at(hour, 0, 0));
+        for node in [
+            json!({ "staff_confirmation_required": "no", "per_table_limit": -1, "table_order": 7 }),
+            json!({ "per_table_limit": 5_000_000_000_u64, "rate_window_secs": 2.5 }),
+            json!({ "open_from_minute": 1440, "open_until_minute": "22:00" }),
+            json!({}),
+            json!([false, 1]),
+            json!(null),
+        ] {
+            assert_eq!(read(node.clone()), default, "{node}");
         }
     }
 
+    /// A store in `zone` open from 10:30 to 22:00, asked at `ms`.
+    fn open_at(zone: &str, ms: i64) -> bool {
+        let at = Timestamp::from_milliseconds_since_epoch(ms).expect("a time");
+        qr_config_from(&json!({
+            "locale": { "timezone": zone },
+            "qr": { "open_from_minute": 630, "open_until_minute": 1320 }
+        }))
+        .within_business_hours(at)
+    }
+
+    /// ADR-0369 decision 2: the clock is the store's, through a change to summer time.
     #[test]
-    fn the_hour_is_computed_in_the_offset() {
-        // 1970-01-01T00:00:00Z is hour 0 UTC; +7h offset makes it hour 7.
-        assert_eq!(current_hour(0, 0), 0);
-        assert_eq!(current_hour(0, 7 * 60), 7);
-        // A negative offset wraps into the previous day.
-        assert_eq!(current_hour(0, -60), 23);
+    fn the_hours_follow_the_clock_on_the_stores_wall() {
+        const MINUTE: i64 = 60_000;
+        // 10:30 in Berlin is 09:30 UTC on 15 January 2026 and 08:30 UTC on 15 July.
+        for opens in [1_768_469_400_000, 1_784_104_200_000] {
+            assert!(open_at("Europe/Berlin", opens));
+            assert!(!open_at("Europe/Berlin", opens - MINUTE));
+            // It closes at 22:00, eleven and a half hours later.
+            assert!(!open_at("Europe/Berlin", opens + 690 * MINUTE));
+        }
+        // A zone nobody knows is not second-guessed.
+        assert!(open_at("Mars/Olympus_Mons", 0));
     }
 }

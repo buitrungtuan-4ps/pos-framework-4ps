@@ -8,12 +8,13 @@ import { correctEInvoice, type EInvoiceView, listEInvoices } from "../../api/ein
 import { t } from "../../i18n";
 import { apiMessage } from "../../lib/errors";
 import { formatMinor } from "../../lib/format";
-import { createAdminResource, failureOf } from "../../lib/resource";
+import { createAdminResource } from "../../lib/resource";
 import { newUlid } from "../../lib/ulid";
 import { exponentFor, formatAmount } from "../../state/money";
 import { tenantId } from "../../state/session";
 import { Banner, Button, MoneyField, SelectField, StatusBadge } from "../../components/ui";
 import { ConfirmDialog, DataTable, Drawer } from "../../components/kit";
+import { Region } from "../../components/Region";
 import { toast } from "../../components/Toast";
 
 /** The badge tone a submission state reads as. */
@@ -32,9 +33,13 @@ export function numberPending(number: string): boolean {
   return number.startsWith("PENDING/");
 }
 
-/** The number column's text: the number, or that the vendor has not yet given one. */
-export function numberText(number: string): string {
-  return numberPending(number) ? t("einvoices.numberPending") : number;
+/** The number column's text: the number, that the vendor has not yet given one, or that another invoice
+ *  already holds it, in which case this one was refused and cannot be corrected. */
+export function numberText(row: { readonly invoice_number: string; readonly number_taken: boolean }): string {
+  if (row.number_taken) {
+    return t("einvoices.numberTaken", { number: row.invoice_number });
+  }
+  return numberPending(row.invoice_number) ? t("einvoices.numberPending") : row.invoice_number;
 }
 
 /** What a correction does to the invoice, as it is asked: the amount is always typed above zero. */
@@ -136,27 +141,30 @@ export function InvoiceList() {
   const [open, setOpen] = createSignal<EInvoiceView | null>(null);
   return (
     <>
-      <Show when={failureOf(read)}>{(message) => <Banner tone="danger" message={message()} />}</Show>
-      <DataTable
-        rows={read.value() ?? []}
-        empty={<p class="text-sm text-ink-muted">{t("einvoices.listEmpty")}</p>}
-        pageSize={25}
-        searchText={(row) => `${row.invoice_number} ${row.state}`}
-        columns={[
-          { key: "number", header: t("einvoices.colNumber"), cell: (row) => <span class="font-mono">{numberText(row.invoice_number)}</span>, sortValue: (row) => row.invoice_number },
-          { key: "date", header: t("einvoices.colDate"), cell: (row) => <>{row.issued_on}</>, sortValue: (row) => row.issued_on },
-          { key: "kind", header: t("einvoices.colKind"), cell: (row) => <>{t(`einvoices.kind.${row.kind}` as never)}</> },
-          { key: "total", header: t("einvoices.colTotal"), cell: (row) => <>{formatMinor(row.total_minor, exponentFor(row.currency))} {row.currency}</> },
-          { key: "state", header: t("einvoices.colState"), cell: (row) => <StatusBadge tone={stateTone(row.state)} label={t(`einvoices.state.${row.state}` as never)} /> },
-          { key: "detail", header: t("einvoices.colDetail"), cell: (row) => <span class="text-sm text-ink-muted">{row.refusal ?? row.authority_reference ?? row.corrects_invoice_number ?? ""}</span> },
-        ]}
-        actions={(row) => (
-          <Show when={!numberPending(row.invoice_number)}>
-            <Button variant="ghost" onClick={() => setOpen(row)}>{t("einvoices.correct")}</Button>
-          </Show>
+      <Region of={read}>
+        {(rows) => (
+          <DataTable
+            rows={rows()}
+            empty={<p class="text-sm text-ink-muted">{t("einvoices.listEmpty")}</p>}
+            pageSize={25}
+            searchText={(row) => `${row.invoice_number} ${row.state}`}
+            columns={[
+              { key: "number", header: t("einvoices.colNumber"), cell: (row) => <span class="font-mono">{numberText(row)}</span>, sortValue: (row) => row.invoice_number },
+              { key: "date", header: t("einvoices.colDate"), cell: (row) => <>{row.issued_on}</>, sortValue: (row) => row.issued_on },
+              { key: "kind", header: t("einvoices.colKind"), cell: (row) => <>{t(`einvoices.kind.${row.kind}` as never)}</> },
+              { key: "total", header: t("einvoices.colTotal"), cell: (row) => <>{formatMinor(row.total_minor, exponentFor(row.currency))} {row.currency}</> },
+              { key: "state", header: t("einvoices.colState"), cell: (row) => <StatusBadge tone={stateTone(row.state)} label={t(`einvoices.state.${row.state}` as never)} /> },
+              { key: "detail", header: t("einvoices.colDetail"), cell: (row) => <span class="text-sm text-ink-muted">{row.refusal ?? row.authority_reference ?? row.corrects_invoice_number ?? ""}</span> },
+            ]}
+            actions={(row) => (
+              <Show when={!numberPending(row.invoice_number) && !row.number_taken}>
+                <Button variant="ghost" onClick={() => setOpen(row)}>{t("einvoices.correct")}</Button>
+              </Show>
+            )}
+            actionsHeader={t("einvoices.colActions")}
+          />
         )}
-        actionsHeader={t("einvoices.colActions")}
-      />
+      </Region>
       <Drawer
         open={open() !== null}
         title={t("einvoices.correctTitle")}

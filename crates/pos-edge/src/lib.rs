@@ -59,6 +59,7 @@ pub mod heartbeat_client;
 pub mod http;
 pub mod installer;
 pub mod invoice_loop;
+pub mod note_loop;
 pub mod order_in;
 pub mod origins;
 pub mod ota;

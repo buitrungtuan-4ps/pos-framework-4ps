@@ -109,6 +109,15 @@ pub trait ConfigDrafts: Send + Sync {
         node: &'a str,
     ) -> DraftsFuture<'a, bool>;
 
+    /// Removes `draft` while it is still the one saved for its node, and says whether it did: a publish lets
+    /// go of what it published, and never of a draft somebody saved meanwhile.
+    fn delete_saved<'a>(
+        &'a self,
+        tenant: TenantId,
+        store: StoreId,
+        draft: &'a ConfigDraft,
+    ) -> DraftsFuture<'a, bool>;
+
     /// Removes every draft of a store, as its archive does (ADR-0331 decision 7), and says how many
     /// there were.
     fn delete_store(&self, tenant: TenantId, store: StoreId) -> DraftsFuture<'_, u64>;
@@ -311,6 +320,20 @@ impl ConfigDrafts for InMemoryConfigDrafts {
         Box::pin(async move { Ok(removed) })
     }
 
+    fn delete_saved<'a>(
+        &'a self,
+        tenant: TenantId,
+        store: StoreId,
+        draft: &'a ConfigDraft,
+    ) -> DraftsFuture<'a, bool> {
+        let key = (tenant, store, draft.node.clone());
+        let removed = {
+            let mut rows = self.rows();
+            rows.get(&key) == Some(draft) && rows.remove(&key).is_some()
+        };
+        Box::pin(async move { Ok(removed) })
+    }
+
     fn delete_store(&self, tenant: TenantId, store: StoreId) -> DraftsFuture<'_, u64> {
         let removed = {
             let mut rows = self.rows();
@@ -325,6 +348,12 @@ impl ConfigDrafts for InMemoryConfigDrafts {
 /// A database failure as the draft store's error.
 fn store_error(error: &pos_ports::PortError) -> ConfigDraftsError {
     ConfigDraftsError::new(error.to_string())
+}
+
+/// A draft as its row holds it.
+fn encoded(draft: &ConfigDraft) -> Result<String, ConfigDraftsError> {
+    serde_json::to_string(draft)
+        .map_err(|error| ConfigDraftsError::new(format!("could not serialize a draft: {error}")))
 }
 
 impl ConfigDrafts for PostgresConfigDrafts {
@@ -353,9 +382,7 @@ impl ConfigDrafts for PostgresConfigDrafts {
         draft: &'a ConfigDraft,
     ) -> DraftsFuture<'a, ()> {
         Box::pin(async move {
-            let json = serde_json::to_string(draft).map_err(|error| {
-                ConfigDraftsError::new(format!("could not serialize a draft: {error}"))
-            })?;
+            let json = encoded(draft)?;
             self.upsert(&tenant.to_string(), &store.to_string(), &draft.node, &json)
                 .await
                 .map_err(|error| store_error(&error))
@@ -370,6 +397,21 @@ impl ConfigDrafts for PostgresConfigDrafts {
     ) -> DraftsFuture<'a, bool> {
         Box::pin(async move {
             PostgresConfigDrafts::delete(self, &tenant.to_string(), &store.to_string(), node)
+                .await
+                .map_err(|error| store_error(&error))
+        })
+    }
+
+    fn delete_saved<'a>(
+        &'a self,
+        tenant: TenantId,
+        store: StoreId,
+        draft: &'a ConfigDraft,
+    ) -> DraftsFuture<'a, bool> {
+        Box::pin(async move {
+            let (tenant, store) = (tenant.to_string(), store.to_string());
+            let json = encoded(draft)?;
+            PostgresConfigDrafts::delete_saved(self, &tenant, &store, &draft.node, &json)
                 .await
                 .map_err(|error| store_error(&error))
         })

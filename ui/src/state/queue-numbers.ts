@@ -39,7 +39,8 @@ export async function refreshQueueNumbers(onBoard: readonly string[]): Promise<v
     const wanted = new Set(queueNumbersWanted);
     const next: Record<string, number> = {};
     for (const [orderId, number] of Object.entries(state.queueNumbers)) {
-      if (wanted.has(orderId)) {
+      // One just bumped is off the board and may still come back to it (ADR-0364).
+      if (wanted.has(orderId) || state.liveOrders[orderId] === true || state.kitchenOrders[orderId] === true) {
         next[orderId] = number;
       }
     }

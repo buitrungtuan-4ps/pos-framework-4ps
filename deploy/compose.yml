@@ -2,7 +2,7 @@
 #
 # Five containers: a Caddy TLS ingress in front of the four backends P7 targets —
 # pos_cloud, PostgreSQL, NATS (JetStream), Garage. Sized to ~1.4 GB across the four
-# backends so it fits a small VPS; Caddy adds a little on top. Only Caddy faces the
+# backends unless a larger size is chosen (CELL_SIZE, ./sizes); Caddy adds a little on top. Only Caddy faces the
 # internet: the backend network is `internal`.
 #
 # Secrets are NEVER committed. Everything under ./secrets/ is generated on the box by
@@ -84,8 +84,10 @@ services:
     image: ${POS_CLOUD_IMAGE:-pos-cloud:local}
     restart: unless-stopped
     logging: *default-logging
-    mem_limit: 384m
-    cpus: 1.0
+    # The sizes of this container and PostgreSQL come from ./.env, which bootstrap.sh fills from
+    # sizes/<CELL_SIZE>.env. The defaults here are sizes/small.env.
+    mem_limit: "${POS_CLOUD_MEMORY:-384m}"
+    cpus: "${POS_CLOUD_CPUS:-1.0}"
     pids_limit: 256
     # SIGINT is what pos_cloud's shutdown handler waits on (main.rs shutdown_signal); tell
     # Compose to send it, not the default SIGTERM, so `docker compose stop` drains
@@ -114,8 +116,10 @@ services:
     image: postgres:16.4-bookworm
     restart: unless-stopped
     logging: *default-logging
-    mem_limit: 512m
-    cpus: 1.0
+    mem_limit: "${POSTGRES_MEMORY:-512m}"
+    cpus: "${POSTGRES_CPUS:-1.0}"
+    # Parallel queries share memory here; Docker gives 64 MB unless told otherwise.
+    shm_size: "${POSTGRES_SHM:-64m}"
     pids_limit: 256
     env_file:
       - ./secrets/pos.env
@@ -134,7 +138,12 @@ services:
       - >-
         archive_command=cmp -s %p /wal-archive/%f || { test ! -f /wal-archive/%f && cp %p /wal-archive/%f.part && sync /wal-archive/%f.part && mv /wal-archive/%f.part /wal-archive/%f; }
       - -c
-      - max_wal_size=1GB
+      - "max_wal_size=${POSTGRES_MAX_WAL:-1GB}"
+      - -c
+      - "shared_buffers=${POSTGRES_SHARED_BUFFERS:-128MB}"
+      # What the planner takes the file cache to hold: this container's share of the box, not the box.
+      - -c
+      - "effective_cache_size=${POSTGRES_CACHE_SIZE:-384MB}"
     volumes:
       - pgdata:/var/lib/postgresql/data
       - wal_archive:/wal-archive

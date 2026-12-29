@@ -1401,6 +1401,8 @@ where
 {
     // The store's other duty on its own clock, online or not: its deferred e-invoices (ADR-0229).
     crate::invoice_loop::spawn_invoice_issuing(edge, shutdown_rx);
+    // And the guest notes nothing can show again (ADR-0364).
+    crate::note_loop::spawn_note_drops(edge, shutdown_rx);
     let edge = Arc::clone(edge);
     let mut shutdown = shutdown_rx.clone();
     tokio::spawn(async move {

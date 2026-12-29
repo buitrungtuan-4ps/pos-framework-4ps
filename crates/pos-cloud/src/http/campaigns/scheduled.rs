@@ -14,6 +14,8 @@ use pos_cloud_api::console::{audit_action, mint_ulid, require_permission};
 use pos_cloud_api::response::{
     api_error, api_error_with_details, parse_ulid_fields, service_unavailable,
 };
+use pos_cloud_config::node_register::is_withdrawn;
+use pos_cloud_config::publish::not_applied;
 use pos_proto::ErrorStatus;
 use pos_proto::determinism::ClockSource;
 use pos_proto::ids::{StoreId, TenantId};
@@ -141,6 +143,8 @@ struct CampaignsScheduled {
                                       in the future", body = crate::openapi_admin::ErrorResponse),
         (status = 401, description = "No session", body = crate::openapi_admin::ErrorResponse),
         (status = 403, description = "The role lacks console.config.publish", body = crate::openapi_admin::ErrorResponse),
+        (status = 409, description = "Always, until the stores apply campaigns: \
+                                      `CAMPAIGNS_NOT_APPLIED` (ADR-0366)", body = crate::openapi_admin::ErrorResponse),
         (status = 503, description = "The campaign store or the scheduler's store is unreachable, or \
                                       no id could be minted", body = crate::openapi_admin::ErrorResponse),
     ),
@@ -177,6 +181,9 @@ where
         Ok([tenant_id, store_id]) => (TenantId::new(tenant_id), StoreId::new(store_id)),
         Err(refusal) => return refusal,
     };
+    if is_withdrawn("campaigns") {
+        return not_applied("campaigns");
+    }
     if request.effective_at_ms <= state.clock.now().as_milliseconds_since_epoch() {
         return api_error_with_details(
             ErrorStatus::InvalidArgument,

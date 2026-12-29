@@ -68,6 +68,17 @@ vi.mock("../src/api/client", () => ({
     listStores: () => Promise.resolve([]),
     listStoreDevices: (...args: unknown[]) => listStoreDevices(...args),
     fleetStore: (...args: unknown[]) => fleetStore(...args),
+    settingsCatalogue: () =>
+      Promise.resolve([
+        {
+          setting_key: "printing.receipt_language",
+          values: ["RECEIPT_LANGUAGE_DISPLAY", "RECEIPT_LANGUAGE_COUNTRY", "RECEIPT_LANGUAGE_VI", "RECEIPT_LANGUAGE_EN", "RECEIPT_LANGUAGE_JA"],
+        },
+        {
+          setting_key: "printing.receipt_second_language",
+          values: ["RECEIPT_SECOND_LANGUAGE_NONE", "RECEIPT_SECOND_LANGUAGE_VI", "RECEIPT_SECOND_LANGUAGE_EN", "RECEIPT_SECOND_LANGUAGE_JA"],
+        },
+      ]),
     listStations: () => Promise.resolve([]),
     listAudit: () => Promise.resolve([]),
     setTerminalReceipt: (...args: unknown[]) => setTerminalReceipt(...args),
@@ -121,14 +132,16 @@ describe("a till's receipts", () => {
     }) as HTMLSelectElement;
     expect([printer.value, language.value, second.value]).toEqual(["", "", ""]);
     expect(offered(printer)).toEqual(["The store's receipt printer", "Counter", "Bar printer"]);
+    await waitFor(() => expect(language.options).toHaveLength(6));
     expect(offered(language)).toEqual([
       "The store's",
       "The store's display language",
       "The language of the store's country",
       "Vietnamese",
       "English",
+      "Japanese",
     ]);
-    expect(offered(second)).toEqual(["The store's", "None", "Vietnamese", "English"]);
+    expect(offered(second)).toEqual(["The store's", "None", "Vietnamese", "English", "Japanese"]);
 
     fireEvent.change(printer, { target: { value: BAR_PRINTER.id } });
     fireEvent.change(language, { target: { value: "RECEIPT_LANGUAGE_EN" } });

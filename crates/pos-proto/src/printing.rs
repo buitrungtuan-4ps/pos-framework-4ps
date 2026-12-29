@@ -20,8 +20,7 @@ use core::ops::RangeInclusive;
 
 use serde::{Deserialize, Serialize};
 
-use crate::wire_enum;
-use crate::wire_enum::{Open, is_absent};
+use crate::wire_enum::{Open, WireEnum, is_absent};
 
 /// The printer dots per em a line the printer cannot draw in its own characters may be drawn at,
 /// both bounds included. Sixteen at the least, below which a Vietnamese tone mark no longer reads on
@@ -33,25 +32,126 @@ pub const FONT_SIZE_DOTS: RangeInclusive<i64> = 16..=48;
 /// common thermal printer runs at, which the edge drew at before the setting existed.
 pub const DEFAULT_FONT_SIZE_DOTS: u16 = 24;
 
-wire_enum! {
-    /// The language a receipt, its copy and a pre-bill print in, and a kitchen station's tickets:
-    /// their fixed labels, and each item's name where the menu translates it. The `printing` node's
-    /// `receipt_language` chooses it for the paper a guest is handed, and each station's
-    /// `ticket_language` on the `stations` node for the paper its cooks read.
-    ReceiptLanguage, prefix = "RECEIPT_LANGUAGE";
+/// The languages paper prints in, each with its tag (BCP 47)
+/// ([ADR-0371](../../../docs/adr/0371-paper-prints-in-any-language-it-has-labels-in.md)): the one
+/// list [`ReceiptLanguage`], [`ReceiptSecondLanguage`] and the settings register's choices are made
+/// from. The edge has a table of labels for each (`crates/pos-edge-printing/src/paper_labels.rs`),
+/// and a test there holds the two together.
+///
+/// A language's name here is the end of its published tokens, so it is its tag in capitals, a
+/// hyphen written as an underscore.
+macro_rules! paper_languages {
+    ($($name:ident = $tag:literal),+ $(,)?) => {
+        impl PaperLanguage {
+            $(
+                #[doc = concat!("The language `", $tag, "`.")]
+                pub const $name: Self = Self {
+                    tag: $tag,
+                    token: concat!("RECEIPT_LANGUAGE_", stringify!($name)),
+                    second_token: concat!("RECEIPT_SECOND_LANGUAGE_", stringify!($name)),
+                };
+            )+
+
+            /// Every language paper prints in.
+            pub const ALL: &'static [Self] = &[$(Self::$name),+];
+        }
+
+        impl WireEnum for ReceiptLanguage {
+            const UNSPECIFIED: Self = Self::Unspecified;
+
+            const ALL: &'static [Self] = &[
+                Self::Unspecified,
+                Self::Display,
+                Self::Country,
+                $(Self::In(PaperLanguage::$name)),+
+            ];
+
+            fn as_wire(self) -> &'static str {
+                match self {
+                    Self::Unspecified => "RECEIPT_LANGUAGE_UNSPECIFIED",
+                    Self::Display => "RECEIPT_LANGUAGE_DISPLAY",
+                    Self::Country => "RECEIPT_LANGUAGE_COUNTRY",
+                    Self::In(language) => language.token,
+                }
+            }
+
+            fn from_wire(token: &str) -> Option<Self> {
+                <Self as WireEnum>::ALL
+                    .iter()
+                    .copied()
+                    .find(|value| value.as_wire() == token)
+            }
+        }
+
+        impl WireEnum for ReceiptSecondLanguage {
+            const UNSPECIFIED: Self = Self::Unspecified;
+
+            const ALL: &'static [Self] = &[
+                Self::Unspecified,
+                Self::None,
+                $(Self::In(PaperLanguage::$name)),+
+            ];
+
+            fn as_wire(self) -> &'static str {
+                match self {
+                    Self::Unspecified => "RECEIPT_SECOND_LANGUAGE_UNSPECIFIED",
+                    Self::None => "RECEIPT_SECOND_LANGUAGE_NONE",
+                    Self::In(language) => language.second_token,
+                }
+            }
+
+            fn from_wire(token: &str) -> Option<Self> {
+                <Self as WireEnum>::ALL
+                    .iter()
+                    .copied()
+                    .find(|value| value.as_wire() == token)
+            }
+        }
+    };
+}
+
+/// A language paper prints in.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+pub struct PaperLanguage {
+    tag: &'static str,
+    token: &'static str,
+    second_token: &'static str,
+}
+
+impl PaperLanguage {
+    /// Its tag (BCP 47).
+    #[must_use]
+    pub const fn tag(self) -> &'static str {
+        self.tag
+    }
+}
+
+paper_languages! {
+    VI = "vi",
+    EN = "en",
+    JA = "ja",
+}
+
+/// The language a receipt, its copy and a pre-bill print in, and a kitchen station's tickets:
+/// their fixed labels, and each item's name where the menu translates it. The `printing` node's
+/// `receipt_language` chooses it for the paper a guest is handed, and each station's
+/// `ticket_language` on the `stations` node for the paper its cooks read.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, Default)]
+pub enum ReceiptLanguage {
+    /// Not said, or a value this release does not know.
+    #[default]
+    Unspecified,
     /// The store's display language, from the `locale` node: what every receipt and every kitchen
     /// ticket printed in before the setting existed.
-    Display = "DISPLAY",
+    Display,
     /// The language of the store's country, from its country pack (ADR-0105), which the cloud
     /// publishes on the store's `locale` node: Vietnamese in Vietnam. What a new store is given, so
     /// its receipts follow its country whatever language its tills show. Until the store's locale
     /// names a country whose language the edge prints labels in, the display language, as
     /// [`Self::Display`].
-    Country = "COUNTRY",
-    /// Vietnamese.
-    Vietnamese = "VI",
-    /// English.
-    English = "EN",
+    Country,
+    /// One language, whatever the store shows and wherever it is.
+    In(PaperLanguage),
 }
 
 impl ReceiptLanguage {
@@ -60,25 +160,34 @@ impl ReceiptLanguage {
     #[must_use]
     pub const fn tag(self) -> Option<&'static str> {
         match self {
-            Self::Vietnamese => Some("vi"),
-            Self::English => Some("en"),
+            Self::In(language) => Some(language.tag()),
             Self::Unspecified | Self::Display | Self::Country => None,
+        }
+    }
+
+    /// This value, or [`Self::Display`], the default, where none was said.
+    #[must_use]
+    pub const fn or_display(self) -> Self {
+        match self {
+            Self::Unspecified => Self::Display,
+            Self::Display | Self::Country | Self::In(_) => self,
         }
     }
 }
 
-wire_enum! {
-    /// A second language a receipt, its copy and a pre-bill print in, after the first: a bilingual
-    /// receipt. Each label prints in the receipt's language and then in this one, and each item,
-    /// modifier and fee prints its name in this one too where the menu or the fee's rule translates
-    /// it.
-    ReceiptSecondLanguage, prefix = "RECEIPT_SECOND_LANGUAGE";
+/// A second language a receipt, its copy and a pre-bill print in, after the first: a bilingual
+/// receipt. Each label prints in the receipt's language and then in this one, and each item,
+/// modifier and fee prints its name in this one too where the menu or the fee's rule translates
+/// it.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, Default)]
+pub enum ReceiptSecondLanguage {
+    /// Not said, or a value this release does not know.
+    #[default]
+    Unspecified,
     /// No second language: a receipt prints in one, as every receipt did before the setting existed.
-    None = "NONE",
-    /// Vietnamese.
-    Vietnamese = "VI",
-    /// English.
-    English = "EN",
+    None,
+    /// One language beside the first.
+    In(PaperLanguage),
 }
 
 impl ReceiptSecondLanguage {
@@ -86,12 +195,14 @@ impl ReceiptSecondLanguage {
     #[must_use]
     pub const fn tag(self) -> Option<&'static str> {
         match self {
-            Self::Vietnamese => Some("vi"),
-            Self::English => Some("en"),
+            Self::In(language) => Some(language.tag()),
             Self::Unspecified | Self::None => None,
         }
     }
 }
+
+crate::__wire_enum_schema!(ReceiptLanguage);
+crate::__wire_enum_schema!(ReceiptSecondLanguage);
 
 /// The `printing` node.
 ///
@@ -137,12 +248,7 @@ impl PublishedPrinting {
     /// store was running anyway.
     #[must_use]
     pub fn receipt_language(&self) -> ReceiptLanguage {
-        match self.receipt_language.known() {
-            ReceiptLanguage::Unspecified | ReceiptLanguage::Display => ReceiptLanguage::Display,
-            ReceiptLanguage::Country => ReceiptLanguage::Country,
-            ReceiptLanguage::Vietnamese => ReceiptLanguage::Vietnamese,
-            ReceiptLanguage::English => ReceiptLanguage::English,
-        }
+        self.receipt_language.known().or_display()
     }
 
     /// Whether a settle prints the guest's receipt: `true` unless the store says otherwise, because
@@ -174,8 +280,7 @@ impl PublishedPrinting {
             ReceiptSecondLanguage::Unspecified | ReceiptSecondLanguage::None => {
                 ReceiptSecondLanguage::None
             }
-            ReceiptSecondLanguage::Vietnamese => ReceiptSecondLanguage::Vietnamese,
-            ReceiptSecondLanguage::English => ReceiptSecondLanguage::English,
+            named @ ReceiptSecondLanguage::In(_) => named,
         }
     }
 
@@ -198,8 +303,36 @@ impl PublishedPrinting {
 
 #[cfg(test)]
 mod tests {
-    use super::{FONT_SIZE_DOTS, PublishedPrinting, ReceiptLanguage, ReceiptSecondLanguage};
+    use super::{
+        FONT_SIZE_DOTS, PaperLanguage, PublishedPrinting, ReceiptLanguage, ReceiptSecondLanguage,
+    };
     use crate::wire_enum::{Open, WireEnum};
+
+    /// ADR-0371 decision 2: a token is its prefix and the tag in capitals, and no tag spells one of
+    /// the words a token may end in besides.
+    #[test]
+    fn each_language_on_the_list_has_its_two_tokens() {
+        for language in PaperLanguage::ALL.iter().copied() {
+            let end = language.tag().to_ascii_uppercase().replace('-', "_");
+            assert!(
+                !["DISPLAY", "COUNTRY", "NONE", "UNSPECIFIED"].contains(&end.as_str()),
+                "{end} is read as something else"
+            );
+            let first = ReceiptLanguage::In(language);
+            assert_eq!(first.as_wire(), format!("RECEIPT_LANGUAGE_{end}"));
+            assert_eq!(ReceiptLanguage::from_wire(first.as_wire()), Some(first));
+            let second = ReceiptSecondLanguage::In(language);
+            assert_eq!(second.as_wire(), format!("RECEIPT_SECOND_LANGUAGE_{end}"));
+            assert_eq!(
+                ReceiptSecondLanguage::from_wire(second.as_wire()),
+                Some(second)
+            );
+        }
+        assert_eq!(
+            ReceiptLanguage::from_wire("RECEIPT_LANGUAGE_JA").and_then(ReceiptLanguage::tag),
+            Some("ja")
+        );
+    }
 
     #[test]
     fn an_absent_node_or_field_prints_as_before() {
@@ -258,7 +391,7 @@ mod tests {
         for absent in [
             "{}",
             r#"{ "receipt_second_language": "RECEIPT_SECOND_LANGUAGE_UNSPECIFIED" }"#,
-            r#"{ "receipt_second_language": "RECEIPT_SECOND_LANGUAGE_JA" }"#,
+            r#"{ "receipt_second_language": "RECEIPT_SECOND_LANGUAGE_XX" }"#,
         ] {
             let node: PublishedPrinting = serde_json::from_str(absent).expect("the node parses");
             assert_eq!(
@@ -272,7 +405,7 @@ mod tests {
                 .expect("the node parses");
         assert_eq!(
             english.receipt_second_language(),
-            ReceiptSecondLanguage::English
+            ReceiptSecondLanguage::In(PaperLanguage::EN)
         );
         assert_eq!(english.receipt_second_language().tag(), Some("en"));
         assert_eq!(ReceiptSecondLanguage::None.tag(), None);
@@ -285,7 +418,7 @@ mod tests {
             unset,
             r#"{"receipt_language":"RECEIPT_LANGUAGE_UNSPECIFIED"}"#
         );
-        let newer = r#"{"receipt_language":"RECEIPT_LANGUAGE_VI","receipt_second_language":"RECEIPT_SECOND_LANGUAGE_JA"}"#;
+        let newer = r#"{"receipt_language":"RECEIPT_LANGUAGE_VI","receipt_second_language":"RECEIPT_SECOND_LANGUAGE_XX"}"#;
         let node: PublishedPrinting = serde_json::from_str(newer).expect("the node parses");
         assert_eq!(serde_json::to_string(&node).expect("serialise"), newer);
     }
@@ -303,7 +436,7 @@ mod tests {
     #[test]
     fn a_value_from_a_newer_release_reads_as_the_default() {
         let node: PublishedPrinting =
-            serde_json::from_str(r#"{ "receipt_language": "RECEIPT_LANGUAGE_JA" }"#)
+            serde_json::from_str(r#"{ "receipt_language": "RECEIPT_LANGUAGE_XX" }"#)
                 .expect("an unknown token still parses");
         assert!(node.receipt_language.is_unrecognised());
         assert_eq!(node.receipt_language(), ReceiptLanguage::Display);
@@ -315,13 +448,16 @@ mod tests {
             r#"{ "receipt_language": "RECEIPT_LANGUAGE_VI", "receipt_logo": "LOGO" }"#,
         )
         .expect("an unknown field does not refuse the node");
-        assert_eq!(node.receipt_language(), ReceiptLanguage::Vietnamese);
+        assert_eq!(
+            node.receipt_language(),
+            ReceiptLanguage::In(PaperLanguage::VI)
+        );
     }
 
     #[test]
     fn only_a_named_language_has_a_tag() {
-        assert_eq!(ReceiptLanguage::Vietnamese.tag(), Some("vi"));
-        assert_eq!(ReceiptLanguage::English.tag(), Some("en"));
+        assert_eq!(ReceiptLanguage::In(PaperLanguage::VI).tag(), Some("vi"));
+        assert_eq!(ReceiptLanguage::In(PaperLanguage::EN).tag(), Some("en"));
         for resolved_by_the_edge in [
             ReceiptLanguage::Unspecified,
             ReceiptLanguage::Display,
@@ -334,7 +470,7 @@ mod tests {
     #[test]
     fn the_node_round_trips_and_leaves_an_unset_switch_off_the_wire() {
         let node = PublishedPrinting {
-            receipt_language: Open::from_known(ReceiptLanguage::English),
+            receipt_language: Open::from_known(ReceiptLanguage::In(PaperLanguage::EN)),
             receipt_printed_on_settle: None,
             receipt_second_language: Open::default(),
             font_size_dots: None,

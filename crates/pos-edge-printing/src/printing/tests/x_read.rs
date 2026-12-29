@@ -6,6 +6,7 @@
 use pos_core::business_date::StoreTimeZone;
 use pos_proto::ShiftState;
 use pos_proto::ids::{ShiftId, VendorId};
+use pos_proto::locale::DateFormat;
 use pos_proto::money::{CurrencyCode, Money};
 use pos_proto::store_profile::StoreProfile;
 use pos_proto::text::DisplayName;
@@ -63,7 +64,7 @@ fn an_x_says_it_closes_nothing_and_shows_the_expectation_only_where_it_was_read(
         &StoreProfile::default(),
         &style(0),
         &ENGLISH,
-        &zone,
+        (&zone, &DateFormat::ISO),
         XPaper::Shift(&read),
     );
     let lines = lines_of(&paper);
@@ -84,7 +85,7 @@ fn an_x_says_it_closes_nothing_and_shows_the_expectation_only_where_it_was_read(
         &StoreProfile::default(),
         &style(0),
         &ENGLISH,
-        &zone,
+        (&zone, &DateFormat::ISO),
         XPaper::Shift(&blind),
     );
     assert!(
@@ -103,7 +104,7 @@ fn an_x_says_it_closes_nothing_and_shows_the_expectation_only_where_it_was_read(
         &StoreProfile::default(),
         &style(0),
         &VIETNAMESE,
-        &zone,
+        (&zone, &DateFormat::ISO),
         XPaper::Store(&day),
     );
     let lines = lines_of(&paper);
@@ -134,7 +135,7 @@ fn an_x_names_each_delivery_apps_payments_apart_from_other() {
         &StoreProfile::default(),
         &style(0),
         &VIETNAMESE,
-        &zone,
+        (&zone, &DateFormat::ISO),
         XPaper::Shift(&read),
     );
     let lines = lines_of(&paper);
@@ -219,7 +220,7 @@ fn an_x_prints_its_bills_by_channel_and_type_in_the_stores_names() {
         &StoreProfile::default(),
         &style(0),
         &VIETNAMESE,
-        &zone,
+        (&zone, &DateFormat::ISO),
         XPaper::Shift(&read),
     );
     let lines = lines_of(&paper);
@@ -246,7 +247,7 @@ fn an_x_prints_its_bills_by_channel_and_type_in_the_stores_names() {
         &StoreProfile::default(),
         &style(0),
         &ENGLISH,
-        &zone,
+        (&zone, &DateFormat::ISO),
         XPaper::Shift(&read),
     );
     let english = lines_of(&english_paper);

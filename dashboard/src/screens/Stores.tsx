@@ -259,10 +259,7 @@ export function Stores() {
   // The same three verbs the stores table has had since WS-C, over the `PATCH /admin/brands/{id}`
   // route that shipped with it and had no caller: a brand could be created and never corrected.
 
-  const openCreateBrand = () => {
-    setBrandName("");
-    brandCrud.create();
-  };
+  const openCreateBrand = () => brandForm.create(() => setBrandName(""));
 
   const submitBrand = () => {
     const name = brandName().trim();
@@ -626,7 +623,7 @@ export function Stores() {
           editTitle={t("stores.edit")}
           submitLabel={t("action.save")}
           onSubmit={submitStore}
-          dirty={() => storeName().trim() !== (storeCrud.subject()?.name ?? "")}
+          dirty={storeForm.dirty}
         >
           <TextField
             label={t("stores.name")}
@@ -650,7 +647,7 @@ export function Stores() {
           editTitle={t("stores.editBrand")}
           submitLabel={brandCrud.mode() === "editing" ? t("action.save") : t("action.create")}
           onSubmit={submitBrand}
-          dirty={() => brandName().trim() !== (brandCrud.subject()?.name ?? "")}
+          dirty={brandForm.dirty}
         >
           <TextField
             label={t("stores.brandName")}

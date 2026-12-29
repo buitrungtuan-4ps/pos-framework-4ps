@@ -614,7 +614,7 @@ CREATE POLICY config_node_drafts_tenant_isolation ON config_node_drafts USING ((
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE config_node_drafts TO app_tenant;
 
 -- One row per published configuration version of a store.
--- ADR-0306. Kept as many as the config_history.versions_kept setting says.
+-- ADR-0306, ADR-0368. The newest K + 1, and as many a person published as config_history.versions_kept says.
 CREATE TABLE config_tree_versions (
     tenant_id text NOT NULL,
     store_id text NOT NULL,
@@ -622,6 +622,7 @@ CREATE TABLE config_tree_versions (
     version_id text NOT NULL,
     effective jsonb NOT NULL,
     nodes jsonb DEFAULT '[]'::jsonb NOT NULL,
+    automatic boolean DEFAULT false NOT NULL,
     CONSTRAINT config_tree_versions_pkey PRIMARY KEY (tenant_id, store_id, seq),
     CONSTRAINT config_tree_versions_tenant_id_store_id_version_id_key UNIQUE (tenant_id, store_id, version_id)
 );
@@ -863,6 +864,7 @@ CREATE TABLE einvoice_submissions (
 CREATE INDEX einvoice_submissions_by_bill ON einvoice_submissions USING btree (tenant_id, store_id, bill_id);
 CREATE INDEX einvoice_submissions_by_store ON einvoice_submissions USING btree (tenant_id, store_id, recorded_at_ms);
 CREATE INDEX einvoice_submissions_due ON einvoice_submissions USING btree (next_attempt_ms) WHERE (state = ANY (ARRAY['PENDING'::text, 'RETRYING'::text]));
+CREATE INDEX einvoice_submissions_unsubmitted ON einvoice_submissions USING btree (tenant_id, issued_on) WHERE (state <> 'SUBMITTED'::text);
 CREATE UNIQUE INDEX einvoice_submissions_number ON einvoice_submissions USING btree (tenant_id, invoice_number);
 ALTER TABLE einvoice_submissions ENABLE ROW LEVEL SECURITY;
 CREATE POLICY einvoice_submissions_tenant_isolation ON einvoice_submissions USING ((tenant_id = current_setting('app.tenant_id'::text, true)));
@@ -1257,6 +1259,19 @@ CREATE UNIQUE INDEX order_queue_tenant_queued ON order_queue USING btree (tenant
 ALTER TABLE order_queue ENABLE ROW LEVEL SECURITY;
 CREATE POLICY order_queue_tenant_isolation ON order_queue USING ((tenant_id = current_setting('app.tenant_id'::text, true)));
 GRANT SELECT,INSERT,UPDATE ON TABLE order_queue TO app_tenant;
+
+-- One row per store with orders the daily sweep removed while they still waited.
+-- ADR-0367. Raises an alert for a day. Counts only.
+CREATE TABLE unserved_orders (
+    tenant_id text NOT NULL,
+    store_id text NOT NULL,
+    orders bigint NOT NULL,
+    last_time timestamp with time zone NOT NULL,
+    CONSTRAINT unserved_orders_pkey PRIMARY KEY (tenant_id, store_id)
+);
+ALTER TABLE unserved_orders ENABLE ROW LEVEL SECURITY;
+CREATE POLICY unserved_orders_tenant_isolation ON unserved_orders USING ((tenant_id = current_setting('app.tenant_id'::text, true)));
+GRANT SELECT ON TABLE unserved_orders TO app_tenant;
 
 -- One row per release and target: size and digest of the binary held in the object store; immutable.
 -- ADR-0088, ADR-0047.

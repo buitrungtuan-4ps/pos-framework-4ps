@@ -20,14 +20,13 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use serde::Serialize;
 
-use pos_core::business_date::{StoreTimeZone, local_time};
 use pos_core::decision::Actor;
 use pos_core::permission::Permission;
 use pos_proto::ClockSource;
 use pos_proto::ids::DeviceId;
 use pos_proto::time::Timestamp;
 
-use crate::app::Edge;
+use crate::app::{Edge, EdgeSession};
 use crate::clock::SystemClock;
 use crate::http::{bad_request, parse_ulid};
 use crate::printing::{Printers, published_printers};
@@ -134,7 +133,7 @@ where
                     edge.store_id(),
                     edge.print_job_id(),
                     device_id,
-                    &printed_at(SystemClock.now(), &session.timezone),
+                    &printed_at(SystemClock.now(), &session),
                 )
                 .await
         }
@@ -150,12 +149,12 @@ where
 ///
 /// A store PC's clock usually keeps UTC, so the instant's own text told somebody in Ho Chi Minh City
 /// that a page printed at lunchtime came out at five in the morning.
-fn printed_at(now: Timestamp, zone: &StoreTimeZone) -> String {
-    match (local_time(now, zone), zone.iana_name()) {
-        (Ok(local), Some(name)) => format!("{local} ({name})"),
-        (Ok(local), None) => local.to_string(),
+fn printed_at(now: Timestamp, session: &EdgeSession) -> String {
+    match (session.written_time(now), session.timezone.iana_name()) {
+        (Some(local), Some(name)) => format!("{local} ({name})"),
+        (Some(local), None) => local,
         // Unreachable for a clock reading. The instant is still the truth, so print that.
-        (Err(_), _) => now.to_string(),
+        (None, _) => now.to_string(),
     }
 }
 
@@ -163,15 +162,31 @@ fn printed_at(now: Timestamp, zone: &StoreTimeZone) -> String {
 mod tests {
     use pos_core::business_date::StoreTimeZone;
 
+    use pos_proto::locale::{DateFormat, DateOrder};
+
     use super::printed_at;
+    use crate::app::EdgeSession;
 
     #[test]
     fn a_test_page_prints_the_shop_s_time_and_names_its_zone() {
-        let saigon = StoreTimeZone::from_iana_name("Asia/Ho_Chi_Minh").expect("a real zone");
+        let mut session = EdgeSession {
+            timezone: StoreTimeZone::from_iana_name("Asia/Ho_Chi_Minh").expect("a real zone"),
+            ..EdgeSession::bootstrap()
+        };
         let now = "2026-09-24T05:40:00Z".parse().expect("an instant");
         assert_eq!(
-            printed_at(now, &saigon),
+            printed_at(now, &session),
             "2026-09-24 12:40 (Asia/Ho_Chi_Minh)"
+        );
+        // Dated as the country writes it, once it says how (ADR-0370).
+        session.date_format = DateFormat {
+            date_order: DateOrder::DayMonthYear,
+            separator: '/',
+            invoice_confirmed: false,
+        };
+        assert_eq!(
+            printed_at(now, &session),
+            "24/09/2026 12:40 (Asia/Ho_Chi_Minh)"
         );
     }
 }

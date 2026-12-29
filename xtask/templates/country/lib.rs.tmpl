@@ -16,7 +16,7 @@ use pos_country::offline::OfflineFiscalization;
 use pos_country::tax_class;
 use pos_proto::SalesChannel;
 use pos_proto::locale::{
-    CountryCode, LocalePack, NumberFormat, SymbolPosition, TaxRate, TaxRateTable,
+    CountryCode, DateFormat, LocalePack, NumberFormat, SymbolPosition, TaxRate, TaxRateTable,
 };
 use pos_proto::money::CurrencyCode;
 use pos_proto::text::TranslationKey;
@@ -54,6 +54,9 @@ impl CountryModule for {{type_name}} {
                 symbol_position: Open::from_known(SymbolPosition::Unspecified),
                 ..NumberFormat::default()
             },
+            // `2026-12-28` until you say otherwise: set the order, the separator, and, once an accountant has
+            // confirmed the form for a tax invoice, `invoice_confirmed` (ADR-0370).
+            date_format: DateFormat::ISO,
             default_language: TranslationKey::new("{{language}}"),
             // A default, not a determination: the operator confirms it against its lawful basis.
             default_retention_days: {{retention_days}},

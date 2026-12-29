@@ -71,9 +71,6 @@ const Audit = lazy(() =>
 const ApiKeys = lazy(() =>
   import("./screens/ApiKeys").then((module) => ({ default: module.ApiKeys })),
 );
-const Campaigns = lazy(() =>
-  import("./screens/Campaigns").then((module) => ({ default: module.Campaigns })),
-);
 const CatalogShell = lazy(() =>
   import("./screens/catalog/CatalogShell").then((module) => ({ default: module.CatalogShell })),
 );
@@ -228,7 +225,6 @@ const COMPONENTS: Record<ScreenId, Component> = {
   stores: Stores,
   newStore: NewStore,
   catalog: CatalogShell,
-  campaigns: Campaigns,
   inventory: Inventory,
   reasonCodes: ReasonCodes,
   integrations: Integrations,

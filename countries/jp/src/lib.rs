@@ -34,7 +34,8 @@ use pos_country::CountryModule;
 use pos_country::offline::OfflineFiscalization;
 use pos_country::tax_class;
 use pos_proto::locale::{
-    CountryCode, LocalePack, NumberFormat, SymbolPosition, TaxRate, TaxRateTable,
+    CountryCode, DateFormat, DateOrder, LocalePack, NumberFormat, SymbolPosition, TaxRate,
+    TaxRateTable,
 };
 use pos_proto::money::CurrencyCode;
 use pos_proto::receipt::ReceiptSection;
@@ -84,6 +85,13 @@ impl CountryModule for Japan {
                 currency_symbol: None,
                 symbol_position: Open::from_known(SymbolPosition::Unspecified),
                 ..NumberFormat::default()
+            },
+            // 2026/12/28 (ADR-0370). Not yet confirmed by an accountant for a tax invoice, so a receipt
+            // keeps `YYYY-MM-DD` until it is.
+            date_format: DateFormat {
+                date_order: DateOrder::YearMonthDay,
+                separator: '/',
+                invoice_confirmed: false,
             },
             default_language: TranslationKey::new("ja"),
             // A default, not a determination. Japan's APPI puts the duty on the operator as the

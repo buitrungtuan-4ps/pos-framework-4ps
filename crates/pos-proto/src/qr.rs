@@ -6,8 +6,8 @@
 //! item 2 and its consequences).
 //!
 //! Two kinds of field share the node. The console's QR form writes the guardrails around QR ordering
-//! (`enabled`, `staff_confirmation_required`, `per_table_limit`, `rate_window_secs`,
-//! `business_hours`; ADR-0057, ADR-0116), which the cloud's guest intake and the edge read, and the
+//! (`enabled`, `staff_confirmation_required`, `per_table_limit`, `rate_window_secs`;
+//! ADR-0057, ADR-0116), which the cloud's guest intake and the edge read, and the
 //! settings in [`crate::settings`] write `table_order` beside them. The cloud and the edge both read
 //! the node through this type, so the two cannot drift apart about it.
 //!
@@ -142,15 +142,24 @@ pub struct PublishedQr {
     )]
     #[cfg_attr(feature = "openapi", schema(nullable = false))]
     pub rate_window_secs: Option<u64>,
-    /// The hours the store takes QR orders. Absent, or without a whole open and close hour, is
-    /// always open.
+    /// The minute after the store's local midnight from which it takes QR orders
+    /// ([ADR-0369](../../../docs/adr/0369-the-qr-ordering-hours-are-minutes-in-the-stores-time-zone.md)).
+    /// Read it through [`PublishedQr::open_window`].
     #[serde(
         default,
-        deserialize_with = "hours",
+        deserialize_with = "minute",
         skip_serializing_if = "Option::is_none"
     )]
     #[cfg_attr(feature = "openapi", schema(nullable = false))]
-    pub business_hours: Option<QrBusinessHours>,
+    pub open_from_minute: Option<u16>,
+    /// The minute it stops taking them; equal to the first minute, always open (ADR-0369).
+    #[serde(
+        default,
+        deserialize_with = "minute",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub open_until_minute: Option<u16>,
     /// How a guest's order reaches the kitchen (ADR-0247), a setting beside `table_order`. Read it
     /// through [`PublishedQr::kitchen_release`]: absent or unknown is
     /// [`KitchenRelease::ConfirmThenSend`].
@@ -271,27 +280,6 @@ pub struct PublishedQr {
 /// The last minute of a day, counted from local midnight (ADR-0255).
 pub const LAST_MINUTE_OF_DAY: u16 = 1439;
 
-/// The hours a store takes QR orders, as the `qr` node carries them.
-///
-/// Read only through the node ([`PublishedQr`]), field by field: an open or close hour that is not a
-/// whole number from 0 to 255 leaves the store with no hours, which is always open, and an offset
-/// that is not a whole number reads as absent. The guest intake reads an hour past 23 as no hours
-/// too, as the console refuses to write one.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[serde(rename_all = "snake_case")]
-pub struct QrBusinessHours {
-    /// The hour orders open, in the store's offset from UTC.
-    pub open_hour: u8,
-    /// The hour orders close. An open hour later than the close hour wraps past midnight, and one
-    /// equal to it is always open.
-    pub close_hour: u8,
-    /// The store's offset from UTC, in minutes. Absent reads as UTC.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(feature = "openapi", schema(nullable = false))]
-    pub tz_offset_minutes: Option<i64>,
-}
-
 impl PublishedQr {
     /// The node's key in a store's configuration document.
     pub const NODE: &'static str = "qr";
@@ -315,6 +303,16 @@ impl PublishedQr {
     #[must_use]
     pub fn kitchen_release(&self) -> KitchenRelease {
         KitchenRelease::read(&self.kitchen_release)
+    }
+
+    /// The minutes the store takes QR orders in, `(from, until)` after its local midnight
+    /// (ADR-0369), read as [`Self::auto_fire_window`] is: a store that set neither is always open.
+    #[must_use]
+    pub fn open_window(&self) -> (u16, u16) {
+        (
+            self.open_from_minute.unwrap_or(0),
+            self.open_until_minute.unwrap_or(0),
+        )
     }
 
     /// The minutes `AUTO_ACCEPT_AND_FIRE` applies in, `(from, until)` after the store's local
@@ -504,33 +502,11 @@ where
     Ok(Value::deserialize(deserializer)?.as_u64())
 }
 
-/// The business hours as the node carries them, read as [`QrBusinessHours`] says.
-fn hours<'de, D>(deserializer: D) -> Result<Option<QrBusinessHours>, D::Error>
-where
-    D: serde::Deserializer<'de>,
-{
-    let value = Value::deserialize(deserializer)?;
-    let hour = |key: &str| {
-        value
-            .get(key)
-            .and_then(Value::as_u64)
-            .and_then(|hour| u8::try_from(hour).ok())
-    };
-    Ok(match (hour("open_hour"), hour("close_hour")) {
-        (Some(open_hour), Some(close_hour)) => Some(QrBusinessHours {
-            open_hour,
-            close_hour,
-            tz_offset_minutes: value.get("tz_offset_minutes").and_then(Value::as_i64),
-        }),
-        _ => None,
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::{
-        DEFAULT_GUEST_READS_PER_WINDOW, DEFAULT_MENU_REFRESH_SECS, PublishedQr, QrBusinessHours,
-        SoldOutDisplay, TableOrder,
+        DEFAULT_GUEST_READS_PER_WINDOW, DEFAULT_MENU_REFRESH_SECS, PublishedQr, SoldOutDisplay,
+        TableOrder,
     };
     use crate::wire_enum::{Open, WireEnum};
     use serde_json::json;
@@ -585,7 +561,8 @@ mod tests {
             "staff_confirmation_required": false,
             "per_table_limit": 5,
             "rate_window_secs": 300,
-            "business_hours": { "open_hour": 10, "close_hour": 22, "tz_offset_minutes": 420 },
+            "open_from_minute": 630,
+            "open_until_minute": 1320,
             "table_order": "TABLE_ORDER_JOIN"
         })
     }
@@ -598,14 +575,7 @@ mod tests {
         assert_eq!(node.staff_confirmation_required, Some(false));
         assert_eq!(node.per_table_limit, Some(5));
         assert_eq!(node.rate_window_secs, Some(300));
-        assert_eq!(
-            node.business_hours,
-            Some(QrBusinessHours {
-                open_hour: 10,
-                close_hour: 22,
-                tz_offset_minutes: Some(420),
-            })
-        );
+        assert_eq!(node.open_window(), (630, 1320));
         assert_eq!(serde_json::to_value(&node).expect("serialise"), written());
     }
 
@@ -634,7 +604,8 @@ mod tests {
             "staff_confirmation_required": 0,
             "per_table_limit": 5_000_000_000_u64,
             "rate_window_secs": -1,
-            "business_hours": { "open_hour": "10", "close_hour": 22 },
+            "open_from_minute": "10:30",
+            "open_until_minute": 1440,
             "table_order": "TABLE_ORDER_JOIN"
         }))
         .expect("no guardrail refuses the node");
@@ -645,32 +616,17 @@ mod tests {
                 ..PublishedQr::default()
             }
         );
-        for (hours, read) in [
-            (
-                json!({ "open_hour": 10, "close_hour": 22 }),
-                Some((10, 22, None)),
-            ),
-            (
-                json!({ "open_hour": 24, "close_hour": 2, "tz_offset_minutes": "x" }),
-                Some((24, 2, None)),
-            ),
-            (json!({ "open_hour": 256, "close_hour": 2 }), None),
-            (json!({ "open_hour": 10.0, "close_hour": 2 }), None),
-            (json!({ "close_hour": 2 }), None),
-            (json!([10, 22]), None),
-        ] {
-            let node: PublishedQr = serde_json::from_value(json!({ "business_hours": hours }))
-                .expect("the node parses");
-            assert_eq!(
-                node.business_hours.map(|hours| (
-                    hours.open_hour,
-                    hours.close_hour,
-                    hours.tz_offset_minutes
-                )),
-                read,
-                "{hours}"
-            );
-        }
+    }
+
+    /// ADR-0369 decision 3: the hours as they were written before are not read.
+    #[test]
+    fn a_node_with_the_old_business_hours_reads_as_always_open() {
+        let node: PublishedQr = serde_json::from_value(json!({
+            "business_hours": { "open_hour": 10, "close_hour": 22, "tz_offset_minutes": 420 }
+        }))
+        .expect("the node parses");
+        assert_eq!(node, PublishedQr::default());
+        assert_eq!(node.open_window(), (0, 0));
     }
 
     #[test]

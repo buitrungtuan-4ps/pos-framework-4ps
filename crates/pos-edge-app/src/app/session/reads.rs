@@ -8,7 +8,7 @@
 use std::collections::BTreeMap;
 
 use pos_core::business_date::{CutoffHour, StoreTimeZone, local_time};
-use pos_core::campaign::{Campaign, Connectivity};
+use pos_core::campaign::Connectivity;
 use pos_core::capability::{Capability, CapabilityContext};
 use pos_core::inventory::{RecipeBook, StockProjection};
 use pos_core::kitchen_hours::release_at;
@@ -27,7 +27,7 @@ use pos_proto::ids::{
 };
 use pos_proto::integrations::PublishedIntegrations;
 use pos_proto::kitchen_release::KitchenRelease;
-use pos_proto::locale::{NumberFormat, TaxRate, TaxRateTable, TaxRounding};
+use pos_proto::locale::{DateFormat, NumberFormat, TaxRate, TaxRateTable, TaxRounding};
 use pos_proto::menu::{MenuBook, MenuCatalog, MenuEntry, PriceListCode};
 use pos_proto::money::CurrencyCode;
 use pos_proto::printing::PublishedPrinting;
@@ -45,6 +45,24 @@ use crate::app::roster::StaffRoster;
 use crate::app::session::EdgeSession;
 
 impl EdgeSession {
+    /// The store's wall-clock time at `instant`, dated as this store's paper is (ADR-0370):
+    /// `28/12/2026 19:05`. `None` for an instant outside what the calendar can represent.
+    #[must_use]
+    pub fn written_time(&self, instant: pos_proto::time::Timestamp) -> Option<String> {
+        local_time(instant, &self.timezone)
+            .ok()
+            .map(|time| time.written(&self.date_format))
+    }
+
+    /// [`Self::written_time`] on a receipt or its copy, which may be a tax invoice: in the country's
+    /// form only once its accountant has confirmed it (ADR-0370 decision 6).
+    #[must_use]
+    pub fn invoice_written_time(&self, instant: pos_proto::time::Timestamp) -> Option<String> {
+        local_time(instant, &self.timezone)
+            .ok()
+            .map(|time| time.written(&self.date_format.for_invoice()))
+    }
+
     /// The well-known standard tax class the bootstrap rates the menu at, until the cloud config tree
     /// ([ADR-0004](../../../../../docs/adr/0004-cloud-owned-configuration.md)) supplies the real classes.
     /// A line drafted by the example or a test carries this class so its tax resolves.
@@ -122,6 +140,7 @@ impl EdgeSession {
             // what an unsynced box of unknown country uses, and `pos-proto`'s own default test says
             // the same. A store that syncs a locale node replaces it.
             number_format: NumberFormat::default(),
+            date_format: DateFormat::ISO,
             menu: MenuCatalog::new(),
             menu_book: MenuBook::new(),
             sales_channel: SalesChannel::DineIn,
@@ -141,7 +160,6 @@ impl EdgeSession {
             printing: PublishedPrinting::default(),
             receipt: pos_proto::receipt::PublishedReceipt::default(),
             qr: PublishedQr::default(),
-            campaigns: Vec::new(),
             recipe_thresholds: BTreeMap::new(),
             enabled_channels: None,
             accepted_tender: None,
@@ -153,6 +171,7 @@ impl EdgeSession {
             weighing: pos_proto::weighing::PublishedWeighing::default(),
             einvoice: pos_proto::einvoice::PublishedEInvoice::default(),
             kiosk: pos_proto::kiosk::PublishedKiosk::default(),
+            kitchen: pos_proto::kitchen::PublishedKitchen::default(),
             menu_screen: pos_proto::menu_screen::PublishedMenuScreen::default(),
             store_lan_tls: pos_proto::store_lan::PublishedStoreLanTls::default(),
             tabs: pos_proto::tabs::PublishedTabs::default(),
@@ -310,15 +329,6 @@ impl EdgeSession {
     #[must_use]
     pub fn with_tax_rates(mut self, tax_rates: TaxRateTable) -> Self {
         self.tax_rates = tax_rates;
-        self
-    }
-
-    /// Installs the store's campaigns, for a test or the example. The real store's promotions arrive
-    /// from the cloud config tree's `campaigns` node ([ADR-0077](../../../../../docs/adr/0077-campaigns-and-scheduling.md));
-    /// this builder seeds them without a cloud.
-    #[must_use]
-    pub fn with_campaigns(mut self, campaigns: Vec<Campaign>) -> Self {
-        self.campaigns = campaigns;
         self
     }
 

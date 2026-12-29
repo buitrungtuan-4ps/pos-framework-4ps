@@ -72,7 +72,8 @@ where
         0..i64::from(config.partitions_ahead) + 1
     };
     for target in ahead.filter_map(|offset| policy::month_at(current + offset)) {
-        match store.ensure_month_partition(target).await.map_err(port)? {
+        let ensured = store.ensure_month_partition(target, config.lock_timeout_ms);
+        match ensured.await.map_err(port)? {
             PartitionEnsured::Created => report.partitions_created += 1,
             PartitionEnsured::DefaultHoldsRows => report.months_left_in_default += 1,
             PartitionEnsured::Present => {}

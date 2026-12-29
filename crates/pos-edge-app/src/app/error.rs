@@ -74,6 +74,12 @@ pub enum AppError {
     /// ([ADR-0219](../../../../docs/adr/0219-a-comp-and-a-price-override-each-need-a-reason-and-an-approver.md)).
     #[error("that line has already been comped")]
     AlreadyComped,
+    /// A bumped ticket was brought back too late: the store's time to recall one has passed, or its
+    /// order has left the kitchen boards
+    /// ([ADR-0364](../../../../docs/adr/0364-a-bumped-ticket-comes-back-for-a-minute.md) decisions 4
+    /// and 7).
+    #[error("it is too late to bring that ticket back")]
+    RecallTooLate,
     /// A line was fired but no station could be resolved — the store has no station plan (no rule
     /// matched and none is the default) and the caller named no station either (ADR-0072).
     #[error("the line routes to no station")]

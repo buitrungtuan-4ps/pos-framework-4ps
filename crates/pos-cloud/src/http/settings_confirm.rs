@@ -131,12 +131,7 @@ mod tests {
     /// 4): a confirmation is asked in words, never under a bare key.
     #[test]
     fn every_notice_is_in_every_console_language() {
-        let packs = [
-            ("en", include_str!("../../../../dashboard/src/i18n/en.json")),
-            ("vi", include_str!("../../../../dashboard/src/i18n/vi.json")),
-            ("ja", include_str!("../../../../dashboard/src/i18n/ja.json")),
-        ];
-        for (language, pack) in packs {
+        for (language, pack) in crate::catalogues::CONSOLE {
             let pack: std::collections::BTreeMap<String, String> =
                 serde_json::from_str(pack).expect("a console language pack");
             for setting in pos_proto::settings::register() {
