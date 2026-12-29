@@ -2,6 +2,7 @@ import { For, Show, createSignal, onCleanup, onMount } from "solid-js";
 
 import { ApiError, api } from "../api/client";
 import type { RejectReason, WaitingOrder } from "../api/schemas";
+import { KeyedFor } from "../components/KeyedFor";
 import { ReadFailed } from "../components/StoreData";
 import { t } from "../i18n";
 import { TicketNote } from "../components/TicketNote";
@@ -163,31 +164,31 @@ export function Confirm() {
       }
     >
       <ul class="mt-4 flex list-none flex-col gap-3 p-0">
-        <For each={orders() ?? []}>
+        <KeyedFor each={orders() ?? []} by={(order) => order.order_id}>
           {(order) => (
             <li class="rounded-token border border-line bg-surface p-4" data-outcome="guest-order">
-              <OrderHeading order={order} />
+              <OrderHeading order={order()} />
               <ul class="mt-2 flex list-none flex-col gap-1 p-0 text-sm">
-                <For each={order.items}>
+                <For each={order().items}>
                   {(line) => <WaitingLine line={line} />}
                 </For>
               </ul>
               <p class="mt-2 text-right text-lg font-semibold tabular-nums">
-                {formatAmount(order.total)}
+                {formatAmount(order().total)}
               </p>
               <Show when={can("sales.order.confirm_qr")}>
               <div class="mt-3 grid grid-cols-2 gap-2">
-                <Button kind="primary" disabled={busy()} onClick={() => confirm(order)}>
-                  {t(order.confirm_fires ? "confirm.accept_and_send" : "confirm.accept")}
+                <Button kind="primary" disabled={busy()} onClick={() => confirm(order())}>
+                  {t(order().confirm_fires ? "confirm.accept_and_send" : "confirm.accept")}
                 </Button>
-                <Button disabled={busy() || reasons().length === 0} onClick={() => setRefusing(order)}>
+                <Button disabled={busy() || reasons().length === 0} onClick={() => setRefusing(order())}>
                   {t("confirm.refuse")}
                 </Button>
               </div>
               </Show>
             </li>
           )}
-        </For>
+        </KeyedFor>
       </ul>
     </Show>
 
