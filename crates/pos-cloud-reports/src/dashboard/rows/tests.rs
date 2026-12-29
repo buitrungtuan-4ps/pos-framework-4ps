@@ -11,7 +11,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Mutex;
 
 use pos_fakes::FakeStore;
-use pos_ports::event_store::EventStore as _;
+use pos_ports::event_store::{EventStore as _, LogPosition};
 use pos_ports::{Transactional as _, TxContext as _};
 use pos_proto::envelope::{EventEnvelope, RawPayload};
 use pos_proto::ids::{EventId, StoreId, TenantId};
@@ -39,7 +39,7 @@ pub(crate) struct RowFake(Mutex<RowState>);
 
 #[derive(Debug, Default)]
 pub(crate) struct RowState {
-    pub(crate) cursor: Option<EventId>,
+    pub(crate) cursor: Option<LogPosition>,
     pub(crate) rows: RollupRows,
     pub(crate) conflicts: u32,
     pub(crate) pruned: Vec<u32>,
@@ -72,7 +72,11 @@ fn created_exists<T>(rows: &BTreeMap<String, T>, inserted: &BTreeMap<String, T>)
 }
 
 impl RollupStore for RowFake {
-    async fn head_cursor(&self, _: TenantId, _: StoreId) -> Result<Option<EventId>, RollupError> {
+    async fn head_cursor(
+        &self,
+        _: TenantId,
+        _: StoreId,
+    ) -> Result<Option<LogPosition>, RollupError> {
         Ok(self.state(|state| state.cursor))
     }
 
@@ -235,7 +239,7 @@ fn whole(events: &[EventEnvelope<RawPayload>]) -> StoredRollups {
 /// the same `events`, at page sizes from one event to the default; and no page conflicts, so the
 /// rows a page loads are every row it touches.
 pub(crate) fn assert_rows_agree(events: &[EventEnvelope<RawPayload>]) {
-    let expected = whole(events);
+    let expected = whole(&as_log(events));
     let window = RollupWindow::default();
     let expected_rows = RollupRows::from_stored(expected.clone());
     for page in [1, 2, 5, 512] {

@@ -3,6 +3,7 @@
 
 //! The rollup kept in rows (ADR-0305, migration 0124).
 
+use pos_ports::event_store::LogPosition;
 use pos_proto::ids::{StoreId, TenantId};
 use pos_proto::ulid::Ulid;
 use store_postgres::{
@@ -39,17 +40,39 @@ fn bill(id: &str, date: &str, total: i64) -> RollupKeptText {
     }
 }
 
+/// Where the event `id` stands.
+fn at(id: &str) -> LogPosition {
+    LogPosition {
+        position: 3,
+        event_id: format!("{id:0<26}").parse().expect("a ULID"),
+    }
+}
+
+/// A pass from nothing that changes no row.
+fn nothing() -> RollupRowsWrite {
+    RollupRowsWrite {
+        loaded_cursor: None,
+        cursor: at("01A"),
+        head: "{}".to_owned(),
+        days_inserted: Vec::new(),
+        days_updated: Vec::new(),
+        kept_inserted: Vec::new(),
+        kept_updated: Vec::new(),
+        kept_deleted: Vec::new(),
+    }
+}
+
 fn first_pass() -> RollupRowsWrite {
     RollupRowsWrite {
         loaded_cursor: None,
-        cursor: "01A".to_owned(),
+        cursor: at("01A"),
         head: "{}".to_owned(),
         days_inserted: vec![
             day("2026-12-01", Some(r#"{"net":1}"#)),
             day("2026-12-02", None),
         ],
         kept_inserted: vec![bill("B1", "2026-12-01", 10), bill("B2", "2026-12-02", 20)],
-        ..RollupRowsWrite::default()
+        ..nothing()
     }
 }
 
@@ -76,28 +99,30 @@ fn a_pass_writes_its_rows_and_cursor_together() {
                 .head_cursor(tenant(), store())
                 .await
                 .expect("cursor"),
-            Some("01A".to_owned())
+            Some(at("01A"))
         );
 
         let second = RollupRowsWrite {
-            loaded_cursor: Some("01A".to_owned()),
-            cursor: "01B".to_owned(),
+            loaded_cursor: Some(at("01A")),
+            cursor: at("01B"),
             head: r#"{"x":1}"#.to_owned(),
             days_updated: vec![day("2026-12-02", Some(r#"{"net":2}"#))],
             kept_updated: vec![bill("B2", "2026-12-02", 21)],
             kept_deleted: vec![("BILL".to_owned(), "B1".to_owned())],
-            ..RollupRowsWrite::default()
+            ..nothing()
         };
         rollups
             .write_rows(tenant(), store(), &second)
             .await
             .expect("second pass");
-        let (cursor, head) = rollups
+        let head = rollups
             .load_head(tenant(), store())
             .await
             .expect("head")
             .expect("a row");
-        assert_eq!((cursor.as_str(), head.as_str()), ("01B", r#"{"x": 1}"#));
+        assert_eq!(head, r#"{"x": 1}"#);
+        let cursor = rollups.head_cursor(tenant(), store()).await;
+        assert_eq!(cursor.expect("cursor"), Some(at("01B")));
         let keys = [
             ("BILL".to_owned(), "B1".to_owned()),
             ("BILL".to_owned(), "B2".to_owned()),
@@ -143,10 +168,10 @@ fn a_stale_or_partial_pass_writes_nothing() {
             .await
             .expect("first pass");
         let stale = RollupRowsWrite {
-            loaded_cursor: Some("01Z".to_owned()),
-            cursor: "01B".to_owned(),
+            loaded_cursor: Some(at("01Z")),
+            cursor: at("01B"),
             head: "{}".to_owned(),
-            ..RollupRowsWrite::default()
+            ..nothing()
         };
         let refused = rollups.write_rows(tenant(), store(), &stale).await;
         assert!(
@@ -154,11 +179,11 @@ fn a_stale_or_partial_pass_writes_nothing() {
             "{refused:?}"
         );
         let partial = RollupRowsWrite {
-            loaded_cursor: Some("01A".to_owned()),
-            cursor: "01B".to_owned(),
+            loaded_cursor: Some(at("01A")),
+            cursor: at("01B"),
             head: r#"{"x":1}"#.to_owned(),
             kept_inserted: vec![bill("B3", "2026-12-02", 30), bill("B1", "2026-12-01", 99)],
-            ..RollupRowsWrite::default()
+            ..nothing()
         };
         let refused = rollups.write_rows(tenant(), store(), &partial).await;
         assert!(
@@ -175,7 +200,7 @@ fn a_stale_or_partial_pass_writes_nothing() {
                 .head_cursor(tenant(), store())
                 .await
                 .expect("cursor"),
-            Some("01A".to_owned())
+            Some(at("01A"))
         );
     });
 }
@@ -189,7 +214,7 @@ fn reads_select_a_column_by_range_and_retention_counts_back_from_the_newest_day(
         let rollups = pg.rollups();
         let write = RollupRowsWrite {
             loaded_cursor: None,
-            cursor: "01A".to_owned(),
+            cursor: at("01A"),
             head: "{}".to_owned(),
             days_inserted: vec![
                 day("2026-12-01", Some("1")),
@@ -202,7 +227,7 @@ fn reads_select_a_column_by_range_and_retention_counts_back_from_the_newest_day(
                 bill("B3", "2026-12-03", 3),
                 bill("B10", "2026-12-10", 10),
             ],
-            ..RollupRowsWrite::default()
+            ..nothing()
         };
         rollups
             .write_rows(tenant(), store(), &write)
@@ -292,10 +317,10 @@ fn a_reset_empties_the_store_and_a_pass_at_work_conflicts() {
             assert_eq!(cursor.is_some(), days > 0);
         }
         let at_work = RollupRowsWrite {
-            loaded_cursor: Some("01A".to_owned()),
-            cursor: "01B".to_owned(),
+            loaded_cursor: Some(at("01A")),
+            cursor: at("01B"),
             head: "{}".to_owned(),
-            ..RollupRowsWrite::default()
+            ..nothing()
         };
         let written = rollups.write_rows(tenant(), store(), &at_work).await;
         assert!(

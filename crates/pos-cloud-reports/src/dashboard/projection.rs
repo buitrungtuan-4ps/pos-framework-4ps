@@ -23,9 +23,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 
 use pos_ports::PortError;
-use pos_ports::event_store::EventStore;
+use pos_ports::event_store::{EventStore, LogPosition};
 use pos_proto::envelope::{EventEnvelope, RawPayload};
-use pos_proto::ids::{EventId, StoreId, TenantId};
+use pos_proto::ids::{StoreId, TenantId};
 
 use crate::types::{AdmittedDevice, DailyCash, DailyRevenue, DailyRollup, XzReport};
 
@@ -33,6 +33,7 @@ use super::channels::{KeptChannels, fold_channels};
 use super::drops::fold_drops;
 use super::floats::{KeptFloats, fold_closed_floats};
 use super::handovers::{KeptHandovers, fold_handovers};
+use super::held_voids::{self, HeldVoids};
 use super::mix::{KeptLines, fold_line_updates};
 use super::sold::{KeptSold, fold_sold};
 use super::tenders::fold_tenders;
@@ -56,9 +57,10 @@ use super::rows::store::{DayColumn, Select};
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct StoredRollups {
-    /// The last event folded, or `None` if nothing has been projected yet. Advancing only forward is
+    /// Where the last event folded stands in the log, or `None` if nothing has been projected yet. Advancing only forward is
     /// what keeps each event counted exactly once.
-    pub cursor: Option<EventId>,
+    #[serde(skip)]
+    pub cursor: Option<LogPosition>,
     /// The materialised per-trading-day rollups, keyed by `YYYY-MM-DD`.
     pub days: BTreeMap<String, DailyRollup>,
     /// The materialised per-trading-day **revenue** rollups, keyed by `YYYY-MM-DD` (ADR-0081, O4).
@@ -100,6 +102,11 @@ pub struct StoredRollups {
     /// ([ADR-0261](../../../../docs/adr/0261-reports-group-by-base-kind-and-the-mix-shows-ordered-and-sold.md)
     /// decision 3); see [`fold_sold`].
     pub sold: KeptSold,
+    /// The voids that arrived before their bill's settle; see [`super::held_voids`].
+    pub held_voids: HeldVoids,
+    /// How many of them this pass let go of, for its report.
+    #[serde(skip)]
+    pub voids_dropped: u64,
 }
 
 pub use super::rows::store::{RollupStore, WholeRollup};
@@ -137,6 +144,8 @@ impl RollupError {
 pub struct ProjectReport {
     /// How many new events were folded into the materialised rollup this pass.
     pub folded: u64,
+    /// How many voids kept for a settle that never came were let go of (ADR-0358 decision 3).
+    pub voids_dropped: u64,
 }
 
 /// Brings `store_id`'s materialised rollup up to date by folding every event after its stored cursor.
@@ -175,6 +184,7 @@ where
 /// Folds one event into a rollup with every fold, in the order they depend on each other: the one
 /// sequence both the row projector and a whole-log fold run (ADR-0036).
 pub fn fold_all(state: &mut StoredRollups, event: &EventEnvelope<RawPayload>) {
+    let early = held_voids::arrives_early(state, event);
     fold_event(&mut state.days, event);
     fold_revenue(&mut state.revenue, event);
     fold_tenders(&mut state.revenue, event);
@@ -188,6 +198,10 @@ pub fn fold_all(state: &mut StoredRollups, event: &EventEnvelope<RawPayload>) {
     fold_devices(&mut state.devices, event);
     fold_vendors(&mut state.vendors, event);
     fold_channels(&mut state.channels, &mut state.revenue, event);
+    if early {
+        held_voids::hold(state, event);
+    }
+    held_voids::fold_again(state, event);
 }
 
 /// Answers a store's dashboard from the materialised rollup — oldest trading day first, and with no
@@ -661,7 +675,10 @@ mod tests {
             .as_object_mut()
             .expect("the day");
         assert!(day.remove("by_tax_component").is_some());
-        let older: StoredRollups = serde_json::from_value(older).expect("an older rollup loads");
+        let older = StoredRollups {
+            cursor: stored.cursor,
+            ..serde_json::from_value(older).expect("an older rollup loads")
+        };
         rollups
             .save(tenant(), store_id(), &older)
             .await

@@ -23,6 +23,7 @@ use serde::{Deserialize, Serialize};
 use super::channels::{AppPayment, KeptChannels, LineKey, SettledLine};
 use super::floats::KeptFloats;
 use super::handovers::KeptHandovers;
+use super::held_voids::HeldVoids;
 use super::mix::{KeptLine, KeptLines};
 use super::projection::StoredRollups;
 use super::sold::{KeptSold, OpenBill, SoldItem};
@@ -71,6 +72,9 @@ pub struct RollupHead {
     /// [`KeptVendors::bills`].
     #[serde(default)]
     pub vendor_bills: BTreeMap<String, String>,
+    /// [`StoredRollups::held_voids`].
+    #[serde(default)]
+    pub held_voids: HeldVoids,
 }
 
 /// One business date's figures, each report's where it has any.
@@ -175,6 +179,7 @@ impl RollupRows {
                 channel_pending: stored.channels.pending,
                 vendor_orders: stored.vendors.orders,
                 vendor_bills: stored.vendors.bills,
+                held_voids: stored.held_voids,
             },
             days: BTreeMap::new(),
             bills: BTreeMap::new(),
@@ -241,6 +246,7 @@ impl RollupRows {
                 bills: head.vendor_bills,
                 ..KeptVendors::default()
             },
+            held_voids: head.held_voids,
             ..StoredRollups::default()
         };
         for (date, day) in self.days {
