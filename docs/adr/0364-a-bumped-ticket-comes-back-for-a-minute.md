@@ -59,6 +59,7 @@ station, not the lines, so it cannot say which of two courses came back.
    ticket would come back without its allergy note. The note is kept until the time to recall has passed, and
    the store server drops it then by itself, without waiting for an act. While the line is bumped, no read and
    no frame carries the note; the recall's frame carries it again. Memory only and the 2,048 bound stand.
+   This is about paid orders without a table: an open table's order keeps showing its note on the till, as today.
 9. **Serving times.** Nothing is rewritten: the log keeps the bump and the recall. A line's time to make runs
    from its fire to its last bump that was not recalled, and a reader that computes one must say so. A line
    recalled and never bumped again has no time, and a reader counts it as not made. None computes one today.
