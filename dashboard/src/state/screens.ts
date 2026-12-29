@@ -552,7 +552,7 @@ export const NAV_GROUPS: readonly {
   { key: "nav.group.menu", items: ["catalog", "taxRates", "fees"] },
   // Running one store: its settings, in one place, and its floor and kitchen. Shared settings,
   // Store settings and Channels & payments are opened from the Settings area (`OPENED_FROM`, step
-  // 4.9), whose groups hold what they used to edit, so the menu is nineteen entries.
+  // 4.9), whose groups hold what they used to edit, so the menu is eighteen entries.
   { key: "nav.group.store", items: ["settingsArea", "floor", "stations"] },
   // The staff and the reasons they must give to override the till.
   { key: "nav.group.people", items: ["people", "reasonCodes"] },

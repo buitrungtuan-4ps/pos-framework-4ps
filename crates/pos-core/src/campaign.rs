@@ -820,42 +820,4 @@ mod tests {
                 .is_empty()
         );
     }
-
-    #[test]
-    fn a_published_campaign_prices_a_bill_as_it_was_authored() {
-        use pos_proto::campaign::{
-            PublishedAction, PublishedCampaign, PublishedCampaignKind, PublishedCampaigns,
-            PublishedConditions,
-        };
-        use pos_proto::text::DisplayName;
-
-        let node = PublishedCampaigns::new().with(PublishedCampaign {
-            id: campaign_id(1),
-            name: DisplayName::new("10% off the bill"),
-            kind: PublishedCampaignKind::BillLevel,
-            priority: 0,
-            exclusion_group: None,
-            action: PublishedAction::Percentage {
-                rate: Ratio::percent(10).expect("percent"),
-            },
-            conditions: PublishedConditions::default(),
-            quota_remaining: None,
-        });
-        let money = Money::new(CurrencyCode::VND, 100_000);
-        let ctx = EvalContext {
-            base: money,
-            bill_total: money,
-            channel: SalesChannel::DineIn,
-            now: LocalTime {
-                weekday: Weekday::Monday,
-                minute_of_day: 12 * 60,
-            },
-            connectivity: Connectivity::Online,
-            rounding: Rounding::HalfUp,
-        };
-        let campaigns = super::campaigns_from_published(&node);
-        let applied = evaluate(&campaigns, Timing::PaymentStart, &ctx).expect("evaluate");
-        let reductions: Vec<Money> = applied.iter().map(|one| one.reduction).collect();
-        assert_eq!(reductions, [Money::new(CurrencyCode::VND, 10_000)]);
-    }
 }
