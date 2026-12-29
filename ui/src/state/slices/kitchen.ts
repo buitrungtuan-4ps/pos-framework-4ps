@@ -4,7 +4,7 @@
 import { reconcile } from "solid-js/store";
 import { DEFAULT_LATE_AFTER_SECONDS, type OrderLine, setState, state } from "./core";
 import { tableLabel } from "./floor";
-import { lineChoiceRows } from "./order";
+import { lineChoiceRows, noteLost } from "./order";
 
 // The threshold the board marks a ticket at `stationId` late after: its station's, as the edge sent
 // it, or the default for a station the store did not publish.
@@ -32,6 +32,11 @@ export interface KitchenLine {
   // What was chosen, already in words. A board showing only "Margherita" cannot tell a 25cm from a
   // 30cm, which is the whole reason the edge captures them and the ticket printer prints them.
   modifiers: string[];
+  // How many, in thousandths, as the line holds it.
+  quantityMilli: number;
+  // The guest's note, and whether the edge has lost one (ADR-0157).
+  note?: string;
+  noteLost: boolean;
 }
 
 // Whether a line is one the kitchen still has to make: fired, not yet bumped by any station, and on
@@ -59,6 +64,9 @@ export function firedLines(): KitchenLine[] {
       tableLabel: orderTableLabel(line.orderId),
       modifiers: lineChoiceRows(line).map((row) => row.text),
       firedTime: line.firedTime,
+      quantityMilli: line.quantityMilli,
+      note: line.note,
+      noteLost: noteLost(line),
     }));
 }
 
