@@ -42,6 +42,7 @@ import {
   RowActions,
   TechnicalDetails,
 } from "../components/kit";
+import { createEditForm, formField } from "../lib/edit-form";
 import { useEntityCrud } from "../lib/entity-crud";
 import { toast } from "../components/Toast";
 import type { ConfigBatchReport, StoreGroup, BatchOutcome } from "../api/schemas";
@@ -88,8 +89,10 @@ export function StoreGroups() {
   const [batches, setBatches] = createSignal<ConfigBatchReport[]>([]);
 
 
-  const conditional = <T,>(write: () => Promise<T>) =>
-    withStaleReload(write, () => cohorts.refetch(), t("storeGroups.stale"));
+  const nameForm = createEditForm(editor, [formField<StoreGroup, string>("storeGroups.name", name, setName, (row) => row.name)]);
+  const memberForm = createEditForm(membership, [formField<StoreGroup, string[]>("storeGroups.members", members, setMembers, (row) => [...row.store_ids], (ids) => ids.map(storeName).join(", "))]);
+  const conditional = <T,>(form: typeof nameForm, write: () => Promise<T>) =>
+    withStaleReload(write, form.reload(cohorts.refetch, rows, (row) => row.group_id), t("storeGroups.stale"));
 
   const storeName = (id: string) => stores().find((row) => row.store_id === id)?.name ?? id;
 
@@ -103,16 +106,6 @@ export function StoreGroups() {
     editor.create();
   };
 
-  const openEdit = (row: StoreGroup) => {
-    setName(row.name);
-    editor.edit(row);
-  };
-
-  const openMembers = (row: StoreGroup) => {
-    setMembers([...row.store_ids]);
-    membership.edit(row);
-  };
-
   const save = () => {
     const label = name().trim();
     if (!label) {
@@ -122,7 +115,7 @@ export function StoreGroups() {
     const subject = editor.subject();
     void editor
       .run(() =>
-        conditional(() =>
+        conditional(nameForm, () =>
           subject
             ? api.updateStoreGroup(
                 tenantId(),
@@ -151,7 +144,7 @@ export function StoreGroups() {
     let failed = 0;
     void membership
       .run(async () => {
-        const saved = await conditional(() =>
+        const saved = await conditional(memberForm, () =>
           api.setStoreGroupMembers(tenantId(), subject.group_id, members(), subject.etag),
         );
         failed = (saved.stores ?? []).filter(
@@ -173,7 +166,7 @@ export function StoreGroups() {
   const setStanding = (row: StoreGroup, active: boolean) => {
     void editor
       .run(() =>
-        conditional(() =>
+        conditional(nameForm, () =>
           api.updateStoreGroup(
             tenantId(),
             row.group_id,
@@ -318,14 +311,14 @@ export function StoreGroups() {
                     <Button
                       size="sm"
                       class="justify-start"
-                      variant="ghost" onClick={() => openEdit(row)}
+                      variant="ghost" onClick={() => nameForm.open(row)}
                     >
                       {t("action.edit")}
                     </Button>
                     <Button
                       size="sm"
                       class="justify-start"
-                      variant="ghost" onClick={() => openMembers(row)}
+                      variant="ghost" onClick={() => memberForm.open(row)}
                     >
                       {t("storeGroups.editMembers")}
                     </Button>

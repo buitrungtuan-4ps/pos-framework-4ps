@@ -1027,7 +1027,7 @@ pub fn assemble(input: &BillInput<'_>) -> Result<BillTotals, DomainError> {
         tax_total,
     } = class_tax(input, &discount_shares, &comp_shares, &fees.class_shares)?;
     let (tax_lines, tax_total) = match input.tax_rounding_scope {
-        TaxRoundingScope::PerClass => (tax_lines, tax_total),
+        TaxRoundingScope::Unspecified | TaxRoundingScope::PerClass => (tax_lines, tax_total),
         TaxRoundingScope::PerRate => per_rate::round_once_per_rate(input, tax_lines)?,
     };
 

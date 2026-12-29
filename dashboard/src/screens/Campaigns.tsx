@@ -17,6 +17,7 @@ import { createAdminResource, failureOf } from "../lib/resource";
 import { describePublish } from "../lib/publish-copy";
 import { usePublishedNodes } from "../lib/published";
 import { RequireContext } from "../lib/scoped";
+import { createScreenError } from "../lib/screen-error";
 import { storeId, storeName, tenantId } from "../state/session";
 import {
   Banner,
@@ -38,6 +39,7 @@ import {
   PublishBar,
   RowActions,
 } from "../components/kit";
+import { PanelActions } from "../components/panel-parts";
 import { toast } from "../components/Toast";
 import { CHANNEL_LABEL, SALES_CHANNELS } from "../lib/channels";
 import { WEEKDAY_KEYS } from "../lib/weekdays";
@@ -100,7 +102,7 @@ export function Campaigns() {
   // staleness — the honest half of the three states, until the wire grows the other one.
   const published = usePublishedNodes();
   // The form's own complaints and the stale-write notice; the read's refusal is `failureOf`.
-  const [error, setError] = createSignal("");
+  const { pageError, panelError, setError } = createScreenError(() => formOpen() || voucherCampaign() !== null);
   const [busy, setBusy] = createSignal(false);
 
   // The authoring drawer.
@@ -516,7 +518,7 @@ export function Campaigns() {
             <Show when={failureOf(campaignState)}>
               {(message) => <Banner tone="danger" message={message()} />}
             </Show>
-            <Show when={error()}>{(message) => <Banner tone="danger" message={message()} />}</Show>
+            <Show when={pageError()}>{(message) => <Banner tone="danger" message={message()} />}</Show>
             <Show
               when={campaigns()}
               fallback={<p class="text-sm text-ink-muted">{t("campaigns.loadHint")}</p>}
@@ -649,16 +651,8 @@ export function Campaigns() {
           title={editing() ? t("campaigns.editTitle") : t("campaigns.newTitle")}
           closeLabel={t("action.close")}
           onClose={() => setFormOpen(false)}
-          footer={
-            <div class="flex gap-2">
-              <Button disabled={busy()} onClick={() => void save()}>
-                {t("action.save")}
-              </Button>
-              <Button variant="secondary" disabled={busy()} onClick={() => setFormOpen(false)}>
-                {t("action.cancel")}
-              </Button>
-            </div>
-          }
+          footer={<PanelActions busy={busy()} onCancel={() => setFormOpen(false)} onSave={() => void save()} />}
+          error={panelError()}
         >
           <div class="flex flex-col gap-4">
             <TextField
@@ -817,6 +811,7 @@ export function Campaigns() {
           title={t("campaigns.vouchersTitle")}
           closeLabel={t("action.close")}
           onClose={() => setVoucherCampaign(null)}
+          error={panelError()}
         >
           <Show when={voucherCampaign()}>
             {(campaign) => (
