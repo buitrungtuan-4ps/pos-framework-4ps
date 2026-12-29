@@ -9,12 +9,14 @@ use std::sync::Arc;
 
 use axum::http::StatusCode;
 use pos_cloud::Cloud;
+use pos_cloud::qr_http::contact::StoreContact;
 use pos_cloud::qr_http::{GuestServices, qr_router_serving};
 use pos_cloud::sold_out::{MemorySoldOut, SoldOutObserver};
 use pos_contract_tests::fixtures;
 use pos_fakes::FakeStore;
+use pos_ports::dynamic::BoxFuture;
 use pos_proto::events::{InventoryItemRestored, InventoryItemSoldOut};
-use pos_proto::ids::MenuItemId;
+use pos_proto::ids::{MenuItemId, StoreId, TenantId};
 use tower::ServiceExt;
 
 use crate::{
@@ -673,4 +675,90 @@ async fn a_read_from_the_old_address_records_the_table_for_the_console() {
         old.seen(tenant(), order_store(), qr_table(), now),
         Some(now)
     );
+}
+
+/// When the order store was last in contact, as the test says.
+#[derive(Debug)]
+struct LastSeen(Result<Option<i64>, String>);
+
+impl StoreContact for LastSeen {
+    fn last_seen_ms(
+        &self,
+        _tenant: TenantId,
+        _store: StoreId,
+    ) -> BoxFuture<'_, Result<Option<i64>, String>> {
+        Box::pin(async { self.0.clone() })
+    }
+}
+
+/// ADR-0348 decision 1: a store out of contact takes no guest order and shows no menu, so nothing is
+/// queued for it; `0` turns that off, and a contact that cannot be read lets the guest through.
+#[tokio::test]
+async fn a_silent_store_refuses_its_guests() {
+    let secret = TableTokenSecret::new("qr-endpoint-secret");
+    let token = mint_table_token(&secret, tenant(), order_store(), qr_table());
+    let (known, _price) = known_menu_item();
+    let minutes_ago = |minutes: i64| Ok(Some(NOW_MS - minutes * 60_000));
+    for (seen, after, order, menu) in [
+        (minutes_ago(3), None, StatusCode::CREATED, StatusCode::OK),
+        (
+            minutes_ago(4),
+            None,
+            StatusCode::SERVICE_UNAVAILABLE,
+            StatusCode::SERVICE_UNAVAILABLE,
+        ),
+        (
+            Ok(None),
+            None,
+            StatusCode::SERVICE_UNAVAILABLE,
+            StatusCode::SERVICE_UNAVAILABLE,
+        ),
+        (
+            minutes_ago(4),
+            Some(600),
+            StatusCode::CREATED,
+            StatusCode::OK,
+        ),
+        (Ok(None), Some(0), StatusCode::CREATED, StatusCode::OK),
+        (
+            Err("down".to_owned()),
+            None,
+            StatusCode::CREATED,
+            StatusCode::OK,
+        ),
+    ] {
+        let mut document = store_document(10, None);
+        if let Some(after) = after {
+            document["qr"]["offline_after_secs"] = serde_json::json!(after);
+        }
+        let trees = FakeConfigTrees::default();
+        seed_versions(&trees, tenant(), order_store(), &[(NOW_MS, document)]);
+        let intake = FakeIntake::new();
+        let case = format!("{seen:?} {after:?}");
+        let router = qr_router_serving(
+            secret.clone(),
+            None,
+            intake.clone(),
+            trees,
+            clock(),
+            GuestServices {
+                contact: Arc::new(LastSeen(seen)),
+                ..GuestServices::default()
+            },
+        );
+        let sent = router
+            .clone()
+            .oneshot(post_json(
+                "/v1/qr/orders",
+                &qr_body(&token, "qr-silent", known),
+            ))
+            .await
+            .expect("route the QR order");
+        assert_eq!(sent.status(), order, "{case}");
+        let read = router
+            .oneshot(get(&menu_uri(&token, "vi"), None))
+            .await
+            .expect("route the menu read");
+        assert_eq!(read.status(), menu, "{case}");
+    }
 }
