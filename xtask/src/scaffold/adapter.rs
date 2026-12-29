@@ -91,8 +91,8 @@ const CARD: Kind = Kind {
     contract: include_str!("../../templates/adapter/card/contract.rs.tmpl"),
     adrs: &[26, 153, 176],
     notes: &[
-        "`card.sandbox` runs on the edge, and registering a card driver there waits for ADR-0154, so \
-         the generator registers `PROVIDER` nowhere",
+        "`card.sandbox` runs on the edge, which composes the one terminal it drives \
+         (`Edge::with_card_terminal`, ADR-0230), so the generator registers `PROVIDER` nowhere",
         "the console names a provider by its `name_key`: add `provider.card.sandbox` to \
          `dashboard/src/i18n/en.json` and `vi.json` when it is registered",
     ],
@@ -381,7 +381,7 @@ mod tests {
         );
         assert!(planned.edits.is_empty());
         let said = planned.next.join("\n");
-        assert!(said.contains("ADR-0154"), "{said}");
+        assert!(said.contains("ADR-0230"), "{said}");
         assert!(said.contains("provider.card.sandbox"), "{said}");
     }
 

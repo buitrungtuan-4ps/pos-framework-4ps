@@ -80,6 +80,7 @@ pub mod archive_retention;
 pub mod assets;
 mod bounded;
 pub mod campaigns;
+mod catalogues;
 pub mod cell;
 pub mod chain_audit;
 pub mod clock;

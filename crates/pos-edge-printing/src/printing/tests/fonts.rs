@@ -19,6 +19,7 @@ use pos_proto::wire_enum::Open;
 
 use crate::app::EdgeSession;
 use crate::config::ValueSource;
+use crate::printing::language::LineWidth;
 use crate::printing::tests::language::a_bilingual_bill;
 use crate::printing::tests::receipts::sold;
 use crate::printing::tests::tickets::{a_kitchen, fired_at, oven};
@@ -268,6 +269,41 @@ fn a_bilingual_store(second: ReceiptSecondLanguage, display: &str) -> EdgeSessio
             None,
         )]))
     }
+}
+
+/// 58 mm paper, on which these lines are 32 characters or fewer.
+fn narrow(renderer: &pos_render::TextRenderer) -> LineWidth<'_> {
+    LineWidth {
+        columns: 32,
+        drawn: Some((
+            renderer,
+            NonZeroU16::new(384).expect("positive"),
+            renderer.size(),
+        )),
+    }
+}
+
+#[test]
+fn a_line_that_is_drawn_fits_by_its_width_and_not_by_its_characters() {
+    let line = "Tạm tính / Subtotal  VND 110,000";
+    assert_eq!(line.chars().count(), 32);
+    let (Some(small), Some(large)) = (fonts_at(20), fonts_at(40)) else {
+        return;
+    };
+    assert!(narrow(&small).fits(line));
+    assert!(!narrow(&large).fits(line), "drawn too large for one row");
+    // The printer spells an ASCII line itself, at its own size.
+    assert!(narrow(&large).fits("Subtotal  VND 110,000"));
+}
+
+#[test]
+fn a_japanese_label_takes_the_width_of_its_characters() {
+    let Some(renderer) = fonts().filter(|renderer| renderer.library().covers('税')) else {
+        return;
+    };
+    let line = "消費税 (内税) / 消費税額  JPY 12,345";
+    assert!(line.chars().count() <= 32);
+    assert!(!narrow(&renderer).fits(line));
 }
 
 #[tokio::test]
