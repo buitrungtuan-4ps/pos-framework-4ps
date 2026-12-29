@@ -64,8 +64,13 @@ fn store_document(limit: u32, reads: Option<u32>) -> serde_json::Value {
     })
 }
 
-fn menu_uri(token: &str, lang: &str) -> String {
-    format!("/v1/qr/menu?table_token={token}&lang={lang}")
+/// A read of the menu in `lang` with `token` in the `pos-table-token` header (ADR-0324 decision 5).
+fn read_menu(token: &str, lang: &str) -> axum::http::Request<axum::body::Body> {
+    axum::http::Request::builder()
+        .uri(format!("/v1/qr/menu?lang={lang}"))
+        .header("pos-table-token", token)
+        .body(axum::body::Body::empty())
+        .expect("build the request")
 }
 
 #[tokio::test]
@@ -74,7 +79,7 @@ async fn a_guest_reads_the_qr_menu_with_a_signed_table_token() {
     let token = mint_table_token(&secret, tenant(), order_store(), qr_table());
     let router = qr_router(secret, FakeIntake::new(), store_trees(10), clock());
     let response = router
-        .oneshot(get(&menu_uri(&token, "vi"), None))
+        .oneshot(read_menu(&token, "vi"))
         .await
         .expect("route the menu read");
     assert_eq!(response.status(), StatusCode::OK);
@@ -104,7 +109,7 @@ async fn a_guest_reads_the_menus_categories_from_the_published_layout() {
     let trees = FakeConfigTrees::default();
     seed_versions(&trees, tenant(), order_store(), &[(NOW_MS, document)]);
     let response = qr_router(secret, FakeIntake::new(), trees, clock())
-        .oneshot(get(&menu_uri(&token, "vi"), None))
+        .oneshot(read_menu(&token, "vi"))
         .await
         .expect("route the menu read");
     assert_eq!(response.status(), StatusCode::OK);
@@ -139,7 +144,7 @@ async fn a_store_with_no_layout_answers_no_categories() {
     let secret = TableTokenSecret::new("qr-endpoint-secret");
     let token = mint_table_token(&secret, tenant(), order_store(), qr_table());
     let response = qr_router(secret, FakeIntake::new(), store_trees(10), clock())
-        .oneshot(get(&menu_uri(&token, "en"), None))
+        .oneshot(read_menu(&token, "en"))
         .await
         .expect("route the menu read");
     let body = json_body(response).await;
@@ -160,7 +165,7 @@ async fn a_forged_token_or_a_store_without_qr_ordering_reads_nothing() {
         qr_table(),
     );
     let response = qr_router(secret.clone(), FakeIntake::new(), store_trees(10), clock())
-        .oneshot(get(&menu_uri(&forged, "en"), None))
+        .oneshot(read_menu(&forged, "en"))
         .await
         .expect("route the menu read");
     assert_eq!(response.status(), StatusCode::FORBIDDEN);
@@ -176,7 +181,7 @@ async fn a_forged_token_or_a_store_without_qr_ordering_reads_nothing() {
         &[(NOW_MS, serde_json::json!({ "qr_ordering_enabled": false }))],
     );
     let response = qr_router(secret, FakeIntake::new(), off, clock())
-        .oneshot(get(&menu_uri(&token, "en"), None))
+        .oneshot(read_menu(&token, "en"))
         .await
         .expect("route the menu read");
     assert_eq!(response.status(), StatusCode::NOT_FOUND);
@@ -196,14 +201,14 @@ async fn menu_reads_are_rate_limited_apart_from_the_tables_orders() {
     for _ in 0..2 {
         let response = router
             .clone()
-            .oneshot(get(&menu_uri(&token, "en"), None))
+            .oneshot(read_menu(&token, "en"))
             .await
             .expect("route the menu read");
         assert_eq!(response.status(), StatusCode::OK);
     }
     let response = router
         .clone()
-        .oneshot(get(&menu_uri(&token, "en"), None))
+        .oneshot(read_menu(&token, "en"))
         .await
         .expect("route the menu read");
     assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
@@ -231,7 +236,7 @@ async fn a_re_reading_page_is_not_held_to_the_order_limit() {
     for _ in 0..5 {
         let response = router
             .clone()
-            .oneshot(get(&menu_uri(&token, "en"), None))
+            .oneshot(read_menu(&token, "en"))
             .await
             .expect("route the menu read");
         assert_eq!(response.status(), StatusCode::OK);
@@ -323,16 +328,7 @@ async fn a_guest_order_is_refused_unless_it_is_shaped_as_the_page_sends_it() {
     assert_eq!(response.status(), StatusCode::CREATED);
 }
 
-/// A GET for `uri` carrying the table token in the `pos-table-token` header (ADR-0324 decision 5).
-fn get_with_token(uri: &str, token: &str) -> axum::http::Request<axum::body::Body> {
-    axum::http::Request::builder()
-        .uri(uri)
-        .header("pos-table-token", token)
-        .body(axum::body::Body::empty())
-        .expect("build the request")
-}
-
-/// ADR-0324 decisions 3 and 5: the token rides a header, read before the deprecated query, and
+/// ADR-0324 decisions 3 and 5: the token rides a header and is never read from the address, and
 /// the answer says what the intake bounds and how the store writes its money.
 #[tokio::test]
 async fn the_menu_reads_the_token_from_its_header_and_says_the_limits_and_the_format() {
@@ -356,7 +352,7 @@ async fn the_menu_reads_the_token_from_its_header_and_says_the_limits_and_the_fo
 
     let response = router
         .clone()
-        .oneshot(get_with_token("/v1/qr/menu?lang=vi", &token))
+        .oneshot(read_menu(&token, "vi"))
         .await
         .expect("route the menu read");
     assert_eq!(response.status(), StatusCode::OK);
@@ -371,26 +367,22 @@ async fn the_menu_reads_the_token_from_its_header_and_says_the_limits_and_the_fo
     assert_eq!(body["number_format"]["group_separator"], ".", "{body}");
     assert_eq!(body["number_format"]["currency_symbol"], "₫", "{body}");
 
-    // The header is read first: a good query does not rescue a forged header, and the query
-    // alone still reads, for an open tab of an older page.
     let response = router
         .clone()
-        .oneshot(get_with_token(&menu_uri(&token, "vi"), &forged))
+        .oneshot(read_menu(&forged, "vi"))
         .await
         .expect("route the menu read");
     assert_eq!(response.status(), StatusCode::FORBIDDEN);
     assert_eq!(response.headers()["vary"], "pos-table-token");
+    // A token in the address is ignored: an address is logged (ADR-0352).
     let response = router
-        .clone()
-        .oneshot(get(&menu_uri(&token, "vi"), None))
+        .oneshot(get(
+            &format!("/v1/qr/menu?table_token={token}&lang=vi"),
+            None,
+        ))
         .await
         .expect("route the menu read");
-    assert_eq!(response.status(), StatusCode::OK);
-    let response = router
-        .oneshot(get("/v1/qr/menu?lang=vi", None))
-        .await
-        .expect("route the menu read");
-    assert_eq!(response.status(), StatusCode::FORBIDDEN, "no token at all");
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
 }
 
 /// ADR-0280 rule 3: after `pos-cloud keys rotate table-token`, a code printed under the old secret
@@ -422,7 +414,7 @@ async fn a_code_signed_before_a_rotation_works_until_the_overlap_ends() {
         (&reprinted, NOW_MS, StatusCode::OK),
     ] {
         let response = router(until_time)
-            .oneshot(get(&menu_uri(token, "en"), None))
+            .oneshot(read_menu(token, "en"))
             .await
             .expect("route the menu read");
         assert_eq!(response.status(), expected, "overlap until {until_time}");
@@ -473,12 +465,9 @@ async fn a_dish_sold_out_at_the_till_is_unavailable_on_the_guest_menu() {
         event
     };
     let available = |router: axum::Router| {
-        let uri = menu_uri(&token, "en");
+        let read = read_menu(&token, "en");
         async move {
-            let response = router
-                .oneshot(get(&uri, None))
-                .await
-                .expect("route the menu read");
+            let response = router.oneshot(read).await.expect("route the menu read");
             assert_eq!(response.status(), StatusCode::OK);
             json_body(response).await["items"][0]["available"].clone()
         }
@@ -494,9 +483,11 @@ async fn a_dish_sold_out_at_the_till_is_unavailable_on_the_guest_menu() {
     assert_eq!(available(replica()).await, true);
 }
 
-/// A request for `uri` carrying `If-None-Match: tag`.
-fn get_if_none_match(uri: &str, tag: &str) -> axum::http::Request<axum::body::Body> {
-    let mut request = get(uri, None);
+/// `request` carrying `If-None-Match: tag`.
+fn if_none_match(
+    mut request: axum::http::Request<axum::body::Body>,
+    tag: &str,
+) -> axum::http::Request<axum::body::Body> {
     request.headers_mut().insert(
         axum::http::header::IF_NONE_MATCH,
         axum::http::HeaderValue::from_str(tag).expect("a tag is a header value"),
@@ -532,10 +523,9 @@ async fn an_unchanged_menu_or_page_file_is_revalidated_not_sent_again() {
             ..GuestServices::default()
         },
     );
-    let uri = menu_uri(&token, "en");
     let first = router
         .clone()
-        .oneshot(get(&uri, None))
+        .oneshot(read_menu(&token, "en"))
         .await
         .expect("route");
     assert_eq!(first.status(), StatusCode::OK);
@@ -543,7 +533,7 @@ async fn an_unchanged_menu_or_page_file_is_revalidated_not_sent_again() {
     let tag = tag_of(&first);
     let again = router
         .clone()
-        .oneshot(get_if_none_match(&uri, &tag))
+        .oneshot(if_none_match(read_menu(&token, "en"), &tag))
         .await
         .expect("route");
     assert_eq!(again.status(), StatusCode::NOT_MODIFIED);
@@ -566,7 +556,7 @@ async fn an_unchanged_menu_or_page_file_is_revalidated_not_sent_again() {
     cloud.ingest(&[event]).await.expect("ingest");
     let changed = router
         .clone()
-        .oneshot(get_if_none_match(&uri, &tag))
+        .oneshot(if_none_match(read_menu(&token, "en"), &tag))
         .await
         .expect("route");
     assert_eq!(
@@ -583,7 +573,7 @@ async fn an_unchanged_menu_or_page_file_is_revalidated_not_sent_again() {
         .expect("route");
     let page_tag = tag_of(&page);
     let page_again = router
-        .oneshot(get_if_none_match("/qr/app.js", &page_tag))
+        .oneshot(if_none_match(get("/qr/app.js", None), &page_tag))
         .await
         .expect("route");
     assert_eq!(page_again.status(), StatusCode::NOT_MODIFIED);
@@ -717,7 +707,7 @@ async fn a_silent_store_refuses_its_guests() {
             .expect("route the QR order");
         assert_eq!(sent.status(), order, "{case}");
         let read = router
-            .oneshot(get(&menu_uri(&token, "vi"), None))
+            .oneshot(read_menu(&token, "vi"))
             .await
             .expect("route the menu read");
         assert_eq!(read.status(), menu, "{case}");
@@ -733,8 +723,8 @@ async fn a_menu_read_again_loads_no_configuration_until_the_store_publishes() {
     let trees = store_trees(10);
     let router = qr_router(secret, FakeIntake::new(), trees.clone(), clock());
     let read = || {
-        let (router, uri) = (router.clone(), menu_uri(&token, "vi"));
-        async move { json_body(router.oneshot(get(&uri, None)).await.expect("route")).await }
+        let (router, read) = (router.clone(), read_menu(&token, "vi"));
+        async move { json_body(router.oneshot(read).await.expect("route")).await }
     };
     let first = read().await;
     assert_eq!(first["items"][0]["unit_price"]["amount_minor"], 189_000);

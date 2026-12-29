@@ -55,13 +55,9 @@ use categories::{GuestCategory, categories_of};
 /// The longest language tag a guest may ask for: BCP 47's own ceiling for a well-formed tag.
 const MAX_LANGUAGE_LEN: usize = 35;
 
-/// The guest's query: the language they read, and the table token where an older page still sends
-/// it here rather than in the `pos-table-token` header (ADR-0324 decision 5).
+/// The guest's query: the language they read.
 #[derive(Debug, Deserialize)]
 pub(super) struct MenuQuery {
-    /// The HMAC-signed table token. Deprecated: the header carries it, and is read first.
-    #[serde(default)]
-    table_token: Option<String>,
     /// A BCP 47 language tag. Absent or malformed, the store's display language answers.
     #[serde(default)]
     lang: Option<String>,
@@ -179,9 +175,8 @@ struct GuestModifierGroup {
     member_menu_item_ids: Vec<MenuItemId>,
 }
 
-/// `GET /v1/qr/menu?lang=…` with the table token in the `pos-table-token` header (or, deprecated,
-/// in the query), answered `304` when the guest's page already holds the same menu (ADR-0316
-/// decision 3).
+/// `GET /v1/qr/menu?lang=…` with the table token in the `pos-table-token` header, answered `304`
+/// when the guest's page already holds the same menu (ADR-0316 decision 3).
 pub(super) async fn read_qr_menu<X, T, C>(
     State(state): State<QrState<X, T, C>>,
     headers: HeaderMap,
@@ -192,7 +187,7 @@ where
     T: ConfigTreeStore + Clone + Send + Sync + 'static,
     C: ClockSource + Clone + Send + Sync + 'static,
 {
-    let token = table_token(&headers, query.table_token.as_deref());
+    let token = table_token(&headers);
     let admitted = match admit_read(&state, token).await {
         Ok(admitted) => admitted,
         Err(refused) => return varies_on_token(refused),
