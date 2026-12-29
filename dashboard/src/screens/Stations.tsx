@@ -93,12 +93,8 @@ export function Stations() {
   // Optimization: Pre-index station and item names into Maps using createMemo for O(1) lookups
   // instead of O(N) / O(M) linear scans per table row cell rendering.
   // Declarations placed below `stations` and `items` accessors to prevent SolidJS TDZ errors.
-  const stationMap = createMemo(
-    () => new Map((stations() ?? []).map((station) => [station.station_id, station.name])),
-  );
-  const itemMap = createMemo(
-    () => new Map(items().map((item) => [item.menu_item_id, item.name])),
-  );
+  const stationMap = createMemo(() => new Map((stations() ?? []).map((station) => [station.station_id, station.name])));
+  const itemMap = createMemo(() => new Map(items().map((item) => [item.menu_item_id, item.name])));
   const activeStations = createMemo(
     () => stations()?.filter((station) => station.status === "active") ?? [],
   );

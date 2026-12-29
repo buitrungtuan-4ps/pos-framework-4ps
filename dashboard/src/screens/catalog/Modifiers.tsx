@@ -20,6 +20,7 @@ import { t } from "../../i18n";
 import { ArchiveButton } from "../../components/archive-button";
 import { toggleArchived } from "../../lib/archive";
 import { createAdminResource, failureOf } from "../../lib/resource";
+import { useStartingCurrency } from "../../lib/starting-currency";
 import { actingAdmin, storeId, tenantId } from "../../state/session";
 import { Banner, Button, Card, SelectField } from "../../components/ui";
 import { type Column, DataTable, Drawer, EmptyState } from "../../components/kit";
@@ -96,15 +97,10 @@ export function CatalogModifiers() {
   );
 
   // The preview: what each option comes to on one menu and channel. The compiled menu is the record.
+  const chainCurrency = useStartingCurrency();
   const [previewMenu, setPreviewMenu] = createSignal("");
   const [previewChannel, setPreviewChannel] = createSignal<string>("SALES_CHANNEL_DINE_IN");
-  createEffect(
-    on(menus, (loaded) => {
-      if (previewMenu() === "" && loaded[0] !== undefined) {
-        setPreviewMenu(loaded[0].menu_id);
-      }
-    }),
-  );
+  createEffect(on(menus, (loaded) => previewMenu() === "" && loaded[0] !== undefined && setPreviewMenu(loaded[0].menu_id)));
 
   // Write-in-flight only; the read's refusal is `failureOf` below.
   const [busy, setBusy] = createSignal(false);
@@ -356,7 +352,7 @@ export function CatalogModifiers() {
             items={editorItems()}
             preview={quote.view()}
             moneyOff={{ may: mayTakeMoneyOff(), stored: storedOf(open()) }}
-            currency={quote.view()?.items.find((item) => item.base_unit_price)?.base_unit_price?.currency_code ?? "VND"}
+            currency={quote.view()?.items.find((item) => item.base_unit_price)?.base_unit_price?.currency_code ?? chainCurrency()}
           />
         </div>
       </Drawer>

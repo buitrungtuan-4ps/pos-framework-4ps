@@ -102,6 +102,15 @@ describe("searching the tenant's things from the palette", () => {
     expect(filter.q).toBe("Phở");
   });
 
+  it("reads the chain's stores once, however many times the typing pauses", async () => {
+    const field = mount();
+    for (const [index, typed] of ["Be", "Bến", "Bến T"].entries()) {
+      fireEvent.input(field, { target: { value: typed } });
+      await waitFor(() => expect(listItemsPage).toHaveBeenCalledTimes(index + 1));
+    }
+    expect(listStores).toHaveBeenCalledTimes(1);
+  });
+
   it("asks the server nothing for a single letter", async () => {
     const field = mount();
     fireEvent.input(field, { target: { value: "p" } });

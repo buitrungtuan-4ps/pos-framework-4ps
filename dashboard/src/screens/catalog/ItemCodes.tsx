@@ -9,13 +9,17 @@ import { Show, createSignal } from "solid-js";
 import type { CatalogItem, ItemCodesBody } from "../../api/schemas";
 import { CheckboxField, MoneyField, NumberField, TextField } from "../../components/ui";
 import { t } from "../../i18n";
+import { useStartingCurrency } from "../../lib/starting-currency";
 import { formField } from "../../lib/edit-form";
 
 /** The drawer's draft of an item's codes. Its `fields` are part of the item form's (`item-form.ts`). */
 export function createCodesDraft() {
   const [barcodes, setBarcodes] = createSignal("");
   const [plu, setPlu] = createSignal("");
-  const [currency, setCurrency] = createSignal("VND");
+  // `null` until one is typed or read, so a box somebody emptied stays empty.
+  const [typed, setCurrency] = createSignal<string | null>(null);
+  const chain = useStartingCurrency();
+  const currency = () => typed() ?? chain();
   const [minimum, setMinimum] = createSignal<number | null>(null);
   const [maximum, setMaximum] = createSignal<number | null>(null);
   const [byWeight, setByWeight] = createSignal(false);
@@ -24,7 +28,7 @@ export function createCodesDraft() {
   const fields = [
     formField<CatalogItem, string>("catalog.barcodes", barcodes, setBarcodes, (item) => (item.barcodes ?? []).join(" ")),
     formField<CatalogItem, string>("catalog.plu", plu, setPlu, (item) => item.plu ?? ""),
-    formField<CatalogItem, string>("catalog.openPriceCurrency", currency, setCurrency, (item) => item.open_price?.minimum.currency_code ?? "VND"),
+    formField<CatalogItem, string | null>("catalog.openPriceCurrency", typed, setCurrency, (item) => item.open_price?.minimum.currency_code ?? null),
     formField<CatalogItem, number | null>("catalog.openPriceMinimum", minimum, setMinimum, bound("minimum")),
     formField<CatalogItem, number | null>("catalog.openPriceMaximum", maximum, setMaximum, bound("maximum")),
     formField<CatalogItem, boolean>("catalog.soldByWeight", byWeight, setByWeight, (item) => item.sold_by === "SOLD_BY_WEIGHT"),
