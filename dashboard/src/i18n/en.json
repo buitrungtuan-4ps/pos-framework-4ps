@@ -2256,7 +2256,7 @@
   "reconcile.pickStoreHint": "Pick a store in the top bar to rebuild its rollups.",
   "reconcile.rebuild": "Rebuild rollups",
   "reconcile.rebuildAction": "Rebuild from the log",
-  "reconcile.rebuildHint": "Reset {store}'s rollups so POS Cloud re-folds them from the event log. Read-only recovery — no store data is changed, only POS Cloud's derived totals.",
+  "reconcile.rebuildHint": "Empty {store}'s report totals, and POS Cloud builds them again from the store's events. The store's events do not change. A store with archived events has to have them restored first.",
   "reconcile.rebuilt": "Rollups reset; the projector will rebuild them.",
   "reconcile.repushed": "{count} re-pushed",
   "reconcile.store": "Store",
