@@ -3,18 +3,20 @@
 
 // The guest page (ADR-0224 decision 2): a guest at a table reads the menu, sends an order and follows
 // it (ADR-0317), asked for nothing personal. The table's token rides the `#t=` fragment, never sent.
-// A static shell of four independent regions (ADR-0324 decision 1): language bar, menu, order and
-// its bar, status; each a module that repaints only when its own data in the store changed.
+// A static shell of four regions (ADR-0324 decision 1), each repainting only when its own data changed.
 
 import { mountCart } from "./cart.js";
 import { mountLanguages } from "./lang.js";
 import { mountMenu } from "./menu.js";
 import { follow, mountStatus } from "./status.js";
 import { get, set, watch } from "./store.js";
-import { LANGUAGES, known, limit, refusalOf, t, token, tokenHeaders } from "./ui.js";
+import { LANGUAGES, askedToWait, known, limit, refusalOf, t, token, tokenHeaders } from "./ui.js";
 
 let timer = null;
 let reading = false;
+// Until when a `429` asked for no read, whatever wakes the page.
+let until = 0;
+const held = () => Math.max(0, until - performance.now()) / 1000;
 
 async function loadStrings(language) {
   try {
@@ -44,14 +46,15 @@ async function load(language) {
   set({ menuLanguage: language });
   const base = language.split("-")[0];
   const words = LANGUAGES.includes(base) && base !== get("uiLanguage") ? loadStrings(base) : null;
+  if (held()) return later(held());
   const response = await fetchMenu();
   await words;
   const next = response?.ok ? await response.json().catch(() => null) : null;
   if (!next) {
     const retry = unwell(response);
-    set({ phase: { key: response ? await refusalOf(response) : "guest.offline", error: true, retry } });
+    set({ phase: { key: response ? await refusalOf(response) : "guest.offline", error: response?.status !== 429, retry } });
     // Asked again, as a re-read is: one dropped request does not end the page.
-    if (retry && !get("menu")) later(backoff(response, failed()));
+    if (retry) later(backoff(response, failed()));
     return;
   }
   set({ failures: 0 });
@@ -71,12 +74,13 @@ function failed() {
 // than a `429`'s `Retry-After` (ADR-0324 decision 6).
 function backoff(response, failures) {
   const wait = Math.min((get("menu")?.refresh_secs || 1) * 2 ** failures, 120) * (0.9 + Math.random() * 0.2);
-  const asked = Number(response?.status === 429 ? response.headers.get("retry-after") : NaN);
-  return Number.isFinite(asked) && asked > wait ? asked : wait;
+  const asked = askedToWait(response);
+  until = performance.now() + asked * 1000;
+  return Math.max(asked, wait);
 }
 
-// Reads the menu again; an unchanged one repaints nothing.
 async function refresh() {
+  if (held()) return later(held());
   if (!get("menu")) return get("phase").retry && load(get("menuLanguage"));
   if (reading) return;
   reading = true;
@@ -141,7 +145,7 @@ async function start() {
   mountStatus(shell("status"));
   mountMenu(shell("menu"));
   mountCart(shell("order"), refresh);
-  // Shown again: read at once, whatever the backoff.
+  // Shown again: read at once, whatever the backoff of its own.
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible") refresh();
   });

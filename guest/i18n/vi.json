@@ -37,7 +37,7 @@
   "guest.status_received": "Nhà hàng đã nhận đơn của bạn và sẽ xác nhận ngay.",
   "guest.status_refused": "Nhà hàng không thể nhận đơn của bạn. Vui lòng hỏi nhân viên.",
   "guest.status_sent": "Đơn của bạn đã được chuyển vào bếp.",
-  "guest.too_many": "Bàn này gửi quá nhiều đơn. Vui lòng chờ một chút rồi thử lại.",
+  "guest.too_many": "Nhà hàng đang bận. Vui lòng chờ một chút.",
   "guest.total_note": "Nhà hàng sẽ xác nhận giá cuối cùng.",
   "guest.unavailable_item": "Món không còn trong thực đơn"
 }
