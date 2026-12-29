@@ -10,7 +10,9 @@ use crate::counter::{
 };
 use crate::wire_enum::WireEnum;
 
-use super::{Confirm, ConfirmWhen, NEXT_RELEASE, STORE_WIDE, Setting, SettingShape, SettingUnit, choices};
+use super::{
+    Confirm, ConfirmWhen, NEXT_RELEASE, STORE_WIDE, Setting, SettingShape, SettingUnit, choices,
+};
 
 /// The `counter` node's delivery recipient (ADR-0265): whether staff may type it, written only with
 /// a recorded confirmation (ADR-0169), and how long the store keeps it.

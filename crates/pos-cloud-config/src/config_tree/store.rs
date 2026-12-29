@@ -417,7 +417,11 @@ pub trait ConfigTreeStore: Sync {
 
 /// The value a composed document holds at `node`'s `field`.
 #[must_use]
-pub fn field_of(document: &serde_json::Value, node: &str, field: &str) -> Option<serde_json::Value> {
+pub fn field_of(
+    document: &serde_json::Value,
+    node: &str,
+    field: &str,
+) -> Option<serde_json::Value> {
     document.get(node)?.get(field).cloned()
 }
 

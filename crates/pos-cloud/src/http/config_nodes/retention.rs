@@ -27,6 +27,11 @@ use pos_proto::retention::PublishedRetention;
 pub(super) struct PublishRetentionRequest {
     tenant_id: String,
     store_id: String,
+    #[expect(
+        dead_code,
+        reason = "the body is described and still parsed, and the figure is written on Settings \
+                  (ADR-0374)"
+    )]
     event_log_days: u32,
 }
 

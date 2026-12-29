@@ -117,6 +117,7 @@ where
     Rg: RegistryStore,
     Grp: StoreGroupStore,
     Cfg: ConfigTreeStore,
+    C: ClockSource,
 {
     let [tenant_id] = parse_ulid_fields([("tenant_id", &query.tenant_id)])?;
     let tenant_id = TenantId::new(tenant_id);
@@ -144,6 +145,7 @@ async fn stores_lowered<St, Rg, Grp, Cfg, A, C>(
 where
     St: SettingsStore,
     Cfg: ConfigTreeStore,
+    C: ClockSource,
 {
     let Some(setting) = lowering_confirmed(setting_key) else {
         return Ok(0);
@@ -231,6 +233,7 @@ pub(super) async fn confirmed_lowering<St, Rg, Grp, Cfg, A, C>(
 where
     St: SettingsStore,
     Cfg: ConfigTreeStore,
+    C: ClockSource,
 {
     let stores = stores_lowered(state, tenant_id, layout, slot, value).await?;
     let confirm = lowering_confirmed(slot.0).and_then(|setting| setting.confirm);

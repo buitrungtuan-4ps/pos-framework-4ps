@@ -7,9 +7,7 @@
 
 use crate::retention::{DEFAULT_EVENT_LOG_DAYS, EVENT_LOG_DAYS, PublishedRetention};
 
-use super::{
-    Confirm, ConfirmWhen, EVERY_RELEASE, STORE_WIDE, Setting, SettingShape, SettingUnit,
-};
+use super::{Confirm, ConfirmWhen, EVERY_RELEASE, STORE_WIDE, Setting, SettingShape, SettingUnit};
 
 /// The `retention` node's `event_log_days`.
 pub(super) fn retention_settings() -> Vec<Setting> {

@@ -273,7 +273,7 @@ async fn lowering_event_retention_is_counted_confirmed_and_recorded() {
     let [first, ..] = settings_stores();
     let every = ("SETTING_SCOPE_TENANT", tenant().to_string());
     let own = ("SETTING_SCOPE_STORE", first.to_string());
-    let answer = async |request| {
+    let answer = async |request: axum::http::Request<axum::body::Body>| {
         let response = router.clone().oneshot(request).await.expect("route");
         (response.status(), json_body(response).await)
     };
@@ -298,7 +298,10 @@ async fn lowering_event_retention_is_counted_confirmed_and_recorded() {
     };
 
     // Raised for all three, then for one of them more, with no notice.
-    assert_eq!(answer(put(&every, 120, false, true)).await.0, StatusCode::OK);
+    assert_eq!(
+        answer(put(&every, 120, false, true)).await.0,
+        StatusCode::OK
+    );
     assert_eq!(answer(put(&own, 365, false, true)).await.0, StatusCode::OK);
     assert_eq!(answer(lowering(&every, "&value=119")).await.1["stores"], 2);
     assert_eq!(answer(lowering(&every, "&value=120")).await.1["stores"], 0);
@@ -314,7 +317,10 @@ async fn lowering_event_retention_is_counted_confirmed_and_recorded() {
         "CONFIRMATION_REQUIRED"
     );
     let clear = |confirmed: bool| {
-        let uri = format!("/admin/settings?{}&notice_confirmed={confirmed}", place(&own));
+        let uri = format!(
+            "/admin/settings?{}&notice_confirmed={confirmed}",
+            place(&own)
+        );
         delete_with_cookie(&uri, &cookie)
     };
     assert_eq!(answer(clear(false)).await.0, StatusCode::BAD_REQUEST);
