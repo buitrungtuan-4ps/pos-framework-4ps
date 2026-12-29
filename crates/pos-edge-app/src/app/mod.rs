@@ -206,7 +206,9 @@ struct Projection {
     taken: HashMap<BillId, Vec<TakenPayment>>,
     /// The card attempt each open bill is parked on, its outcome unknown (ADR-0230 decision 2):
     /// one at most per bill, since a parked bill takes nothing else. Dropped with `taken`.
-    parked_cards: HashMap<BillId, ParkedCard>,
+    parked_cards: HashMap<BillId, Vec<ParkedCard>>,
+    /// The card attempts the terminal is being asked about now, which no replay makes (ADR-0353).
+    asked_cards: bills::AskedCards,
     /// What firing has consumed, folded from each fire's `stock_movements` (§8).
     ///
     /// Until roadmap B1.1 those movements were computed by `decide_line` and **thrown away**, so

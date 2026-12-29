@@ -889,6 +889,7 @@
   "lookup.yes": "Có",
   "lookup.no": "Không",
   "error.card_terminal_unavailable": "Máy quẹt thẻ không phản hồi. Chưa trừ tiền; hãy thử lại.",
+  "error.card_in_progress": "Đang quẹt thẻ cho hóa đơn này. Hãy chờ máy cà thẻ.",
   "error.card_result_unknown": "Thẻ trên hóa đơn này chưa có kết quả. Hãy xử lý trước.",
   "error.card_not_parked": "Hóa đơn này không còn chờ thẻ đó.",
   "error.card_already_captured": "Máy đã trừ tiền thẻ đó. Hãy xác nhận thay vì hủy.",
