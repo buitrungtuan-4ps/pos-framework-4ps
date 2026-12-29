@@ -43,7 +43,7 @@ export function PaySettled(props: {
       </Show>
       {/* The change is what the cashier acts on next, so it is the largest figure here (UX-15). */}
       <Show when={props.change > 0}>
-        <p id="settled-change" class="mt-3 text-sm text-ink-muted">{t("pay.change")}<span class="block text-4xl font-semibold text-ink tabular-nums" data-outcome="change-due">{formatAmount(money(props.currency, props.change))}</span></p>
+        <p id="settled-change" class="mt-3 text-sm text-ink-muted">{t("pay.change")}<span class="block text-2xl font-semibold text-ink tabular-nums" data-outcome="change-due">{formatAmount(money(props.currency, props.change))}</span></p>
       </Show>
       <Show when={props.bill.print_receipt}>
         <p

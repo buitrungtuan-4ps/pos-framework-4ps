@@ -4402,6 +4402,8 @@ test("the change to hand back is the largest figure once cash settles", async ({
       const change = page.locator('[data-outcome="change-due"]');
       await expect(change).toBeVisible();
       expect(await fontSize(change)).toBeGreaterThan(await fontSize(settled));
+      // The largest type token (40 px), which grows with the device's text size, at both.
+      expect(await fontSize(change)).toBe(40);
       await page.locator('a[href="/"]').first().click();
     }
   } finally {

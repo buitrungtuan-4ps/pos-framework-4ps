@@ -13,7 +13,7 @@ import { reveal } from "../lib/reveal";
 import { RowMenu } from "../kit/RowMenu";
 import { useRepriceAct } from "../state/line-money-acts";
 import { asksApprover, can } from "../state/permissions";
-import { currencyExponent, reasonsFor, storeCurrency, type OrderLine } from "../state/store";
+import { PENDING, currencyExponent, reasonsFor, storeCurrency, type OrderLine } from "../state/store";
 import { ApproverFields, createApprover } from "./ApproverFields";
 import { Keypad } from "./Keypad";
 import { RefusalPanel } from "./RefusalPanel";
@@ -39,7 +39,7 @@ export function RepriceLine(props: { readonly line: OrderLine; readonly billOpen
     can("billing.price.override") &&
     !props.billOpen &&
     props.line.state !== "ORDER_LINE_STATE_VOIDED" &&
-    !props.line.orderLineId.startsWith("PENDING") &&
+    !props.line.orderLineId.startsWith(PENDING) &&
     reasonsFor(PRICE_OVERRIDE).length > 0;
   const send = (reasonCodeId: string) => {
     const minor = price();

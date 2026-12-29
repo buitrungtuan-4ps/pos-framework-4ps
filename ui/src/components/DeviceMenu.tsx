@@ -11,7 +11,7 @@
 // The open state is the module's, because the button sits in the bar and the row under it, and
 // the two are siblings rather than parent and child.
 
-import { Show, createSignal } from "solid-js";
+import { Show, createEffect, createSignal } from "solid-js";
 
 import { Button } from "../../../packages/ui-kit/src/Button";
 import {
@@ -28,6 +28,7 @@ import {
   t,
 } from "../i18n";
 import { type TextScale, nextTextScale, setTextScale, textScale } from "../lib/text-scale";
+import { chooseTheme, drawnDark } from "../lib/theme";
 
 // What the text size button says: the step it switches to, as the theme button names the theme it
 // switches to.
@@ -106,12 +107,12 @@ function LanguageButton() {
 
 /** The row the button opens, under the status bar: the language, the theme and the text size. */
 export function DeviceMenuPanel() {
-  const initial = document.documentElement.dataset["theme"] ?? "system";
-  const [theme, setTheme] = createSignal(initial);
+  // Read each time the row opens: a kitchen board draws dark whatever the device chose.
+  const [dark, setDark] = createSignal(false);
+  createEffect(() => void (open() && setDark(drawnDark())));
   const cycleTheme = () => {
-    const next = theme() === "dark" ? "light" : "dark";
-    document.documentElement.dataset["theme"] = next;
-    setTheme(next);
+    chooseTheme(dark() ? "light" : "dark");
+    setDark(!dark());
   };
   return (
     <Show when={open()}>
@@ -135,10 +136,9 @@ export function DeviceMenuPanel() {
         <button
           type="button"
           class={control}
-          aria-label={theme() === "dark" ? t("status.theme_light") : t("status.theme_dark")}
           onClick={cycleTheme}
         >
-          {theme() === "dark" ? t("status.theme_light") : t("status.theme_dark")}
+          {t(dark() ? "status.theme_light" : "status.theme_dark")}
         </button>
         <TextScaleButton />
       </section>
