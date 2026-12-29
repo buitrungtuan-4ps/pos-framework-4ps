@@ -255,7 +255,9 @@ fn terminal_error(error: &PortError) -> AppError {
 }
 
 impl<S: EventStore> Edge<S> {
-    /// Refuses an act on `bill_id` while it is parked on a card (ADR-0230 decision 2).
+    /// Refuses an act on `bill_id` while it is parked on a card (ADR-0230 decision 2): a tender, and
+    /// everything that would change what the bill owes or covers, since a card that turns out captured
+    /// must still fit it (ADR-0353 decision 3).
     pub(in crate::app) fn refuse_parked(&self, bill_id: BillId) -> Result<(), AppError> {
         if self.lock_projection().parked_card(bill_id).is_some() {
             return Err(AppError::Card(CardRefusal::ResultUnknown));
