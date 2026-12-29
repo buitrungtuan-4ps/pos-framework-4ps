@@ -805,6 +805,8 @@
   "tabs.subtitle_labels": "開いているすべてのタブを番号順に表示します。名前を付けたくないお客様には番号のみを付けます。",
   "tabs.title": "タブ",
   "today.copies": "{count, plural, other {# 部}}",
+  "today.find": "レシート番号で会計を探す",
+  "today.find_none": "一覧に番号「{number}」を含む会計はありません。",
   "today.hand_back_cash": "現金で {amount} を返金してください。",
   "today.no_recent_bills": "本日はまだ支払われた伝票がありません。",
   "today.no_shift": "開始なし",

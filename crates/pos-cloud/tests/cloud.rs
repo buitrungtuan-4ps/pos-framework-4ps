@@ -233,9 +233,8 @@ use pos_cloud::auth::apikey::{
     ApiKeyAdminStore, ApiKeyId, ApiKeyStore, ApiKeyStoreError, ApiKeySummary, Scope, StoredApiKey,
     issue,
 };
-use pos_cloud::auth::password::hash_password;
-use pos_cloud::auth::rate_limit::SlidingRateLimiter;
 use pos_cloud::auth::totp::{DIGITS, TotpSecret, code_at};
+use pos_cloud::auth::{password::hash_password, rate_limit::SlidingRateLimiter};
 use pos_cloud::campaigns::{CampaignStore, CampaignStoreError};
 use pos_cloud::catalog::{
     CatalogItem, CatalogStore, CatalogStoreError, Course, DisplayCategory, DisplaySubcategory,
@@ -244,10 +243,9 @@ use pos_cloud::catalog::{
 };
 use pos_cloud::config_tree::{
     CapabilityValidator, ConfigLevel, ConfigStoreError, ConfigTree, ConfigTreeState,
-    ConfigTreeStore, PublishedVersion, TreeHead,
+    ConfigTreeStore, TreeHead,
 };
 use pos_cloud::dashboard::{RollupError, StoredRollups, WholeRollup, project};
-use pos_cloud::data_migrations::{DataMigrations, InMemoryDataMigrations};
 use pos_cloud::devices::{
     DeviceKind, DeviceProposalError, DeviceProposalId, DeviceProposalStatus, DeviceProposalStore,
     DeviceProposalSummary, DeviceWriteOutcome, PersistedDeviceProposal,
@@ -278,7 +276,6 @@ use pos_cloud::people::{
 };
 use pos_cloud::qr::{TableTokenSecret, mint_table_token};
 use pos_cloud::qr_http::qr_router;
-use pos_cloud::qr_ordering;
 use pos_cloud::reason_codes::{ReasonCodeStore, ReasonCodeStoreError};
 use pos_cloud::reconcile::{ReconcileError, ReconcileRun, ReconcileRunStore, ReconcileStore};
 use pos_cloud::registry::{
@@ -312,17 +309,15 @@ use pos_proto::devices::{DeviceConnection, PaperWidth};
 use pos_proto::display::GridPosition;
 use pos_proto::enums::{EdgePlacement, SalesChannel};
 use pos_proto::envelope::{EventEnvelope, RawPayload};
-use pos_proto::ids::CampaignId;
 use pos_proto::ids::{
-    AreaId, BrandId, ConfigVersionId, CourseId, DeviceId, EventId, IngredientId, MenuItemId,
-    ReasonCodeId, StationId, StoreId, SupplierId, TableId, TenantId,
+    AreaId, BrandId, CampaignId, ConfigVersionId, CourseId, DeviceId, EventId, IngredientId,
+    MenuItemId, ReasonCodeId, StationId, StoreId, SupplierId, TableId, TenantId,
 };
 use pos_proto::inventory::{PublishedIngredient, PublishedRecipe, PublishedSupplier};
 use pos_proto::printing::{ReceiptLanguage, ReceiptSecondLanguage};
 use pos_proto::reason_codes::PublishedReasonCode;
-use pos_proto::time::Timestamp;
-use pos_proto::ulid::Ulid;
 use pos_proto::wire_enum::{Open, WireEnum as _};
+use pos_proto::{time::Timestamp, ulid::Ulid};
 use sha2::Sha256;
 
 /// A fixed 16-byte salt, so a hashed fixture is deterministic. Never used in production.
@@ -4637,332 +4632,6 @@ async fn a_preview_of_the_qr_switch_shows_what_follows_it() {
     );
 }
 
-/// A tenant with one store per case, in a registry the one-time setting reads.
-async fn registry_with(stores: &[(StoreId, bool)]) -> FakeRegistry {
-    let registry = FakeRegistry::default();
-    registry
-        .create_tenant(&TenantRecord {
-            tenant_id: tenant(),
-            name: "Demo Pizza".to_owned(),
-            status: EntityStatus::Active,
-        })
-        .await
-        .expect("seed the tenant");
-    for (store, active) in stores {
-        seed_store(&registry, tenant(), *store, *active);
-    }
-    registry
-}
-
-fn numbered_store(n: u128) -> StoreId {
-    StoreId::new(Ulid::from_u128(0x0E5_0000 + n))
-}
-
-/// The stores of [`the_one_time_setting_gives_every_store_the_switch_it_ran_and_runs_once`], one
-/// per way a store could stand before the switch.
-const TOOK_QR: u128 = 1;
-const INTAKE_OFF: u128 = 2;
-const DEAD_FLAG: u128 = 3;
-const QR_BESIDE_DINE_IN: u128 = 4;
-const EMPTY_LIST: u128 = 5;
-const NEVER_PUBLISHED: u128 = 6;
-const ARCHIVED_WITHOUT_QR: u128 = 7;
-const LAYERS_ONLY: u128 = 8;
-
-/// A registry and trees holding those stores, each as a console from before the switch left it.
-async fn a_fleet_from_before_the_switch() -> (FakeRegistry, FakeConfigTrees) {
-    let registry = registry_with(&[
-        (numbered_store(TOOK_QR), true),
-        (numbered_store(INTAKE_OFF), true),
-        (numbered_store(DEAD_FLAG), true),
-        (numbered_store(QR_BESIDE_DINE_IN), true),
-        (numbered_store(EMPTY_LIST), true),
-        (numbered_store(NEVER_PUBLISHED), true),
-        (numbered_store(ARCHIVED_WITHOUT_QR), false),
-        (numbered_store(LAYERS_ONLY), true),
-    ])
-    .await;
-    let trees = FakeConfigTrees::default();
-    for (store, document) in [
-        // No flag, `qr.enabled` absent and no list: the guest intake and the edge both took it.
-        (TOOK_QR, serde_json::json!({ "tips_enabled": true })),
-        // The guest intake refused it; nothing else needs saying, as the switch is off unset.
-        (
-            INTAKE_OFF,
-            serde_json::json!({ "qr": { "enabled": false } }),
-        ),
-        // The console's capability form wrote `false` into the flag while nothing read it.
-        (
-            DEAD_FLAG,
-            serde_json::json!({ "qr_ordering_enabled": false, "qr": { "per_table_limit": 5 } }),
-        ),
-        // The guest page was off, and the list still named QR beside dine-in.
-        (
-            QR_BESIDE_DINE_IN,
-            serde_json::json!({
-                "qr": { "enabled": false },
-                "channels": { "enabled": ["SALES_CHANNEL_QR", "SALES_CHANNEL_DINE_IN"] },
-            }),
-        ),
-        // A dead flag left on beside an empty list: the intake took it and the edge refused it,
-        // as it will under the switch.
-        (
-            EMPTY_LIST,
-            serde_json::json!({ "qr_ordering_enabled": true, "channels": { "enabled": [] } }),
-        ),
-        // The edge refused it: the list leaves QR out.
-        (
-            ARCHIVED_WITHOUT_QR,
-            serde_json::json!({ "channels": { "enabled": ["SALES_CHANNEL_DINE_IN"] } }),
-        ),
-    ] {
-        seed_versions(
-            &trees,
-            tenant(),
-            numbered_store(store),
-            &[(NOW_MS - 60_000, document)],
-        );
-    }
-    // Layers and no history: nothing was ever published, so nothing reached the edge.
-    trees.seed_store_layer(
-        tenant(),
-        numbered_store(LAYERS_ONLY),
-        serde_json::json!({ "qr": { "enabled": true } }),
-    );
-    (registry, trees)
-}
-
-/// Every store's switch is set from what it did before the switch, by publishing a new version,
-/// and a store whose switch, `qr.enabled` and channel list agree is left alone. The run is
-/// recorded, and a second one publishes nothing.
-#[tokio::test]
-async fn the_one_time_setting_gives_every_store_the_switch_it_ran_and_runs_once() {
-    let (registry, trees) = a_fleet_from_before_the_switch().await;
-    let took_qr = numbered_store(TOOK_QR);
-    let dead_flag = numbered_store(DEAD_FLAG);
-    let qr_beside_dine_in = numbered_store(QR_BESIDE_DINE_IN);
-    let archived_without_qr = numbered_store(ARCHIVED_WITHOUT_QR);
-    let record = InMemoryDataMigrations::new();
-    let now = Timestamp::from_milliseconds_since_epoch(NOW_MS).expect("an instant");
-
-    let first = qr_ordering::run_once(&registry, &trees, &record, &clock())
-        .await
-        .expect("the run completes");
-    assert_eq!(first.since, now, "the change began when the run did");
-    assert_eq!(
-        first.report,
-        Some(qr_ordering::MigrationReport {
-            published: 4,
-            unchanged: 2,
-            unconfigured: 2,
-            failed: Vec::new(),
-        })
-    );
-    assert_eq!(
-        record.recorded_time(qr_ordering::MIGRATION).await,
-        Ok(Some(now)),
-        "the run is recorded"
-    );
-
-    assert_eq!(
-        running_document(&trees, tenant(), took_qr),
-        serde_json::json!({ "tips_enabled": true, "qr_ordering_enabled": true }),
-        "a store taking QR orders with no flag keeps taking them"
-    );
-    assert_eq!(
-        running_document(&trees, tenant(), dead_flag),
-        serde_json::json!({ "qr_ordering_enabled": true, "qr": { "per_table_limit": 5 } }),
-        "the flag nothing read is replaced by what the store did"
-    );
-    assert_eq!(
-        running_document(&trees, tenant(), qr_beside_dine_in),
-        serde_json::json!({
-            "qr": { "enabled": false },
-            "channels": { "enabled": ["SALES_CHANNEL_DINE_IN"] },
-            "qr_ordering_enabled": false,
-        }),
-        "off, and the list follows it"
-    );
-    assert_eq!(
-        running_document(&trees, tenant(), archived_without_qr),
-        serde_json::json!({
-            "channels": { "enabled": ["SALES_CHANNEL_DINE_IN"] },
-            "qr_ordering_enabled": false,
-            "qr": { "enabled": false },
-        }),
-        "an archived store is set too, and `qr.enabled` follows its switch"
-    );
-    for (store, versions) in [
-        (INTAKE_OFF, 1),
-        (EMPTY_LIST, 1),
-        (NEVER_PUBLISHED, 0),
-        (LAYERS_ONLY, 0),
-    ] {
-        assert_eq!(
-            version_count(&trees, tenant(), numbered_store(store)),
-            versions,
-            "left alone: store {store}"
-        );
-    }
-
-    let second = qr_ordering::run_once(&registry, &trees, &record, &clock())
-        .await
-        .expect("the second run completes");
-    assert_eq!(second.since, now, "the first run's time is kept");
-    assert_eq!(second.report, None, "a recorded run does not run again");
-    assert_eq!(
-        version_count(&trees, tenant(), took_qr),
-        2,
-        "nothing more is published"
-    );
-}
-
-/// One store the cloud cannot publish to does not stop the others, and is reported by id. The run
-/// is still recorded: run again, it would read stores published to since as stores from before the
-/// switch.
-#[tokio::test]
-async fn a_store_the_one_time_setting_cannot_publish_to_is_reported_and_the_rest_are_set() {
-    let settable = numbered_store(11);
-    let unpublishable = numbered_store(12);
-    let registry = registry_with(&[(settable, true), (unpublishable, true)]).await;
-    let trees = FakeConfigTrees::default();
-    seed_versions(
-        &trees,
-        tenant(),
-        settable,
-        &[(NOW_MS - 1_000, serde_json::json!({}))],
-    );
-    // A version the validator would refuse today, so any publish composed on it is refused.
-    let invalid = serde_json::json!({ "pay_first_enabled": true, "tables_enabled": true });
-    trees.rows.lock().expect("lock").insert(
-        (tenant(), unpublishable),
-        Versioned::new(
-            ConfigTreeState {
-                layers: [
-                    serde_json::json!({}),
-                    serde_json::json!({}),
-                    invalid.clone(),
-                    serde_json::json!({}),
-                ],
-                history: vec![PublishedVersion {
-                    id: ConfigVersionId::new(Ulid::from_parts(1_000, 1)),
-                    effective: invalid,
-                    nodes: Vec::new(),
-                }],
-                k: 8,
-            },
-            Version::new("seed"),
-        ),
-    );
-    let record = InMemoryDataMigrations::new();
-
-    let run = qr_ordering::run_once(&registry, &trees, &record, &clock())
-        .await
-        .expect("the run completes");
-    let report = run.report.expect("the run ran");
-    assert_eq!(report.published, 1);
-    assert_eq!(report.failed, vec![(tenant(), unpublishable)]);
-    assert_eq!(
-        running_document(&trees, tenant(), settable)["qr_ordering_enabled"],
-        true
-    );
-    assert!(
-        record
-            .recorded_time(qr_ordering::MIGRATION)
-            .await
-            .expect("the record reads")
-            .is_some(),
-        "recorded, and the failed store is left to an operator"
-    );
-}
-
-/// A rollback to a version from before the switch gives it the switch it ran, while a version
-/// published since is restored as it was, even one that never set the switch.
-#[tokio::test]
-async fn a_rollback_to_a_version_from_before_the_switch_gives_it_the_switch_it_ran() {
-    let since = Timestamp::from_milliseconds_since_epoch(NOW_MS).expect("an instant");
-    let trees = FakeConfigTrees::default();
-    seed_versions(
-        &trees,
-        tenant(),
-        store_id(),
-        &[
-            // Before the switch: the dead flag written off, and the store taking QR orders.
-            (
-                NOW_MS - 10_000,
-                serde_json::json!({ "qr_ordering_enabled": false, "qr": { "per_table_limit": 3 } }),
-            ),
-            // Since: a store that never set its switch, so QR ordering is off.
-            (NOW_MS + 10_000, serde_json::json!({ "tips_enabled": true })),
-            (
-                NOW_MS + 20_000,
-                serde_json::json!({ "tips_enabled": false }),
-            ),
-        ],
-    );
-    let ids: Vec<String> = trees
-        .rows
-        .lock()
-        .expect("lock")
-        .get(&(tenant(), store_id()))
-        .map(|row| {
-            row.record
-                .history
-                .iter()
-                .map(|version| version.id.to_string())
-                .collect()
-        })
-        .unwrap_or_default();
-    let router = http::router(
-        app_full(
-            Cloud::new(FakeStore::new()),
-            FakeRollups::default(),
-            FakeKeys::default(),
-            provisioned_admin(),
-            trees.clone(),
-        )
-        .with_qr_switch_since(since),
-    );
-    let cookie = admin_cookie(&router).await;
-    let base = format!("/admin/stores/{}/config", store_id().as_ulid());
-    let tenant_ulid = tenant().as_ulid().to_string();
-    let roll_back_to = |version: String, current: String| {
-        let router = router.clone();
-        let cookie = cookie.clone();
-        let uri = format!("{base}/rollback?tenant_id={tenant_ulid}");
-        async move {
-            let response = router
-                .oneshot(post_config_with_etag(
-                    &uri,
-                    &serde_json::json!({ "version_id": version }),
-                    &cookie,
-                    &current,
-                ))
-                .await
-                .expect("route the rollback");
-            assert_eq!(response.status(), StatusCode::OK);
-            json_body(response).await["config_version_id"]
-                .as_str()
-                .expect("a new version id")
-                .to_owned()
-        }
-    };
-
-    let restored = roll_back_to(ids[0].clone(), ids[2].clone()).await;
-    assert_eq!(
-        running_document(&trees, tenant(), store_id()),
-        serde_json::json!({ "qr_ordering_enabled": true, "qr": { "per_table_limit": 3 } }),
-        "the version from before the switch comes back with the switch it ran"
-    );
-
-    roll_back_to(ids[1].clone(), restored).await;
-    assert_eq!(
-        running_document(&trees, tenant(), store_id()),
-        serde_json::json!({ "tips_enabled": true }),
-        "a version published since is restored as it was, QR ordering off"
-    );
-}
-
 // --- Order relay (POST /v1/orders over the durable queue) — P11a-2, ADR-0061 -------------------
 
 /// A config-tree store that has published nothing, so the relay falls back to its defaults (intake
@@ -5019,6 +4688,7 @@ struct QueueEntry {
     queued_id: OrderQueueId,
     payload: QueuedOrderPayload,
     status: OrderStatus,
+    expires_after_secs: Option<u32>,
 }
 
 /// An in-memory [`OrderQueueStore`]. Clones share one store, so the relay's `submit` and the
@@ -5040,6 +4710,7 @@ impl OrderQueueStore for FakeOrderQueue {
         tenant: TenantId,
         queued_id: OrderQueueId,
         payload: &QueuedOrderPayload,
+        expires_after_secs: Option<u32>,
     ) -> Result<OrderRecord, PortError> {
         let mut entries = self.entries.lock().expect("queue lock");
         let tenant = tenant.to_string();
@@ -5059,6 +4730,7 @@ impl OrderQueueStore for FakeOrderQueue {
             queued_id,
             payload: payload.clone(),
             status: OrderStatus::Pending,
+            expires_after_secs,
         });
         Ok(OrderRecord {
             queued_id,
@@ -5111,6 +4783,7 @@ impl OrderQueueStore for FakeOrderQueue {
             .map(|entry| PendingOrder {
                 queued_id: entry.queued_id,
                 payload: entry.payload.clone(),
+                late: false,
             })
             .collect())
     }

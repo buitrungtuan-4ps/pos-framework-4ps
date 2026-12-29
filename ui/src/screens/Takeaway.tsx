@@ -29,6 +29,7 @@ import {
   walkInAsks,
 } from "../state/store";
 import { errorMessage } from "../lib/errors";
+import { takeFocus } from "../lib/take-focus";
 import { printOutcomeKey } from "../lib/print";
 import { can } from "../state/permissions";
 import { createScreenRead } from "../state/screen-read";
@@ -469,7 +470,7 @@ export function Takeaway() {
           >
             {(settled) => (
               <>
-                <p class="mt-4 text-lg font-semibold" data-outcome="settled">
+                <p ref={takeFocus} class="mt-4 text-lg font-semibold" data-outcome="settled">
                   {t("pay.settled")}
                 </p>
                 <Show when={settled().receipt_number}>

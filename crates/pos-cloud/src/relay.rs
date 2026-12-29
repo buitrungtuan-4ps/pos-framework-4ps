@@ -44,8 +44,11 @@ use pos_ports::order_in::{
 use pos_proto::determinism::ClockSource;
 use pos_proto::ids::{OrderId, StoreId, TenantId};
 use pos_proto::money::{CurrencyCode, Money};
+use pos_proto::qr::PublishedQr;
 use pos_proto::wire_enum::Open;
 use pos_proto::{SalesChannel, Ulid};
+
+use store_postgres::ORDER_EXPIRED;
 
 use crate::auth::apikey::{ApiKeyStore, Scope};
 use crate::auth::bearer::{authenticate, require_scope, require_store};
@@ -303,6 +306,8 @@ pub struct PendingOrder {
     pub queued_id: OrderQueueId,
     /// The order to make.
     pub payload: QueuedOrderPayload,
+    /// It was handed over before and has expired since (ADR-0348 decision 4).
+    pub late: bool,
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -316,7 +321,9 @@ pub struct PendingOrder {
 pub trait OrderQueueStore: Send + Sync {
     /// Inserts a pending order if `(tenant, store, channel, reference)` is new, else returns the
     /// existing row unchanged. Idempotent: the caller's retry, and the queue's own at-least-once
-    /// delivery, both converge here.
+    /// delivery, both converge here. With `expires_after_secs`, the order is refused as expired if no
+    /// pull has handed it to the store by then, and the same offer sent again opens it afresh
+    /// (ADR-0348).
     ///
     /// # Errors
     ///
@@ -326,6 +333,7 @@ pub trait OrderQueueStore: Send + Sync {
         tenant: TenantId,
         queued_id: OrderQueueId,
         payload: &QueuedOrderPayload,
+        expires_after_secs: Option<u32>,
     ) -> impl Future<Output = Result<OrderRecord, PortError>> + Send;
 
     /// The current row for `(tenant, store, channel, reference)`, or `None` if nothing was enqueued.
@@ -397,6 +405,8 @@ impl<D, T, Q, C, W> core::fmt::Debug for OrderRelay<D, T, Q, C, W> {
 struct RelayConfig {
     enabled: bool,
     wait: Duration,
+    /// How long a guest's order waits to be handed over; `None` for ever. Read for the QR channel only.
+    guest_expiry_secs: Option<u32>,
 }
 
 impl Default for RelayConfig {
@@ -404,6 +414,7 @@ impl Default for RelayConfig {
         Self {
             enabled: true,
             wait: Duration::from_millis(DEFAULT_WAIT_MS),
+            guest_expiry_secs: PublishedQr::default().queued_order_expiry_secs(),
         }
     }
 }
@@ -470,6 +481,11 @@ where
                 .and_then(|relay| relay.get("wait_ms"))
                 .and_then(serde_json::Value::as_u64)
                 .map_or(default.wait, Duration::from_millis),
+            guest_expiry_secs: effective
+                .get(PublishedQr::NODE)
+                .and_then(PublishedQr::guardrails)
+                .unwrap_or_default()
+                .queued_order_expiry_secs(),
         }
     }
 }
@@ -500,7 +516,15 @@ where
         let queued_id =
             OrderQueueId::new(mint_ulid(self.clock.now().as_milliseconds_since_epoch())?);
         let payload = QueuedOrderPayload::from_inbound(order);
-        let record = self.queue.enqueue(tenant, queued_id, &payload).await?;
+        // A guest can walk to the counter, so their order does not wait for a store that is away; a
+        // marketplace's does (ADR-0061, ADR-0348 decision 2).
+        let expires_after = (order.sales_channel.known() == SalesChannel::Qr)
+            .then_some(config.guest_expiry_secs)
+            .flatten();
+        let record = self
+            .queue
+            .enqueue(tenant, queued_id, &payload, expires_after)
+            .await?;
         if let Some(result) = outcome_to_result(&record.status) {
             return result;
         }
@@ -607,6 +631,8 @@ fn port_error_from_wire(status: &str, message: &str) -> PortError {
         "already_exists" => PortError::already_exists(port, message),
         "resource_exhausted" => PortError::resource_exhausted(port, message),
         "not_found" => PortError::not_found(port, message),
+        // The store was never handed it, so nothing was refused: as if it could not be reached.
+        ORDER_EXPIRED => PortError::unavailable(port, message),
         // A store that refused for any other reason maps to failed_precondition (a 409) — a refusal
         // is the store's decision, not a server fault.
         _ => PortError::failed_precondition(port, message),
@@ -703,6 +729,11 @@ where
 struct PendingOrderDto {
     queued_id: String,
     order: QueuedOrderPayload,
+    /// The store was handed this order before and its time has passed since. The store reports the order
+    /// it holds under the reference, or a refusal of class `expired`, and makes nothing (ADR-0348). Left
+    /// out when it is not so.
+    #[serde(skip_serializing_if = "core::ops::Not::not")]
+    late: bool,
 }
 
 #[utoipa::path(
@@ -774,6 +805,7 @@ where
                     .map(|order| PendingOrderDto {
                         queued_id: order.queued_id.to_string(),
                         order: order.payload,
+                        late: order.late,
                     })
                     .collect();
                 return (StatusCode::OK, Json(body)).into_response();

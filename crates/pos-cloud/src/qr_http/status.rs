@@ -180,7 +180,13 @@ fn stage_of(relay: &OrderStatus, progress: Option<&Progress>) -> (GuestOrderStag
     let accepted = match relay {
         OrderStatus::Pending => return (GuestOrderStage::Received, None),
         OrderStatus::Reported(StoreOutcome::Rejected { status, .. }) => {
-            return (GuestOrderStage::Refused, Some(status.to_ascii_uppercase()));
+            // An expired order is the store being away (ADR-0348 decision 5), which the page already words.
+            let class = if status == store_postgres::ORDER_EXPIRED {
+                "UNAVAILABLE".to_owned()
+            } else {
+                status.to_ascii_uppercase()
+            };
+            return (GuestOrderStage::Refused, Some(class));
         }
         OrderStatus::Reported(StoreOutcome::Accepted(record)) => record,
     };

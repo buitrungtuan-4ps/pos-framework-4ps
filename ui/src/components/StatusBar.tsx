@@ -162,6 +162,15 @@ function keepShownInView(path: () => string): (nav: HTMLElement) => void {
   };
 }
 
+/** `label` with how many guest orders wait for staff, for somebody who may answer them (ADR-0116). */
+function counted(label: string): string {
+  const waiting = can("sales.order.confirm_qr") ? (state.sync?.guest_orders_waiting ?? 0) : 0;
+  return waiting === 0 ? label : `${label} (${waiting})`;
+}
+
+const navLabel = (item: { href: string; key: MessageKey }) =>
+  item.href === "/guests" ? counted(t(item.key)) : t(item.key);
+
 /** Whether the signed-in person takes orders or payments at a table: the floor's acts. */
 export function mayUseFloor(): boolean {
   return canAny(["sales.table.manage", "sales.line.add", "billing.payment.take"]);
@@ -298,7 +307,7 @@ export function StatusBar() {
           aria-controls="status-menu"
           onClick={() => setMenuOpen(!menuOpen())}
         >
-          {t(menuOpen() ? "nav.menu_close" : "nav.menu")}
+          {menuOpen() ? t("nav.menu_close") : counted(t("nav.menu"))}
         </button>
         <div
           id="status-menu"
@@ -309,7 +318,7 @@ export function StatusBar() {
             <Nav
               ref={keepShownInView(() => location.pathname)}
               label={t("nav.menu")}
-              items={NAV.map((item) => ({ href: item.href, label: t(item.key), allowed: item.allowed }))}
+              items={NAV.map((item) => ({ href: item.href, label: navLabel(item), allowed: item.allowed }))}
               onNavigate={() => setMenuOpen(false)}
               class="terminal:flex-1"
             />
