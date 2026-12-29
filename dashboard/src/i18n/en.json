@@ -3516,7 +3516,7 @@
   "webhooks.eventTypesLabel": "Events sent",
   "webhooks.eventTypesHint": "Event types such as sales.order.opened, separated by commas or new lines. Leave empty to send every event.",
   "webhooks.includePast": "Send the store's past events too",
-  "webhooks.includePastHint": "Sends every event of this store the cloud still holds, from its oldest, before any new one: all its past orders, bills and payments. Left off, only what happens from now on is sent.",
+  "webhooks.includePastHint": "Sends every event of this store that POS Cloud still holds, from its oldest, before any new one: all its past orders, bills and payments. Left off, only what happens from now on is sent.",
   "webhooks.events": "Events",
   "webhooks.eventsAll": "Every event",
   "scope.call_gateway": "Make external calls through POS Cloud",

@@ -353,7 +353,9 @@ async fn a_new_webhook_starts_from_now_unless_the_past_is_asked_for_and_each_act
     // Enabled already: nothing changes, and nothing is recorded.
     let enabled = send(post_with_cookie(&act("/enable"), &nothing, &cookie)).await;
     assert_eq!(enabled.status(), StatusCode::NO_CONTENT);
-    webhooks.rows.lock().expect("lock")[0].disabled = true;
+    if let Some(row) = webhooks.rows.lock().expect("lock").first_mut() {
+        row.disabled = true;
+    }
     let enabled = send(post_with_cookie(&act("/enable"), &nothing, &cookie)).await;
     assert_eq!(enabled.status(), StatusCode::NO_CONTENT);
     for _ in 0..2 {
@@ -380,12 +382,15 @@ async fn a_new_webhook_starts_from_now_unless_the_past_is_asked_for_and_each_act
             "include_past_events": past,
         }))
     };
-    assert_eq!(entries[0].entity_id, id);
-    assert_eq!(entries[0].tenant_id, Some(tenant()));
-    assert_eq!(entries[0].after, registered(false));
-    assert_eq!(entries[1].after, registered(true));
+    let [first, second, _enabled, deleted] = entries.as_slice() else {
+        panic!("four entries: {entries:?}");
+    };
+    assert_eq!(first.entity_id, id);
+    assert_eq!(first.tenant_id, Some(tenant()));
+    assert_eq!(first.after, registered(false));
+    assert_eq!(second.after, registered(true));
     assert_eq!(
-        entries[3].before.as_ref().expect("what was deleted")["host"],
+        deleted.before.as_ref().expect("what was deleted")["host"],
         "93.184.216.34"
     );
     let recorded = format!("{entries:?}");
