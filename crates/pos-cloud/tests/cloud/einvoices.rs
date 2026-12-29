@@ -342,6 +342,7 @@ async fn an_invoice_whose_number_is_anothers_is_not_corrected() {
         .expect("record");
     let cookie = admin_cookie(&router).await;
     let correct = router
+        .clone()
         .oneshot(post_with_cookie(
             &format!("/admin/einvoices/{taken}/correct"),
             &serde_json::json!({ "tenant_id": tenant().to_string(), "kind": "ADJUSTMENT", "total_minor": -1 }),
@@ -355,6 +356,28 @@ async fn an_invoice_whose_number_is_anothers_is_not_corrected() {
         body["error"]["details"][0]["reason"],
         "E_INVOICE_NUMBER_TAKEN"
     );
+
+    let list = format!("/admin/einvoices?tenant_id={}", tenant());
+    let listed = router
+        .oneshot(get_with_cookie(&list, &cookie))
+        .await
+        .expect("route");
+    let listed = json_body(listed).await;
+    let rows = listed.as_array().expect("a list");
+    let shown = |id: &str| {
+        let row = rows.iter().find(|row| row["invoice_id"] == id);
+        let row = row.expect("the invoice is listed");
+        (row["invoice_number"].clone(), row["number_taken"].clone())
+    };
+    assert_eq!(
+        shown(taken),
+        (
+            serde_json::json!("1C26MAA/00000001"),
+            serde_json::json!(true)
+        ),
+        "the number the store issued, and that it is another invoice's"
+    );
+    assert_eq!(shown(&original().invoice_id).1, false);
 }
 
 const REQUEST: &str = "01KDDDDDDDDDDDDDDDDDDDDDDD";

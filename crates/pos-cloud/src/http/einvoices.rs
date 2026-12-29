@@ -36,7 +36,7 @@ use crate::auth::admin::AdminStore;
 use crate::auth::console_rbac::ConsolePermission;
 use crate::config_tree::ConfigTreeStore;
 use crate::einvoice::corrections::{Correction, CorrectionError, record_correction};
-use crate::einvoice::feed::{SubmissionStore, is_taken};
+use crate::einvoice::feed::{SubmissionStore, is_taken, issued_number};
 use crate::einvoice::requests::CorrectionRequests;
 use crate::einvoice::symbols::SymbolLedger;
 use crate::einvoice::vendor_numbers::is_pending;
@@ -113,8 +113,10 @@ pub(crate) struct EInvoiceView {
     invoice_id: String,
     store_id: String,
     bill_id: String,
-    /// `1C26MAA/00000042`.
+    /// The number the store issued, `1C26MAA/00000042`.
     invoice_number: String,
+    /// Whether another invoice of the tenant holds that number. This one was then refused and never sent.
+    number_taken: bool,
     /// `ORIGINAL`, `ADJUSTMENT` or `REPLACEMENT`.
     kind: String,
     /// `YYYY-MM-DD`.
@@ -141,7 +143,8 @@ impl From<SubmissionRow> for EInvoiceView {
             invoice_id: row.invoice_id,
             store_id: row.store_id,
             bill_id: row.bill_id,
-            invoice_number: row.invoice_number,
+            number_taken: is_taken(&row.invoice_number),
+            invoice_number: issued_number(&row.invoice_number).to_owned(),
             kind: row.kind,
             issued_on: row.issued_on,
             total_minor: row.total_minor,

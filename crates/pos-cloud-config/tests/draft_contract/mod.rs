@@ -86,6 +86,21 @@ pub(crate) async fn holds(drafts: &dyn ConfigDrafts, seed: u128) {
         "another tenant deletes nothing"
     );
 
+    let replaced = draft("channels", "DINE_IN", "a");
+    let (outdated, current) = (
+        drafts.delete_saved(tenant, store, &replaced).await,
+        drafts.delete_saved(tenant, store, &listed[0]).await,
+    );
+    assert!(
+        !outdated.expect("delete the replaced one"),
+        "a draft saved over the one named stays"
+    );
+    assert!(current.expect("delete the current one"));
+    drafts
+        .put(tenant, store, &listed[0])
+        .await
+        .expect("save it back");
+
     assert!(
         drafts
             .delete(tenant, store, "tender")
