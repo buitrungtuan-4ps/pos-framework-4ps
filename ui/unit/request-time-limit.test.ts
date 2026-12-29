@@ -33,12 +33,9 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-/** Sends `request`, lets its limit pass, and answers what it threw. */
+/** Sends `request`, lets its limit pass, and answers what came of it. */
 async function outcome(request: () => Promise<unknown>): Promise<unknown> {
-  const sent = request().then(
-    () => "answered",
-    (caught: unknown) => caught,
-  );
+  const sent = request().catch((caught: unknown) => caught);
   for (const controller of running) controller.abort(new DOMException("timed out", "TimeoutError"));
   return Promise.race([sent, new Promise((resolve) => setTimeout(() => resolve("still waiting"), 50))]);
 }
