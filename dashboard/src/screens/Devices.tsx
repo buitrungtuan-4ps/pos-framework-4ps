@@ -32,7 +32,6 @@ import { createMemo, createSignal, Show } from "solid-js";
 import { api } from "../api/client";
 import { PAPER_WIDTHS, type KnownPaperWidth } from "../lib/paper-widths";
 import { createPaperLanguages, languageTokens, RECEIPT_LANGUAGE, RECEIPT_SECOND_LANGUAGE } from "../lib/paper-languages";
-import { failureOf } from "../lib/resource";
 import type { Json } from "../api/types";
 import { type MessageKey, t, tFromServer } from "../i18n";
 import { storeCurrency } from "../lib/fees";
