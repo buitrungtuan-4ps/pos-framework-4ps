@@ -9,7 +9,7 @@ import { errorMessage } from "../lib/errors";
 import { formatAmount } from "../state/store";
 import { OptionSheet } from "./OptionSheet";
 import { type Choice, preselected } from "../state/options";
-import { type KioskItem, type KioskLine, canRemove, card, check, choosing, fewer, lines, more, offered, optionMenu, payByCard, pick, queueNumber, refusal, ring, sendToPay, setChoosing, startOver } from "../state/kiosk";
+import { type KioskItem, type KioskLine, canRemove, card, check, choosing, fewer, lines, more, offered, optionMenu, payByCard, pick as kioskItem, queueNumber, refusal, ring, sendToPay as kioskSend, setChoosing, startOver } from "../state/kiosk";
 
 /** The choices a dish asks, on the till's own chooser: a size, toppings, a combo's dishes. */
 function KioskChoices(props: { item: KioskItem }) {
@@ -33,7 +33,7 @@ export function KioskMenu() {
             class="min-h-24 rounded-token border border-line bg-surface p-3 text-start"
             disabled={!item.available || item.sold_out}
             data-step="kioskItem"
-            onClick={() => pick(item)}
+            onClick={() => kioskItem(item)}
           >
             <span class="block text-lg font-semibold">{item.display_name}</span>
             <span class="block text-ink-muted">
@@ -136,7 +136,7 @@ export function KioskCart() {
         class="mt-3 min-h-12 w-full rounded-token bg-primary font-semibold text-primary-ink"
         disabled={lines().length === 0}
         data-step="kioskSend"
-        onClick={() => void sendToPay()}
+        onClick={() => void kioskSend()}
       >
         {t("kiosk.send_to_pay")}
       </button>

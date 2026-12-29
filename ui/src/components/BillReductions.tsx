@@ -2,9 +2,8 @@
 // own two panels (`./DiscountPanel`, `./VoidBillPanel`), each behind its button, under one manager's
 // badge and PIN.
 //
-// The table pay screen draws the two buttons itself, because the step gate resolves a declared tap
-// in the screen's own file (ADR-0109). The counter declares no tap for either, so its pad takes
-// both, buttons and panels, from here. A split stays the table's: a walk-in is one guest's bill.
+// The table pay screen draws the two buttons itself; the counter's pad takes both, buttons and
+// panels, from here. A split stays the table's: a walk-in is one guest's bill.
 
 import { Show, type Accessor } from "solid-js";
 
@@ -73,7 +72,8 @@ export function BillReductions(props: {
               disabled={props.billId() === null || reasonsFor(DISCOUNT).length === 0}
               aria-describedby="why-counter-discount"
               data-outcome="counter-discount"
-              onClick={askDiscount}
+              data-step="askDiscount"
+              onClick={() => askDiscount()}
             >
               {t("pay.discount")}
             </button>
@@ -96,7 +96,8 @@ export function BillReductions(props: {
               disabled={props.billId() === null || voidOut() !== null || reasonsFor(VOID_BILL).length === 0}
               aria-describedby="why-counter-reasons"
               data-outcome="counter-void"
-              onClick={askVoid}
+              data-step="askVoid"
+              onClick={() => askVoid()}
             >
               {t("pay.void")}
             </button>

@@ -266,7 +266,7 @@ function CounterPad(props: {
             <p class="mt-4 text-sm text-ink-muted">
               <OrderHeading order={props.order} />
             </p>
-            <p class="text-2xl font-semibold tabular-nums">{formatAmount(owed())}</p>
+            <p class="text-2xl font-semibold tabular-nums" data-outcome="counter-total">{formatAmount(owed())}</p>
 
             <ReadFailed read={billRead} />
             <Show when={error()}>
