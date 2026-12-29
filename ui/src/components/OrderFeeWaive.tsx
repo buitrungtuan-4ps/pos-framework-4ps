@@ -1,6 +1,6 @@
 // Waiving a fee from the order screen's check (ADR-0159 decision 5, `../screens/Order.tsx`), on the
 // one bill open on it: the pay screen's own panel and money act (`./FeeWaivePanel`,
-// `../state/reduction-acts`), so a waive the edge did not answer is looked up here too rather than
+// `../state/reduction-acts`), so a waive the edge did not answer is asked about here too rather than
 // called failed (ADR-0204). Mounted for its bill, panel open or not, so it outlives the panel.
 
 import { createEffect, on, onCleanup, onMount } from "solid-js";
