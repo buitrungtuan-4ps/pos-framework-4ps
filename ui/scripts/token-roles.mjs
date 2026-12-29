@@ -64,10 +64,21 @@ function classText(initializer) {
 const ACCENT_ON_A_BUTTON = /\bbg-accent\b|\btext-accent-ink\b/;
 const PRIMARY = /\bbg-primary\b/;
 
+/**
+ * A table state's colour as text. The four are for a dot or a border beside a word: as text on the
+ * light surface they are near 2.5:1, and `wcag-contrast.mjs` checks them only as non-text. A warning
+ * in words takes `text-warning-ink`.
+ */
+const STATE_AS_TEXT = /\btext-(?:free|occupied|awaiting|cleaning)\b/;
+
 const offenders = [];
+const faint = [];
 let primaries = 0;
 
 for (const [path, text] of sources(SRC)) {
+  if (STATE_AS_TEXT.test(text)) {
+    faint.push(path.slice(SRC.length + 1));
+  }
   const source = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
   const walk = (node) => {
     if (
@@ -100,6 +111,8 @@ const failures = offenders.map(
   (site) =>
     `${site}: a button painted in the accent — \`--accent\` is the fork's brand, and src/styles/tokens.css reserves it for the logo, the selected tint and links. A button that means "do the thing" takes \`bg-primary\`/\`text-primary-ink\`.`,
 );
+
+failures.push(...faint.map((path) => `${path}: a table state's colour is used as text, which is too faint to read; use \`text-warning-ink\` or \`text-ink\`.`));
 
 // Ten is below today's thirteen and above zero: it fails if the primary buttons are deleted or
 // quietly repainted, and does not have to be edited every time a screen grows a button.

@@ -258,7 +258,7 @@ export function StatusBar() {
               class="order-last inline-flex w-full shrink-0 items-center gap-2 whitespace-nowrap tablet:order-none tablet:w-auto"
               classList={{
                 "text-ink-muted": notice().tone === "muted",
-                "text-awaiting": notice().tone === "warn",
+                "text-warning-ink": notice().tone === "warn",
                 "text-danger font-semibold": notice().tone === "danger",
               }}
               role="status"

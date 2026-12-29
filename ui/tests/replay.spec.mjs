@@ -1592,17 +1592,17 @@ test("each kitchen ticket turns late at its own station's threshold", async ({ p
 
     // The same on each station's own board, where a ticket no longer names its station.
     const only = page.locator('[data-step="onBump"]');
-    await page.getByRole("tab", { name: "Kitchen" }).click();
+    await page.getByRole("group", { name: "Kitchen stations" }).getByRole("button", { name: "Kitchen" }).click();
     await expect(only).toHaveCount(1);
     await expect(only).toHaveAttribute("data-outcome", "ticket-late");
-    await page.getByRole("tab", { name: "Bar" }).click();
+    await page.getByRole("group", { name: "Kitchen stations" }).getByRole("button", { name: "Bar" }).click();
     await expect(only).toHaveCount(1);
     await expect(only).toHaveAttribute("data-outcome", "ticket-waiting");
 
     // Past ten minutes, the bar's ticket is late too, on its own board and on everybody's.
     await page.clock.fastForward(8 * 60 * 1000);
     await expect(only).toHaveAttribute("data-outcome", "ticket-late");
-    await page.getByRole("tab", { name: "All stations" }).click();
+    await page.getByRole("group", { name: "Kitchen stations" }).getByRole("button", { name: "All stations" }).click();
     await expect(at("Bar")).toHaveAttribute("data-outcome", "ticket-late");
     await expect(at("Kitchen")).toHaveAttribute("data-outcome", "ticket-late");
   } finally {
@@ -2674,7 +2674,7 @@ test("a reservation is entered and changed on the till, labelled from the tenant
     await pair(page, edge);
     await signIn(page, edge);
     await navigateTo(page, "/records");
-    await expect(page.getByRole("tab", { name: "Reservation" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Reservation" })).toBeVisible();
     const rows = page.locator('[data-step="chooseRecord"]');
 
     await page.locator('[data-step="newRecord"]').click();
@@ -3340,16 +3340,16 @@ for (const device of [
       await pair(page, edge);
       await signIn(page, edge);
       await seatTable(page);
-      const tabs = page.getByRole("tab");
+      const tabs = page.getByRole("group", { name: "Menu categories" }).getByRole("button");
       await expect(tabs).toHaveCount(8);
-      await expect(tabs.first()).toHaveAttribute("aria-selected", "true");
+      await expect(tabs.first()).toHaveAttribute("aria-pressed", "true");
       const grid = page.locator('[data-step="onItem"]').first().locator("xpath=..");
       const columns = await grid.evaluate((node) => getComputedStyle(node).gridTemplateColumns.split(" ").length);
       expect(columns).toBe(device.columns);
 
       for (const [tab, dish] of [["Pizza", "Pizza 3"], ["Drinks", "Drinks 1"], ["Desserts", "Desserts 2"], ["Drinks", "Drinks 5"], ["Wine", "Wine 4"], ["Pasta", "Pasta 7"]]) {
-        await page.getByRole("tab", { name: tab, exact: true }).click();
-        await expect(page.getByRole("tab", { name: tab, exact: true })).toHaveAttribute("aria-selected", "true");
+        await page.getByRole("group", { name: "Menu categories" }).getByRole("button", { name: tab, exact: true }).click();
+        await expect(page.getByRole("group", { name: "Menu categories" }).getByRole("button", { name: tab, exact: true })).toHaveAttribute("aria-pressed", "true");
         const button = page.locator('[data-step="onItem"]').filter({ has: page.getByText(dish, { exact: true }) });
         // Neither the tabs nor the dish moved off screen as the order grew.
         await expect(button).toBeInViewport();
@@ -3360,7 +3360,7 @@ for (const device of [
       const bar = page.locator('[data-outcome="bill-bar"]');
       if (device.bar) {
         await expect(bar).toBeVisible();
-        await expect(page.getByRole("tab", { name: "Pizza", exact: true })).toBeInViewport();
+        await expect(page.getByRole("group", { name: "Menu categories" }).getByRole("button", { name: "Pizza", exact: true })).toBeInViewport();
         await bar.click();
         await expect(page.locator('[data-outcome="line-added"]').first()).toBeVisible();
       } else {
@@ -3390,13 +3390,13 @@ for (const device of [
       await pair(page, edge);
       await signIn(page, edge);
       await seatTable(page);
-      await expect(page.getByRole("tab")).toHaveCount(8);
-      await expect(page.getByRole("tab", { name: "Drinks", exact: true })).toHaveAttribute("aria-selected", "true");
+      await expect(page.getByRole("group", { name: "Menu categories" }).getByRole("button")).toHaveCount(8);
+      await expect(page.getByRole("group", { name: "Menu categories" }).getByRole("button", { name: "Drinks", exact: true })).toHaveAttribute("aria-pressed", "true");
       const row = page.locator('[data-outcome="favourites"]');
       await expect(row.locator('[data-step="onItem"]')).toHaveCount(4);
       await row.locator('[data-step="onItem"]').filter({ has: page.getByText("Pizza 1", { exact: true }) }).click();
       await expectLineAdded(page);
-      await page.getByRole("tab", { name: "Wine", exact: true }).click();
+      await page.getByRole("group", { name: "Menu categories" }).getByRole("button", { name: "Wine", exact: true }).click();
       await expect(row).toBeVisible();
       await row.locator('[data-step="onItem"]').filter({ has: page.getByText("Salad 1", { exact: true }) }).click();
       await expect(page.locator('[data-outcome="line-added"]')).toHaveCount(2);

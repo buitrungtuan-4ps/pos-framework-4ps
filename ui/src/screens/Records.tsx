@@ -301,17 +301,16 @@ function summary(kind: ObjectType, record: CustomDataResponse): string {
     .join(" · ");
 }
 
-/** The object types, as tabs. */
+/** The object types, one pressed. */
 function KindTabs(props: { shown: ObjectType; onChoose: (objectTypeId: string) => void }) {
   return (
-    <div class="flex flex-wrap gap-2" role="tablist">
+    <div class="flex flex-wrap gap-2" role="group" aria-label={t("nav.records")}>
       <For each={customData().object_types ?? []}>
         {(each) => (
           <button
             type="button"
-            role="tab"
-            aria-selected={each.object_type_id === props.shown.object_type_id}
-            class="min-h-touch rounded-token border border-line px-3 aria-selected:bg-primary aria-selected:text-primary-ink"
+            aria-pressed={each.object_type_id === props.shown.object_type_id}
+            class="min-h-touch rounded-token border border-line px-3 aria-pressed:bg-primary aria-pressed:text-primary-ink"
             onClick={() => props.onChoose(each.object_type_id)}
           >
             {packageLabel(each.label_key)}

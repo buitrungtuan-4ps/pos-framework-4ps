@@ -90,17 +90,19 @@ function TextScaleButton() {
  * bounded (`LANGUAGE_LOAD_WITHIN_MS`), and one that fails leaves the language and a notice.
  */
 function LanguageButton() {
+  const shown = () => (languageLoading() === null ? localeName(nextLocale(locale())) : t("language.loading"));
   return (
     <button
       type="button"
       class={control}
-      aria-label={t("status.language")}
+      // The words on the button are in its name, so saying them to a voice control presses it (WCAG 2.5.3).
+      aria-label={`${t("status.language")}: ${shown()}`}
       aria-busy={languageLoading() !== null}
       disabled={languageLoading() !== null}
       data-outcome="language-button"
       onClick={() => void setLocale(nextLocale(locale()))}
     >
-      {languageLoading() === null ? localeName(nextLocale(locale())) : t("language.loading")}
+      {shown()}
     </button>
   );
 }
