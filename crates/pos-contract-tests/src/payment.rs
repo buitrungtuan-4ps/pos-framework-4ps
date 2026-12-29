@@ -36,7 +36,8 @@ macro_rules! payment_terminal_suite {
                 an_ambiguous_result_always_carries_a_reference,
                 is_idempotent_by_payment_id,
                 resolves_an_ambiguous_result_by_looking_it_up,
-                reports_an_unknown_reference_as_not_found,
+                finds_an_attempt_by_payment_id_with_no_reference,
+                reports_an_attempt_never_made_as_not_found,
             ]
         }
     };
@@ -219,8 +220,9 @@ pub async fn resolves_an_ambiguous_result_by_looking_it_up<H: PaymentTerminalHar
 
     // Twice, because the nightly reconciliation runs every night and a resolution path that only
     // works once is a resolution path that fails on the second attempt at the same bill.
-    let first = terminal.look_up(&attempt.reference).await?;
-    let second = terminal.look_up(&attempt.reference).await?;
+    let named = Some(&attempt.reference);
+    let first = terminal.look_up(attempt.payment_id, named).await?;
+    let second = terminal.look_up(attempt.payment_id, named).await?;
     obligation.require_eq(
         &first.reference,
         &attempt.reference,
@@ -234,22 +236,53 @@ pub async fn resolves_an_ambiguous_result_by_looking_it_up<H: PaymentTerminalHar
     )
 }
 
-/// A reference the acquirer never saw means the money did not move.
+/// A store that stopped while it was asking holds no reference, and still finds the attempt.
 ///
 /// # Errors
 ///
 /// [`CaseFailure`] if the obligation does not hold.
-pub async fn reports_an_unknown_reference_as_not_found<H: PaymentTerminalHarness>(
+pub async fn finds_an_attempt_by_payment_id_with_no_reference<H: PaymentTerminalHarness>(
     harness: &H,
 ) -> Result<(), CaseFailure> {
     let terminal = harness.fresh().await?;
-    resolution().require_error(
-        terminal
-            .look_up(&pos_ports::PaymentReference::new("never-issued"))
-            .await,
-        ErrorStatus::NotFound,
-        "an unknown reference is not_found, and for a reference the framework holds that means \
-         the attempt never reached the acquirer — so the reconciliation can close the bill \
-         rather than leaving it amber",
+    harness
+        .stage_outcome(&terminal, PaymentOutcome::Captured)
+        .await?;
+    let attempt = terminal.authorize(&request(1)).await?;
+    let found = terminal.look_up(attempt.payment_id, None).await?;
+    let obligation = resolution();
+    obligation.require_eq(
+        &found.payment_id,
+        &attempt.payment_id,
+        "a look-up answers about the attempt it was asked about",
+    )?;
+    obligation.require(
+        found.is_captured() || !found.is_resolved(),
+        "a capture is found, or an adapter that cannot search says it does not know; it is never a \
+         decline, which would have the card taken again",
     )
+}
+
+/// An attempt the acquirer never saw means the money did not move, and is never reported as taken.
+///
+/// # Errors
+///
+/// [`CaseFailure`] if the obligation does not hold.
+pub async fn reports_an_attempt_never_made_as_not_found<H: PaymentTerminalHarness>(
+    harness: &H,
+) -> Result<(), CaseFailure> {
+    let terminal = harness.fresh().await?;
+    let obligation = resolution();
+    match terminal.look_up(request(1).payment_id, None).await {
+        Ok(attempt) => obligation.require(
+            !attempt.is_resolved(),
+            "an adapter that cannot search by payment_id says it does not know",
+        ),
+        answered @ Err(_) => obligation.require_error(
+            answered,
+            ErrorStatus::NotFound,
+            "an attempt searched for and not there is not_found: it never reached the acquirer, so \
+             the reconciliation can close the bill rather than leaving it amber",
+        ),
+    }
 }
