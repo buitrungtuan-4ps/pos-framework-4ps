@@ -44,10 +44,10 @@
 use core::future::Future;
 use core::pin::Pin;
 
-use pos_ports::event_store::EventStore;
 use pos_proto::ids::DeviceId;
 
 use crate::app::{AppError, Edge};
+use pos_edge_app::store::EdgeStore;
 
 /// A boxed future, as a trait object must return.
 type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
@@ -77,7 +77,7 @@ pub trait AdmissionEvents: Send + Sync {
 }
 
 /// The composed edge is the reporter, because it already owns the store an event is appended to.
-impl<S: EventStore + Send + Sync> AdmissionEvents for Edge<S> {
+impl<S: EdgeStore + Send + Sync> AdmissionEvents for Edge<S> {
     fn device_admitted(
         &self,
         admitted: DeviceId,

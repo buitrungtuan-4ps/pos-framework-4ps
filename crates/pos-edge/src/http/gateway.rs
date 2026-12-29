@@ -36,11 +36,11 @@ use serde_json::{Map, Value};
 
 use pos_core::decision::Actor;
 use pos_core::permission::Permission;
-use pos_ports::event_store::EventStore;
 
 use crate::app::Edge;
 use crate::cloud_http::CloudHttpError;
 use crate::http::{ERROR_REASON_HEADER, bad_request, parse_ulid};
+use pos_edge_app::store::EdgeStore;
 
 /// How long the edge waits for the cloud: the longest deadline an endpoint may declare, ten
 /// seconds, plus one (ADR-0198 decision 5, ADR-0214 decision 3).
@@ -169,7 +169,7 @@ pub(crate) async fn gateway_call<S>(
     request: Result<Json<LookupRequest>, JsonRejection>,
 ) -> Response
 where
-    S: EventStore + Send + Sync + 'static,
+    S: EdgeStore + Send + Sync + 'static,
 {
     if !edge
         .session()

@@ -9,7 +9,6 @@ use std::sync::Arc;
 use cloud_sync_http::HttpCloudSync;
 use link_nats::NatsStoreWake;
 use pos_ports::config_store::ConfigStore;
-use pos_ports::event_store::EventStore;
 use pos_ports::intake_ledger::IntakeLedger;
 use pos_ports::subject_store::SubjectStore;
 use pos_proto::ids::StoreId;
@@ -31,6 +30,7 @@ use crate::lease_state::{LeaseAuthority, LeaseWatch};
 use crate::order_in::EdgeOrderIn;
 use crate::queue::QueueNumberAuthority;
 use crate::relay_client::RelayClient;
+use pos_edge_app::store::EdgeStore;
 
 /// What [`spawn_cloud_loops`] hands back when it starts: the keyed client the OTA loop dials on, and
 /// the heartbeat task a stop has to release and then wait for.
@@ -58,7 +58,7 @@ pub(super) fn spawn_cloud_loops<S, Q, L, P>(
     grid_file: std::path::PathBuf,
 ) -> Option<CloudLoops>
 where
-    S: EventStore + IntakeLedger + ConfigStore + SubjectStore + Send + Sync + 'static,
+    S: EdgeStore + IntakeLedger + ConfigStore + SubjectStore + Send + Sync + 'static,
     Q: QueueNumberAuthority + 'static,
     L: LeaseAuthority + 'static,
     P: crate::print_agent::PrintAgents + 'static,
@@ -174,7 +174,7 @@ fn config_client<S>(
     lease_watch: Arc<LeaseWatch>,
 ) -> ConfigClient<ConfigHttpTransport, S>
 where
-    S: EventStore + ConfigStore + SubjectStore + Send + Sync + 'static,
+    S: EdgeStore + ConfigStore + SubjectStore + Send + Sync + 'static,
 {
     ConfigClient::new(
         ConfigHttpTransport::new(client.clone(), store_id),
@@ -218,7 +218,7 @@ fn spawn_heartbeat<S, L, P>(
     drained: tokio::sync::oneshot::Receiver<()>,
 ) -> tokio::task::JoinHandle<()>
 where
-    S: EventStore + IntakeLedger + ConfigStore + Send + Sync + 'static,
+    S: EdgeStore + IntakeLedger + ConfigStore + Send + Sync + 'static,
     L: LeaseAuthority + 'static,
     P: crate::print_agent::PrintAgents + 'static,
 {
@@ -250,7 +250,7 @@ fn spawn_relay<S, Q>(
     delivery: Option<crate::delivery_slips::Delivery>,
     shutdown_rx: &tokio::sync::watch::Receiver<bool>,
 ) where
-    S: EventStore + IntakeLedger + SubjectStore + Send + Sync + 'static,
+    S: EdgeStore + IntakeLedger + SubjectStore + Send + Sync + 'static,
     Q: QueueNumberAuthority + 'static,
 {
     let transport = RelayHttpTransport::new(client.clone(), store_id);
@@ -298,7 +298,7 @@ fn spawn_archiver<S>(
     plan: BackupPlan,
     shutdown_rx: &tokio::sync::watch::Receiver<bool>,
 ) where
-    S: EventStore + ConfigStore + Send + Sync + 'static,
+    S: EdgeStore + ConfigStore + Send + Sync + 'static,
 {
     let archiver = crate::backup_client::BackupClient::new(
         HttpCloudSync::new(

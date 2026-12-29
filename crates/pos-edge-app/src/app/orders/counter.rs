@@ -5,7 +5,6 @@
 
 use pos_core::decision::{Actor, DecisionCtx};
 use pos_core::permission::Permission;
-use pos_ports::event_store::EventStore;
 use pos_proto::events::SalesOrderOpened;
 use pos_proto::ids::OrderId;
 use pos_proto::text::DisplayName;
@@ -15,8 +14,9 @@ use crate::app::{
     AppError, CounterOrderLine, CounterOrderOpened, CounterOrderView, Edge, OrderRecording,
 };
 use crate::queue::QueueNumberAuthority;
+use crate::store::EdgeStore;
 
-impl<S: EventStore> Edge<S> {
+impl<S: EdgeStore> Edge<S> {
     /// Opens a tableless order at the counter for the signed-in member of staff
     /// ([ADR-0146](../../../../../docs/adr/0146-a-counter-store-starts-its-own-orders.md)).
     ///

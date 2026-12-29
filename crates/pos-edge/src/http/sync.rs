@@ -19,13 +19,13 @@ use axum::extract::State;
 use axum::response::{IntoResponse, Response};
 use serde::Serialize;
 
-use pos_ports::event_store::EventStore;
 use pos_proto::time::Timestamp;
 
 use crate::app::Edge;
 use crate::http::error_response;
 use crate::sntp::{ClockReading, drift_alarm_ms};
 use crate::sync_status::{OUTBOX_PLANNED_DEPTH, SyncReport};
+use pos_edge_app::store::EdgeStore;
 
 /// The cloud link and the outbox, as a device draws them.
 #[derive(Debug, Serialize)]
@@ -97,7 +97,7 @@ impl SyncResponse {
 /// `GET /api/sync` — the outbox depth, its level, the cloud link, and the box's clock.
 pub(crate) async fn sync_status<S>(State(edge): State<Arc<Edge<S>>>) -> Response
 where
-    S: EventStore + Send + Sync + 'static,
+    S: EdgeStore + Send + Sync + 'static,
 {
     match edge.sync_report().await {
         Ok(report) => {

@@ -31,7 +31,6 @@ use serde::{Deserialize, Serialize};
 
 use pos_core::decision::Actor;
 use pos_core::permission::Permission;
-use pos_ports::event_store::EventStore;
 use pos_proto::WireEnum;
 use pos_proto::ids::ShiftId;
 use pos_proto::money::Money;
@@ -42,6 +41,7 @@ use crate::app::{Edge, ShiftX, StoreX, XFigures};
 use crate::http::shifts::{printed_at, till_scope};
 use crate::http::{bad_request, error_response, parse_ulid, permission_refusal};
 use crate::printing::{PrintOutcome, Printers, XPaper};
+use pos_edge_app::store::EdgeStore;
 
 /// What one delivery app's in-app payments applied (ADR-0259 decision 5).
 #[derive(Debug, Serialize)]
@@ -305,7 +305,7 @@ pub(crate) async fn shift_x<S>(
     Path(id): Path<String>,
 ) -> Response
 where
-    S: EventStore + Send + Sync + 'static,
+    S: EdgeStore + Send + Sync + 'static,
 {
     let Some(shift_id) = parse_ulid(&id).map(ShiftId::new) else {
         return bad_request("a shift id is a ULID");
@@ -340,7 +340,7 @@ pub(crate) async fn store_x<S>(
     Extension(actor): Extension<Actor>,
 ) -> Response
 where
-    S: EventStore + Send + Sync + 'static,
+    S: EdgeStore + Send + Sync + 'static,
 {
     if !edge.reads_x(actor) {
         return not_a_reader();
@@ -380,7 +380,7 @@ pub(crate) async fn print_x<S>(
     body: Bytes,
 ) -> Response
 where
-    S: EventStore + Send + Sync + 'static,
+    S: EdgeStore + Send + Sync + 'static,
 {
     let request: PrintXRequest = if body.is_empty() {
         PrintXRequest::default()
@@ -454,7 +454,7 @@ pub(crate) async fn reprint_handover_slip<S>(
     Path(id): Path<String>,
 ) -> Response
 where
-    S: EventStore + Send + Sync + 'static,
+    S: EdgeStore + Send + Sync + 'static,
 {
     let Some(shift_id) = parse_ulid(&id).map(ShiftId::new) else {
         return bad_request("a shift id is a ULID");

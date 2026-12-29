@@ -9,18 +9,18 @@
 
 use pos_core::decision::{Actor, DecisionCtx, LineCommand, decide_line};
 use pos_core::permission::{Permission, PermissionSet};
-use pos_ports::event_store::EventStore;
 use pos_proto::events::SalesOrderLineFired;
 use pos_proto::ids::{DeviceId, EmployeeId, OrderLineId};
 use pos_proto::time::{BusinessDate, Timestamp};
 
 use crate::app::kitchen::PreparedFires;
+use crate::store::EdgeStore;
 use pos_proto::OrderLineState;
 use pos_proto::ids::OrderId;
 
 use crate::app::{Edge, FiredLine, LineRecord, LineView};
 
-impl<S: EventStore> Edge<S> {
+impl<S: EdgeStore> Edge<S> {
     /// The fires of an order accepted on arrival: each line of `records` to the station the
     /// published plan routes it to, decided as any fire is, and stamped by the box that took the
     /// order, never a person (ADR-0247 decision 4). The context holds only `sales.line.fire`.

@@ -13,7 +13,6 @@ use pos_core::error::DomainError;
 use pos_core::machines::{Bill, BillTrigger};
 use pos_core::permission::Permission;
 use pos_core::{StateMachine, billing};
-use pos_ports::event_store::EventStore;
 use pos_proto::envelope::{EventEnvelope, RawPayload};
 use pos_proto::events::{BillingDiscountApplied, BillingFeeWaived};
 use pos_proto::ids::{BillId, EmployeeId, FeeId, ReasonCodeId};
@@ -23,6 +22,7 @@ use pos_proto::{Open, ReductionKind};
 
 use crate::app::{AppError, Approval, BillRecord, Edge, EdgeSession, OrderSnapshot};
 use crate::fanout::ServerMessage;
+use crate::store::EdgeStore;
 
 /// The person's ceiling and what the bill's person-given discounts already come to: the two
 /// figures a discount is measured against (ADR-0325).
@@ -59,7 +59,7 @@ pub enum DiscountAsked {
     Rate(Ratio),
 }
 
-impl<S: EventStore> Edge<S> {
+impl<S: EdgeStore> Edge<S> {
     /// Takes money off a bill before it settles — a bill-level discount (`docs/pos-spec.md` §14.4,
     /// roadmap B2.2), entered as an amount. [`Self::discount_bill_as`] says the rest.
     ///

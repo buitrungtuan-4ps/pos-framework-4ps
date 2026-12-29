@@ -14,7 +14,6 @@
 use std::sync::Arc;
 
 use pos_core::business_date::local_time;
-use pos_ports::event_store::EventStore;
 use pos_ports::subject_store::SubjectStore;
 use pos_proto::ClockSource;
 use pos_proto::ids::{EventId, OrderId, ReasonCodeId};
@@ -25,6 +24,7 @@ use crate::clock::SystemClock;
 use crate::delivery_answers::{Answer, AnswerQueue, DeliveryAnswers};
 use crate::printing::{PrintOutcome, Printers};
 use crate::relay_client::TakenOrders;
+use pos_edge_app::store::EdgeStore;
 
 /// Where a store's delivery effects go: its printers, and the queue its answers to vendors wait on.
 #[derive(Debug)]
@@ -78,7 +78,7 @@ impl<S> DeliverySlips<S> {
 
 impl<S> TakenOrders for DeliverySlips<S>
 where
-    S: EventStore + SubjectStore + Send + Sync + 'static,
+    S: EdgeStore + SubjectStore + Send + Sync + 'static,
 {
     async fn taken(&self, order_id: OrderId) {
         confirmed(
@@ -100,7 +100,7 @@ pub async fn confirmed<S>(
     edge: &Edge<S>,
     order_id: OrderId,
 ) where
-    S: EventStore + SubjectStore,
+    S: EdgeStore + SubjectStore,
 {
     // Paid in the vendor's app: the bill settles as the order is taken (ADR-0248 decision 2). A
     // refusal leaves it for the till, and the order is taken all the same.
@@ -127,13 +127,13 @@ pub fn refused(
 }
 
 /// A bump has made the last line of `order_id`: tell its vendor it is ready.
-pub fn made<S: EventStore>(answers: Option<&DeliveryAnswers>, edge: &Edge<S>, order_id: OrderId) {
+pub fn made<S: EdgeStore>(answers: Option<&DeliveryAnswers>, edge: &Edge<S>, order_id: OrderId) {
     answer(answers, edge, order_id, Answer::Ready);
 }
 
 /// Hands `kind` about `order_id` to the queue, when the order came through a vendor the store
 /// takes.
-fn answer<S: EventStore>(
+fn answer<S: EdgeStore>(
     answers: Option<&DeliveryAnswers>,
     edge: &Edge<S>,
     order_id: OrderId,
@@ -152,7 +152,7 @@ pub async fn print_delivery_slip<S>(
     order_id: OrderId,
 ) -> Option<PrintOutcome>
 where
-    S: EventStore + SubjectStore,
+    S: EdgeStore + SubjectStore,
 {
     let now = SystemClock.now();
     let printed_at = local_time(now, &edge.session().timezone)
@@ -177,7 +177,7 @@ pub async fn print_sent_tickets<S>(
     order_id: OrderId,
 ) -> Vec<PrintOutcome>
 where
-    S: EventStore,
+    S: EdgeStore,
 {
     let session = edge.session();
     let grid = edge.label_grid();

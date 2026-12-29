@@ -14,13 +14,13 @@ use axum::{Extension, Json};
 use serde::Deserialize;
 
 use pos_core::decision::Actor;
-use pos_ports::event_store::EventStore;
 use pos_proto::ids::OrderId;
 
 use crate::http::counter::CounterDeps;
 use crate::http::lines::LineResponse;
 use crate::http::{bad_request, error_response, parse_ulid};
 use crate::queue::QueueNumberAuthority;
+use pos_edge_app::store::EdgeStore;
 
 /// The most digits a code carries: a GTIN-14.
 const CODE_DIGITS_MAX: usize = 14;
@@ -70,7 +70,7 @@ pub(super) async fn scan_line<S, Q>(
     Json(request): Json<ScanRequest>,
 ) -> Response
 where
-    S: EventStore + Send + Sync + 'static,
+    S: EdgeStore + Send + Sync + 'static,
     Q: QueueNumberAuthority + 'static,
 {
     let Some(order_id) = parse_ulid(&id).map(OrderId::new) else {

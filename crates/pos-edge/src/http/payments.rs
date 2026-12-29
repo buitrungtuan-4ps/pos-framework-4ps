@@ -12,7 +12,6 @@ use axum::response::{IntoResponse, Response};
 use serde::{Deserialize, Serialize};
 
 use pos_core::decision::Actor;
-use pos_ports::event_store::EventStore;
 use pos_ports::subject_store::SubjectStore;
 use pos_proto::PaymentMethod;
 use pos_proto::ids::BillId;
@@ -22,6 +21,7 @@ use crate::app::{Approval, Edge, TillScope};
 use crate::http::bills::{BillResponse, PaymentRequest, print_receipt_for};
 use crate::http::{bad_request, cash_movements, error_response, parse_ulid, shifts};
 use crate::printing::Printers;
+use pos_edge_app::store::EdgeStore;
 
 /// The most equal shares an even split records (ADR-0220 decision 3).
 const SPLIT_WAYS: std::ops::RangeInclusive<u8> = 2..=20;
@@ -102,7 +102,7 @@ pub(crate) async fn take_payment<S>(
     Json(request): Json<TakePaymentRequest>,
 ) -> Response
 where
-    S: EventStore + SubjectStore + Send + Sync + 'static,
+    S: EdgeStore + SubjectStore + Send + Sync + 'static,
 {
     let Some(bill_id) = parse_ulid(&id).map(BillId::new) else {
         return bad_request("a bill id is a ULID");

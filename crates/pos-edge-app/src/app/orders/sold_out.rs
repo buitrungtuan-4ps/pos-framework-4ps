@@ -8,15 +8,15 @@ use pos_core::decision::Actor;
 use pos_core::menu::sold_at;
 use pos_core::permission::Permission;
 use pos_ports::TxContext;
-use pos_ports::event_store::EventStore;
 use pos_proto::ClockSource;
 use pos_proto::events::{InventoryItemRestored, InventoryItemSoldOut};
 use pos_proto::ids::MenuItemId;
 use pos_proto::menu::MenuEntry;
 
 use crate::app::{AppError, Edge};
+use crate::store::EdgeStore;
 
-impl<S: EventStore> Edge<S> {
+impl<S: EdgeStore> Edge<S> {
     /// Marks an item sold out (86) at this store (`inventory.item.sold_out`), so every device greys it
     /// out and the edge refuses a line for it until somebody restores it.
     ///

@@ -29,7 +29,6 @@ use serde::{Deserialize, Serialize};
 
 use pos_core::decision::Actor;
 use pos_core::permission::Permission;
-use pos_ports::event_store::EventStore;
 use pos_proto::ClockSource;
 
 use crate::app::Edge;
@@ -37,6 +36,7 @@ use crate::clock::SystemClock;
 use crate::http::{ERROR_REASON_HEADER, bad_request, parse_ulid};
 use crate::print_agent::{AgentClaim, PrintAgents};
 use crate::printing::published_terminals;
+use pos_edge_app::store::EdgeStore;
 
 /// The edge (for the roster the permission is read from) and the binding record.
 pub(crate) struct PrintAgentDeps<S, A> {
@@ -93,7 +93,7 @@ struct TerminalResponse {
 /// The three routes, over the edge and the binding record.
 pub(crate) fn router<S, A>(edge: Arc<Edge<S>>, agents: A) -> Router
 where
-    S: EventStore + Send + Sync + 'static,
+    S: EdgeStore + Send + Sync + 'static,
     A: PrintAgents + 'static,
 {
     Router::new()
@@ -161,7 +161,7 @@ pub(super) async fn list_terminals<S, A>(
     Extension(actor): Extension<Actor>,
 ) -> Response
 where
-    S: EventStore + Send + Sync,
+    S: EdgeStore + Send + Sync,
     A: PrintAgents,
 {
     if !may_manage_devices(&deps.edge, actor) {
@@ -241,7 +241,7 @@ pub(super) async fn claim_print_agent<S, A>(
     Json(request): Json<AgentRequest>,
 ) -> Response
 where
-    S: EventStore + Send + Sync,
+    S: EdgeStore + Send + Sync,
     A: PrintAgents,
 {
     if !may_manage_devices(&deps.edge, actor) {
@@ -317,7 +317,7 @@ pub(super) async fn release_print_agent<S, A>(
     Json(request): Json<AgentRequest>,
 ) -> Response
 where
-    S: EventStore + Send + Sync,
+    S: EdgeStore + Send + Sync,
     A: PrintAgents,
 {
     if !may_manage_devices(&deps.edge, actor) {

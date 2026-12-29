@@ -17,7 +17,6 @@
 use pos_core::decision::Actor;
 use pos_core::variable_measure::{self, Measure};
 use pos_core::weighing::net_quantity;
-use pos_ports::event_store::EventStore;
 use pos_proto::ids::{MenuItemId, OrderId};
 use pos_proto::menu::MenuEntry;
 use pos_proto::money::Money;
@@ -25,8 +24,9 @@ use pos_proto::quantity::Quantity;
 use pos_proto::weighing::WeightSource;
 
 use crate::app::{AppError, Edge, LineView, OrderLineChoice};
+use crate::store::EdgeStore;
 
-impl<S: EventStore> Edge<S> {
+impl<S: EdgeStore> Edge<S> {
     /// Adds the line `code` names to `order_id`, priced by the edge.
     ///
     /// # Errors

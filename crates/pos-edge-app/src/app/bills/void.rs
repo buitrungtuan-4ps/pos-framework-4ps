@@ -8,7 +8,6 @@ use pos_core::decision::Actor;
 use pos_core::error::DomainError;
 use pos_core::machines::{Bill, BillTrigger};
 use pos_core::permission::Permission;
-use pos_ports::event_store::EventStore;
 use pos_proto::BillState;
 use pos_proto::events::BillingBillVoided;
 use pos_proto::ids::{BillId, DeviceId, ReasonCodeId};
@@ -16,8 +15,9 @@ use pos_proto::money::Money;
 use pos_proto::reason_codes::ReasonAction;
 
 use crate::app::{AppError, Approval, Edge, TillScope};
+use crate::store::EdgeStore;
 
-impl<S: EventStore> Edge<S> {
+impl<S: EdgeStore> Edge<S> {
     /// Voids a whole bill before it settles, citing a reason from the store's managed list
     /// (`docs/pos-spec.md` §6, §11 item 2; ADR-0115, roadmap B2.2).
     ///
