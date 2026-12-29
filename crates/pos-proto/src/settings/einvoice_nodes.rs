@@ -136,9 +136,9 @@ pub(super) fn number_source_setting() -> Setting {
     }
 }
 
-/// The `billing` node's card setting (ADR-0243), apart from `nodes.rs`, which is at its size limit.
+/// The `billing` node's card settings (ADR-0243, ADR-0353), apart from `nodes.rs`, which is at its size limit.
 pub(super) fn card_confirm_settings() -> Vec<Setting> {
-    vec![Setting {
+    let confirm = Setting {
         node: crate::billing::PublishedBilling::NODE,
         field: "card_confirm_approval",
         shape: SettingShape::Choice {
@@ -156,5 +156,24 @@ pub(super) fn card_confirm_settings() -> Vec<Setting> {
                   hand. `CARD_CONFIRM_APPROVAL_MANAGER`, the default, needs a manager's badge and \
                   PIN, as a void does; `_NONE` lets the person who may take payment confirm it \
                   alone. Looking the card up or cancelling it on the terminal needs neither.",
-    }]
+    };
+    let wait = Setting {
+        node: crate::billing::PublishedBilling::NODE,
+        field: "card_answer_wait_seconds",
+        shape: SettingShape::Int {
+            min: *crate::billing::CARD_ANSWER_WAIT_SECONDS.start(),
+            max: *crate::billing::CARD_ANSWER_WAIT_SECONDS.end(),
+            unit: SettingUnit::Seconds,
+            default: crate::billing::DEFAULT_CARD_ANSWER_WAIT_SECONDS,
+            preset: None,
+        },
+        scopes: STORE_WIDE,
+        since: NEXT_RELEASE,
+        confirm: None,
+        summary: "How long the card terminal has to answer once it is asked for a card. After that \
+                  the store records that it does not know the result, and the bill waits for a \
+                  person to look the card up, confirm it or cancel it. `120`, the default, is to \
+                  be confirmed with the terminal's vendor.",
+    };
+    vec![confirm, wait]
 }

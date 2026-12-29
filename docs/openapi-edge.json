@@ -9754,7 +9754,8 @@
           "bill_id",
           "payment_id",
           "amount",
-          "tip"
+          "tip",
+          "outcome"
         ],
         "properties": {
           "amount": {
@@ -9762,6 +9763,10 @@
           },
           "bill_id": {
             "$ref": "#/components/schemas/BillId"
+          },
+          "outcome": {
+            "type": "string",
+            "description": "`PAYMENT_OUTCOME_REQUESTED` while the terminal is being asked, when a till reads again until it\nanswers; `PAYMENT_OUTCOME_UNKNOWN` when a person has to resolve it (ADR-0353 decision 9)."
           },
           "payment_id": {
             "$ref": "#/components/schemas/PaymentId"
