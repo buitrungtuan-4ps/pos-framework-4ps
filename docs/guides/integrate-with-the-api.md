@@ -257,7 +257,10 @@ reading the menu never spends the table's order budget. Neither endpoint takes p
 ### How delivery works
 
 An operator registers your endpoint in the console (**Settings → Webhooks**) with an `https://` URL,
-and is shown a **signing secret** once. From then on the cloud pushes that store's events to you.
+and is shown a **signing secret** once. From then on the cloud pushes that store's events to you, starting with the first one after the
+registration. To be sent the past as well, ask the operator to tick **Send the store's past events too**
+when they register it (`include_past_events`): you are then sent every event of the store the cloud still
+holds, oldest first, before any new one.
 The registration may name the **event types** you want, as `domain.resource.action` tokens from the
 event catalogue (`docs/snapshots/events.txt`), for example `sales.order.opened`; then you are sent
 only those, and the cursor moves past the rest, so a page holds only what you asked for and a

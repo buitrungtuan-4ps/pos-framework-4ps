@@ -19,12 +19,6 @@ yanked = "deny"
 # Every entry needs an expiry date in a comment. An ignore with no end date is a
 # vulnerability with a note attached.
 ignore = [
-    # Expires 2027-01-31, or as soon as async-nats moves past tokio-websockets 0.10. webpki-roots
-    # 0.26.11 is the semver-trick shim that re-exports webpki-roots 1, which this lockfile pins at
-    # 1.0.10, the release that removes the distrusted emSign root. The shim's own version is all the
-    # advisory matches; the roots it serves are the fixed ones. No 0.26 release newer than 0.26.11
-    # exists, and async-nats 0.50.0, the latest, reaches it through tokio-websockets 0.10.1.
-    { id = "RUSTSEC-2026-0381", reason = "webpki-roots 0.26.11 is a re-export of webpki-roots 1.0.10, which is fixed" },
     # Expires 2027-03-31, or as soon as nkeys moves to an ed25519-dalek that pulls
     # curve25519-dalek >= 5.1.0. The advisory is the AVX-512 backend only. On the 4.1.3 this
     # lockfile pins, that backend exists only on a nightly compiler run on an avx512ifma CPU. We
@@ -98,25 +92,21 @@ deny = [
 # transient: the ecosystem is mid-migration across a major version, and each skip
 # disappears when the laggards catch up. Re-check on the review date.
 skip = [
-    # rand_core straddles 0.6 -> 0.9: password-hash (via argon2) pulls 0.6 for the salt generation
-    # the edge never uses — it only verifies PINs — while tungstenite's WebSocket frame masking pulls
-    # 0.9. Skipping the 0.6 line leaves 0.9 unique. review: 2026-11-19
-    { crate = "rand_core@0.6", reason = "argon2/password-hash's salt-generation line, unused at the edge" },
-    # fallible-iterator straddles 0.2 -> 0.3 inside the tokio-postgres stack (P7): postgres-types is
-    # on 0.2, postgres-protocol on 0.3. Skipping the 0.2 line leaves 0.3 unique. Both are cloud-only
-    # (store-postgres), never at the edge. review: 2026-11-19
-    { crate = "fallible-iterator@0.2", reason = "tokio-postgres stack mid-migration from fallible-iterator 0.2 to 0.3" },
+    # fallible-iterator straddles 0.2 -> 0.3: the tokio-postgres stack is on 0.2 and rusqlite on 0.3. The
+    # first is the cloud's and the second the store's, so no binary carries both. Skipping the 0.2 line
+    # leaves 0.3 unique. Checked against the lock 2026-12-29. review: 2027-03-31
+    { crate = "fallible-iterator@0.2", reason = "tokio-postgres (cloud) is on 0.2; rusqlite (store) is on 0.3" },
     # sha1 straddles 0.10 -> 0.11: axum's WebSocket handshake pulls 0.10 (on the `digest` 0.10 line),
     # while pos-cloud's super-admin TOTP (ADR-0034, amended to HMAC-SHA1 for authenticator-app
     # compatibility) needs 0.11 on the `digest` 0.11 line `hmac` 0.13 uses. The two never link in one
-    # binary path meaningfully; skipping the 0.10 line leaves 0.11 unique. review: 2026-11-19
+    # binary path meaningfully; skipping the 0.10 line leaves 0.11 unique. Checked against the lock 2026-12-29. review: 2027-03-31
     { crate = "sha1@0.10", reason = "axum WebSocket handshake on sha1 0.10 (digest 0.10); cloud TOTP on sha1 0.11 (digest 0.11)" },
     # miniz_oxide straddles 0.8 -> 0.9: `png` 0.18 (the cloud's image pipeline, ADR-0042) names 0.8
     # directly, while `flate2` 1.1.10 moved its default `rust_backend` to 0.9. Both land in
     # `pos-cloud` alone — `pos-edge`, which deflates a store archive before sealing it (ADR-0124),
     # reaches miniz_oxide only through flate2 and so carries 0.9 by itself. So the duplicate rides on
     # one VPS, never on the thousand shop machines the ban is mostly written for. It disappears when
-    # `png` follows flate2 onto 0.9. review: 2026-11-19
+    # `png` follows flate2 onto 0.9. Checked against the lock 2026-12-29. review: 2027-03-31
     { crate = "miniz_oxide@0.8", reason = "png 0.18 pins the 0.8 line; flate2 1.1.10's default backend moved to 0.9 — cloud-only" },
 ]
 skip-tree = [
@@ -124,19 +114,19 @@ skip-tree = [
     # hashes embedded files with sha2 0.11 (pulling digest 0.11, block-buffer 0.12,
     # crypto-common 0.2, cpufeatures 0.3), while axum's WebSocket handshake uses the
     # stable line (sha1 0.10 -> digest 0.10, ...). Skipping the 0.11 subtree leaves
-    # the 0.10 line unique. review: 2026-11-19
+    # the 0.10 line unique. Checked against the lock 2026-12-29. review: 2027-03-31
     { crate = "sha2@0.11", reason = "new RustCrypto line pulled by rust-embed; stable line still used by axum" },
     # async-nats (P7 link-nats) is one large dependency that drags in its own rustls, rand, and
     # error-handling stack at versions that straddle what axum and the RustCrypto crates already use
     # (getrandom, rand, rand_chacha, rustls-webpki, rustls-native-certs, openssl-probe, thiserror,
     # thiserror-impl). Skipping the async-nats subtree collapses all of those into one reviewed entry
     # rather than a dozen; the cloud is where these land, and the JetStream client is worth the tree
-    # (ADR-0031). review: 2026-11-19
+    # (ADR-0031). Checked against the lock 2026-12-29. review: 2027-03-31
     { crate = "async-nats", reason = "the JetStream client's rustls/rand/thiserror stack straddles versions the rest of the tree uses" },
     # The rand 0.10 line (rand_core 0.10, getrandom 0.4, chacha20) arrives with the tokio-postgres
     # stack (P7): postgres-protocol uses it for the SCRAM authentication nonce. The edge's tungstenite
     # is still on rand 0.9. They are in different binaries — pos_cloud vs pos_edge — so no single
-    # artifact carries both; skipping the 0.10 subtree leaves the 0.9 line unique. review: 2026-11-19
+    # artifact carries both; skipping the 0.10 subtree leaves the 0.9 line unique. Checked against the lock 2026-12-29. review: 2027-03-31
     { crate = "rand@0.10", reason = "tokio-postgres's SCRAM nonce line; the edge's WebSocket stack is still on rand 0.9" },
 ]
 

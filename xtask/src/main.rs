@@ -51,6 +51,8 @@ cargo xtask <check>
   permissions-declared  every route in the committed OpenAPI documents declares who may call it (ADR-0294)
   print-agent-deps  pos-print-agent links only the three workspace crates ADR-0112 allows
   repo-map        every path docs/repository-map.md names in backticks exists
+  reviewed        a report, not a check: the documents whose `Last reviewed` is older than the release
+                  before the last (docs/engineering-guide.md §12b)
   sbom            write a CycloneDX 1.5 SBOM of the Rust workspace (--out <path>, else stdout)
   solid-parity    ui/, dashboard/ and any packages/*/ lockfile resolve one and the same solid-js (ADR-0320)
   tls-modes       every accepted TLS_MODE has its Caddyfile, and it imports the shared block
@@ -178,6 +180,7 @@ fn main() -> ExitCode {
         "permissions-declared" => checks::permissions_declared::run(&rest),
         "print-agent-deps" => checks::print_agent_deps::run(&rest),
         "repo-map" => checks::repo_map::run(&rest),
+        "reviewed" => checks::reviewed::run(&rest),
         "sbom" => sbom::run(&rest),
         "tls-modes" => checks::tls_modes::run(&rest),
         "token-lint" => checks::token_lint::run(&rest),

@@ -65,8 +65,8 @@ impl PostgresWebhooks {
         Self { pool }
     }
 
-    /// Inserts a freshly registered endpoint (cursor unset, enabled), sent `event_types` (empty for
-    /// every event).
+    /// Inserts a freshly registered endpoint, enabled, sent `event_types` (empty for every event) from
+    /// after `cursor`, or from the first event when it is `None`.
     ///
     /// # Errors
     ///
@@ -80,17 +80,50 @@ impl PostgresWebhooks {
         url: &str,
         secret: &str,
         event_types: &[String],
+        cursor: Option<LogPosition>,
     ) -> Result<(), PortError> {
+        let (position, event_id) = cursor.map(log_position::columns).unzip();
         let connection = self.pool.get().await.map_err(pool_unavailable)?;
         connection
             .execute(
-                "INSERT INTO webhook_endpoints (id, tenant_id, store_id, url, secret, event_types) \
-                 VALUES ($1, $2, $3, $4, $5, $6)",
-                &[&id, &tenant_id, &store_id, &url, &secret, &event_types],
+                "INSERT INTO webhook_endpoints (id, tenant_id, store_id, url, secret, event_types, \
+                                                cursor_position, cursor_event_id) \
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+                &[
+                    &id,
+                    &tenant_id,
+                    &store_id,
+                    &url,
+                    &secret,
+                    &event_types,
+                    &position,
+                    &event_id,
+                ],
             )
             .await
             .map_err(unavailable)?;
         Ok(())
+    }
+
+    /// Where the last event of a store's log stands, or `None` while it holds none.
+    ///
+    /// # Errors
+    ///
+    /// [`PortError::unavailable`] if the database cannot be reached.
+    pub async fn last_event(&self, store_id: &str) -> Result<Option<LogPosition>, PortError> {
+        let connection = self.pool.get().await.map_err(pool_unavailable)?;
+        let row = connection
+            .query_opt(
+                "SELECT position, event_id FROM events WHERE store_id = $1 \
+                 ORDER BY position DESC, event_id DESC LIMIT 1",
+                &[&store_id],
+            )
+            .await
+            .map_err(unavailable)?;
+        match row {
+            Some(row) => log_position::read(row.get(0), row.get(1)),
+            None => Ok(None),
+        }
     }
 
     /// Lists a tenant's endpoints as metadata only, newest first. The secret is never selected.

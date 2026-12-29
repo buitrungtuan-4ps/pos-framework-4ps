@@ -81,7 +81,11 @@ pub struct TableCountRow {
 /// Adds one to a counter row in the window starting at `$6` of length `$5`: the same window adds to
 /// the current count (as does an earlier one, from a replica whose clock is behind), the next one
 /// moves the current count to the previous, and another length or a later window starts over.
-const ADD_COUNT: &str = "INSERT INTO qr_table_counts AS t \
+///
+/// Only while the row's estimate is under the limit `$8`: the `WHERE` is `qr_http::limit::estimate` in
+/// `pos-cloud`, `$7` being how much of the previous window the sliding one still covers, and it is
+/// read under the row's lock, so requests at the same moment are counted one after another.
+const TAKE_COUNT: &str = "INSERT INTO qr_table_counts AS t \
      (tenant_id, store_id, table_id, budget, window_ms, current_start_ms, current_count, previous_count) \
      VALUES ($1, $2, $3, $4, $5, $6, 1, 0) \
      ON CONFLICT (tenant_id, store_id, table_id, budget) DO UPDATE SET \
@@ -98,7 +102,14 @@ const ADD_COUNT: &str = "INSERT INTO qr_table_counts AS t \
          WHEN t.window_ms = EXCLUDED.window_ms AND EXCLUDED.current_start_ms <= t.current_start_ms \
            THEN t.current_start_ms \
          ELSE EXCLUDED.current_start_ms END, \
-       window_ms = EXCLUDED.window_ms";
+       window_ms = EXCLUDED.window_ms \
+     WHERE CASE \
+         WHEN t.window_ms <> EXCLUDED.window_ms THEN 0 \
+         WHEN EXCLUDED.current_start_ms <= t.current_start_ms \
+           THEN t.current_count + (t.previous_count * $7::bigint + t.window_ms - 1) / t.window_ms \
+         WHEN EXCLUDED.current_start_ms = t.current_start_ms + t.window_ms \
+           THEN (t.current_count * $7::bigint + t.window_ms - 1) / t.window_ms \
+         ELSE 0 END < $8::bigint";
 
 /// The guest QR read models over a shared pool. Built by
 /// [`PostgresStore::qr_guest`](crate::PostgresStore::qr_guest).
@@ -198,23 +209,29 @@ impl PostgresQrGuest {
         }))
     }
 
-    /// Adds one to a table's counter at `now_ms` in windows of `window_ms`, in one statement.
+    /// Adds one to a table's counter at `now_ms` in windows of `window_ms` if that keeps it within
+    /// `limit`, in one statement. Returns whether it did.
     ///
     /// # Errors
     ///
     /// [`PortError::unavailable`] if the database cannot be reached.
-    pub async fn add_table_count(
+    pub async fn take_table_count(
         &self,
         key: &TableCountKey<'_>,
         now_ms: i64,
         window_ms: i64,
-    ) -> Result<(), PortError> {
+        limit: u32,
+    ) -> Result<bool, PortError> {
+        if limit == 0 {
+            return Ok(false);
+        }
         let window_ms = window_ms.max(1);
         let start = now_ms.saturating_sub(now_ms.rem_euclid(window_ms));
+        let covered = window_ms.saturating_sub(now_ms.saturating_sub(start));
         let connection = self.pool.get().await.map_err(pool_unavailable)?;
-        connection
+        let taken = connection
             .execute(
-                ADD_COUNT,
+                TAKE_COUNT,
                 &[
                     &key.tenant_id,
                     &key.store_id,
@@ -222,10 +239,12 @@ impl PostgresQrGuest {
                     &key.budget,
                     &window_ms,
                     &start,
+                    &covered,
+                    &i64::from(limit),
                 ],
             )
             .await
             .map_err(unavailable)?;
-        Ok(())
+        Ok(taken == 1)
     }
 }

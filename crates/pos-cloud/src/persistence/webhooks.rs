@@ -17,8 +17,7 @@ use crate::webhook::store::{
 
 impl WebhookEndpointStore for PostgresWebhooks {
     async fn insert(&self, endpoint: &PersistedWebhook) -> Result<(), WebhookStoreError> {
-        // A freshly registered endpoint always has no cursor and is enabled; the adapter's `create`
-        // defaults those, so only the durable identity + destination + secret cross here.
+        // A freshly registered endpoint is always enabled, which the adapter's `create` defaults.
         self.create(
             &endpoint.id.to_string(),
             &endpoint.tenant_id.to_string(),
@@ -26,9 +25,19 @@ impl WebhookEndpointStore for PostgresWebhooks {
             &endpoint.url,
             endpoint.secret.expose_secret(),
             &endpoint.event_types,
+            endpoint.cursor,
         )
         .await
         .map_err(|error| WebhookStoreError::new(error.to_string()))
+    }
+
+    async fn end_of_log(
+        &self,
+        store_id: StoreId,
+    ) -> Result<Option<LogPosition>, WebhookStoreError> {
+        self.last_event(&store_id.to_string())
+            .await
+            .map_err(|error| WebhookStoreError::new(error.to_string()))
     }
 
     async fn list_for_tenant(

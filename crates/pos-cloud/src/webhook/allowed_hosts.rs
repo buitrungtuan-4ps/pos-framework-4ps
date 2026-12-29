@@ -88,7 +88,7 @@ impl AllowedHosts {
 }
 
 /// `url`'s host in one spelling, so two addresses at one host compare equal; `None` if it does not parse.
-pub(super) fn host_of(url: &str) -> Option<String> {
+pub(crate) fn host_of(url: &str) -> Option<String> {
     url::Url::parse(url).ok().and_then(|parsed| {
         parsed.host().map(|host| match host {
             url::Host::Domain(name) => name.trim_end_matches('.').to_ascii_lowercase(),

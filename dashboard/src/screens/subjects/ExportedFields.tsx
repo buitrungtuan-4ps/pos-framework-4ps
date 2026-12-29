@@ -1,10 +1,10 @@
 // A subject's exported record (ADR-0076): the fields the server returned, and the same as a JSON file.
 
-import { For } from "solid-js";
+import { For, Show } from "solid-js";
 
 import type { SubjectExport } from "../../api/schemas";
 import { t } from "../../i18n";
-import { Button } from "../../components/ui";
+import { Banner, Button } from "../../components/ui";
 
 export function ExportedFields(props: { data: SubjectExport; busy: boolean }) {
   return (
@@ -19,6 +19,10 @@ export function ExportedFields(props: { data: SubjectExport; busy: boolean }) {
           {t("subjects.downloadJson")}
         </Button>
       </div>
+      {/* The export is the cloud's record alone: what a store holds is read there (ADR-0206). */}
+      <Show when={props.data.store_ids?.length}>
+        <Banner tone="danger" message={t("subjects.alsoAtStores", { stores: (props.data.store_ids ?? []).join(", ") })} />
+      </Show>
       <div class="overflow-x-auto">
         <table class="w-full text-start text-sm">
           <thead>

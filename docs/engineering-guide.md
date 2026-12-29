@@ -380,7 +380,7 @@ Two more files live at the repository root: `MAINTAINERS.md` (who holds which ri
 Documentation lives in the repository and moves with the code that it describes.
 
 - **Same-PR rule.** A change in behaviour and its documentation land together. The pull-request template asks explicitly; CI flags pull requests touching `crates/pos-core`, `crates/pos-proto` or the HTTP surface with no change under `docs/`.
-- **Header on every document:** `Status` (draft / accepted / superseded), `Owner`, `Last reviewed`. A document unreviewed for two releases is raised in the release checklist.
+- **Header on every document:** `Status` (draft / accepted / superseded), `Owner`, `Last reviewed`. A document unreviewed for two releases is raised in the release checklist: `cargo xtask reviewed` lists them. Move a date only after reading the document against the code.
 - **Generated, not transcribed.** OpenAPI, the permission matrix, the event catalogue and the design-token table are produced from code. Hand-copying them into prose is prohibited, because copies rot.
 - **Automated checks:** internal link checker; snapshot drift (API, events, permissions); generated-OpenAPI diff; a scan for `TODO` markers older than one release.
 - **Three artifacts, three jobs.** `docs/**` = how it is now · `docs/adr/**` = why we decided · `CHANGELOG.md` = what changed. Keep each in its lane.
