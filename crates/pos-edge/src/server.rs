@@ -989,6 +989,9 @@ where
     let https_plan;
     if let Some(cloud_url) = cloud_url {
         let vault = open_vault().await;
+        if let Some(secret) = crate::vault::request_secret(&*vault).await {
+            config_edge.keep_request_secret(secret);
+        }
         https_plan = https_bits.plan(&*vault).await;
         let surface = compose_cloud_surface(
             app,
