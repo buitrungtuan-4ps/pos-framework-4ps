@@ -17,6 +17,7 @@
 use deadpool_postgres::Pool;
 
 use pos_ports::{PortError, PortName};
+use pos_proto::{SalesChannel, WireEnum as _};
 
 use crate::store::{pool_unavailable, unavailable};
 
@@ -71,8 +72,8 @@ impl PostgresOrderQueue {
     /// seen before. The pre-existing row wins; the incoming offer is discarded.
     ///
     /// An order with `expires_after_secs` is refused as [`EXPIRED`] once that long has passed and no pull
-    /// has handed it to the store; `None` waits for ever. The same offer sent again opens an expired row
-    /// afresh, since the store never saw it.
+    /// has handed it to the store; `None` waits for ever. A guest's offer sent again opens an expired row
+    /// afresh, since the store never saw it; for a vendor or a partner expired is final (ADR-0377 decision 6).
     ///
     /// The `$6::text::jsonb` cast pins the bound payload's inference to `text` before jsonb, the same
     /// reason the config-tree and rollup tables cast their bound documents.
@@ -109,7 +110,8 @@ impl PostgresOrderQueue {
                  DO UPDATE SET status = 'pending', outcome = NULL, created_at = now(), \
                      payload = EXCLUDED.payload, expires_at = EXCLUDED.expires_at \
                  WHERE order_queue.status = 'reported' AND order_queue.handed_at IS NULL \
-                 AND order_queue.outcome ->> 'status' = 'expired'",
+                 AND order_queue.outcome ->> 'status' = 'expired' \
+                 AND order_queue.sales_channel = $8",
                 &[
                     &tenant_id,
                     &store_id,
@@ -118,6 +120,7 @@ impl PostgresOrderQueue {
                     &queued_id,
                     &payload_json,
                     &expires_after,
+                    &SalesChannel::Qr.as_wire(),
                 ],
             )
             .await
@@ -254,6 +257,31 @@ impl PostgresOrderQueue {
         Ok(orders)
     }
 
+    /// Expires up to `limit` overdue orders, across tenants and longest overdue first, and says how many: the
+    /// ones nobody reads or pulls while their store is away (ADR-0377 decision 3). A row a pull or a read holds
+    /// at this moment is left to it.
+    ///
+    /// # Errors
+    ///
+    /// [`PortError::unavailable`] if the database cannot be reached.
+    pub async fn expire_overdue(&self, limit: i64) -> Result<u64, PortError> {
+        let connection = self.pool.get().await.map_err(pool_unavailable)?;
+        connection
+            .execute(
+                &format!(
+                    "WITH overdue AS ( \
+                         SELECT tenant_id AS of_tenant, queued_id AS of_order FROM order_queue \
+                         WHERE {OVERDUE} ORDER BY expires_at LIMIT $1 FOR UPDATE SKIP LOCKED \
+                     ) UPDATE order_queue SET status = 'reported', outcome = $2::text::jsonb, \
+                         payload = '{{}}'::jsonb \
+                     FROM overdue WHERE tenant_id = of_tenant AND queued_id = of_order"
+                ),
+                &[&limit, &EXPIRED_OUTCOME],
+            )
+            .await
+            .map_err(unavailable)
+    }
+
     /// The reference `store_id` accepted as `order_id` on `sales_channel`, from the outcome it
     /// reported, or `None` when it reported no such order.
     ///
@@ -285,7 +313,7 @@ impl PostgresOrderQueue {
     /// `false`. The order's content goes with it: nothing reads it again (ADR-0367 decision 1).
     ///
     /// A store that answers [`EXPIRED`] holds no such order, so the row reads as one never handed over and
-    /// the guest may send it again.
+    /// a guest may send it again.
     ///
     /// The `$4::text::jsonb` cast pins the bound outcome's inference to `text` before jsonb, the same
     /// reason the config-tree and rollup tables cast their bound documents.

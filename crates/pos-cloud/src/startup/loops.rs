@@ -4,7 +4,7 @@
 //! The cloud's background loops ([ADR-0309](../../../../docs/adr/0309-the-clouds-background-jobs-run-on-one-node-under-a-postgresql-lease.md)).
 //!
 //! Most are **jobs that run on one node at a time**: the ingest cursor, the rollup projector, the
-//! retention cron, the operational retention sweep, the store-archive retention sweep, the event
+//! retention cron, the operational retention sweep, the queued-order expiry, the store-archive retention sweep, the event
 //! partition and archive job, the webhook
 //! dispatcher, the alert evaluator, the scheduled-publish activator, the people republisher, the
 //! e-invoice submitter and the key re-seal pass. Every node registers all of them with
@@ -74,6 +74,7 @@ impl Loops {
         jobs.push(rollup_projector(config, store));
         jobs.push(retention_cron(config, store));
         jobs.push(operational_retention(config, store));
+        jobs.push(order_expiry(store));
         jobs.extend(archive_retention_sweep(config, store, inputs.artifacts));
         jobs.extend(event_archive(config, store, inputs.artifacts));
         jobs.push(webhook_dispatcher(config, store));
@@ -328,6 +329,19 @@ pub(crate) fn operational_retention(config: &CloudConfig, store: &PostgresStore)
         pos_cloud::operational_retention::run(
             store.clone(),
             days,
+            SystemClock,
+            store.task_health(),
+            shutdown_signal(),
+        )
+    })
+}
+
+/// The job that expires queued orders their store was not handed in time (ADR-0377), which always runs.
+pub(crate) fn order_expiry(store: &PostgresStore) -> LeasedJob {
+    let store = store.clone();
+    job(pos_cloud::health::ORDER_EXPIRY, move || {
+        pos_cloud::order_expiry::run(
+            store.order_queue(),
             SystemClock,
             store.task_health(),
             shutdown_signal(),

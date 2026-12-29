@@ -2,7 +2,7 @@
 // Proprietary and confidential. Internal use only. See LICENSE.
 
 //! A queued order is handed to its store or expires, never both (ADR-0348 decisions 2,
-//! 3 and 5).
+//! 3 and 5; ADR-0377 decisions 3 and 6).
 
 use store_postgres::{ORDER_EXPIRED, OrderQueueRow, PostgresOrderQueue};
 
@@ -97,6 +97,66 @@ fn an_overdue_order_expires_and_a_handed_one_never_does() {
         );
         let row = send(&queue, "handed", "QUEUED00000000000000000007", Some(60)).await;
         assert_eq!(row.status, "pending");
+    });
+}
+
+/// The job expires what nobody reads, and only what is overdue and was never handed over. For a vendor or a
+/// partner that is final: the same reference sent again is the same refusal.
+#[test]
+fn the_job_expires_what_nobody_reads_and_a_vendors_order_stays_expired() {
+    const DELIVERY: &str = "SALES_CHANNEL_DELIVERY";
+    block_on(async {
+        let (store, admin) = prepared().await.expect("prepare the database");
+        let queue = store.order_queue();
+        let offer = |reference: &'static str, queued: &'static str| {
+            let queue = queue.clone();
+            async move {
+                let payload = serde_json::json!({ "reference": reference });
+                queue
+                    .enqueue(
+                        TENANT,
+                        SHOP,
+                        DELIVERY,
+                        reference,
+                        queued,
+                        &payload,
+                        Some(600),
+                    )
+                    .await
+                    .expect("enqueue")
+            }
+        };
+        offer("handed", "QUEUED00000000000000000001").await;
+        queue.pull_pending(TENANT, SHOP, 10).await.expect("pull");
+        offer("one", "QUEUED00000000000000000002").await;
+        offer("two", "QUEUED00000000000000000003").await;
+        offer("in time", "QUEUED00000000000000000004").await;
+        for reference in ["handed", "one", "two"] {
+            age(&admin, reference).await;
+        }
+
+        assert_eq!(queue.expire_overdue(1).await.expect("a page"), 1);
+        assert_eq!(queue.expire_overdue(10).await.expect("the rest"), 1);
+        assert_eq!(queue.expire_overdue(10).await.expect("nothing left"), 0);
+        for (reference, over) in [
+            ("handed", false),
+            ("one", true),
+            ("two", true),
+            ("in time", false),
+        ] {
+            let row = queue
+                .outcome(TENANT, SHOP, DELIVERY, reference)
+                .await
+                .expect("read")
+                .expect("queued");
+            assert_eq!(expired(&row), over, "{reference}");
+        }
+        assert_eq!(content(&admin, "one").await, serde_json::json!({}));
+
+        let again = offer("one", "QUEUED00000000000000000005").await;
+        assert!(expired(&again), "{again:?}");
+        let pulled = queue.pull_pending(TENANT, SHOP, 10).await.expect("pull");
+        assert_eq!(pulled.len(), 2, "the handed one and the one in time");
     });
 }
 

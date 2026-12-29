@@ -1237,8 +1237,8 @@ CREATE POLICY media_assets_tenant_isolation ON media_assets USING ((tenant_id = 
 GRANT SELECT,INSERT,DELETE ON TABLE media_assets TO app_tenant;
 
 -- One row per order a sales channel offered for a store, with its outcome once the store reports it.
--- expires_at is set as the order is queued and null for a channel whose orders wait; handed_at is when a
--- pull first gave it to the store, after which it is never expired here. ADR-0348.
+-- expires_at is set as the order is queued and null where the store lets orders wait for ever; handed_at is
+-- when a pull first gave it to the store, after which it is never expired here. ADR-0348, ADR-0377.
 CREATE TABLE order_queue (
     tenant_id text NOT NULL,
     store_id text NOT NULL,
@@ -1254,6 +1254,7 @@ CREATE TABLE order_queue (
     CONSTRAINT order_queue_pkey PRIMARY KEY (tenant_id, store_id, sales_channel, external_reference)
 );
 CREATE INDEX order_queue_by_store_order ON order_queue USING btree (tenant_id, store_id, ((outcome ->> 'order_id'::text))) WHERE (status = 'reported'::text);
+CREATE INDEX order_queue_overdue ON order_queue USING btree (expires_at) WHERE ((status = 'pending'::text) AND (handed_at IS NULL));
 CREATE INDEX order_queue_pending ON order_queue USING btree (tenant_id, store_id, status, created_at);
 CREATE UNIQUE INDEX order_queue_tenant_queued ON order_queue USING btree (tenant_id, queued_id);
 ALTER TABLE order_queue ENABLE ROW LEVEL SECURITY;
