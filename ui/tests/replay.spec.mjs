@@ -5933,6 +5933,94 @@ test("a note typed at the till is on the kitchen board, under that dish only", a
     await navigateTo(page, "/kds");
     await expect(page.locator('[data-outcome="ticket-note"]')).toHaveCount(1);
     await expect(page.locator('[data-outcome="ticket-note"]')).toContainText("No ice, please");
+    // The pass checks the plate against the same note.
+    await navigateTo(page, "/expo");
+    await expect(page.locator('[data-outcome="ticket-note"]')).toHaveText("! No ice, please");
+  } finally {
+    await edge.stop();
+  }
+});
+
+// The store server is slow, and the server's hands are not: a second tap on Add sells one dish, a dish
+// tapped while the first is on its way carries no note, and a note typed meanwhile is not wiped.
+test("a slow store server adds a dish once, and a note stays with its own dish", async ({ page }) => {
+  const edge = await startEdge();
+  try {
+    await pair(page, edge);
+    await signIn(page, edge);
+    await seatTable(page);
+    const adds = [];
+    let answer = () => {};
+    const slow = new Promise((resolve) => {
+      answer = resolve;
+    });
+    await page.route("**/api/tables/*/lines", async (route) => {
+      if (route.request().method() !== "POST") return route.fallback();
+      adds.push(route.request().postDataJSON());
+      await slow;
+      return route.continue();
+    });
+
+    await page.locator('[data-step="openNote"]').click();
+    await page.locator("#line-note").fill("No peanuts");
+    await page.locator("#menu-search").fill("margherita");
+    await page.locator('[data-step="onItem"]').click();
+    await page.locator('[data-step="chooseModifier"]').first().click();
+    await page.locator('[data-step="confirmItem"]').dblclick({ noWaitAfter: true });
+    await expect(page.locator('[data-step="confirmItem"]')).toHaveCount(0);
+    await addByName(page, "iced tea");
+    await page.locator('[data-step="openNote"]').click();
+    await page.locator("#line-note").fill("Extra hot");
+    await expect.poll(() => adds.length).toBe(2);
+    answer();
+    await expect(page.locator('[data-outcome="writes-pending"]')).toHaveCount(0);
+    expect(adds.map((add) => add.note)).toEqual(["No peanuts", undefined]);
+    await expect(page.locator("#line-note")).toHaveValue("Extra hot");
+  } finally {
+    await edge.stop();
+  }
+});
+
+// A dish the edge refuses gives its note back, and the sheet opens again with what was chosen.
+test("a refused dish opens its choices again and keeps its note", async ({ page }) => {
+  const edge = await startEdge();
+  try {
+    await pair(page, edge);
+    await signIn(page, edge);
+    await seatTable(page);
+    await page.route("**/api/tables/*/lines", (route) =>
+      route.request().method() === "POST"
+        ? route.fulfill({ status: 409, headers: { "pos-error-reason": "ITEM_NOT_AVAILABLE" }, body: "sold out" })
+        : route.fallback(),
+    );
+    await page.locator('[data-step="openNote"]').click();
+    await page.locator("#line-note").fill("No peanuts");
+    await page.locator("#menu-search").fill("margherita");
+    await page.locator('[data-step="onItem"]').click();
+    await page.locator('[data-step="chooseModifier"]').first().click();
+    await page.locator('[data-step="confirmItem"]').click();
+    const sheet = page.locator('[data-sheet="sheet"]');
+    await expect(sheet.getByRole("alert")).toBeVisible();
+    await expect(sheet.locator('[data-step="chooseModifier"]').first()).toHaveAttribute("aria-pressed", "true");
+    await sheet.getByRole("button", { name: "Cancel" }).click();
+    await expect(page.locator('[data-step="openNote"]')).toContainText("No peanuts");
+  } finally {
+    await edge.stop();
+  }
+});
+
+// The pass counts plates: two of a dish on one line reads as two, as on the kitchen board.
+test("the pass says how many of a dish", async ({ page }) => {
+  const edge = await startEdge();
+  try {
+    await pair(page, edge);
+    await signIn(page, edge);
+    await seatTable(page);
+    await addItem(page);
+    await addItem(page);
+    await sendOrder(page);
+    await navigateTo(page, "/expo");
+    await expect(page.locator("[data-board] li > span").first()).toContainText("2×");
   } finally {
     await edge.stop();
   }
