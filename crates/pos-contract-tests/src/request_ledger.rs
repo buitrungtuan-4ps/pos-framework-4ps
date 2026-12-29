@@ -86,14 +86,14 @@ fn answer(status: u16) -> RequestAnswer {
     }
 }
 
-async fn use_key<L: RequestLedger>(
+async fn spend<L: RequestLedger>(
     ledger: &L,
     store_id: StoreId,
     n: u8,
     request: &RequestRecord,
 ) -> Result<(), PortError> {
     let mut tx = ledger.begin().await?;
-    ledger.record(&mut tx, store_id, &key(n)?, request).await?;
+    ledger.use_key(&mut tx, store_id, &key(n)?, request).await?;
     tx.commit().await
 }
 
@@ -109,13 +109,13 @@ pub async fn a_committed_key_reads_back_whole<H: RequestLedgerHarness>(
     let store_id = harness.store_id();
     let obligation = atomicity();
     obligation.require(
-        ledger.look_up(store_id, &key(1)?).await?.is_none(),
+        ledger.used_key(store_id, &key(1)?).await?.is_none(),
         "a fresh ledger reported a key it never used",
     )?;
     for (n, employee) in [(1, Some(0xE1)), (2, None)] {
         let request = request(n, employee)?;
-        use_key(&ledger, store_id, n, &request).await?;
-        let found = ledger.look_up(store_id, &key(n)?).await?;
+        spend(&ledger, store_id, n, &request).await?;
+        let found = ledger.used_key(store_id, &key(n)?).await?;
         let used = obligation.require_nth(found.as_slice(), 0, "the used key")?;
         obligation.require_eq(&used.request, &request, "a used key reads back unchanged")?;
         obligation.require(used.answer.is_none(), "nothing has answered it yet")?;
@@ -135,11 +135,11 @@ pub async fn an_uncommitted_key_is_free<H: RequestLedgerHarness>(
     let store_id = harness.store_id();
     let mut tx = ledger.begin().await?;
     ledger
-        .record(&mut tx, store_id, &key(1)?, &request(1, None)?)
+        .use_key(&mut tx, store_id, &key(1)?, &request(1, None)?)
         .await?;
     tx.rollback().await?;
     atomicity().require(
-        ledger.look_up(store_id, &key(1)?).await?.is_none(),
+        ledger.used_key(store_id, &key(1)?).await?.is_none(),
         "a rolled-back key still read as used, so the act could never be done",
     )
 }
@@ -155,13 +155,13 @@ pub async fn a_used_key_is_refused_with_its_events<H: RequestLedgerHarness>(
     let ledger = harness.fresh().await?;
     let store_id = harness.store_id();
     let first = request(1, Some(0xE1))?;
-    use_key(&ledger, store_id, 1, &first).await?;
+    spend(&ledger, store_id, 1, &first).await?;
 
     let events = fixtures::activations(store_id, 1, 1);
     let mut tx = ledger.begin().await?;
     ledger.append(&mut tx, &events).await?;
     ledger
-        .record(&mut tx, store_id, &key(1)?, &request(2, None)?)
+        .use_key(&mut tx, store_id, &key(1)?, &request(2, None)?)
         .await?;
     let obligation = once();
     let status = tx.commit().await.err().map(|error| error.status());
@@ -177,7 +177,7 @@ pub async fn a_used_key_is_refused_with_its_events<H: RequestLedgerHarness>(
         landed.is_empty(),
         "the refused transaction's events landed all the same",
     )?;
-    let found = ledger.look_up(store_id, &key(1)?).await?;
+    let found = ledger.used_key(store_id, &key(1)?).await?;
     let used = obligation.require_nth(found.as_slice(), 0, "the used key")?;
     obligation.require_eq(&used.request, &first, "the first use stands")
 }
@@ -192,7 +192,7 @@ pub async fn the_first_answer_stands<H: RequestLedgerHarness>(
 ) -> Result<(), CaseFailure> {
     let ledger = harness.fresh().await?;
     let store_id = harness.store_id();
-    use_key(&ledger, store_id, 1, &request(1, None)?).await?;
+    spend(&ledger, store_id, 1, &request(1, None)?).await?;
     let obligation = once();
     let mut kept = Vec::new();
     for (n, status) in [(1, 503), (1, 200), (2, 200)] {
@@ -207,11 +207,11 @@ pub async fn the_first_answer_stands<H: RequestLedgerHarness>(
         &vec![true, false, false],
         "an answer is kept once, and only for a used key",
     )?;
-    let found = ledger.look_up(store_id, &key(1)?).await?;
+    let found = ledger.used_key(store_id, &key(1)?).await?;
     let used = obligation.require_nth(found.as_slice(), 0, "the used key")?;
     obligation.require_eq(&used.answer, &Some(answer(503)), "the first answer stands")?;
     obligation.require(
-        ledger.look_up(store_id, &key(2)?).await?.is_none(),
+        ledger.used_key(store_id, &key(2)?).await?.is_none(),
         "keeping an answer used a free key",
     )
 }
@@ -227,16 +227,16 @@ pub async fn a_sweep_forgets_the_oldest_first<H: RequestLedgerHarness>(
     let ledger = harness.fresh().await?;
     let store_id = harness.store_id();
     for n in [3, 1, 4, 2] {
-        use_key(&ledger, store_id, n, &request(n, None)?).await?;
+        spend(&ledger, store_id, n, &request(n, None)?).await?;
     }
     let before = request(4, None)?.received_at;
     let obligation = forgetting();
     for (went, left) in [(2, vec![3, 4]), (1, vec![4]), (0, vec![4])] {
-        let swept = ledger.sweep(store_id, before, 2).await?;
+        let swept = ledger.forget_keys(store_id, before, 2).await?;
         obligation.require_eq(&swept, &went, "how many a sweep forgets")?;
         let mut found = Vec::new();
         for n in 1..=4 {
-            if ledger.look_up(store_id, &key(n)?).await?.is_some() {
+            if ledger.used_key(store_id, &key(n)?).await?.is_some() {
                 found.push(n);
             }
         }

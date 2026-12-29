@@ -200,7 +200,7 @@ fn sweep(
 }
 
 impl RequestLedger for SqliteStore {
-    async fn record(
+    async fn use_key(
         &self,
         tx: &mut SqliteTx,
         store_id: StoreId,
@@ -215,7 +215,7 @@ impl RequestLedger for SqliteStore {
         Ok(())
     }
 
-    async fn look_up(
+    async fn used_key(
         &self,
         store_id: StoreId,
         key: &RequestKey,
@@ -249,7 +249,7 @@ impl RequestLedger for SqliteStore {
         .await
     }
 
-    async fn sweep(
+    async fn forget_keys(
         &self,
         store_id: StoreId,
         before: Timestamp,

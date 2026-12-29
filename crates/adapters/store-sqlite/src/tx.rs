@@ -37,7 +37,7 @@ pub(crate) struct Writes {
     /// The inbound-order idempotency row to write with the order (ADR-0064), if any. Buffered by
     /// `IntakeLedger::record` and flushed in the same SQLite transaction as `events`.
     pub(crate) intake: Option<IntakeWrite>,
-    /// The request key the act was sent with, if any (ADR-0354). Buffered by `RequestLedger::record`.
+    /// The request key the act was sent with, if any (ADR-0354). Buffered by `RequestLedger::use_key`.
     pub(crate) request: Option<RequestWrite>,
     /// The subject rows to write with the events that reference them
     /// ([ADR-0107](../../../../docs/adr/0107-the-buyer-is-a-subject.md)). Buffered by
