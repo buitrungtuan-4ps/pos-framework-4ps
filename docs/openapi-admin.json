@@ -11877,7 +11877,7 @@
         "operationId": "admin_list_countries",
         "responses": {
           "200": {
-            "description": "Every country module this build carries, as an array: `code`, `display_name`, `currency_code` and `currency_exponent`, `default_language`, the number format (`decimal_separator`, `group_separator`, `digits_per_group`), `default_retention_days`, and the till facts a store's settings start from: `prices_include_tax`, `cash_rounding_increment` and `cash_denominations`, in the currency's minor units (ADR-0105), `cash_count_denominations`, the notes and coins a drawer is counted by (ADR-0186), and `setting_defaults`, the settings a new store in the country starts with (ADR-0183). Fixed when the server starts; the same for every tenant",
+            "description": "Every country module this build carries, as an array: `code`, `display_name`, `currency_code` and `currency_exponent`, `default_language`, the number format (`decimal_separator`, `group_separator`, `digits_per_group`), `default_retention_days`, and the till facts a store's settings start from: `prices_include_tax`, `cash_rounding_increment` and `cash_denominations`, in the currency's minor units (ADR-0105), `cash_count_denominations`, the notes and coins a drawer is counted by (ADR-0186), `setting_defaults`, the settings a new store in the country starts with (ADR-0183), and `starter`, the tax classes, reason codes and stations it may start from (ADR-0375). Fixed when the server starts; the same for every tenant",
             "content": {
               "application/json": {
                 "schema": {
@@ -32911,6 +32911,104 @@
           }
         }
       },
+      "CountryStarter": {
+        "type": "object",
+        "description": "A country's starter content, which the new-store wizard offers and HQ reviews.",
+        "required": [
+          "tax_classes",
+          "reason_codes",
+          "stations",
+          "has_dated_rate"
+        ],
+        "properties": {
+          "has_dated_rate": {
+            "type": "boolean",
+            "description": "Whether the country's law also grants a rate for a time, which the starter leaves out and\nHQ adds where it applies."
+          },
+          "reason_codes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CountryStarterReasonCode"
+            }
+          },
+          "stations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CountryStarterName"
+            },
+            "description": "Kitchen stations, the first being the default one."
+          },
+          "tax_classes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CountryStarterTaxClass"
+            }
+          }
+        }
+      },
+      "CountryStarterName": {
+        "type": "object",
+        "description": "A name in English and in the other languages its pack writes, by language tag.",
+        "required": [
+          "en",
+          "translations"
+        ],
+        "properties": {
+          "en": {
+            "type": "string"
+          },
+          "translations": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "CountryStarterReasonCode": {
+        "type": "object",
+        "description": "A reason code and the acts it may be given for, as `REASON_ACTION_*` tokens.",
+        "required": [
+          "code",
+          "name",
+          "applies_to"
+        ],
+        "properties": {
+          "applies_to": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "code": {
+            "type": "string"
+          },
+          "name": {
+            "$ref": "#/components/schemas/CountryStarterName"
+          }
+        }
+      },
+      "CountryStarterTaxClass": {
+        "type": "object",
+        "description": "A tax class at its standing rate, the same on every sales channel.",
+        "required": [
+          "name",
+          "rate_bps"
+        ],
+        "properties": {
+          "name": {
+            "$ref": "#/components/schemas/CountryStarterName"
+          },
+          "rate_bps": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          }
+        }
+      },
       "CountryView": {
         "type": "object",
         "description": "One compiled country module as the console reads it: the code, human name, currency, preferred\nlanguage, number format, the default retention period, and the till facts its coinage and its\nquoting habit fix. What the platform can serve — not a per-store setting, and not fiscalization.\n\nThe last three are what make a country **choosable** rather than merely listed\n([ADR-0105](../../../docs/adr/0105-a-country-pack-is-values.md)): a store-settings form reads them\nto fill its own fields in, so provisioning a Japanese shop does not depend on somebody remembering\nthat Japanese prices are tax-inclusive.",
@@ -32930,7 +33028,8 @@
           "cash_count_denominations",
           "setting_defaults",
           "receipt_required_sections",
-          "einvoice_symbols"
+          "einvoice_symbols",
+          "starter"
         ],
         "properties": {
           "cash_count_denominations": {
@@ -33009,6 +33108,10 @@
               "$ref": "#/components/schemas/CountrySettingDefault"
             },
             "description": "The settings a new store in the country starts with, in its units\n([ADR-0183](../../../docs/adr/0183-a-country-pack-seeds-a-new-stores-settings.md)), which\nStore settings writes where no scope sets them when it publishes a locale naming the country.\nEmpty for a pack that gives none."
+          },
+          "starter": {
+            "$ref": "#/components/schemas/CountryStarter",
+            "description": "What a new store in the country may start its authoring from\n([ADR-0375](../../../docs/adr/0375-a-new-stores-starter-content-comes-from-its-country-pack.md)).\nIts lists are empty for a pack that states none."
           },
           "tax_registration_label": {
             "type": "string",

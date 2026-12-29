@@ -54,7 +54,7 @@ files are on **For the technician** (`/stores/technician`, *Dành cho kỹ thu�
 wizard links at its end for the store it created (UX Phase 2). In order:
 
 1. **Details** — name the store (e.g. *Bến Thành*), optionally put it under a brand, and choose its
-   country, and optionally start from the **Vietnam starter** preset or another store's setup (tax
+   country, and optionally start from the country's **starter**, where its pack has one, or another store's setup (tax
    classes and rates, reason codes, kitchen stations, floor; never staff, devices or credentials,
    and nothing applied until HQ applies it). The country is what the wizard's link to the **Store profile and language** group in **Settings** carries: there it fills the country's
    currency, timezone and rounding into the form, for HQ to review and apply. It is created

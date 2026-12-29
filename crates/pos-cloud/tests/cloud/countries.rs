@@ -177,3 +177,53 @@ async fn a_country_names_its_tax_caption_timezone_and_whether_it_has_symbols() {
     assert!(zz.get("timezone").is_none(), "got {zz}");
     assert_eq!(zz["einvoice_symbols"], false);
 }
+
+#[tokio::test]
+async fn a_country_lists_the_starter_its_pack_gives_a_new_store() {
+    // ADR-0375: the wizard offers what the pack states, in every language the pack writes it in,
+    // at the standing rate only, and says when the law also grants a rate for a time.
+    let router = country_app(provisioned_admin());
+    let cookie = admin_cookie(&router).await;
+    let body = json_body(
+        router
+            .oneshot(get_with_cookie("/admin/countries", &cookie))
+            .await
+            .expect("route countries"),
+    )
+    .await;
+    let list = body.as_array().expect("array");
+    let starter = |code: &str| {
+        list.iter()
+            .find(|country| country["code"] == code)
+            .map(|country| country["starter"].clone())
+            .unwrap_or_else(|| panic!("{code} is compiled in"))
+    };
+    let vietnam = starter("VN");
+    assert_eq!(
+        vietnam["tax_classes"],
+        serde_json::json!([{
+            "name": { "en": "VAT 10%", "translations": { "ja": "VAT 10%", "vi": "Thuế GTGT 10%" } },
+            "rate_bps": 1_000,
+        }])
+    );
+    assert_eq!(vietnam["has_dated_rate"], true);
+    assert_eq!(
+        vietnam["reason_codes"][0],
+        serde_json::json!({
+            "code": "WRONG_ORDER",
+            "name": {
+                "en": "Ordered by mistake",
+                "translations": { "ja": "注文間違い", "vi": "Gọi nhầm món" },
+            },
+            "applies_to": ["REASON_ACTION_VOID_LINE", "REASON_ACTION_VOID_BILL"],
+        })
+    );
+    assert_eq!(vietnam["stations"][0]["en"], "Kitchen");
+    assert_eq!(
+        starter("ZZ"),
+        serde_json::json!({
+            "tax_classes": [], "reason_codes": [], "stations": [], "has_dated_rate": false,
+        }),
+        "a pack that states none lists empty ones"
+    );
+}
