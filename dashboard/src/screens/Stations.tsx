@@ -43,6 +43,7 @@ import {
   PublishBar,
 } from "../components/kit";
 import { toast } from "../components/Toast";
+import { Waiting } from "../components/Region";
 import { apiMessage, isStale, withStaleReload } from "../lib/errors";
 import { technicalColumn } from "../components/technical-column";
 
@@ -387,7 +388,7 @@ export function Stations() {
           >
             <Show
               when={stations()}
-              fallback={<p class="text-sm text-ink-muted">{t("stations.loadHint")}</p>}
+              fallback={<Waiting of={plan} />}
             >
               {(loaded) => (
                 <DataTable

@@ -8,6 +8,8 @@
 
 import { createSignal, untrack } from "solid-js";
 
+import { useUnsaved } from "./unsaved";
+
 /** Row, then column, to the text in the cell. A cell that is not there reads as empty. */
 export type Grid = Readonly<Record<string, Readonly<Record<string, string>>>>;
 
@@ -39,12 +41,20 @@ export function mergeGrid(typed: Grid, base: Grid, now: Grid): { cells: Grid; th
   return { cells, theirs };
 }
 
+/** The cells that hold something, in order: an emptied cell and one never filled are the same. */
+const filled = (grid: Grid) =>
+  Object.keys(grid)
+    .sort()
+    .flatMap((row) => Object.keys(grid[row] ?? {}).sort().map((column) => [row, column, at(grid, row, column)]))
+    .filter(([, , text]) => text !== "");
+
 /** A grid being typed in. */
 export function createTypedGrid() {
   const [cells, setCells] = createSignal<Grid>({});
   const [theirs, setTheirs] = createSignal<Grid>({});
   // What the cells are typed over, and whose it is: another tenant's typing is not this one's.
   let base: Grid = {};
+  useUnsaved(() => JSON.stringify(filled(cells())) !== JSON.stringify(filled(base)));
   let owner = "";
   return {
     cells,
