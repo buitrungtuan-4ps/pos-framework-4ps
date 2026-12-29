@@ -788,6 +788,8 @@ export function ConfirmDialog(props: {
   danger?: boolean;
   typeToConfirm?: string;
   typePrompt?: string;
+  /** Why the act was refused, when the dialog stays open on it. */
+  error?: string;
   onConfirm: () => void;
   onCancel: () => void;
   /**
@@ -818,6 +820,7 @@ export function ConfirmDialog(props: {
       title={props.title}
       closeLabel={props.closeLabel}
       onClose={props.onCancel}
+      error={props.error}
       footer={
         <>
           <Button variant="secondary" onClick={() => props.onCancel()}>

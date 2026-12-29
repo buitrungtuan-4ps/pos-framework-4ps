@@ -25,7 +25,8 @@ import { A } from "@solidjs/router";
 
 import { api } from "../api/client";
 import { t } from "../i18n";
-import { useEntityCrud } from "../lib/entity-crud";
+import { createEditForm, formField } from "../lib/edit-form";
+import { type EntityCrud, useEntityCrud } from "../lib/entity-crud";
 import {
   RECOVERY,
   type Recovery,
@@ -94,8 +95,11 @@ export function Stores() {
       // The list is every tenant the super-admin can see; this screen is scoped to one, so it keeps
       // the row for the context and ignores the rest.
       const inContext = loadedTenants.find((row) => row.tenant_id === tenantId()) ?? null;
+      // A name typed here outlives a reload of its own organisation, so a refused rename is not lost.
+      if (inContext?.tenant_id !== tenant()?.tenant_id || tenantName() === (tenant()?.name ?? "")) {
+        setTenantName(inContext?.name ?? "");
+      }
       setTenant(inContext);
-      setTenantName(inContext?.name ?? "");
     } catch (caught) {
       const message = apiMessage(caught);
       setError(message);
@@ -113,8 +117,15 @@ export function Stores() {
    * re-thrown (reworded) so `crud.run` still keeps the form open with the message beside the
    * refreshed table — which is the whole reason `run` does not close on failure.
    */
-  const conditional = <T,>(write: () => Promise<T>) =>
-    withStaleReload(write, load, t("stores.stale"));
+  const conditional = <T,>(write: () => Promise<T>, reload: () => Promise<string | void> = load) =>
+    withStaleReload(write, reload, t("stores.stale"));
+  const storeForm = createEditForm(storeCrud, [
+    formField<Store, string>("stores.name", storeName, setStoreName, (row) => row.name),
+    formField<Store, string>("stores.brand", storeBrand, setStoreBrand, (row) => row.brand_id ?? "", (id) => brands().find((brand) => brand.brand_id === id)?.name ?? t("stores.noBrand")),
+  ]);
+  const brandForm = createEditForm(brandCrud, [formField<Brand, string>("stores.brandName", brandName, setBrandName, (row) => row.name)]);
+  const reloadStore = storeForm.reload(load, stores, (row) => row.store_id);
+  const reloadBrand = brandForm.reload(load, brands, (row) => row.brand_id);
 
   /** Reloads and says so, after a write that changed something. */
   const settled = async (message: string) => {
@@ -122,13 +133,21 @@ export function Stores() {
     await load();
   };
 
-  // --- stores -----------------------------------------------------------------------------------
-
-  const openEditStore = (row: Store) => {
-    setStoreName(row.name);
-    setStoreBrand(row.brand_id ?? "");
-    storeCrud.edit(row);
+  /** Archives or restores a row. A dialog left open says why it was refused; a restore has none. */
+  const setStanding = async (
+    crud: Pick<EntityCrud<never>, "run" | "mode" | "error">,
+    write: () => Promise<unknown>,
+    reload: () => Promise<string | void>,
+    done: string,
+  ) => {
+    if (await crud.run(() => conditional(write, reload))) {
+      await settled(done);
+    } else if (crud.mode() === "idle") {
+      toast.error(crud.error());
+    }
   };
+
+  // --- stores -----------------------------------------------------------------------------------
 
   // Rename and re-brand only; the wizard creates (D4). `subject()` is therefore always the row
   // being edited, and a missing one is a bug rather than the create case it used to mean.
@@ -145,12 +164,8 @@ export function Stores() {
     void storeCrud
       .run(() =>
         conditional(() =>
-          api.updateStore(
-            editingRow.store_id,
-            tenantId(),
-            { name, status: editingRow.status, brandId: storeBrand() || null },
-            editingRow.etag,
-          ),
+          api.updateStore(editingRow.store_id, tenantId(), { name, status: editingRow.status, brandId: storeBrand() || null }, editingRow.etag),
+          reloadStore,
         ),
       )
       .then((saved) => {
@@ -161,22 +176,12 @@ export function Stores() {
   };
 
   const setStoreStatus = (row: Store, status: "active" | "archived") =>
-    storeCrud
-      .run(() =>
-        conditional(() =>
-          api.updateStore(
-            row.store_id,
-            tenantId(),
-            { name: row.name, status, brandId: row.brand_id },
-            row.etag,
-          ),
-        ),
-      )
-      .then((saved) => {
-        if (saved) {
-          void settled(status === "archived" ? t("stores.archived") : t("stores.restored"));
-        }
-      });
+    setStanding(
+      storeCrud,
+      () => api.updateStore(row.store_id, tenantId(), { name: row.name, status, brandId: row.brand_id }, row.etag),
+      reloadStore,
+      status === "archived" ? t("stores.archived") : t("stores.restored"),
+    );
 
   // --- the replacement handoff ------------------------------------------------------------------
   // The wizard's last step emitted four files for a store it had just created, and nothing else in
@@ -259,11 +264,6 @@ export function Stores() {
     brandCrud.create();
   };
 
-  const openEditBrand = (row: Brand) => {
-    setBrandName(row.name);
-    brandCrud.edit(row);
-  };
-
   const submitBrand = () => {
     const name = brandName().trim();
     if (!name) {
@@ -282,6 +282,7 @@ export function Stores() {
                 editingRow.etag,
               )
             : api.createBrand(tenantId(), name),
+          reloadBrand,
         ),
       )
       .then((saved) => {
@@ -292,17 +293,12 @@ export function Stores() {
   };
 
   const setBrandStatus = (row: Brand, status: "active" | "archived") =>
-    brandCrud
-      .run(() =>
-        conditional(() =>
-          api.updateBrand(row.brand_id, tenantId(), { name: row.name, status }, row.etag),
-        ),
-      )
-      .then((saved) => {
-        if (saved) {
-          void settled(status === "archived" ? t("stores.brandArchived") : t("stores.brandRestored"));
-        }
-      });
+    setStanding(
+      brandCrud,
+      () => api.updateBrand(row.brand_id, tenantId(), { name: row.name, status }, row.etag),
+      reloadBrand,
+      status === "archived" ? t("stores.brandArchived") : t("stores.brandRestored"),
+    );
 
   // --- the tenant itself ------------------------------------------------------------------------
   // Renaming the organisation in context. Archiving it is offered too, because the route exists and
@@ -526,7 +522,7 @@ export function Stores() {
                         size="sm"
                         class="justify-start"
                         disabled={storeCrud.saving()}
-                        onClick={() => openEditStore(row)}
+                        onClick={() => storeForm.open(row)}
                       >
                         {t("action.edit")}
                       </Button>
@@ -590,7 +586,7 @@ export function Stores() {
                     <Button
                       variant="secondary"
                       disabled={brandCrud.saving()}
-                      onClick={() => openEditBrand(row)}
+                      onClick={() => brandForm.open(row)}
                     >
                       {t("action.edit")}
                     </Button>
@@ -820,6 +816,7 @@ export function Stores() {
           closeLabel={t("action.close")}
           danger
           busy={storeCrud.saving()}
+          error={storeCrud.error()}
           onConfirm={() => {
             const row = storeCrud.subject();
             if (row) {
@@ -838,6 +835,7 @@ export function Stores() {
           closeLabel={t("action.close")}
           danger
           busy={brandCrud.saving()}
+          error={brandCrud.error()}
           onConfirm={() => {
             const row = brandCrud.subject();
             if (row) {
