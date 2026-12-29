@@ -31,6 +31,10 @@ tracing    = "0.1"
 argon2     = "0.6"
 # The OS CSPRNG, for the id generator's seed, the fan-out's stream id and the SNTP nonce.
 getrandom  = "0.4"
+# The keyed hash of a request, under a secret of this machine (ADR-0354 decision 4). The RustCrypto line
+# pos-cloud and store-sqlite already use.
+hmac       = "0.13"
+sha2       = "0.11"
 serde      = { workspace = true }
 serde_json = { workspace = true }
 thiserror  = { workspace = true }
