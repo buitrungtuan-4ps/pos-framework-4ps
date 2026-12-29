@@ -22940,6 +22940,16 @@
               }
             }
           },
+          "409": {
+            "description": "Another role of the tenant, archived ones included, has that name. The error names the `name` field",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "503": {
             "description": "The people store or the entropy source is unavailable",
             "content": {
@@ -23139,6 +23149,16 @@
           },
           "404": {
             "description": "The tenant has no role with that id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Another role of the tenant, archived ones included, has that name. The error names the `name` field",
             "content": {
               "application/json": {
                 "schema": {

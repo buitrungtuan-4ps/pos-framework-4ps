@@ -21,6 +21,78 @@ use crate::{
     seed_a_cashier, seed_store, store_id, tenant, versions_at,
 };
 
+/// A role name the tenant already uses is a conflict, not an outage, on a create and on a rename:
+/// `409` `ALREADY_EXISTS` naming `name`. The refused write changes nothing.
+#[tokio::test]
+async fn a_role_name_in_use_is_refused_409_on_create_and_on_rename() {
+    let router = people_app(
+        provisioned_admin(),
+        FakePeople::default(),
+        FakeRegistry::default(),
+        FakeConfigTrees::default(),
+        Arc::new(NoopAuditRecorder),
+    );
+    let owner = admin_cookie(&router).await;
+    let tenant_id = tenant().as_ulid().to_string();
+    let create = |name: &str| {
+        let body = serde_json::json!({ "tenant_id": tenant_id, "name": name, "permissions": [] });
+        router
+            .clone()
+            .oneshot(post_with_cookie("/admin/roles", &body, &owner))
+    };
+    let first = create("Cashier").await.expect("route the create");
+    assert_eq!(first.status(), StatusCode::CREATED);
+    let second = create("Lead").await.expect("route the create");
+    assert_eq!(second.status(), StatusCode::CREATED);
+    let etag = etag_of(&second);
+    let lead = json_body(second).await["id"]
+        .as_str()
+        .expect("an id")
+        .to_owned();
+
+    let again = create("Cashier").await.expect("route the create");
+    let rename = serde_json::json!({
+        "tenant_id": tenant_id, "name": "Cashier", "permissions": [], "status": "active",
+    });
+    let renamed = router
+        .clone()
+        .oneshot(patch_with_etag(
+            &format!("/admin/roles/{lead}"),
+            &rename,
+            &owner,
+            &etag,
+        ))
+        .await
+        .expect("route the rename");
+    for refused in [again, renamed] {
+        assert_eq!(refused.status(), StatusCode::CONFLICT);
+        let error = json_body(refused).await;
+        assert_eq!(error["error"]["status"], "ALREADY_EXISTS", "{error}");
+        assert_eq!(error["error"]["details"][0]["field"], "name", "{error}");
+        assert_eq!(
+            error["error"]["details"][0]["reason"], "ALREADY_EXISTS",
+            "{error}"
+        );
+    }
+    let roles = router
+        .clone()
+        .oneshot(get_with_cookie(
+            &format!("/admin/roles?tenant_id={tenant_id}"),
+            &owner,
+        ))
+        .await
+        .expect("route the list");
+    let roles = json_body(roles).await;
+    let mut names: Vec<_> = roles
+        .as_array()
+        .expect("a list")
+        .iter()
+        .filter_map(|role| role["name"].as_str())
+        .collect();
+    names.sort_unstable();
+    assert_eq!(names, ["Cashier", "Lead"], "nothing was written");
+}
+
 /// A staff code the tenant already uses is a conflict, not an outage: `409` `ALREADY_EXISTS` naming
 /// `code`, saying to choose another, and never quoting the code, which identifies a person. The
 /// refused one writes nothing, records nothing in the trail and publishes nothing.
