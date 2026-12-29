@@ -14,6 +14,6 @@ pub(in crate::app) use bills::{
 };
 pub(in crate::app) use orders::{
     LineRecord, LiveSnapshot, OrderOrigin, OrderSnapshot, StaffDecision, StaffStanding,
-    attach_bumped_time, attach_note,
+    attach_bumped_time, attach_note, attach_recalled,
 };
 pub(in crate::app) use shifts::{SettleDrawer, ShiftRecord, another_till, closed_view, is_till};

@@ -188,6 +188,11 @@ struct LiveOrderResponse {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "openapi", schema(nullable = false))]
     vendor_name: Option<String>,
+    /// `true` when that vendor was told the order was ready and the kitchen then brought its ticket
+    /// back, so a rider may be on the way (ADR-0364). Absent otherwise.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    told_ready: Option<bool>,
     lines: Vec<LiveLineResponse>,
 }
 
@@ -259,6 +264,7 @@ fn respond(orders: Vec<crate::app::LiveOrderView>) -> Response {
             sales_channel: order.sales_channel.map(WireEnum::as_wire),
             guest_count: order.guest_count,
             vendor_name: order.vendor_name.map(|name| name.as_str().to_owned()),
+            told_ready: order.told_ready.then_some(true),
             lines: order
                 .lines
                 .into_iter()

@@ -238,6 +238,14 @@ impl<S: EdgeStore> Edge<S> {
         self.lock_projection().order_made(order_id)
     }
 
+    /// Whether the delivery vendor of `order_id` was told it was ready before the kitchen brought its
+    /// ticket back, so the bump that makes it again does not tell the vendor twice (ADR-0364
+    /// decision 10).
+    #[must_use]
+    pub fn vendor_told_ready(&self, order_id: OrderId) -> bool {
+        self.lock_projection().told_ready.contains(&order_id)
+    }
+
     /// The recipient a delivery order's slip prints
     /// ([ADR-0215](../../../../../docs/adr/0215-a-delivery-order-names-its-vendor.md) decision 3):
     /// the store's record of the subject the open order names, while it still holds personal data.

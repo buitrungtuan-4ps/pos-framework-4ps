@@ -13,7 +13,7 @@ pub use bills::{
     ReceiptCopy, ReceiptLine, SettledBillView, SettledVoidView, Takings,
 };
 pub use orders::{
-    BumpView, CounterOrderLine, CounterOrderOpened, CounterOrderView, FiredLine, LineDraft,
+    BumpView, RecallView, CounterOrderLine, CounterOrderOpened, CounterOrderView, FiredLine, LineDraft,
     LineView, LiveOrderLine, LiveOrderView, OrderLineChoice, OrderRecording, TabView, TableView,
     TransferView, WaitingLine,
 };

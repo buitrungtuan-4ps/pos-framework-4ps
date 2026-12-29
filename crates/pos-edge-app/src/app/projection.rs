@@ -14,6 +14,7 @@ mod invoices;
 mod lines;
 mod orders;
 mod paid;
+mod recalls;
 mod shifts;
 mod snapshots;
 mod tabs;
@@ -21,6 +22,7 @@ mod tabs;
 pub(in crate::app) use checks::CheckMark;
 pub(in crate::app) use custom::{CustomData, HeldValues};
 pub(in crate::app) use invoices::Invoices;
+pub(in crate::app) use recalls::RecallWindow;
 
 // The unit tests name these as `super::`, as they did beside them in `app/mod.rs`.
 #[cfg(test)]

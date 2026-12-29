@@ -3399,6 +3399,7 @@
   "designer.action.sales_order_transfer": "Move a table",
   "designer.action.sales_recipient_set": "Write a delivery order's recipient",
   "designer.action.sales_ticket_bump": "Bump a ticket",
+  "designer.action.sales_ticket_recall": "Bring a ticket back",
   "designer.action.billing_bill_open": "Open the bill",
   "designer.action.billing_check_print": "Print the check",
   "designer.action.billing_receipt_reprint": "Reprint a receipt",

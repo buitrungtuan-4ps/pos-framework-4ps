@@ -52,6 +52,32 @@ pub(in crate::app) fn attach_bumped_time(message: &mut ServerMessage, at: Timest
     }
 }
 
+/// Puts on a recall's frame what the boards need beside its lines: their guest notes, by line id,
+/// and whether the order's delivery vendor was told it was ready (ADR-0364 decisions 8 and 10). As
+/// with [`attach_note`], the event in the log never carries them.
+pub(in crate::app) fn attach_recalled(
+    message: &mut ServerMessage,
+    notes: &[(OrderLineId, NoteText)],
+    told_ready: bool,
+) {
+    if let ServerMessage::Event {
+        payload: serde_json::Value::Object(fields),
+        ..
+    } = message
+    {
+        if !notes.is_empty() {
+            let texts = notes
+                .iter()
+                .map(|(line_id, note)| (line_id.to_string(), note.as_str().into()))
+                .collect();
+            fields.insert("notes".to_owned(), serde_json::Value::Object(texts));
+        }
+        if told_ready {
+            fields.insert("told_ready".to_owned(), true.into());
+        }
+    }
+}
+
 /// One live order as [`Edge::live_orders`] copies it out of the projection, before the lock is
 /// released and the view is assembled.
 pub(in crate::app) struct LiveSnapshot {
@@ -63,6 +89,10 @@ pub(in crate::app) struct LiveSnapshot {
     pub(in crate::app) guest_count: Option<u16>,
     /// The vendor a delivery order came through (ADR-0248 decision 5).
     pub(in crate::app) vendor_id: Option<pos_proto::ids::VendorId>,
+    /// Whether it still owes, so its bumped lines still show their notes at the till.
+    pub(in crate::app) owes: bool,
+    /// Whether its delivery vendor was told it was ready before it was recalled (ADR-0364).
+    pub(in crate::app) told_ready: bool,
     /// Each line with its id and when a station bumped it, if one has.
     pub(in crate::app) lines: Vec<(OrderLineId, LineRecord, Option<Timestamp>)>,
 }

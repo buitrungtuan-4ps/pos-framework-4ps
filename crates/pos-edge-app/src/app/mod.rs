@@ -16,7 +16,7 @@
 //! ([ADR-0013](../../../../docs/adr/0013-async-strategy.md)). It wires the **table floor cycle** (seat,
 //! clean) and the **order line** (add, fire); the bill and shift families follow the identical shape.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::sync::{Arc, Mutex, RwLock};
 
 use pos_core::inventory::StockProjection;
@@ -84,7 +84,7 @@ pub use requests::{AskedFor, NewRequest, REQUEST_SECRET_BYTES, Received};
 pub use roster::{RoleIds, StaffAuth, StaffRoster, StoreIdentity};
 pub use session::EdgeSession;
 pub use views::{
-    BillCheckView, BillView, BumpView, BuyerDetails, CashMovement, ChannelLine, ClosedDrawers,
+    BillCheckView, BillView, BumpView, RecallView, BuyerDetails, CashMovement, ChannelLine, ClosedDrawers,
     CombinedReport, CounterOrderLine, CounterOrderOpened, CounterOrderView, DrawerFigures,
     DrawerView, DrawersView, FiredLine, HandoverSlip, InAppTotal, IssuedInvoiceRef, LineDraft,
     LineView, LiveOrderLine, LiveOrderView, MAX_SETTLED_LISTED, OrderLineChoice, OrderRecording,
@@ -253,6 +253,14 @@ struct Projection {
     /// Each with the time of its bump, which a recall names (ADR-0364 decision 5). A line bumped
     /// again while it is here keeps its first time.
     bumped_lines: HashMap<OrderLineId, Timestamp>,
+    /// The latest bumps, oldest first, so the kitchen read finds the paid orders whose bump can
+    /// still be recalled without walking every bump (ADR-0364 decision 7). Cut to the longest time a
+    /// store may set and to `MAX_RECENT_BUMPS`; a recalled or repeated bump may leave
+    /// an entry, which `bumped_lines` then disagrees with.
+    recent_bumps: VecDeque<(Timestamp, OrderLineId)>,
+    /// The orders a delivery vendor was told are ready and that were then recalled: it is not told
+    /// again, and their ticket says so (ADR-0364 decision 10). Few: only such an order enters.
+    told_ready: HashSet<OrderId>,
     /// The items staff have marked sold out (86) at this store, until somebody restores them
     /// (`inventory.item.sold_out`, `inventory.item.restored`). An in-store override on top of the
     /// published menu's own availability: the kitchen runs out mid-service, and the console is not

@@ -16,7 +16,7 @@ use pos_proto::events::{
     CashDrawerPaidIn, CashDrawerPaidOut, CashShiftClosed, CashShiftCounted, CashShiftOpened,
     DataCustomFieldSet, DataCustomRecordChanged, DataSubjectErasureRefused, DataSubjectMasked,
     EventType, FiscalInvoiceIssued, FiscalInvoiceScheduled, InventoryItemRestored,
-    InventoryItemSoldOut, KitchenTicketBumped, SalesOrderClosed, SalesOrderConfirmedByStaff,
+    InventoryItemSoldOut, KitchenTicketBumped, KitchenTicketRecalled, SalesOrderClosed, SalesOrderConfirmedByStaff,
     SalesOrderGuestsCounted, SalesOrderLineAdded, SalesOrderLineComponentVoided,
     SalesOrderLineFired, SalesOrderLineRemoved, SalesOrderLineRepriced, SalesOrderLineUpdated,
     SalesOrderLineVoided, SalesOrderOpened, SalesOrderRejectedByStaff, SalesTableClosed,
@@ -522,6 +522,11 @@ impl<S: EdgeStore> Edge<S> {
                 let event: KitchenTicketBumped =
                     envelope.data.decode().map_err(AppError::Encode)?;
                 projection.mark_bumped(&event.order_line_ids, envelope.event_time);
+            }
+            EventType::KitchenTicketRecalled => {
+                let event: KitchenTicketRecalled =
+                    envelope.data.decode().map_err(AppError::Encode)?;
+                projection.mark_recalled(&event.order_line_ids);
             }
             EventType::InventoryItemSoldOut | EventType::InventoryItemRestored => {
                 Self::fold_sold_out(projection, envelope, known)?;

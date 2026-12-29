@@ -322,12 +322,16 @@ event_catalogue! {
         /// Which lines were bumped.
         order_line_ids: Vec<OrderLineId>,
     },
-    /// A bumped ticket was brought back, within the sixty-second window.
+    /// A bumped ticket was brought back, while the store lets one be
+    /// ([ADR-0364](../../../docs/adr/0364-a-bumped-ticket-comes-back-for-a-minute.md)). The bump stays
+    /// in the log: a line's time to make runs to its last bump that was not recalled.
     KitchenTicketRecalled => "kitchen.ticket.recalled", version = 1 {
         /// The order.
         order_id: OrderId,
         /// The station.
         station_id: StationId,
+        /// Which lines were brought back.
+        order_line_ids: Vec<OrderLineId>,
     },
 
     // -------------------------------------------------------------- billing

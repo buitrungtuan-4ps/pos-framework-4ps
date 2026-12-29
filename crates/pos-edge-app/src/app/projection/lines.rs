@@ -4,6 +4,7 @@
 //! What the projection records of lines: their state, firing and bumping, the waiting set the
 //! kitchen read keeps, the stock they consume, and the open orders and lines it reads back.
 
+use std::collections::hash_map::Entry;
 use std::collections::{BTreeSet, HashSet};
 
 use pos_core::inventory::StockMovement;
@@ -47,13 +48,7 @@ impl Projection {
             self.price_flagged.remove(&order_id);
         }
         // Paid, and served at no table: its food is still coming while a line waits for a bump.
-        // "At a table" is where the order opened as well as where a table points now: a table
-        // seated again points at its new guests, and the old order is still a table's order.
-        let at_a_table = self.table_for_order(order_id).is_some()
-            || self
-                .order_origin(order_id)
-                .is_some_and(|origin| origin.table_id.is_some());
-        let waiting = if settled && !refused && !at_a_table {
+        let waiting = if self.cooks_after_payment(order_id) {
             self.newest_unbumped_fire(order_id)
         } else {
             None
@@ -67,6 +62,23 @@ impl Projection {
                 self.cooking.remove(&order_id);
             }
         }
+    }
+
+    /// Whether an order is paid and served at no table, so the kitchen cooks it after its payment
+    /// (ADR-0161).
+    ///
+    /// "At a table" is where the order opened as well as where a table points now: a table seated
+    /// again points at its new guests, and the old order is still a table's order.
+    pub(in crate::app) fn cooks_after_payment(&self, order_id: OrderId) -> bool {
+        let settled = self
+            .bill_for_order(order_id)
+            .and_then(|bill_id| self.bills.get(&bill_id))
+            .is_some_and(|bill| bill.state == BillState::Settled);
+        let at_a_table = self.table_for_order(order_id).is_some()
+            || self
+                .order_origin(order_id)
+                .is_some_and(|origin| origin.table_id.is_some());
+        settled && !at_a_table && self.staff_decision(order_id) != Some(StaffDecision::Rejected)
     }
 
     /// The newest fire time among an order's fired lines that no station has bumped.
@@ -235,7 +247,10 @@ impl Projection {
     /// Marks lines bumped (prepared) — from a live `bump_ticket` and from the fold on rebuild.
     pub(in crate::app) fn mark_bumped(&mut self, order_line_ids: &[OrderLineId], at: Timestamp) {
         for line_id in order_line_ids {
-            self.bumped_lines.entry(*line_id).or_insert(at);
+            if let Entry::Vacant(first) = self.bumped_lines.entry(*line_id) {
+                first.insert(at);
+                self.note_recent_bump(*line_id, at);
+            }
         }
         // A bump can end a paid order's wait at the kitchen (ADR-0161).
         let orders: BTreeSet<OrderId> = order_line_ids
