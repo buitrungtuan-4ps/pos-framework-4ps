@@ -1,8 +1,8 @@
 // Copyright (c) 2026 Pizza 4P's. All rights reserved.
 // Proprietary and confidential. Internal use only. See LICENSE.
 
-//! The vendor-neutrality gate: no external vendor's brand name may appear in the
-//! production source of `pos-core` or `pos-proto`.
+//! The neutrality gate: no external vendor's brand name may appear in the production source of
+//! `pos-core` or `pos-proto`, and no country's either.
 //!
 //! This is the automated half of the integration doctrine ([ADR-0083](../../../docs/adr/0083-integration-doctrine.md)).
 //! The dependency rule ([ADR-0013](../../../docs/adr/0013-async-strategy.md), enforced by
@@ -23,6 +23,15 @@
 //! data and documentation legitimately name a vendor (a round-trip test authoring a
 //! `"GrabFood"` policy, a doc comment describing "a Grab feed"). What remains is production
 //! code, and a brand token there is a violation.
+//!
+//! # Countries
+//!
+//! What a country does differently is a value its module publishes
+//! ([ADR-0005](../../../docs/adr/0005-country-neutral-core.md)), so the core must never ask which
+//! country it is in. In the same production code, this refuses a country code as a whole string
+//! literal, and a currency code as a literal or a constant such as `CurrencyCode::VND`, but for the
+//! line that declares the constant. In `pos-core` and `pos-rules` it also refuses a country's name.
+//! `pos-proto` may name one, since its settings' help and its printer languages do.
 //!
 //! # A tripwire, not a proof
 //!
@@ -85,21 +94,108 @@ const DENYLIST: &[&str] = &[
     "easyinvoice",
 ];
 
+/// The crates whose production source must not carry a country or currency code.
+const COUNTRY_SCANNED: [&str; 3] = ["pos-core", "pos-rules", "pos-proto"];
+
+/// The crates that may not name a country either.
+const NAMELESS: [&str; 2] = ["crates/pos-core/", "crates/pos-rules/"];
+
+/// Country codes a store may be in, matched as a whole string literal. `ID` is left out: here it is
+/// the word.
+const COUNTRY_CODES: [&str; 14] = [
+    "VN", "JP", "IN", "TH", "KR", "SG", "MY", "PH", "KH", "CN", "US", "GB", "FR", "DE",
+];
+
+/// Currencies a store may trade in, matched in capitals as whole words.
+const CURRENCIES: [&str; 14] = [
+    "VND", "JPY", "INR", "USD", "THB", "KRW", "SGD", "EUR", "GBP", "IDR", "MYR", "PHP", "KHR",
+    "CNY",
+];
+
+/// Countries by name, and their adjectives, lowercase.
+const COUNTRIES: [&str; 18] = [
+    "vietnam",
+    "vietnamese",
+    "japan",
+    "japanese",
+    "india",
+    "indian",
+    "thailand",
+    "thai",
+    "korea",
+    "korean",
+    "singapore",
+    "indonesia",
+    "malaysia",
+    "philippines",
+    "cambodia",
+    "cambodian",
+    "china",
+    "chinese",
+];
+
 /// One offending occurrence.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Hit {
     /// One-based line the token was found on.
     pub line: u32,
-    /// The brand token, as listed in the denylist.
+    /// The brand, country or currency, as listed.
     pub token: String,
 }
 
-/// Scans one file's contents, returning every denylisted token in production code.
-///
-/// Pure: no filesystem, no clock. Comments and `#[cfg(test)]` blocks are removed first.
+/// Every denylisted brand in one file's production code.
 #[must_use]
 pub fn scan(contents: &str) -> Vec<Hit> {
     let denylist: BTreeSet<&str> = DENYLIST.iter().copied().collect();
+    hits(contents, |code| {
+        words(code)
+            .map(str::to_ascii_lowercase)
+            .filter(|word| denylist.contains(word.as_str()))
+            .collect()
+    })
+}
+
+/// Every country or currency in one file's production code; a country's name only where `names`.
+#[must_use]
+pub fn scan_countries(contents: &str, names: bool) -> Vec<Hit> {
+    hits(contents, |code| {
+        let mut found = Vec::new();
+        // The odd pieces between quotes are the string literals.
+        for literal in code.split('"').skip(1).step_by(2) {
+            if COUNTRY_CODES.contains(&literal) {
+                found.push(literal.to_owned());
+            }
+        }
+        let declares = |word: &str| {
+            code.trim_start()
+                .starts_with(&format!("pub const {word}: Self"))
+        };
+        let mut currencies: Vec<&str> = words(code)
+            .filter(|word| CURRENCIES.contains(word) && !declares(word))
+            .collect();
+        currencies.dedup();
+        found.extend(currencies.into_iter().map(str::to_owned));
+        if names {
+            found.extend(
+                words(code)
+                    .map(str::to_ascii_lowercase)
+                    .filter(|word| COUNTRIES.contains(&word.as_str())),
+            );
+        }
+        found
+    })
+}
+
+/// The words of a line of code.
+fn words(code: &str) -> impl Iterator<Item = &str> {
+    code.split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|word| !word.is_empty())
+}
+
+/// What `find` finds on each line of production code.
+///
+/// Pure: no filesystem, no clock. Comments and `#[cfg(test)]` blocks are removed first.
+fn hits(contents: &str, find: impl Fn(&str) -> Vec<String>) -> Vec<Hit> {
     let mut hits = Vec::new();
 
     let mut in_block_comment = false;
@@ -129,23 +225,15 @@ pub fn scan(contents: &str) -> Vec<Hit> {
                 depth = brace_delta(&code[open..]);
                 pending_test = false;
                 skipping = depth > 0;
+            } else if code.trim_end().ends_with(';') {
+                // `mod tests;`: the tests are a file of their own.
+                pending_test = false;
             }
             // Never scan an attribute or item-declaration line of a test block.
             continue;
         }
 
-        for token in code.split(|c: char| !c.is_ascii_alphanumeric()) {
-            if token.is_empty() {
-                continue;
-            }
-            let lowered = token.to_ascii_lowercase();
-            if denylist.contains(lowered.as_str()) {
-                hits.push(Hit {
-                    line,
-                    token: lowered,
-                });
-            }
-        }
+        hits.extend(find(&code).into_iter().map(|token| Hit { line, token }));
     }
 
     hits
@@ -223,24 +311,60 @@ pub fn check(files: &[(String, String)]) -> Vec<Finding> {
     findings
 }
 
+/// Evaluates the country half against already-read files, as [`check`] does the vendor half.
+#[must_use]
+pub fn check_countries(files: &[(String, String)]) -> Vec<Finding> {
+    let mut findings = Vec::new();
+    for (path, contents) in files {
+        let names = NAMELESS.iter().any(|dir| path.starts_with(dir));
+        for hit in scan_countries(contents, names) {
+            findings.push(
+                Finding::new(
+                    path,
+                    "vendor-neutral-core",
+                    format!(
+                        "names `{}` in production code — the core is country-neutral",
+                        hit.token
+                    ),
+                )
+                .at_line(hit.line)
+                .with_hint(
+                    "publish what differs as a value of the country module and read the value \
+                     (ADR-0005); an example belongs in a `#[cfg(test)]` block or a comment",
+                ),
+            );
+        }
+    }
+    findings
+}
+
 /// Reads the scanned crates' source and evaluates the gate.
 pub fn run(_args: &[String]) -> Result<Vec<Finding>, Error> {
     let root = repo_root();
-    let mut files = Vec::new();
-    for crate_name in SCANNED {
-        let src = root.join("crates").join(crate_name).join("src");
-        if src.is_dir() {
-            collect_rs(&src, &root, &mut files)?;
+    let read = |crates: &[&str]| -> Result<Vec<(String, String)>, Error> {
+        let mut files = Vec::new();
+        for crate_name in crates {
+            let src = root.join("crates").join(crate_name).join("src");
+            if src.is_dir() {
+                collect_rs(&src, &root, &mut files)?;
+            }
         }
-    }
-    files.sort();
-    Ok(check(&files))
+        files.sort();
+        Ok(files)
+    };
+    let mut findings = check(&read(&SCANNED)?);
+    findings.extend(check_countries(&read(&COUNTRY_SCANNED)?));
+    Ok(findings)
 }
 
-/// Recursively collects `.rs` files under `dir`, keyed by their path relative to `root`.
+/// Recursively collects `.rs` files under `dir` but its test files, keyed by their path relative to `root`.
 fn collect_rs(dir: &Path, root: &Path, out: &mut Vec<(String, String)>) -> Result<(), Error> {
     for entry in std::fs::read_dir(dir)? {
         let path = entry?.path();
+        // `tests.rs` or `tests/`, declared by a `#[cfg(test)] mod tests;`.
+        if path.file_stem().is_some_and(|stem| stem == "tests") {
+            continue;
+        }
         if path.is_dir() {
             collect_rs(&path, root, out)?;
         } else if path.extension().is_some_and(|ext| ext == "rs") {
@@ -261,7 +385,7 @@ fn collect_rs(dir: &Path, root: &Path, out: &mut Vec<(String, String)>) -> Resul
 
 #[cfg(test)]
 mod tests {
-    use super::{check, scan};
+    use super::{check, check_countries, scan, scan_countries};
 
     #[test]
     fn clean_production_code_passes() {
@@ -376,6 +500,49 @@ fn prod() { let _ = misa(); }
             "a domain word was flagged: {:?}",
             scan(code)
         );
+    }
+
+    #[test]
+    fn a_test_module_in_its_own_file_hides_nothing_after_it() {
+        let code = "#[cfg(test)]\nmod tests;\nfn prod() { let _ = misa(); }\n";
+        assert_eq!(scan(code).len(), 1);
+    }
+
+    #[test]
+    fn a_branch_on_a_country_or_a_currency_is_caught() {
+        let tokens = |code: &str, names| -> Vec<String> {
+            scan_countries(code, names)
+                .into_iter()
+                .map(|hit| hit.token)
+                .collect()
+        };
+        assert_eq!(tokens("if country == \"VN\" { a() }\n", false), ["VN"]);
+        assert_eq!(
+            tokens("let whole = currency == CurrencyCode::JPY;\n", false),
+            ["JPY"]
+        );
+        assert_eq!(tokens("fn vietnam_rate() {}\n", true), ["vietnam"]);
+        assert!(tokens("fn vietnam_rate() {}\n", false).is_empty());
+        // What is not a country: a currency's own constant, a paper language, words in capitals.
+        for clean in [
+            "    pub const VND: Self = Self(*b\"VND\");\n",
+            "    Vietnamese = \"VI\",\n",
+            "const CLOCK_IN: &str = \"SUM\"; // a store in \"VN\"\n",
+        ] {
+            assert!(tokens(clean, false).is_empty(), "{clean}");
+        }
+    }
+
+    #[test]
+    fn only_the_core_may_not_name_a_country() {
+        let code = || "fn f() { say(\"a store in Japan\") }\n".to_owned();
+        let files = vec![
+            ("crates/pos-core/src/x.rs".to_owned(), code()),
+            ("crates/pos-proto/src/x.rs".to_owned(), code()),
+        ];
+        let findings = check_countries(&files);
+        assert_eq!(findings.len(), 1, "{findings:?}");
+        assert_eq!(findings[0].file, "crates/pos-core/src/x.rs");
     }
 
     #[test]

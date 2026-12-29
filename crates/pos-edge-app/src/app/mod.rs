@@ -55,6 +55,7 @@ mod publish;
 mod receipt_fields;
 mod record_slip;
 mod records;
+mod requests;
 mod roster;
 mod session;
 mod shifts;
@@ -79,6 +80,7 @@ use records::{
     BillRecord, LineRecord, LiveSnapshot, OrderOrigin, OrderSnapshot, PaidBill, SettleDrawer,
     SettledReceipt, ShiftRecord, StaffDecision, StaffStanding, another_till, is_till,
 };
+pub use requests::{AskedFor, NewRequest, REQUEST_SECRET_BYTES, Received};
 pub use roster::{RoleIds, StaffAuth, StaffRoster, StoreIdentity};
 pub use session::EdgeSession;
 pub use views::{
@@ -361,6 +363,8 @@ pub struct Edge<S> {
     labels: RwLock<Arc<crate::labels::LabelGrid>>,
     /// The record each person last saved, whose first slip is the save's own (ADR-0207 decision 5).
     fresh_slips: Mutex<record_slip::FreshSlips>,
+    /// The keyed requests being carried out, and the secret they are hashed under (ADR-0354).
+    requests: requests::Requests,
     /// Whose turn it is to write: one command at a time (ADR-0346).
     turns: turn::Turns,
     /// The latest this binary's country lets an e-invoice be issued after its sale (ADR-0229

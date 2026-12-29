@@ -5,7 +5,7 @@
 // the page after a send.
 
 import { get, set, watch } from "./store.js";
-import { SEND_REFUSALS, el, paint, t, token, tokenHeaders } from "./ui.js";
+import { SEND_REFUSALS, el, land, paint, t, token, tokenHeaders } from "./ui.js";
 
 const WORDS = {
   GUEST_ORDER_STAGE_RECEIVED: "guest.status_received",
@@ -20,7 +20,6 @@ const unsure = () => get("followed") && get("followed") === get("reference");
 let follower = null;
 let pollTimer = null;
 
-// Where the order stands, in words; nothing until the first answer.
 function statusLines() {
   const standing = get("standing");
   if (!get("followed")) return [];
@@ -36,13 +35,17 @@ function statusLines() {
 }
 
 export function mountStatus(region) {
+  let view = get("view");
   watch(["followed", "standing", "view", "strings", "reference"], () => {
-    if (get("view") !== "sent" || unsure()) return paint(region, statusLines());
-    paint(region, [
+    const sent = get("view") === "sent";
+    paint(region, !sent || unsure() ? statusLines() : [
       ...(get("standing") ? statusLines() : [el("p", { role: "status", text: t("guest.sent") })]),
       el("p", { class: "muted", text: t("guest.pay_at_counter") }),
-      el("button", { class: "primary", text: t("guest.order_more"), onClick: () => set({ view: "menu" }) }),
+      el("button", { class: "primary", focusKey: "more", text: t("guest.order_more"), onClick: () => set({ view: "menu" }) }),
     ]);
+    // Send went with the order region: focus follows to where the order stands.
+    if (sent && view !== "sent") land(region);
+    view = get("view");
   });
 }
 

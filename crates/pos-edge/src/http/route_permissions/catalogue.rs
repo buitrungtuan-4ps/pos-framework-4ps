@@ -22,6 +22,7 @@ const MONEY_ROUTES: &[&str] = &[
     "POST /api/bills/{id}/fees/{fee_id}/waive",
     "POST /api/bills/{id}/merge",
     "POST /api/bills/{id}/payments",
+    "POST /api/bills/{id}/retax",
     "POST /api/bills/{id}/settle",
     "POST /api/bills/{id}/split",
     "POST /api/bills/{id}/void",
@@ -117,6 +118,36 @@ fn an_act_is_money_exactly_when_its_route_is() {
         }
     }
     for route in MONEY_ROUTES {
+        assert!(gate(route).is_some(), "{route} is a published route");
+    }
+}
+
+/// ADR-0354 decision 2: a money act's request needs a key, and so does each create below.
+#[test]
+fn every_money_act_and_every_create_needs_a_request_key() {
+    const CREATES: [&str; 9] = [
+        "POST /api/custom-records",
+        "POST /api/gateway/calls",
+        "POST /api/orders",
+        "POST /api/orders/{id}/bill",
+        "POST /api/orders/{id}/lines",
+        "POST /api/orders/{id}/scan",
+        "POST /api/orders/{id}/weigh",
+        "POST /api/tables/{id}/bill",
+        "POST /api/tables/{id}/lines",
+    ];
+    let needed: BTreeSet<&str> = CATALOGUE
+        .iter()
+        .filter(|action| action.effect == ActionEffect::Money)
+        .flat_map(|action| action.routes.iter().copied())
+        .chain(CREATES)
+        .collect();
+    let keyed: BTreeSet<&str> = super::super::request_keys::KEYED_ROUTES
+        .iter()
+        .copied()
+        .collect();
+    assert_eq!(keyed, needed);
+    for route in CREATES {
         assert!(gate(route).is_some(), "{route} is a published route");
     }
 }

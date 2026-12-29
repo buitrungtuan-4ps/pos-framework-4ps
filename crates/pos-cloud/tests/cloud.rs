@@ -7617,6 +7617,9 @@ impl EmployeeStore for FakeEmployees {
         }
         row.name.clone_from(&employee.name);
         row.status = employee.status;
+        // As the adapter does (ADR-0362 decision 1).
+        let keeps = |_: &String| employee.status == EntityStatus::Active;
+        row.pin_phc = row.pin_phc.take().filter(keeps);
         row.version = version.clone();
         Ok(UpdateOutcome::Updated(version))
     }
@@ -7629,16 +7632,15 @@ impl EmployeeStore for FakeEmployees {
     ) -> Result<bool, EmployeeStoreError> {
         let version = self.mint();
         let mut rows = self.rows.lock().expect("lock");
-        let Some(row) = rows
-            .iter_mut()
-            .find(|row| row.tenant_id == tenant && row.employee_id == employee_id)
-        else {
+        let Some(row) = rows.iter_mut().find(|row| {
+            row.tenant_id == tenant
+                && row.employee_id == employee_id
+                && row.status == EntityStatus::Active
+        }) else {
             return Ok(false);
         };
         row.pin_phc = Some(pin_phc.to_owned());
-        // A PIN write is a write to the row, so it moves the row's version — as the adapter's
-        // `UPDATE` moves `xmin`. A fake that left the version alone here would hide a conflict the
-        // real store reports (ADR-0094).
+        // Moves the row's version, as the adapter's `UPDATE` moves `xmin` (ADR-0094).
         row.version = version;
         Ok(true)
     }
@@ -7705,7 +7707,7 @@ async fn employee_store_creates_lists_updates_and_sets_pin_scoped_by_tenant() {
     assert_eq!(listed[0].record.name, "Alice");
     assert!(!listed[0].record.has_pin, "a new employee has no PIN set");
 
-    // Rename + archive, at the version the listing handed out (ADR-0094).
+    // Rename, at the version the listing handed out (ADR-0094). An archived person takes no PIN.
     assert!(
         matches!(
             store
@@ -7714,7 +7716,7 @@ async fn employee_store_creates_lists_updates_and_sets_pin_scoped_by_tenant() {
                         employee_id: alice,
                         tenant_id: mine,
                         name: "Alice Nguyen".to_owned(),
-                        status: EntityStatus::Archived,
+                        status: EntityStatus::Active,
                     },
                     &listed[0].etag,
                 )
@@ -7726,7 +7728,7 @@ async fn employee_store_creates_lists_updates_and_sets_pin_scoped_by_tenant() {
     );
     let alice_view = store.get(mine, alice).await.expect("get").expect("present");
     assert_eq!(alice_view.record.name, "Alice Nguyen");
-    assert_eq!(alice_view.record.status, EntityStatus::Archived);
+    assert_eq!(alice_view.record.status, EntityStatus::Active);
 
     // Setting a PIN flips has_pin and round-trips the (opaque) hash — which the read never exposes.
     assert!(
