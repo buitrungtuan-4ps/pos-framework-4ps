@@ -42,6 +42,7 @@ const TASK_LABELS: Record<string, MessageKey> = {
   rollup_projector: "fleet.task.rollupProjector",
   retention: "fleet.task.retention",
   webhook_dispatcher: "fleet.task.webhookDispatcher",
+  einvoice_submitter: "fleet.task.einvoiceSubmitter",
   alert_evaluator: "fleet.task.alertEvaluator",
   archive_retention: "fleet.task.archiveRetention",
   scheduled_publish_activator: "fleet.task.scheduledPublishActivator",

@@ -762,3 +762,34 @@ async fn a_silent_store_refuses_its_guests() {
         assert_eq!(read.status(), menu, "{case}");
     }
 }
+
+/// A read of a menu the cloud already holds loads no configuration, and a new version is seen at once. A load
+/// is detected by the fake's interposed publish, which lands on the next load and nothing else.
+#[tokio::test]
+async fn a_menu_read_again_loads_no_configuration_until_the_store_publishes() {
+    let secret = TableTokenSecret::new("qr-endpoint-secret");
+    let token = mint_table_token(&secret, tenant(), order_store(), qr_table());
+    let trees = store_trees(10);
+    let router = qr_router(secret, FakeIntake::new(), trees.clone(), clock());
+    let read = || {
+        let (router, uri) = (router.clone(), menu_uri(&token, "vi"));
+        async move { json_body(router.oneshot(get(&uri, None)).await.expect("route")).await }
+    };
+    let first = read().await;
+    assert_eq!(first["items"][0]["unit_price"]["amount_minor"], 189_000);
+
+    let waiting = || trees.interpose.lock().expect("lock").is_some();
+    *trees.interpose.lock().expect("lock") =
+        Some(("fleet_update".to_owned(), serde_json::json!({})));
+    assert_eq!(read().await, first);
+    assert!(waiting(), "nothing was loaded for the second read");
+
+    let mut dearer = store_document(10, None);
+    dearer["menu"]["channels"][0]["catalog"]["items"][0]["unit_price"]["amount_minor"] =
+        serde_json::json!(199_000);
+    let versions = [(NOW_MS, store_document(10, None)), (NOW_MS + 1, dearer)];
+    seed_versions(&trees, tenant(), order_store(), &versions);
+    let after = read().await;
+    assert_eq!(after["items"][0]["unit_price"]["amount_minor"], 199_000);
+    assert!(!waiting(), "the new version was loaded");
+}
