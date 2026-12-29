@@ -203,8 +203,12 @@ export function quickCashFor(
 
 // Parse a whole-đồng figure a cashier typed into minor units. Digits only; anything else is `null`
 // so the caller can refuse it rather than settle a wrong amount; so is any figure in a currency whose
-// decimals are not known (`exponent` null).
+// decimals are not known (`exponent` null), and so is a figure whose last separator does not set off three
+// digits: "100.50" is a decimal, and dropping its point would make it 10,050.
 export function parseWhole(text: string, exponent: number | null): number | null {
+  if (/[.,_](?!\d{3}$)[^.,_]*$/.test(text.trim())) {
+    return null;
+  }
   const cleaned = text.replace(/[\s,._]/g, "");
   if (exponent === null || cleaned === "" || !/^\d+$/.test(cleaned)) {
     return null;
