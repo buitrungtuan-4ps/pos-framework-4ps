@@ -1,0 +1,3 @@
+# Lines removed from the snapshots beside this file before launch (ADR-0352 decision 2), one a line, as
+# `<snapshot file>: <line>` with the line's own tabs. `cargo xtask snapshot` accepts the removal of a line
+# named here and refuses any other. A reviewer approves each. From launch this file counts for nothing.
