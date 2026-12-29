@@ -157,7 +157,7 @@ export function Stations() {
     formField<Station, string>("stations.name", stationName, setStationName, (row) => row.name),
     formField<Station, string>("stations.backup", stationBackup, setStationBackup, (row) => row.backup_station_id ?? "", (id) => (id ? stationName_(id) : t("stations.noBackup"))),
     formField<Station, string>("stations.lateAfter", stationLateAfter, setStationLateAfter, (row) => (row.late_after_seconds === null ? "" : String(row.late_after_seconds / 60))),
-    formField<Station, string>("stations.ticketLanguage", stationLanguage, setStationLanguage, (row) => row.ticket_language ?? DISPLAY_LANGUAGE, (token) => ticketLanguages().find((option) => option.value === token)?.label ?? token),
+    formField<Station, string>("stations.ticketLanguage", stationLanguage, setStationLanguage, (row) => row.ticket_language ?? DISPLAY_LANGUAGE, ticketLanguageName),
     formField<Station, boolean>("stations.default", stationDefault, setStationDefault, (row) => row.is_default),
   ]);
   const openNewStation = () =>
