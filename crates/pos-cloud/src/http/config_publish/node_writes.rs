@@ -376,6 +376,24 @@ mod tests {
         assert_eq!(changed, ["tips_enabled"]);
     }
 
+    /// A past version names its staff by id alone (ADR-0362), a list no till could sign anybody in with.
+    #[test]
+    fn a_rollback_never_restores_a_staff_list_of_ids() {
+        let past = json!({ "permissions": { "staff": [{ "id": "1" }] } });
+        let live =
+            json!({ "permissions": { "staff": [{ "id": "1", "code": "C01", "name": "Fake" }] } });
+        let mut restored = past.clone();
+        keep_current(&mut restored, &live);
+        assert_eq!(restored, live);
+        let mut restored = past;
+        keep_current(&mut restored, &json!({}));
+        assert_eq!(
+            restored,
+            json!({}),
+            "a store with no staff published gets none"
+        );
+    }
+
     #[test]
     fn a_rollback_asks_the_permission_of_each_node_it_changes() {
         let (current, restored) = (json!({ "menu": 1 }), json!({ "menu": 2 }));

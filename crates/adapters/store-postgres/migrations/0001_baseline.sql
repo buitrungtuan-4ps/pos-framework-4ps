@@ -615,6 +615,7 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE config_node_drafts TO app_tenant;
 
 -- One row per published configuration version of a store.
 -- ADR-0306, ADR-0368. The newest K + 1, and as many a person published as config_history.versions_kept says.
+-- Only the current one holds staff names, codes and PIN hashes (ADR-0362).
 CREATE TABLE config_tree_versions (
     tenant_id text NOT NULL,
     store_id text NOT NULL,
@@ -629,6 +630,7 @@ CREATE TABLE config_tree_versions (
 ALTER TABLE config_tree_versions ENABLE ROW LEVEL SECURITY;
 CREATE POLICY config_tree_versions_tenant_isolation ON config_tree_versions USING ((tenant_id = current_setting('app.tenant_id'::text, true)));
 GRANT SELECT,INSERT,DELETE ON TABLE config_tree_versions TO app_tenant;
+GRANT UPDATE (effective) ON TABLE config_tree_versions TO app_tenant;
 
 -- One row per store: its authored configuration layers and the head of its published versions.
 -- ADR-0033, ADR-0306.
