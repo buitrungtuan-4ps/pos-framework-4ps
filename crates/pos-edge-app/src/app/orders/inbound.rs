@@ -65,6 +65,7 @@ impl<S: EventStore> Edge<S> {
     where
         S: IntakeLedger + SubjectStore,
     {
+        let _turn = self.turn().await?;
         // A replaced machine takes no new channel order (ADR-0123). Refused *before* the
         // idempotency row is written, so the delivery is left un-acknowledged and the cloud can
         // hand it to the replacement — see `crate::order_in`, which maps this to `unavailable`
@@ -362,7 +363,7 @@ impl<S: EventStore> Edge<S> {
     where
         S: IntakeLedger + SubjectStore,
     {
-        let mut tx = self.store.begin().await?;
+        let mut tx = self.begin_commit().await?;
         self.store.append(&mut tx, envelopes).await?;
         if let Some(intent) = intake {
             let record = IntakeRecord {

@@ -246,8 +246,9 @@ Durability has four unequal classes ([ADR-0046](../docs/adr/0046-backups-and-res
 not all data is worth the same recovery point:
 
 1. **Continuous WAL** — Postgres archives each filled segment to the `wal_archive` volume
-   (`archive_mode=on` in `compose.yml`); the box cron ships the segments off-box with `rclone`.
-   Recovery point is minutes, not a day.
+   (`archive_mode=on` in `compose.yml`). **It cannot be restored from yet**: PostgreSQL replays WAL only
+   onto a physical base backup, which nothing here takes, and no script ships the segments off-box. Until
+   that is built, what the cloud can recover is the last dump of class 2, up to a day old.
 2. **Daily cloud-database dump** — [`backup.sh`](backup.sh) streams a compressed `pg_dump` and, if
    `RCLONE_REMOTE` is set, copies it to the off-box tier. A backup on the database's own box is not a
    backup.

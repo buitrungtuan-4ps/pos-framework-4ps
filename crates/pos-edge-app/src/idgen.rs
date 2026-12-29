@@ -11,7 +11,8 @@
 //! - **Non-decreasing timestamp.** If the clock steps backwards (an NTP correction), the generator
 //!   clamps to the last millisecond it used, so an id never sorts before one already handed out — the
 //!   event feed pages by `page_token=<ulid>`, and an out-of-order id would make a consumer skip
-//!   events it never saw.
+//!   events it never saw. The start-up replay hands the log's last id to
+//!   [`EdgeIdGenerator::resume_after`], so this holds across a restart as well (ADR-0349).
 //! - **Monotonic within a millisecond.** Two ids in the same millisecond differ by incrementing the
 //!   random component, so they are strictly increasing rather than merely distinct.
 //!
@@ -51,6 +52,20 @@ impl<C: ClockSource> EdgeIdGenerator<C> {
             last_ms: 0,
             last_random: 0,
         })
+    }
+
+    /// Continues after `stored`, an id already in the store's log: every id from here on sorts after it,
+    /// whatever the clock says. An id the generator is already past changes nothing.
+    ///
+    /// Without it a restart with the clock set back mints ids below events the cloud's readers have
+    /// passed (ADR-0349 decision 8). An id from a clock that ran ahead is continued from too: the order
+    /// on this store matters more than a readable timestamp.
+    pub fn resume_after(&mut self, stored: Ulid) {
+        let (ms, random) = (stored.timestamp_ms(), stored.to_u128() & RANDOM_MASK);
+        if (ms, random) > (self.last_ms, self.last_random) {
+            self.last_ms = ms;
+            self.last_random = random;
+        }
     }
 
     /// Builds a generator with a fixed seed, for deterministic tests.
@@ -180,6 +195,23 @@ mod tests {
             second > first,
             "the timestamp clamp keeps an id from sorting before one already issued"
         );
+    }
+
+    #[test]
+    fn a_generator_resumes_after_the_stored_id_however_far_ahead_it_is() {
+        const NOW: i64 = 1_700_000_000_000;
+        for ahead in [0, 3_600_000, 26 * 365 * 86_400_000_i64] {
+            let stored = EdgeIdGenerator::seeded(ScriptedClock::at(NOW + ahead), 1).next_id();
+            let mut generator = EdgeIdGenerator::seeded(ScriptedClock::at(NOW), 2);
+            generator.resume_after(stored);
+            let first = generator.next_id();
+            assert!(first > stored, "{ahead} ms ahead");
+            generator.resume_after(stored);
+            assert!(
+                generator.next_id() > first,
+                "an id it is past changes nothing"
+            );
+        }
     }
 
     #[test]
