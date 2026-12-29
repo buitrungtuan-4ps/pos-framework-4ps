@@ -155,7 +155,7 @@ use utoipa::{Modify, OpenApi};
         super::custom_data::print_record_slip,
         super::custom_data::read_subject,
     ),
-    modifiers(&TillSession),
+    modifiers(&TillSession, &RequestKeys),
     tags(
         (name = "pairing", description = "How a device comes to hold a token, and whether it still \
                                           does (ADR-0030, ADR-0091)."),
@@ -203,6 +203,43 @@ pub(crate) struct EdgeApiDoc;
     expect(dead_code, reason = "only the document's tests build it")
 )]
 struct TillSession;
+
+/// Names the `idempotency-key` header on the operations that need one (ADR-0354 decision 2).
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "only the document's tests build it")
+)]
+struct RequestKeys;
+
+impl Modify for RequestKeys {
+    fn modify(&self, openapi: &mut utoipa::openapi::OpenApi) {
+        use utoipa::openapi::path::{ParameterBuilder, ParameterIn};
+        for route in super::request_keys::KEYED_ROUTES {
+            let operation = route
+                .strip_prefix("POST ")
+                .and_then(|path| openapi.paths.paths.get_mut(path))
+                .and_then(|item| item.post.as_mut());
+            if let Some(operation) = operation {
+                let key = ParameterBuilder::new()
+                    .name("idempotency-key")
+                    .parameter_in(ParameterIn::Header)
+                    .required(utoipa::openapi::Required::True)
+                    .description(Some(
+                        "16 to 64 letters, digits, hyphens or underscores, minted once for each act a \
+                         person starts. The same request sent again with it is answered as the first was.",
+                    ))
+                    .schema(Some(utoipa::openapi::ObjectBuilder::new().schema_type(
+                        utoipa::openapi::schema::Type::String,
+                    )))
+                    .build();
+                operation
+                    .parameters
+                    .get_or_insert_with(Vec::new)
+                    .push(key.into());
+            }
+        }
+    }
+}
 
 impl Modify for TillSession {
     fn modify(&self, openapi: &mut utoipa::openapi::OpenApi) {

@@ -7,8 +7,10 @@
 
 pub mod font;
 pub mod raster;
+pub mod sample;
 pub mod text;
 
 pub use font::{FontLibrary, LoadError, ScriptCoverage};
 pub use raster::Bitmap;
+pub use sample::sample_for;
 pub use text::{RenderError, RenderedLine, TextRenderer};

@@ -1,4 +1,4 @@
-import { For, Show, createEffect, createMemo } from "solid-js";
+import { Show, createEffect, createMemo } from "solid-js";
 
 import { t } from "../i18n";
 import { useDarkTakeover } from "../lib/screen";
@@ -13,6 +13,9 @@ import { queueNumberFor, refreshQueueNumbers } from "../state/queue-numbers";
 import { RegionsContext, type Regions } from "../../../packages/package-renderer/src/regions";
 import { NO_ACTS, PackageScreen } from "../package/screen";
 import { KitFrame } from "../package/screen-frame";
+import { KeyedFor } from "../components/KeyedFor";
+import { TicketNote } from "../components/TicketNote";
+import { formatQuantity } from "../lib/money";
 import { Board } from "../kit/Board";
 import { Ticket } from "../kit/Ticket";
 
@@ -57,23 +60,30 @@ function PassTicket(props: { group: TableGroup; runAway: (lines: KitchenLine[]) 
       }
     >
       <ul class="mt-1 flex w-full flex-col gap-1">
-        <For each={props.group.lines}>
+        <KeyedFor each={props.group.lines} by={(line) => line.orderLineId}>
           {(line) => (
             <li>
-              <span class="kds:text-kds">{line.name}</span>
+              {/* How many plates to look for, as the board says it. */}
+              <span class="kds:text-kds">
+                <Show when={line().quantityMilli !== 1000}>
+                  <span class="tabular-nums">{formatQuantity(line().quantityMilli)}{"× "}</span>
+                </Show>
+                {line().name}
+              </span>
               {/* The choices, on the same row and dimmed. The pass is checking a plated
                   table against what was ordered, and "Margherita" alone cannot be checked
                   against a 30cm. One row rather than the board's list, because the expeditor
                   is counting dishes and a second line per dish would halve how many fit. */}
-              <Show when={line.modifiers.length > 0}>
+              <Show when={line().modifiers.length > 0}>
                 <span class="text-ink-muted" data-outcome="pass-modifiers">
                   {" "}
-                  · {line.modifiers.join(" · ")}
+                  · {line().modifiers.join(" · ")}
                 </span>
               </Show>
+              <TicketNote note={line().note} lost={line().noteLost} />
             </li>
           )}
-        </For>
+        </KeyedFor>
       </ul>
     </Ticket>
   );
@@ -131,8 +141,9 @@ export function Expo() {
     expo_tickets: () => <>
     <WriteRefused message={bumper.refused()} outcome="pass-bump-refused" />
     <Board columns={3}>
-      <For
+      <KeyedFor
         each={groups()}
+        by={(group) => group.orderId}
         fallback={
           <p class="text-ink-muted" data-outcome="pass-clear">
             {t("expo.empty")}
@@ -140,9 +151,9 @@ export function Expo() {
         }
       >
         {(group) => (
-          <PassTicket group={group} runAway={runAway} />
+          <PassTicket group={group()} runAway={runAway} />
         )}
-      </For>
+      </KeyedFor>
     </Board>
     <Show when={groups().length > 0}>
       <p class="mt-4 text-sm text-ink-muted">{t("expo.count", { count: groups().length })}</p>

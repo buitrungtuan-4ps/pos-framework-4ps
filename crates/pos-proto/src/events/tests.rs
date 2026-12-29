@@ -537,7 +537,67 @@ fn opened(fee_rules: Vec<crate::fees::FrozenFee>) -> super::BillingBillOpened {
         order_id: OrderId::new(Ulid::from_parts(1, 2)),
         order_line_ids: Vec::new(),
         fee_rules,
+        tax_terms: super::BillTaxTerms {
+            currency_code: crate::money::CurrencyCode::VND,
+            tax_rates: Vec::new(),
+            prices_include_tax: false,
+            cash_rounding_increment: None,
+            tax_rounding: Open::from_known(crate::locale::TaxRounding::HalfUp),
+            tax_rounding_scope: Open::from_known(crate::locale::TaxRoundingScope::PerClass),
+        },
     }
+}
+
+/// A bill keeps the first row of each class on its channel, with its named parts, and nothing of another
+/// channel's (ADR-0355 decision 1).
+#[test]
+fn a_bill_freezes_its_own_channels_rates() {
+    use super::{BillTaxRate, BillTaxRatePart};
+    use crate::enums::SalesChannel;
+    use crate::ids::TaxClassId;
+    use crate::locale::{TaxComponent, TaxComponentName, TaxRate, TaxRateTable};
+
+    let class = |n| TaxClassId::new(Ulid::from_parts(1, n));
+    let five = TaxRate::from_percent(5);
+    let part = |name: &str| TaxComponent::new(name, TaxRate::from_basis_points(250));
+    let table = TaxRateTable::new()
+        .with(class(1), SalesChannel::Takeaway, TaxRate::from_percent(8))
+        .with_components(
+            class(1),
+            SalesChannel::DineIn,
+            five,
+            vec![part("CGST"), part("SGST")],
+        )
+        .with(class(1), SalesChannel::DineIn, TaxRate::from_percent(99))
+        .with_components(
+            class(2),
+            SalesChannel::DineIn,
+            five,
+            vec![part("not a token"), part("SGST")],
+        );
+    let frozen = |name: &str| BillTaxRatePart {
+        name: TaxComponentName::new(name).expect("a token"),
+        rate_basis_points: 250,
+    };
+    let rates = BillTaxRate::on_channel(&table, SalesChannel::DineIn);
+    assert_eq!(
+        rates,
+        [(1, vec![frozen("CGST"), frozen("SGST")]), (2, Vec::new())].map(|(n, components)| {
+            BillTaxRate {
+                tax_class_id: class(n),
+                rate_basis_points: 500,
+                components,
+            }
+        })
+    );
+    let mut terms = opened(Vec::new()).tax_terms;
+    terms.tax_rates = rates;
+    let read = terms.rate_table(SalesChannel::DineIn);
+    assert_eq!(read.rate_for(class(1), SalesChannel::DineIn), Some(five));
+    assert_eq!(
+        read.components_for(class(1), SalesChannel::DineIn),
+        [part("CGST"), part("SGST")]
+    );
 }
 
 fn service_fee() -> crate::fees::FrozenFee {
@@ -588,13 +648,12 @@ fn halves(cgst: i64, sgst: i64) -> Vec<super::BillTaxComponent> {
 }
 
 #[test]
-fn a_bill_recorded_before_fees_existed_still_reads() {
-    // ADR-0159: every bill an upgrading store replays predates the fields, so each reads as
-    // empty — no rules, no fee lines, no tax lines recorded.
-    let opened: super::BillingBillOpened = serde_json::from_str(
-        r#"{"bill_id":"01JQ0000000000000000000001","order_id":"01JQ0000000000000000000002"}"#,
-    )
-    .expect("an opened bill without fee rules reads");
+fn a_bill_with_no_fees_still_reads() {
+    // ADR-0159: a bill with no fee and no tax line leaves the fields out, and each reads as empty.
+    let old = serde_json::to_value(opened(Vec::new())).expect("serialise");
+    assert!(old.get("fee_rules").is_none());
+    let opened: super::BillingBillOpened =
+        serde_json::from_value(old).expect("an opened bill without fee rules reads");
     assert!(opened.fee_rules.is_empty());
 
     let mut old = serde_json::to_value(settled(Vec::new(), Vec::new())).expect("serialise");

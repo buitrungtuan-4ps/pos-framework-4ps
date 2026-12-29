@@ -534,12 +534,9 @@ impl<S: EdgeStore + SubjectStore> Edge<S> {
             .ok_or(AppError::UnknownBill)?;
         Bill::step(bill.state, BillTrigger::Settle).map_err(DomainError::from)?;
         let session = self.session();
-        let paid = self.paid_total(bill_id, session.currency)?;
-        let remaining = self
-            .bill_totals(bill_id)?
-            .total_due
-            .checked_sub(paid)
-            .map_err(DomainError::from)?;
+        let due = self.bill_totals(bill_id)?.total_due;
+        let paid = self.paid_total(bill_id, due.currency_code)?;
+        let remaining = due.checked_sub(paid).map_err(DomainError::from)?;
         if ask.amount.amount_minor <= 0
             || remaining
                 .checked_sub(ask.amount)

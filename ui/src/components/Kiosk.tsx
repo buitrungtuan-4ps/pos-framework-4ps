@@ -99,7 +99,7 @@ function KioskCartLine(props: { line: KioskLine }) {
       <span class="flex gap-2">
         <button
           type="button"
-          class="min-h-11 min-w-11 rounded-token border border-line"
+          class="min-h-touch min-w-touch rounded-token border border-line"
           aria-label={t("kiosk.fewer", { item: props.line.item.display_name })}
           disabled={props.line.quantity === 1 && !canRemove()}
           onClick={() => void fewer(props.line)}
@@ -108,7 +108,7 @@ function KioskCartLine(props: { line: KioskLine }) {
         </button>
         <button
           type="button"
-          class="min-h-11 min-w-11 rounded-token border border-line"
+          class="min-h-touch min-w-touch rounded-token border border-line"
           aria-label={t("kiosk.more", { item: props.line.item.display_name })}
           onClick={() => void more(props.line)}
         >

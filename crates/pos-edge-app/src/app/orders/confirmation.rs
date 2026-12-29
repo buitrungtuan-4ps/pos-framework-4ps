@@ -55,11 +55,19 @@ impl<S: EdgeStore> Edge<S> {
     #[must_use]
     pub fn waiting_order_view(&self, order_id: OrderId) -> (Vec<WaitingLine>, Option<TableId>) {
         let session = self.session();
-        let projection = self.lock_projection();
-        let lines = projection
-            .lines_for_order(order_id)
+        let (records, table_id) = {
+            let projection = self.lock_projection();
+            let origin = projection.order_origin(order_id);
+            (
+                projection.identified_lines_for_order(order_id),
+                origin.and_then(|origin| origin.table_id),
+            )
+        };
+        // After the projection's guard is released: the two locks are never held together.
+        let notes = self.lock_notes();
+        let lines = records
             .into_iter()
-            .map(|record| WaitingLine {
+            .map(|(order_line_id, record)| WaitingLine {
                 // The same fallback the counter list uses: an item the store has since removed
                 // from its menu must still be *shown*, or a member of staff would be asked to
                 // agree to an order with a line missing from it.
@@ -69,11 +77,12 @@ impl<S: EdgeStore> Edge<S> {
                 ),
                 quantity: record.quantity,
                 line_total: record.line_total,
+                modifier_menu_item_ids: record.modifier_menu_item_ids,
+                modifier_choices: record.modifier_choices,
+                note_present: record.note_present,
+                note: notes.get(order_line_id).cloned(),
             })
             .collect();
-        let table_id = projection
-            .order_origin(order_id)
-            .and_then(|origin| origin.table_id);
         (lines, table_id)
     }
 

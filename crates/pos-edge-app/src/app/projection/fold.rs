@@ -239,6 +239,7 @@ impl<S: EdgeStore> Edge<S> {
                         fee_rules: event.fee_rules,
                         // A waive is its own event, folded after this one.
                         waived_fee_ids: Vec::new(),
+                        tax_terms: event.tax_terms,
                     },
                 );
                 if let Some(table_id) = table_id {
