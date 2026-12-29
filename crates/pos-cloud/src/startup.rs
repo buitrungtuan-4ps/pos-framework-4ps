@@ -69,6 +69,14 @@ pub(super) async fn bring_schema_up(
     Ok(())
 }
 
+/// The PostgreSQL store, over the pool of each half of a node.
+pub(super) struct Stores {
+    /// What the routes read and write through.
+    pub(super) requests: PostgresStore,
+    /// What the background jobs do.
+    pub(super) jobs: PostgresStore,
+}
+
 /// The PostgreSQL store, connected and migrated, and QR ordering's one switch run over it.
 ///
 /// QR ordering's one switch (ADR-0160 decision 5): once, before anything serves, every store's
@@ -76,7 +84,9 @@ pub(super) async fn bring_schema_up(
 /// failed; the run aborts the boot only when the stores cannot be listed or the run recorded.
 pub(super) async fn open_store(
     config: &CloudConfig,
-) -> Result<(PostgresStore, Option<WakeQueue>), Box<dyn std::error::Error>> {
+) -> Result<(Stores, Option<WakeQueue>), Box<dyn std::error::Error>> {
+    // Over a pool of its own with no limits: a node waits for another's boot, and a schema file takes as
+    // long as it takes.
     let store = PostgresStore::connect(&config.database_url).map_err(|error| error.to_string())?;
     // Two nodes starting together migrate one after the other (ADR-0309 decision 5): the lock is
     // held across the migration, and released when `boot` is dropped.
@@ -87,15 +97,24 @@ pub(super) async fn open_store(
         .map_err(|error| error.to_string())?;
     store.migrate().await.map_err(|error| error.to_string())?;
     drop(boot);
-    // Installed before the store is shared: from here every committed
-    // config-tree save queues a wake for its store, and a cloud with no `[nats]` sends none (ADR-0195).
-    let (store, wakes) = if config.nats.is_some() {
-        let (wakes, queue) = ConfigWakes::channel();
-        (store.with_config_saved(wakes.hook()), Some(queue))
-    } else {
-        (store, None)
+    let connect = |settings| {
+        PostgresStore::connect_with(&config.database_url, settings).map_err(|e| e.to_string())
     };
-    Ok((store, wakes))
+    let stores = Stores {
+        requests: connect(config.database.requests())?,
+        jobs: connect(config.database.jobs())?,
+    };
+    // Installed before the stores are shared: from here every committed
+    // config-tree save queues a wake for its store, and a cloud with no `[nats]` sends none (ADR-0195).
+    if config.nats.is_none() {
+        return Ok((stores, None));
+    }
+    let (wakes, queue) = ConfigWakes::channel();
+    let stores = Stores {
+        requests: stores.requests.with_config_saved(wakes.hook()),
+        jobs: stores.jobs.with_config_saved(wakes.hook()),
+    };
+    Ok((stores, Some(queue)))
 }
 
 /// The cloud's application layer over the store's one pool, with the store registry ingest stamps
@@ -186,6 +205,8 @@ pub(super) fn expected_tasks(config: &CloudConfig) -> Vec<String> {
     // The retention cron always runs: records kept with their own expiry are masked whether or not
     // the cloud has a period of its own (ADR-0215).
     expected_tasks.push(pos_cloud::health::RETENTION.to_owned());
+    // The e-invoice submitter always runs (ADR-0241).
+    expected_tasks.push(pos_cloud::health::EINVOICE_SUBMITTER.to_owned());
     // Resolved alerts and expired sessions are kept for a configured time, always (ADR-0282).
     expected_tasks.push(pos_cloud::health::OPERATIONAL_RETENTION.to_owned());
     // The event partition and archive job, unless both its halves are off (ADR-0308).

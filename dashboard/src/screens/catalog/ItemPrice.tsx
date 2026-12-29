@@ -5,15 +5,17 @@
 // (`createPlacement`, `updatePlacement`, ADR-0066), so the two screens show one price. What a store
 // charges changes when the menu is applied, as before; the hint says so.
 
-import { createEffect, createSignal, For, Show, type Accessor } from "solid-js";
+import { createEffect, createMemo, createSignal, For, Show, type Accessor } from "solid-js";
 
 import { api } from "../../api/client";
 import type { CatalogItem, Menu, MenuPlacement } from "../../api/schemas";
 import { MoneyField, SelectField } from "../../components/ui";
 import { t } from "../../i18n";
 import { SALES_CHANNELS, channelLabel } from "../../lib/channels";
+import { formField, moveForm } from "../../lib/edit-form";
 import { withStaleReload } from "../../lib/errors";
 import { joinPrices, type PriceForm, samePrices, splitPrices } from "../../lib/item-price";
+import { formatAmount } from "../../state/money";
 
 /** The drawer's draft of the open item's price, read from its menu each time an item is opened. */
 export function createPriceDraft(item: Accessor<CatalogItem | null>, tenant: Accessor<string>) {
@@ -23,19 +25,25 @@ export function createPriceDraft(item: Accessor<CatalogItem | null>, tenant: Acc
   const [currency, setCurrency] = createSignal("VND");
   const [form, setForm] = createSignal<PriceForm>({ default: null, overrides: {} });
 
+  const placedOn = async (menu: string) => {
+    const opened = item();
+    const placements = menu && opened ? await api.listPlacements(tenant(), menu) : [];
+    return placements.find((row) => row.menu_item_id === opened?.menu_item_id) ?? null;
+  };
   /** Reads `menu`'s placement of the open item into the form. */
   const readMenu = async (menu: string) => {
     setMenuId(menu);
-    const opened = item();
-    const placements = menu && opened ? await api.listPlacements(tenant(), menu) : [];
-    const found = placements.find((row) => row.menu_item_id === opened?.menu_item_id) ?? null;
+    const found = await placedOn(menu);
     setPlacement(found);
     setCurrency(found?.prices[0]?.unit_price.currency_code ?? "VND");
     setForm(splitPrices(found?.prices ?? [], SALES_CHANNELS));
   };
+  const setDefault = (amount: number | null) => setForm({ ...form(), default: amount });
 
+  // By the item's id: an item saved again is another object, and its price is still being typed.
+  const openId = createMemo(() => item()?.menu_item_id ?? null);
   createEffect(() => {
-    if (item() === null) {
+    if (openId() === null) {
       return;
     }
     void api
@@ -48,13 +56,29 @@ export function createPriceDraft(item: Accessor<CatalogItem | null>, tenant: Acc
       .catch(() => setMenus([]));
   });
 
+  const priceOf = (row: MenuPlacement) => splitPrices(row.prices, SALES_CHANNELS);
+  const money = (amount: number | null) => (amount === null ? "—" : formatAmount({ amount_minor: amount, currency_code: currency() }));
+  const fields = [
+    formField<MenuPlacement, number | null>("catalog.itemPriceDefault", () => form().default, setDefault, (row) => priceOf(row).default, money),
+    formField<MenuPlacement, PriceForm["overrides"]>(
+      "catalog.itemPricePerChannel",
+      () => form().overrides,
+      (overrides) => setForm({ ...form(), overrides }),
+      (row) => priceOf(row).overrides,
+      (overrides) => Object.entries(overrides).map(([channel, amount]) => `${channelLabel(channel)} ${money(amount)}`).join(", "),
+    ),
+  ];
+  const prices = () => joinPrices(form(), currency(), SALES_CHANNELS);
+
   return {
     menus,
     menuId,
     readMenu,
     currency,
     form,
-    setDefault: (amount: number | null) => setForm({ ...form(), default: amount }),
+    setDefault,
+    /** Whether the form changed the price on the chosen menu. */
+    dirty: () => !samePrices(prices(), placement()?.prices ?? []),
     setChannel: (channel: string, amount: number | null) => {
       const overrides = { ...form().overrides };
       if (amount === null || amount === form().default) {
@@ -71,27 +95,31 @@ export function createPriceDraft(item: Accessor<CatalogItem | null>, tenant: Acc
       if (!opened || !menu) {
         return;
       }
-      const prices = joinPrices(form(), currency(), SALES_CHANNELS);
       const current = placement();
       if (current === null) {
-        if (prices.length > 0) {
-          await api.createPlacement(tenant(), menu, opened.menu_item_id, prices, true, null);
+        if (prices().length > 0) {
+          await api.createPlacement(tenant(), menu, opened.menu_item_id, prices(), true, null);
         }
         return;
       }
-      if (!samePrices(prices, current.prices)) {
+      if (!samePrices(prices(), current.prices)) {
         const write = () =>
           api.updatePlacement(
             tenant(),
             menu,
             opened.menu_item_id,
             current.etag,
-            prices,
+            prices(),
             current.available,
             current.menu_section_id,
           );
-        // Repriced elsewhere since it was read: the form re-reads the menu's price and says so.
-        await withStaleReload(write, () => readMenu(menu), t("catalog.stale"));
+        // Repriced elsewhere since it was read: what is typed stays, and the refusal says theirs.
+        const reload = async () => {
+          const found = await placedOn(menu);
+          setPlacement(found);
+          return found === null ? "" : moveForm(fields, current, found);
+        };
+        await withStaleReload(write, reload, t("catalog.stale"));
       }
     },
   };

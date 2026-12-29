@@ -1056,6 +1056,45 @@ test("the raw configuration editor sits at /settings/advanced, and /config still
   await context.close();
 });
 
+// What only a browser can show of a modal (ADR-0320 decision 6; WCAG 2.4.3): the focus goes in, stays
+// in, and comes back, and letting go of a text selection outside does not close the form.
+test("a drawer takes the focus, holds it, and gives it back", async ({ browser }) => {
+  const { context, page } = await openConsole(browser);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`${cloud.consoleURL}/t/${fixtures.tenant.tenant_id}/stations?store=${fixtures.store.store_id}`);
+  const opener = page.getByRole("button", { name: /^(Add a station|Thêm trạm)$/ });
+  await opener.focus();
+  await page.keyboard.press("Enter");
+  const drawer = page.getByRole("dialog");
+  await expect(drawer).toBeVisible();
+  const inside = () => page.evaluate(() => document.querySelector("dialog")?.contains(document.activeElement) ?? false);
+  expect(await inside()).toBe(true);
+  // Around the drawer more than once, forwards and back: the browser's own bars are outside the page,
+  // so the focus may leave the document, and must never land on the page behind.
+  for (const key of ["Tab", "Shift+Tab"]) {
+    for (let step = 0; step < 14; step += 1) {
+      await page.keyboard.press(key);
+      expect(await page.evaluate(() => document.activeElement === document.body || document.querySelector("dialog").contains(document.activeElement))).toBe(true);
+    }
+  }
+
+  const name = drawer.getByRole("textbox").first();
+  await name.fill("Oven");
+  const box = await name.boundingBox();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(200, 400, { steps: 5 });
+  await page.mouse.up();
+  await expect(drawer).toBeVisible();
+  await expect(name).toHaveValue("Oven");
+
+  await name.fill("");
+  await page.keyboard.press("Escape");
+  await expect(drawer).toHaveCount(0);
+  await expect(opener).toBeFocused();
+  await context.close();
+});
+
 // A locale applied from its draft fills its country's pack settings (step 4.9; ADR-0183), as Store
 // settings' own publish always did; a pack setting the store has lost is offered again in the
 // Store profile group, and Fill sets it. A store of its own, so no other replay's values are in the

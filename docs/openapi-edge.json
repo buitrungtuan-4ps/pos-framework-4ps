@@ -2039,6 +2039,62 @@
         "x-permission": "sales.ticket.bump"
       }
     },
+    "/api/kds/recall": {
+      "post": {
+        "tags": [
+          "kitchen"
+        ],
+        "summary": "`POST /api/kds/recall` — brings back a ticket bumped a moment ago (ADR-0364).",
+        "operationId": "recall_ticket",
+        "requestBody": {
+          "description": "`order_id`, `station_id`, the `order_line_ids` to bring back, and the `bumped_time` of the bump being undone",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecallRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Done: none of the lines is still under that bump. Answered the same where another board brought them back first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RecallResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "An id is not a ULID, or the time is not an RFC 3339 instant"
+          },
+          "401": {
+            "description": "This device is not paired: no token, or one the edge does not accept"
+          },
+          "403": {
+            "description": "Nobody is signed in on this device, or the sign-in lapsed; or this box was superseded by a replacement that holds the store's lease (`SUPERSEDED`)"
+          },
+          "409": {
+            "description": "Refused: the store's time to recall a bump has passed, or the order has left the kitchen boards (`RECALL_TOO_LATE`), or the person lacks the permission. `pos-error-reason` names which"
+          },
+          "500": {
+            "description": "The edge could not apply the command"
+          },
+          "503": {
+            "description": "The store is unavailable, and nothing was recorded"
+          }
+        },
+        "security": [
+          {
+            "till_session": []
+          }
+        ],
+        "x-permission": "sales.ticket.bump"
+      }
+    },
     "/api/layout": {
       "get": {
         "tags": [
@@ -8149,6 +8205,7 @@
         "required": [
           "floor",
           "stations",
+          "recall_seconds",
           "table_states",
           "seated_times",
           "guest_counts"
@@ -8169,6 +8226,12 @@
             "propertyNames": {
               "type": "string"
             }
+          },
+          "recall_seconds": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How long after a bump its ticket can be brought back, in seconds: `kitchen.recall_seconds`\n(ADR-0364). `0` brings nothing back.",
+            "minimum": 0
           },
           "seated_times": {
             "type": "object",
@@ -8684,6 +8747,10 @@
             "type": "boolean",
             "description": "Whether a station has marked it prepared. Orthogonal to `state`: a fired line is still fired\nonce it is made, and this is what stops a kitchen display re-showing a ticket it has bumped."
           },
+          "bumped_time": {
+            "$ref": "#/components/schemas/Timestamp",
+            "description": "When it was bumped, by the store server's clock, which a recall of it names (ADR-0364).\nAbsent while it is not bumped."
+          },
           "component_shares": {
             "type": "array",
             "items": {
@@ -8797,6 +8864,10 @@
           "table_id": {
             "type": "string",
             "description": "The table it sits on. Absent for a counter order, which has none."
+          },
+          "told_ready": {
+            "type": "boolean",
+            "description": "`true` when that vendor was told the order was ready and the kitchen then brought its ticket\nback, so a rider may be on the way (ADR-0364). Absent otherwise."
           },
           "vendor_name": {
             "type": "string",
@@ -10630,6 +10701,54 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/ReasonCodeResponse"
+            }
+          }
+        }
+      },
+      "RecallRequest": {
+        "type": "object",
+        "description": "A recall as a KDS asks for it: the lines of one entry on its strip, and the bump it undoes.",
+        "required": [
+          "order_id",
+          "station_id",
+          "order_line_ids",
+          "bumped_time"
+        ],
+        "properties": {
+          "bumped_time": {
+            "type": "string",
+            "description": "The `bumped_time` the entry showed. A line under another bump by now is left as it is."
+          },
+          "order_id": {
+            "type": "string"
+          },
+          "order_line_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "station_id": {
+            "type": "string",
+            "description": "The station for a line fired to none; every other line comes back to its own."
+          }
+        }
+      },
+      "RecallResponse": {
+        "type": "object",
+        "description": "What a recall returns: the order, and the lines it named.",
+        "required": [
+          "order_id",
+          "order_line_ids"
+        ],
+        "properties": {
+          "order_id": {
+            "type": "string"
+          },
+          "order_line_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
             }
           }
         }

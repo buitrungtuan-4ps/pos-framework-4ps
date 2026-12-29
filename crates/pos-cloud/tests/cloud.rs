@@ -10561,8 +10561,17 @@ impl pos_cloud::scheduling::ScheduledPublishStore for FakeScheduledPublishes {
         Ok(())
     }
 
+    async fn due_stores(
+        &self,
+        _now_ms: i64,
+    ) -> Result<Vec<(TenantId, StoreId)>, pos_cloud::scheduling::ScheduledPublishError> {
+        Ok(Vec::new())
+    }
+
     async fn due(
         &self,
+        _tenant_id: TenantId,
+        _store_id: StoreId,
         _now_ms: i64,
     ) -> Result<
         Vec<pos_cloud::scheduling::ScheduledPublish>,
@@ -10619,10 +10628,8 @@ impl pos_cloud::scheduling::ScheduledPublishStore for FakeScheduledPublishes {
         &self,
         tenant_id: TenantId,
         release_id: &str,
-    ) -> Result<
-        Vec<pos_cloud::scheduling::ScheduledPublish>,
-        pos_cloud::scheduling::ScheduledPublishError,
-    > {
+    ) -> Result<Vec<pos_cloud::scheduling::ReleasePair>, pos_cloud::scheduling::ScheduledPublishError>
+    {
         Ok(self
             .rows
             .lock()
@@ -10631,7 +10638,7 @@ impl pos_cloud::scheduling::ScheduledPublishStore for FakeScheduledPublishes {
             .filter(|row| {
                 row.tenant_id == tenant_id && row.release_id.as_deref() == Some(release_id)
             })
-            .cloned()
+            .map(pos_cloud::scheduling::ReleasePair::from)
             .collect())
     }
 }

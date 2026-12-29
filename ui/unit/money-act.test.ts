@@ -61,6 +61,7 @@ describe("an answer from the edge", () => {
     expect(isRefusal(new ApiError(409, "the bill is not open", "BILL_NOT_OPEN"))).toBe(true);
     expect(isRefusal(new ApiError(503, "try again", "STORE_BUSY"))).toBe(true);
     expect(isRefusal(new ApiError(408, "", null))).toBe(false);
+    expect(isRefusal(new ApiError(429, "", null))).toBe(false);
     expect(isRefusal(new ApiError(503, "unavailable", "STORE_UNAVAILABLE"))).toBe(false);
     expect(isRefusal(new TypeError("Failed to fetch"))).toBe(false);
   });

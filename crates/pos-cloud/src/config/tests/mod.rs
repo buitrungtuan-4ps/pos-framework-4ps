@@ -528,6 +528,55 @@ fn a_malformed_webhook_allow_list_refuses_the_boot() {
     assert!(error.contains("webhook_allowed_hosts"), "{error}");
 }
 
+/// `[database]` gives the routes and the jobs a pool each, with limits a node starts with unset, and
+/// refuses a value out of its range at boot.
+#[test]
+fn the_database_table_has_defaults_and_ranges() {
+    use core::time::Duration;
+
+    let config = valid().database;
+    let (requests, jobs) = (config.requests(), config.jobs());
+    assert_eq!((requests.connections, jobs.connections), (16, 12));
+    assert_eq!(requests.wait, Some(Duration::from_secs(10)));
+    assert_eq!(requests.statement, Some(Duration::from_secs(30)));
+    assert_eq!(jobs.statement, Some(Duration::from_secs(900)));
+
+    let toml = format!("{MINIMAL_TOML}[database]\nrequest_connections = 40\nwait_secs = 3\n");
+    let set = CloudConfig::from_toml(&toml).expect("parses").database;
+    assert_eq!(set.requests().connections, 40);
+    assert_eq!(set.jobs().wait, Some(Duration::from_secs(3)));
+
+    for (wrong, field) in [
+        ("request_connections = 0", "request_connections"),
+        ("job_connections = 3", "job_connections"),
+        ("wait_secs = 0", "wait_secs"),
+        ("request_statement_secs = 3601", "request_statement_secs"),
+        ("job_statement_secs = 0", "job_statement_secs"),
+    ] {
+        let toml = format!("{MINIMAL_TOML}[database]\n{wrong}\n");
+        let mut config = valid();
+        config.database = CloudConfig::from_toml(&toml).expect("parses").database;
+        let error = config.validate().expect_err("out of range is refused");
+        assert!(error.contains(field), "{error}");
+    }
+}
+
+/// ADR-0241 amendment 4: `[einvoice]` submits eight invoices of a connection at once unless set, and
+/// refuses a value out of its range at boot.
+#[test]
+fn the_einvoice_table_has_a_default_and_a_range() {
+    assert_eq!(valid().einvoice.submissions_at_once, 8);
+    let toml = format!("{MINIMAL_TOML}[einvoice]\nsubmissions_at_once = 2\n");
+    let set = CloudConfig::from_toml(&toml).expect("parses");
+    assert_eq!(set.einvoice.submissions_at_once, 2);
+    for wrong in [0, 65] {
+        let mut config = valid();
+        config.einvoice.submissions_at_once = wrong;
+        let error = config.validate().expect_err("out of range is refused");
+        assert!(error.contains("einvoice.submissions_at_once"), "{error}");
+    }
+}
+
 /// ADR-0305 decisions 3 and 4: `[projector]` defaults to eight stores at a time and seven kept
 /// business days, takes either from the table, and refuses a value out of its range at boot.
 #[test]

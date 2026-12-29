@@ -12,7 +12,7 @@
 //! over HTTPS, the default once a box is claimed
 //! ([ADR-0143](../../../docs/adr/0143-the-device-credential-syncs-and-events-travel-over-https.md));
 //! the **[`cursor`]**, a durable NATS consumer, for a deployment whose stores publish to NATS; and the
-//! `/internal/ingest` route the nightly reconciliation re-pushes through.
+//! `/internal/ingest` route, for an event sent again from inside the cloud's own network.
 //! The public read surface is the generated **`/v1`** API and its OpenAPI document ([`http`]).
 //! [`webhook`] pushes the same log outward: a signed, SSRF-guarded cursor per subscribed endpoint.
 //! [`config_tree`] is the other direction — the four-level Tenant→Brand→Store→Device configuration
@@ -123,6 +123,7 @@ pub mod ota;
 mod outbound;
 mod persistence;
 pub mod providers;
+mod published_nodes;
 pub mod qr_http;
 pub mod reason_codes;
 pub mod reconcile;

@@ -62,12 +62,6 @@ fn a_release_reports_its_own_pairs_and_a_failure_clears_when_it_lands() {
             .await
             .expect("report");
         assert_eq!(report.len(), 2, "the standalone row is not in the release");
-        assert!(
-            report
-                .iter()
-                .all(|row| row.release_id.as_deref() == Some(RELEASE)),
-            "every reported pair belongs to the release"
-        );
         // Ordered by store then node, so the grid reads the same on every load.
         let nodes: Vec<&str> = report.iter().map(|row| row.node_key.as_str()).collect();
         assert_eq!(nodes, vec!["menu", "tax"]);

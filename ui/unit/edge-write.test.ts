@@ -47,6 +47,13 @@ describe("an edge write", () => {
     expect(steps).toEqual(["paint", "send pending=true", "undo", "reread"]);
   });
 
+  it("is read again after a 408 too: the edge gave up answering, not the command", async () => {
+    const { steps, write } = trace();
+    const late = new ApiError(408, "Request Timeout");
+    await expect(editWrite("sales.order.fire", write(() => Promise.reject(late)))).rejects.toBe(late);
+    expect(steps).toEqual(["paint", "send pending=true", "undo", "reread"]);
+  });
+
   it("takes only the catalogue's edge writes", () => {
     const { write } = trace();
     // @ts-expect-error A money act waits for the edge on its own path (ADR-0196 decision 1).

@@ -331,6 +331,18 @@ kiosk.abandon_seconds	scope=SETTING_SCOPE_STORE_GROUP
 kiosk.abandon_seconds	scope=SETTING_SCOPE_TENANT
 kiosk.abandon_seconds	since=0.14.1
 kiosk.abandon_seconds	unit=SETTING_UNIT_SECONDS
+kitchen.recall_seconds
+kitchen.recall_seconds	default=60
+kitchen.recall_seconds	kind=SETTING_KIND_INT
+kitchen.recall_seconds	max=300
+kitchen.recall_seconds	min=0
+kitchen.recall_seconds	scope=SETTING_SCOPE_BRAND
+kitchen.recall_seconds	scope=SETTING_SCOPE_COUNTRY
+kitchen.recall_seconds	scope=SETTING_SCOPE_STORE
+kitchen.recall_seconds	scope=SETTING_SCOPE_STORE_GROUP
+kitchen.recall_seconds	scope=SETTING_SCOPE_TENANT
+kitchen.recall_seconds	since=0.14.1
+kitchen.recall_seconds	unit=SETTING_UNIT_SECONDS
 locale.combo_component_void
 locale.combo_component_void	default=COMBO_COMPONENT_VOID_REFUSE
 locale.combo_component_void	kind=SETTING_KIND_CHOICE

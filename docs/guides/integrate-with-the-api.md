@@ -268,24 +268,30 @@ Three properties to build against
 ([ADR-0032](../adr/0032-webhooks.md)):
 
 1. **A delivery is a page of events, not one event.** The body is a JSON array of event envelopes.
-2. **It is re-sent unchanged until you accept it.** Reply `2xx` and the cursor advances; reply
-   anything else, or time out, and the *same page* arrives again. There is no partial credit — so if
-   you accept a page, you own every event in it.
+2. **It is re-sent until you accept it.** Reply `2xx` and the cursor advances; reply
+   anything else, or time out, and the same events arrive again, with any that have come in behind them
+   since when the page was not full (100 events). There is no partial credit — so if you accept a page,
+   you own every event in it.
 3. **Repeated failure disables the endpoint.** A circuit breaker backs off and eventually stops
    delivering, and an operator re-enables it from the console. The cursor is kept, so it resumes
    where it fell behind rather than replaying your whole history.
 
 Because of (2), **your receiver must be idempotent.** Dedupe on each event's own `event_id` inside
-the body — every envelope carries one, and it is a ULID, so it is also your ordering key.
+the body, which every envelope carries. Events arrive in the order the cloud received them; order them by
+`event_time` if you need the order they happened in.
 
-### The two headers
+### The three headers
 
 | Header | Value |
 |---|---|
 | `pos-signature` | `v1=` followed by the HMAC-SHA256, lowercase hex |
 | `pos-signature-time` | The instant it was signed, Unix **seconds** |
+| `pos-delivery-id` | The events in this page: `{store_id}.{first_event_id}.{last_event_id}` |
 
-There is no `X-` prefix, and there is no per-event or per-delivery id header. If you built against
+A `pos-delivery-id` you have already recorded is a retry of the same events, so you may answer `2xx` at
+once. A new one may still hold events you have, so it does not replace deduping on `event_id`.
+
+There is no `X-` prefix, and there is no per-event id header. If you built against
 `X-Pos-Webhook-Signature`, that name is gone — same algorithm, same secret, new spelling.
 
 ### Verifying a delivery

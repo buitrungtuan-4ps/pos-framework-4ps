@@ -32,7 +32,8 @@ pub struct Restored {
 /// The hold is recorded first, so a pass running meanwhile leaves the month alone, and stamped last, so
 /// a restore that failed part way does not read as done (ADR-0357 decision 3). Each part is
 /// checked against its manifest before its events are appended, one part in memory at a time, and
-/// appending is idempotent by `event_id`, so a restore can be run again after a failure.
+/// appending is idempotent by `event_id`, so a restore can be run again after a failure. The month's
+/// partition is made waiting at most `lock_timeout_ms` for the log.
 ///
 /// # Errors
 ///
@@ -43,9 +44,10 @@ pub async fn restore_month<S: ArchiveRows, B: BlobStore>(
     month: ArchiveMonth,
     hold_until: &str,
     now_ms: i64,
+    lock_timeout_ms: u32,
 ) -> Result<Restored, String> {
     store.hold_month(month, hold_until).await?;
-    store.ensure_month_partition(month).await?;
+    store.ensure_month_partition(month, lock_timeout_ms).await?;
     let mut restored = Restored::default();
     let runs = store.live_archive_runs().await?;
     for run in runs.into_iter().filter(|run| run.month == month) {

@@ -14,6 +14,7 @@
 import { createEffect, createMemo, createSignal, on, Show } from "solid-js";
 
 import { api } from "../../api/client";
+import { modifierGroupBody } from "../../api/option-group-body";
 import type { ModifierGroup } from "../../api/schemas";
 import { t } from "../../i18n";
 import { ArchiveButton } from "../../components/archive-button";
@@ -23,6 +24,7 @@ import { actingAdmin, storeId, tenantId } from "../../state/session";
 import { Banner, Button, Card, SelectField } from "../../components/ui";
 import { type Column, DataTable, Drawer, EmptyState } from "../../components/kit";
 import { toast } from "../../components/Toast";
+import { Waiting } from "../../components/Region";
 import { SALES_CHANNELS, channelLabel } from "../../lib/channels";
 import {
   draftFromGroup,
@@ -30,7 +32,6 @@ import {
   fieldsFromDraft,
   type GroupDraft,
   newGroupDraft,
-  modifierGroupBody,
   NEGATIVE_OPTION_PRICE_PERMISSION,
   setsNegativePrice,
 } from "../../lib/option-groups";
@@ -278,7 +279,7 @@ export function CatalogModifiers() {
         </Show>
         <Show
           when={groups()}
-          fallback={<p class="text-sm text-ink-muted">{t("catalog.loadHint")}</p>}
+          fallback={<Waiting of={catalogue} />}
         >
           {(loaded) => (
             <DataTable

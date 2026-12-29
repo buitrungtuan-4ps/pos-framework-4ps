@@ -334,6 +334,10 @@ pub struct EdgeSession {
     /// ([ADR-0224](../../../../docs/adr/0224-self-order-is-a-guest-page-and-a-kiosk.md)): 120
     /// seconds in the bootstrap and wherever the node sets none.
     pub kiosk: pos_proto::kiosk::PublishedKiosk,
+    /// How long after a bump its ticket can be brought back, from the `kitchen` node
+    /// ([ADR-0364](../../../../docs/adr/0364-a-bumped-ticket-comes-back-for-a-minute.md)): 60
+    /// seconds in the bootstrap and wherever the node sets none.
+    pub kitchen: pos_proto::kitchen::PublishedKitchen,
     /// The display category the order screen opens on and the one drawn as its favourites row,
     /// from the `menu_screen` node
     /// ([ADR-0312](../../../../docs/adr/0312-the-order-screens-menu-is-arranged-in-the-catalog-and-drawn-per-device-class-from-the-package.md)

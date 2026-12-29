@@ -8,7 +8,7 @@ use super::{TENANT_A, TENANT_B, block_on, prepared};
 use pos_ports::event_store::LogPosition;
 use pos_proto::Ulid;
 use pos_proto::ids::EventId;
-use store_postgres::{HeldVoidRow, SubmissionRow};
+use store_postgres::{HeldVoidRow, OverdueStore, RecordOutcome, SubmissionRow};
 
 const STORE: &str = "01J0000000000000000000STR1";
 
@@ -43,9 +43,18 @@ fn a_submission_is_recorded_once_and_moves_through_its_states() {
     block_on(async {
         let (store, _admin) = prepared().await.expect("prepare the database");
         let submissions = store.einvoice_submissions();
-        assert!(submissions.record(&row("I1", 10)).await.expect("record"));
-        assert!(!submissions.record(&row("I1", 99)).await.expect("record"));
-        assert!(submissions.record(&row("I2", 20)).await.expect("record"));
+        assert_eq!(
+            submissions.record(&row("I1", 10)).await.expect("record"),
+            RecordOutcome::New
+        );
+        assert_eq!(
+            submissions.record(&row("I1", 99)).await.expect("record"),
+            RecordOutcome::Known
+        );
+        assert_eq!(
+            submissions.record(&row("I2", 20)).await.expect("record"),
+            RecordOutcome::New
+        );
         let due = submissions.due(15, 10).await.expect("due");
         assert_eq!(
             due.iter()
@@ -233,6 +242,102 @@ fn a_bills_original_invoice_is_found_by_its_bill() {
     });
 }
 
+/// A second invoice with a number already recorded is told apart from one sent twice, and nothing of it is
+/// recorded; another tenant's same number is no clash.
+#[test]
+fn a_number_another_invoice_holds_is_said_and_not_recorded() {
+    block_on(async {
+        let (store, _admin) = prepared().await.expect("prepare the database");
+        let submissions = store.einvoice_submissions();
+        let first = row("I1", 10);
+        let repeats = SubmissionRow {
+            invoice_id: "I2".to_owned(),
+            ..first.clone()
+        };
+        let elsewhere = SubmissionRow {
+            tenant_id: TENANT_B.to_owned(),
+            ..repeats.clone()
+        };
+        for (row, expected) in [
+            (&first, RecordOutcome::New),
+            (&repeats, RecordOutcome::NumberTaken),
+            (&first, RecordOutcome::Known),
+            (&elsewhere, RecordOutcome::New),
+        ] {
+            assert_eq!(submissions.record(row).await.expect("record"), expected);
+        }
+        assert_eq!(submissions.get(TENANT_A, "I2").await.expect("get"), None);
+    });
+}
+
+/// The overdue read counts every late invoice of the tenant by store, those past their deadline apart, and
+/// leaves out what is submitted or not yet near.
+#[test]
+fn the_late_invoices_are_counted_by_store_and_date() {
+    block_on(async {
+        let (store, _admin) = prepared().await.expect("prepare the database");
+        let submissions = store.einvoice_submissions();
+        let of = |invoice: &str, store_id: &str, issued_on: &str, state: &str| SubmissionRow {
+            store_id: store_id.to_owned(),
+            issued_on: issued_on.to_owned(),
+            state: state.to_owned(),
+            ..row(invoice, 10)
+        };
+        let other = "01J0000000000000000000STR2";
+        for late in [
+            of("I1", STORE, "2026-11-23", "REJECTED"),
+            of("I2", STORE, "2026-11-24", "RETRYING"),
+            of("I3", STORE, "2026-11-25", "PENDING"),
+            of("I4", STORE, "2026-11-20", "SUBMITTED"),
+            of("I5", other, "2026-11-24", "PENDING"),
+        ] {
+            submissions.record(&late).await.expect("record");
+        }
+        let read = submissions
+            .overdue(TENANT_A, "2026-11-24", "2026-11-23")
+            .await
+            .expect("overdue");
+        let store = |store_id: &str, near, past, earliest: &str| OverdueStore {
+            store_id: store_id.to_owned(),
+            near,
+            past,
+            earliest_issued_on: earliest.to_owned(),
+        };
+        assert_eq!(
+            read,
+            [
+                store(STORE, 2, 1, "2026-11-23"),
+                store(other, 1, 0, "2026-11-24")
+            ]
+        );
+    });
+}
+
+/// A correction is due only once the invoice it corrects is settled one way or the other.
+#[test]
+fn a_correction_is_not_due_while_its_invoice_is_open() {
+    block_on(async {
+        let (store, _admin) = prepared().await.expect("prepare the database");
+        let submissions = store.einvoice_submissions();
+        let mut original = row("I1", 10);
+        let correction = SubmissionRow {
+            corrects_invoice_number: Some(original.invoice_number.clone()),
+            kind: "ADJUSTMENT".to_owned(),
+            ..row("I2", 5)
+        };
+        for row in [&original, &correction] {
+            submissions.record(row).await.expect("record");
+        }
+        assert_eq!(
+            submissions.due(20, 10).await.expect("due"),
+            [original.clone()]
+        );
+        original.state = "SUBMITTED".to_owned();
+        submissions.settle(&original).await.expect("settle");
+        assert_eq!(submissions.due(20, 10).await.expect("due"), [correction]);
+    });
+}
+
 /// An invoice the store issued "number pending" takes the vendor's number with its outcome
 /// (ADR-0251 decision 3).
 #[test]
@@ -242,7 +347,10 @@ fn a_pending_invoice_takes_the_vendors_number_when_it_is_settled() {
         let submissions = store.einvoice_submissions();
         let mut pending = row("I9", 10);
         pending.invoice_number = "PENDING/I9".to_owned();
-        assert!(submissions.record(&pending).await.expect("record"));
+        assert_eq!(
+            submissions.record(&pending).await.expect("record"),
+            RecordOutcome::New
+        );
         pending.state = "SUBMITTED".to_owned();
         pending.invoice_number = "1C26MAA/00000077".to_owned();
         submissions.settle(&pending).await.expect("settle");

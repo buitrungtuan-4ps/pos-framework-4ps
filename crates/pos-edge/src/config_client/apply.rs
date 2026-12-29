@@ -20,6 +20,7 @@ use crate::origins::Origins;
 use pos_proto::billing::PublishedBilling;
 use pos_proto::einvoice::PublishedEInvoice;
 use pos_proto::kiosk::PublishedKiosk;
+use pos_proto::kitchen::PublishedKitchen;
 use pos_proto::locale::{DateFormat, PublishedDateFormat};
 use pos_proto::menu_screen::PublishedMenuScreen;
 use pos_proto::order_channels::PublishedOrderChannels;
@@ -432,6 +433,19 @@ pub(super) fn apply_bill_rules(session: &mut EdgeSession, document: &serde_json:
     }
 }
 
+/// The `kitchen` node (ADR-0364): how long a bump can be brought back. A node of settings, read as
+/// `scan` is.
+fn apply_kitchen(session: &mut EdgeSession, document: &serde_json::Value) {
+    match document.get(PublishedKitchen::NODE) {
+        None => session.kitchen = PublishedKitchen::default(),
+        Some(value) => {
+            if let Ok(kitchen) = serde_json::from_value::<PublishedKitchen>(value.clone()) {
+                session.kitchen = kitchen;
+            }
+        }
+    }
+}
+
 /// The `menu_screen` node ([ADR-0312](../../../../docs/adr/0312-the-order-screens-menu-is-arranged-in-the-catalog-and-drawn-per-device-class-from-the-package.md)):
 /// the order screen's opening and favourites categories, read as `scan` is: absent resets to the
 /// default, and a node this release cannot read leaves the last one in place.
@@ -520,6 +534,7 @@ pub(super) fn apply_till_settings(session: &mut EdgeSession, document: &serde_js
             }
         }
     }
+    apply_kitchen(session, document);
     apply_menu_screen(session, document);
     // The `tabs` node (ADR-0221): whether a tab may carry a label. A node of settings like `scan`.
     match document.get(PublishedTabs::NODE) {

@@ -184,6 +184,10 @@ pub const ROUTE_PERMISSIONS: &[(&str, RouteGate)] = &[
         RouteGate::Person(&[Permission::BumpTicket]),
     ),
     (
+        "POST /api/kds/recall",
+        RouteGate::Person(&[Permission::BumpTicket]),
+    ),
+    (
         "POST /api/lines/{id}/fire",
         RouteGate::Person(&[Permission::FireLines]),
     ),

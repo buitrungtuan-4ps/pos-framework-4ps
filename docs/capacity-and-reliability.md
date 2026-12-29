@@ -55,6 +55,16 @@ Mobile data      MB/day per store ≈ bills_per_day × 0.003 + 2–5
 Backup storage   GB ≈ stores × 0.03–0.08
 ```
 
+**Which size to give a cell.** `CELL_SIZE` names a file in `deploy/sizes/` that sets what PostgreSQL and `pos_cloud` may take on one box; the others keep the limits in `deploy/compose.yml`. On Kubernetes, put the same figures in `k8s/pos-cloud.yaml`, where they are `resources`, the `postgres` arguments and the `pgdata` claim.
+
+| Size | For | Box | PostgreSQL | `pos_cloud` | Database disk, 12 months kept |
+|---|---|---|---|---|---|
+| `small` (default) | A few dozen stores, a pilot | 2 GB of memory | 512 MB, 1 CPU, 128 MB `shared_buffers` | 384 MB, 1 CPU | 20 GB |
+| `a` | Scenario A, and C | 4 cores, 8 GB | 4 GB, 2 CPU, 1 GB | 1 GB, 2 CPU | 110 GB |
+| `b` | Scenario B | 4 cores, 16 GB or more, local NVMe | 10 GB, 3 CPU, 2.5 GB | 2 GB, 2 CPU | 870 GB |
+
+The figures follow from the table above and are starting points: no live cell of size `a` or `b` has been measured. The disk is each scenario's gigabytes a month for a year; events leave it sooner where a retention policy archives them ([ADR-0308](adr/0308-events-stay-hot-for-a-configured-time-then-a-month-is-archived.md)). PostgreSQL ends a container that passes its memory limit, so raise the limit before `shared_buffers`. One box is still one failure for the database, the bus and the object store; stores keep selling through it (§5).
+
 ## 3. Latency
 
 | Path | Cost |

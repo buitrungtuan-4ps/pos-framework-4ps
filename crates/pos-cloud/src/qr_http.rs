@@ -45,15 +45,16 @@ use pos_core::kitchen_hours::within;
 use pos_ports::order_in::{ExternalReference, InboundOrder, OrderIn};
 use pos_proto::determinism::ClockSource;
 use pos_proto::error::ErrorStatus;
-use pos_proto::ids::{ConfigVersionId, StoreId, TableId, TenantId};
+use pos_proto::ids::{StoreId, TableId, TenantId};
 use pos_proto::qr::PublishedQr;
 use pos_proto::wire_enum::Open;
 use pos_proto::{SalesChannel, Timestamp};
 
-use crate::config_tree::{CapabilityValidator, ConfigTree, ConfigTreeStore};
+use crate::config_tree::ConfigTreeStore;
 use crate::guest_progress::{MemoryProgress, ProgressStore};
 use crate::http::api_error;
 use crate::orders::{OrderLineRequest, intake_error, order_response, to_inbound_line};
+use crate::published_nodes::{Published, PublishedNodes};
 use crate::qr::{
     QrDecision, QrFacts, QrRejection, TableTokenSecret, verify_store_ref, verify_table_token,
 };
@@ -167,6 +168,8 @@ struct QrState<X, T, C> {
     previous: Option<PreviousTableSecret>,
     intake: X,
     config_trees: T,
+    /// What the guardrails read of each store's configuration, held while its version stands.
+    published: PublishedNodes,
     clock: C,
     /// What the guest routes read beside the config tree.
     services: GuestServices,
@@ -246,6 +249,7 @@ impl<X: Clone, T: Clone, C: Clone> Clone for QrState<X, T, C> {
             previous: self.previous.clone(),
             intake: self.intake.clone(),
             config_trees: self.config_trees.clone(),
+            published: self.published.clone(),
             clock: self.clock.clone(),
             services: self.services.clone(),
             menu_cache: self.menu_cache.clone(),
@@ -384,6 +388,7 @@ where
             previous,
             intake,
             config_trees,
+            published: PublishedNodes::default(),
             clock,
             menu_cache: Arc::new(cache::MenuCache::new(services.menu_cache_entries)),
             page_cache: Arc::new(cache::MenuCache::new(services.menu_cache_entries)),
@@ -410,7 +415,11 @@ where
         return rejection_response(QrRejection::UntrustedTable);
     };
 
-    let config = qr_config_for(&state.config_trees, table.tenant_id, table.store_id).await;
+    let config = state
+        .published
+        .read(&state.config_trees, table.tenant_id, table.store_id)
+        .await
+        .map_or_else(QrConfig::default, |held| qr_config_from(&held.nodes));
     if !config.enabled {
         // A `404`, not a `403`: a guest scanning a code for a store that has QR ordering switched
         // off learns only that there is nothing here, which is what the store wants them to see.
@@ -516,46 +525,6 @@ fn to_inbound_qr_order(
     })
 }
 
-/// Reads QR ordering's switch, the `qr` guardrail node and `order_relay.enabled` (the store's
-/// participation) from a store's effective config, tolerating any shape: an absent tree or field
-/// falls back to the default, and for the switch that is off.
-async fn qr_config_for<T: ConfigTreeStore>(
-    config_trees: &T,
-    tenant: TenantId,
-    store_id: StoreId,
-) -> QrConfig {
-    store_effective(config_trees, tenant, store_id)
-        .await
-        .as_ref()
-        .map_or_else(QrConfig::default, qr_config_from)
-}
-
-/// A store's effective configuration document, or `None` when it has none or it cannot be read.
-async fn store_effective<T: ConfigTreeStore>(
-    config_trees: &T,
-    tenant: TenantId,
-    store_id: StoreId,
-) -> Option<serde_json::Value> {
-    store_published(config_trees, tenant, store_id).await.1
-}
-
-/// [`store_effective`] with the published version it is, for a cache keyed by it.
-async fn store_published<T: ConfigTreeStore>(
-    config_trees: &T,
-    tenant: TenantId,
-    store_id: StoreId,
-) -> (Option<ConfigVersionId>, Option<serde_json::Value>) {
-    let Ok(Some(state)) = config_trees
-        .load(tenant, store_id)
-        .await
-        .map(crate::http::strip_tree_version)
-    else {
-        return (None, None);
-    };
-    let tree = ConfigTree::from_state(store_id, CapabilityValidator, state);
-    (tree.current_version(), tree.current_effective().cloned())
-}
-
 /// The table token a guest read carries: the `pos-table-token` header first, then the deprecated
 /// `table_token` query parameter (ADR-0324 decision 5). Neither reads as an empty token, which
 /// does not verify.
@@ -576,11 +545,10 @@ fn varies_on_token(mut response: Response) -> Response {
     response
 }
 
-/// A guest read let through the guardrails: the token's table and the store's published document.
+/// A guest read let through the guardrails: the token's table and what the store has published of itself.
 struct Admitted {
     table: crate::qr::TableRef,
-    version: Option<ConfigVersionId>,
-    effective: Option<serde_json::Value>,
+    published: Published,
 }
 
 /// The guardrails every guest read passes, as a send does — the token, QR ordering's switch, the
@@ -588,23 +556,25 @@ struct Admitted {
 /// window, on a counter apart from orders (ADR-0316 decision 5). A read let through is counted.
 async fn admit_read<X, T, C>(state: &QrState<X, T, C>, token: &str) -> Result<Admitted, Response>
 where
-    T: ConfigTreeStore,
+    T: ConfigTreeStore + Sync,
     C: ClockSource,
 {
     let Ok(table) = state.verify(token) else {
         return Err(rejection_response(QrRejection::UntrustedTable));
     };
-    let (version, effective) =
-        store_published(&state.config_trees, table.tenant_id, table.store_id).await;
-    let config = effective
+    let published = state
+        .published
+        .read(&state.config_trees, table.tenant_id, table.store_id)
+        .await;
+    let config = published
         .as_ref()
-        .map_or_else(QrConfig::default, qr_config_from);
-    if !config.enabled {
+        .map_or_else(QrConfig::default, |held| qr_config_from(&held.nodes));
+    let Some(published) = published.filter(|_| config.enabled) else {
         return Err(api_error(
             ErrorStatus::NotFound,
             "QR ordering is not enabled for this store",
         ));
-    }
+    };
     let now = state.clock.now();
     let now_ms = now.as_milliseconds_since_epoch();
     let budget = table_budget(&table, Budget::Reads);
@@ -617,21 +587,19 @@ where
             .await,
         within_business_hours: config.within_business_hours(now),
         submissions_in_window: limits.count(&budget, now_ms, config.window).await,
-        per_table_limit: menu::qr_node(effective.as_ref()).guest_reads_per_window(),
+        per_table_limit: menu::qr_node(Some(&published.nodes)).guest_reads_per_window(),
         staff_confirmation_required: config.staff_confirmation_required,
     };
     if let QrDecision::Reject(reason) = crate::qr::evaluate(&facts) {
         return Err(rejection_response(reason));
     }
     limits.record(&budget, now_ms, config.window).await;
-    Ok(Admitted {
-        table,
-        version,
-        effective,
-    })
+    Ok(Admitted { table, published })
 }
 
-/// [`qr_config_for`]'s reading of a store's effective document.
+/// Reads QR ordering's switch, the `qr` guardrail node and `order_relay.enabled` (the store's participation)
+/// from a store's document, tolerating any shape: an absent field falls back to the default, and for the
+/// switch that is off.
 fn qr_config_from(effective: &serde_json::Value) -> QrConfig {
     let default = QrConfig::default();
     // Field by field, as the edge reads the same node ([`PublishedQr::guardrails`]): a field that is
