@@ -31,6 +31,7 @@ A citation is `ADR-NNNN`, or a link to `adr/NNNN-…`, in a tracked file under `
 - [ADR-0352](../adr/0352-what-is-published-starts-at-launch-and-code-for-earlier-data-is-removed.md) What is published starts at launch, and code for earlier data is removed
 - [ADR-0369](../adr/0369-the-qr-ordering-hours-are-minutes-in-the-stores-time-zone.md) The QR ordering hours are minutes of the day in the store's time zone
 - [ADR-0370](../adr/0370-a-country-says-how-a-date-is-written.md) A country says how a date is written
+- [ADR-0371](../adr/0371-paper-prints-in-any-language-it-has-labels-in.md) Paper prints in any language it has labels in
 
 ## Citations of ADRs that do not exist
 
