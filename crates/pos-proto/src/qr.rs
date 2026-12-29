@@ -87,6 +87,12 @@ pub const DEFAULT_OFFLINE_AFTER_SECS: u32 = 180;
 /// and a half, a store in contact would be refused.
 pub const OFFLINE_AFTER_SECS: core::ops::RangeInclusive<u32> = 90..=3600;
 
+/// How long, in seconds, a guest's queued order waits to be handed to the store, when the store does not
+/// say (ADR-0348 decision 2): longer than a link's blip, shorter than staff take to key the order.
+pub const DEFAULT_QUEUED_ORDER_EXPIRY_SECS: u32 = 60;
+/// The values `queued_order_expiry_secs` takes beside `0`, which never expires one.
+pub const QUEUED_ORDER_EXPIRY_SECS: core::ops::RangeInclusive<u32> = 10..=3600;
+
 /// The `qr` node: its setting, and the guardrails the console's QR form writes beside it.
 ///
 /// Each guardrail is `None` where the node does not carry it, or carries something other than its
@@ -251,6 +257,15 @@ pub struct PublishedQr {
     )]
     #[cfg_attr(feature = "openapi", schema(nullable = false))]
     pub offline_after_secs: Option<u32>,
+    /// How long a guest's queued order waits to be handed to the store, in seconds (ADR-0348 decision
+    /// 2). Read it through [`PublishedQr::queued_order_expiry_secs`].
+    #[serde(
+        default,
+        deserialize_with = "count",
+        skip_serializing_if = "Option::is_none"
+    )]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub queued_order_expiry_secs: Option<u32>,
 }
 
 /// The last minute of a day, counted from local midnight (ADR-0255).
@@ -370,6 +385,20 @@ impl PublishedQr {
                 self.offline_after_secs,
                 &OFFLINE_AFTER_SECS,
                 DEFAULT_OFFLINE_AFTER_SECS,
+            )
+        })
+    }
+
+    /// How long a guest's queued order waits to be handed to the store: `None` when it waits for ever
+    /// (`0`), and [`DEFAULT_QUEUED_ORDER_EXPIRY_SECS`] when absent or outside
+    /// [`QUEUED_ORDER_EXPIRY_SECS`].
+    #[must_use]
+    pub fn queued_order_expiry_secs(&self) -> Option<u32> {
+        (self.queued_order_expiry_secs != Some(0)).then(|| {
+            in_range(
+                self.queued_order_expiry_secs,
+                &QUEUED_ORDER_EXPIRY_SECS,
+                DEFAULT_QUEUED_ORDER_EXPIRY_SECS,
             )
         })
     }
@@ -757,5 +786,18 @@ mod tests {
         for wrong in [json!(89), json!(3601), json!("90"), json!(null)] {
             assert_eq!(read(wrong.clone()), Some(180), "{wrong}");
         }
+    }
+
+    #[test]
+    fn a_queued_orders_expiry_has_bounds_and_an_off() {
+        let read = |value: serde_json::Value| {
+            serde_json::from_value::<PublishedQr>(json!({ "queued_order_expiry_secs": value }))
+                .expect("a node reads whatever it carries")
+                .queued_order_expiry_secs()
+        };
+        assert_eq!(PublishedQr::default().queued_order_expiry_secs(), Some(60));
+        assert_eq!(read(json!(0)), None);
+        assert_eq!(read(json!(300)), Some(300));
+        assert_eq!(read(json!(9)), Some(60));
     }
 }

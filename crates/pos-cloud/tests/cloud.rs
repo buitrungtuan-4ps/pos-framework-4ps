@@ -233,9 +233,8 @@ use pos_cloud::auth::apikey::{
     ApiKeyAdminStore, ApiKeyId, ApiKeyStore, ApiKeyStoreError, ApiKeySummary, Scope, StoredApiKey,
     issue,
 };
-use pos_cloud::auth::password::hash_password;
-use pos_cloud::auth::rate_limit::SlidingRateLimiter;
 use pos_cloud::auth::totp::{DIGITS, TotpSecret, code_at};
+use pos_cloud::auth::{password::hash_password, rate_limit::SlidingRateLimiter};
 use pos_cloud::campaigns::{CampaignStore, CampaignStoreError};
 use pos_cloud::catalog::{
     CatalogItem, CatalogStore, CatalogStoreError, Course, DisplayCategory, DisplaySubcategory,
@@ -277,8 +276,6 @@ use pos_cloud::people::{
     RoleTemplateStore, RoleTemplateStoreError, RoleTemplateUpdate,
 };
 use pos_cloud::qr::{TableTokenSecret, mint_table_token};
-use pos_cloud::qr_http::qr_router;
-use pos_cloud::qr_ordering;
 use pos_cloud::reason_codes::{ReasonCodeStore, ReasonCodeStoreError};
 use pos_cloud::reconcile::{ReconcileError, ReconcileRun, ReconcileRunStore, ReconcileStore};
 use pos_cloud::registry::{
@@ -300,6 +297,7 @@ use pos_cloud::webhook::{
     PersistedWebhook, WebhookEndpointId, WebhookEndpointStore, WebhookStoreError, WebhookSummary,
 };
 use pos_cloud::{Cloud, IngestOutcome, StoreOwner, StoreOwners, http};
+use pos_cloud::{qr_http::qr_router, qr_ordering};
 use pos_contract_tests::fixtures;
 use pos_core::activation::{ActivationCode, CodeStatus};
 use pos_fakes::vendors::{known_menu_item, unknown_menu_item};
@@ -312,17 +310,15 @@ use pos_proto::devices::{DeviceConnection, PaperWidth};
 use pos_proto::display::GridPosition;
 use pos_proto::enums::{EdgePlacement, SalesChannel};
 use pos_proto::envelope::{EventEnvelope, RawPayload};
-use pos_proto::ids::CampaignId;
 use pos_proto::ids::{
-    AreaId, BrandId, ConfigVersionId, CourseId, DeviceId, EventId, IngredientId, MenuItemId,
-    ReasonCodeId, StationId, StoreId, SupplierId, TableId, TenantId,
+    AreaId, BrandId, CampaignId, ConfigVersionId, CourseId, DeviceId, EventId, IngredientId,
+    MenuItemId, ReasonCodeId, StationId, StoreId, SupplierId, TableId, TenantId,
 };
 use pos_proto::inventory::{PublishedIngredient, PublishedRecipe, PublishedSupplier};
 use pos_proto::printing::{ReceiptLanguage, ReceiptSecondLanguage};
 use pos_proto::reason_codes::PublishedReasonCode;
-use pos_proto::time::Timestamp;
-use pos_proto::ulid::Ulid;
 use pos_proto::wire_enum::{Open, WireEnum as _};
+use pos_proto::{time::Timestamp, ulid::Ulid};
 use sha2::Sha256;
 
 /// A fixed 16-byte salt, so a hashed fixture is deterministic. Never used in production.
@@ -5019,6 +5015,7 @@ struct QueueEntry {
     queued_id: OrderQueueId,
     payload: QueuedOrderPayload,
     status: OrderStatus,
+    expires_after_secs: Option<u32>,
 }
 
 /// An in-memory [`OrderQueueStore`]. Clones share one store, so the relay's `submit` and the
@@ -5040,6 +5037,7 @@ impl OrderQueueStore for FakeOrderQueue {
         tenant: TenantId,
         queued_id: OrderQueueId,
         payload: &QueuedOrderPayload,
+        expires_after_secs: Option<u32>,
     ) -> Result<OrderRecord, PortError> {
         let mut entries = self.entries.lock().expect("queue lock");
         let tenant = tenant.to_string();
@@ -5059,6 +5057,7 @@ impl OrderQueueStore for FakeOrderQueue {
             queued_id,
             payload: payload.clone(),
             status: OrderStatus::Pending,
+            expires_after_secs,
         });
         Ok(OrderRecord {
             queued_id,
