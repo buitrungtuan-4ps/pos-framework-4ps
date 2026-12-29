@@ -88,6 +88,9 @@ pub(crate) struct ParkedCardResponse {
     payment_id: PaymentId,
     amount: Money,
     tip: Money,
+    /// `PAYMENT_OUTCOME_REQUESTED` while the terminal is being asked, when a till reads again until it
+    /// answers; `PAYMENT_OUTCOME_UNKNOWN` when a person has to resolve it (ADR-0353 decision 9).
+    outcome: &'static str,
 }
 
 #[cfg_attr(feature = "openapi", utoipa::path(
@@ -179,6 +182,11 @@ where
             payment_id: card.payment_id,
             amount: card.amount,
             tip: card.tip,
+            outcome: if edge.card_is_asked(card.payment_id) {
+                "PAYMENT_OUTCOME_REQUESTED"
+            } else {
+                "PAYMENT_OUTCOME_UNKNOWN"
+            },
         })
         .into_response(),
         None => StatusCode::NOT_FOUND.into_response(),

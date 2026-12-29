@@ -3741,6 +3741,8 @@
   "einvoices.colRequestedAt": "Thời điểm yêu cầu",
   "einvoices.colDecision": "Quyết định",
   "einvoices.decidedBy": "bởi người dùng {user}",
+  "settings.item.billing.card_answer_wait_seconds.title": "Thời gian chờ máy quẹt thẻ",
+  "settings.item.billing.card_answer_wait_seconds.help": "Số giây cửa hàng chờ máy quẹt trả kết quả sau khi yêu cầu quẹt thẻ. Hết thời gian này hóa đơn được giữ lại, và nhân viên tra cứu, xác nhận hoặc hủy thẻ.",
   "settings.item.billing.card_confirm_approval.title": "Xác nhận thẻ chưa rõ kết quả bằng tay",
   "settings.item.billing.card_confirm_approval.help": "Ai phải đồng ý trước khi một thẻ mà máy quẹt chưa trả kết quả được ghi là đã thanh toán theo phiếu của máy. Mặc định là quản lý, nhập mã nhân viên và mã PIN như khi hủy hóa đơn. Chọn không ai cho phép thu ngân tự xác nhận; nên đối chiếu hằng ngày với bảng kết toán của máy quẹt.",
   "settings.value.CARD_CONFIRM_APPROVAL_MANAGER": "Quản lý",
