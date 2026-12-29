@@ -53,8 +53,9 @@ export function createPriceDraft(item: Accessor<CatalogItem | null>, tenant: Acc
       .listMenus(tenant())
       .then(async (all) => {
         const active = all.filter((menu) => menu.status === "active");
-        setMenus(active);
+        // The price first: a currency chosen before it was read would be lost to it.
         await readMenu(active[0]?.menu_id ?? "");
+        setMenus(active);
       })
       .catch(() => setMenus([]));
   });
