@@ -503,24 +503,10 @@ where
         totp_secret: secret.to_vec(),
     };
     // Whoever accepts has no session yet: the trail names the administrator they become.
-    let context = AdminContext::enrolling(&user);
+    let context = super::enrolling(&user);
     match app.admin.create_admin_user(user).await {
         Ok(true) => {
-            audit_action(
-                &app.audit,
-                &app.clock,
-                &context,
-                None,
-                "admin.accept_invite",
-                "admin_invite",
-                &invite.id,
-                None,
-                Some(serde_json::json!({
-                    "admin_id": context.admin.id,
-                    "role": context.admin.role.as_token(),
-                })),
-            )
-            .await;
+            record_acceptance(&app, &context, &invite.id).await;
             (StatusCode::CREATED, Json(build_enrolment(&secret))).into_response()
         }
         Ok(false) => api_error_with_details(
@@ -533,4 +519,29 @@ where
             admin_service_unavailable()
         }
     }
+}
+
+/// Records that an invitation was accepted, by the administrator it made.
+async fn record_acceptance<S, R, K, C, A, T, W>(
+    app: &CloudApp<S, R, K, C, A, T, W>,
+    context: &AdminContext,
+    invite_id: &str,
+) where
+    C: ClockSource,
+{
+    audit_action(
+        &app.audit,
+        &app.clock,
+        context,
+        None,
+        "admin.accept_invite",
+        "admin_invite",
+        invite_id,
+        None,
+        Some(serde_json::json!({
+            "admin_id": context.admin.id,
+            "role": context.admin.role.as_token(),
+        })),
+    )
+    .await;
 }
