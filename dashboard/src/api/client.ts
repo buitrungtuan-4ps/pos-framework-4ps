@@ -18,7 +18,7 @@ import type { AdminMethod, AdminUrlFor } from "./paths";
 import { errorDetails, missingPermissionOf } from "./error-body";
 import { setActingAdmin, setAuthed } from "../state/session";
 import type { KnownSalesChannel } from "../lib/channels";
-import { type GroupWriteFields, modifierGroupBody } from "../lib/option-groups";
+import { type GroupWriteFields, modifierGroupBody } from "./option-group-body";
 import type { SaleWindow } from "../lib/sale-windows";
 import type {
   ActivationCode,

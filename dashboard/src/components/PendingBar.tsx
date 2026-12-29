@@ -24,6 +24,7 @@ import {
   findPending,
   PREVIEW_CONCURRENCY,
   type PairOutcome,
+  type PendingCheck,
   type PendingNode,
   type PendingPair,
 } from "../lib/pending";
@@ -146,11 +147,57 @@ function useFormChecks(check: () => Promise<void>, pairs: () => readonly Pending
   });
 }
 
+/** What a check of one scope found, and how many stores that scope holds. */
+type Found = PendingCheck & {
+  readonly asked: string;
+  readonly total: number;
+  /** How many of them have a menu node that names no menu (ADR-0267 decision 4). */
+  readonly menuMissing: number;
+};
+
+/** What the check could not say: the stores beyond its bound, and the dry runs without an answer. */
+function partOf(found: Found | null): string {
+  if (found === null) {
+    return "";
+  }
+  return [
+    found.total > found.stores.length ? t("pending.partStores", { checked: found.stores.length, total: found.total }) : "",
+    found.failed > 0 ? t("pending.partFailed", { count: found.failed }) : "",
+  ]
+    .filter((sentence) => sentence !== "")
+    .join(" ");
+}
+
+/** The check of what is pending at `targets`, the stores of the scope chosen in the bar. */
+function createCheck(targets: () => readonly string[]) {
+  const [found, setFound] = createSignal<Found | null>(null);
+  let newest = 0;
+  const check = async () => {
+    const mine = ++newest;
+    const wanted = () => mine === newest;
+    const tenant = tenantId();
+    const asked = [tenant, scopeKey(applyScope()), storeId()].join();
+    // What was found for another scope is not this one's to show, or to apply.
+    if (!tenant || !mayApply() || found()?.asked !== asked) {
+      setFound(null);
+    }
+    if (!tenant || !mayApply()) {
+      return;
+    }
+    const total = targets().length;
+    const checked = await findPending(targets(), (node, at) => previewPair(calls, tenant, node, at), wanted);
+    const unknown = await bounded(checked.stores, PREVIEW_CONCURRENCY, (at) => menuUnknown(calls, tenant, at), wanted);
+    // A newer check, of this scope or another, has the answer; an older one stops asking.
+    if (wanted()) {
+      setFound({ ...checked, asked, total, menuMissing: unknown.filter(Boolean).length });
+    }
+  };
+  onCleanup(() => (newest += 1));
+  return { found, check };
+}
+
 export function PendingBar() {
   const location = useLocation();
-  const [pairs, setPairs] = createSignal<PendingPair[]>([]);
-  // How many of the scope's stores have a menu node that names no menu (ADR-0267 decision 4).
-  const [menuMissing, setMenuMissing] = createSignal(0);
   const [open, setOpen] = createSignal(false);
   const [busy, setBusy] = createSignal(false);
   const [outcomes, setOutcomes] = createSignal<PairOutcome[]>([]);
@@ -175,21 +222,8 @@ export function PendingBar() {
     storesIn(applyScope(), storeId(), registry()?.stores ?? [], registry()?.groups ?? [], registry()?.places.located ?? []);
   const nameOf = (id: string) => registry()?.stores.find((row) => row.store_id === id)?.name ?? storeName();
 
-  const check = async () => {
-    const tenant = tenantId();
-    const asked = scopeKey(applyScope()) + storeId();
-    if (!tenant || !mayApply()) {
-      setPairs([]);
-      return;
-    }
-    const found = await findPending(targets(), (node, at) => previewPair(calls, tenant, node, at));
-    const unknown = await bounded(targets(), PREVIEW_CONCURRENCY, (at) => menuUnknown(calls, tenant, at));
-    // A scope or store switched mid-check answers for the old one; only the newest may write.
-    if (tenantId() === tenant && scopeKey(applyScope()) + storeId() === asked) {
-      setPairs(found);
-      setMenuMissing(unknown.filter(Boolean).length);
-    }
-  };
+  const { found, check } = createCheck(targets);
+  const pairs = () => found()?.pairs ?? [];
   // Re-checked when the scope, the store or the screen changes: a screen left is usually a change saved.
   createEffect(
     on([tenantId, storeId, applyScope, () => registry(), () => location.pathname, () => actingAdmin()?.role, pendingRevision], () => void check()),
@@ -213,7 +247,7 @@ export function PendingBar() {
 
   return (
     <Show when={mayApply() && tenantId() && (pairs().length > 0 || onConfigScreen(location.pathname))}>
-      <BarRow count={pairs().length} menuMissing={menuMissing()} openReview={() => setOpen(true)} registry={registry()} />
+      <BarRow found={found()} openReview={() => setOpen(true)} registry={registry()} />
       <Drawer
         open={open()}
         title={t("pending.title")}
@@ -231,6 +265,7 @@ export function PendingBar() {
         }
       >
         <p class="mb-3 text-sm text-ink-muted">{t("pending.hint")}</p>
+        <Show when={partOf(found())}>{(part) => <div class="mb-3"><Banner tone="danger" message={part()} /></div>}</Show>
         <PendingSettings tenant={tenantId()} pairs={pairs()} registry={registry()} storeName={nameOf} onApplied={notePendingChange} />
         <ul class="flex flex-col gap-2" data-testid="pending-list">
           <For each={pairs()}>
@@ -256,11 +291,12 @@ export function PendingBar() {
 
 /** The scope, what is pending in it, and where the menu is applied: one row of fixed height, which wraps on a phone so that Review is never cut off. */
 function BarRow(props: {
-  count: number;
-  menuMissing: number;
+  /** `null` while the first check of this scope runs. */
+  found: Found | null;
   openReview: () => void;
   registry: { brands: Brand[]; groups: StoreGroup[]; places: CountryPlaces } | undefined;
 }) {
+  const count = () => props.found?.pairs.length ?? 0;
   return (
     <div
       role="status"
@@ -287,19 +323,26 @@ function BarRow(props: {
           </For>
         </select>
       </label>
-      <Show when={props.count > 0} fallback={<span class="text-ink-muted">{t("pending.none")}</span>}>
+      <Show when={count() > 0} fallback={<Show when={props.found === null || partOf(props.found) === ""}><span class="text-ink-muted">{t(props.found === null ? "pending.checking" : "pending.none")}</span></Show>}>
         <span class="text-ink">
           <span aria-hidden="true" class="text-danger">● </span>
-          {t("pending.count", { count: props.count })}
+          {t("pending.count", { count: count() })}
         </span>
         <button type="button" class="text-accent underline" data-step="openReview" onClick={() => props.openReview()}>
           {t("pending.review")}
         </button>
       </Show>
+      <Show when={partOf(props.found)}>
+        {(part) => (
+          <span class="min-w-0 truncate text-danger" title={part()} data-testid="pending-part">
+            {part()}
+          </span>
+        )}
+      </Show>
       {/* A store whose menu node names no menu has its menu applied once on the Menu screen (ADR-0267). */}
-      <Show when={props.menuMissing > 0}>
+      <Show when={props.found?.menuMissing}>
         <a href={screenHref("catalog", tenantId(), "")} class="text-ink-muted underline" data-testid="pending-menu">
-          {t("pending.menuElsewhere", { count: props.menuMissing })}
+          {t("pending.menuElsewhere", { count: props.found?.menuMissing ?? 0 })}
         </a>
       </Show>
     </div>

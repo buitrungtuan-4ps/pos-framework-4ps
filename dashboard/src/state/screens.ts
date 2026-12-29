@@ -544,16 +544,16 @@ export const NAV_GROUPS: readonly {
 }[] = [
   // Is the shop all right, what did it make, and what is on fire.
   { key: "nav.group.overview", items: ["storeHub", "reports", "alerts"] },
-  // Opening a store: the store itself, its e-invoice symbol, and the machines it runs on. Store
-  // settings is opened from the Settings area since step 4.9; e-invoices, opened from it before,
-  // takes its place here.
-  { key: "nav.group.setup", items: ["openStore", "stores", "einvoices", "devices"] },
+  // Opening a store: the checklist, the store itself, and the machines it runs on. The checklist
+  // still leads to the e-invoice symbol a new store needs.
+  { key: "nav.group.setup", items: ["openStore", "stores", "devices"] },
   // What is sold and for how much: the chain's menu, its tax and its fees.
   { key: "nav.group.menu", items: ["catalog", "taxRates", "fees"] },
-  // Running one store: its settings, in one place, and its floor and kitchen. Shared settings,
+  // Running one store: its settings, in one place, its floor and kitchen, and its e-invoices, whose
+  // invoice list and correction requests are read every day and whose symbol is set once. Shared settings,
   // Store settings and Channels & payments are opened from the Settings area (`OPENED_FROM`, step
   // 4.9), whose groups hold what they used to edit, so the menu is eighteen entries.
-  { key: "nav.group.store", items: ["settingsArea", "floor", "stations"] },
+  { key: "nav.group.store", items: ["settingsArea", "floor", "stations", "einvoices"] },
   // The staff and the reasons they must give to override the till.
   { key: "nav.group.people", items: ["people", "reasonCodes"] },
   // The vendors the chain is connected to: e-invoice provider, QR wallet, delivery apps.

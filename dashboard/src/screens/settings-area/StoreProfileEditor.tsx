@@ -48,20 +48,9 @@ import { saveNodeDraft } from "../../api/config-drafts";
 import type { ConfigDraft } from "../../api/schemas";
 import { CountryDefaultsOffer } from "./CountryDefaultsOffer";
 import { countryHint } from "../../lib/cell-country";
-import { localeCountry, useCountryPack } from "../../lib/country-pack";
+import { FRAMEWORK_DEFAULTS, localeCountry, useCountryPack } from "../../lib/country-pack";
 import { useCountryFromLink } from "../../lib/country-from-link";
 import { minorUnitListRejected, parseMinorUnitList, readMinorUnitList } from "../../lib/minor-unit-list";
-
-/** A short list of common IANA zones offered as suggestions; any valid zone is accepted server-side. */
-const COMMON_TIMEZONES = [
-  "Asia/Ho_Chi_Minh",
-  "Asia/Bangkok",
-  "Asia/Tokyo",
-  "Asia/Singapore",
-  "Asia/Seoul",
-  "Asia/Jakarta",
-  "UTC",
-];
 
 /**
  * The store's business date under `timezone` and `cutoffHour`, as `YYYY-MM-DD`, or `null` if the
@@ -246,10 +235,9 @@ function PackOffer(props: { effective: Json | null; countries: readonly Country[
  * How the locale bar describes where its node stands — this screen's words, not the shared ones.
  *
  * "Never published" is the important one, and it is why the shared copy will not do: a locale
- * this store has never published means the form is showing VND, Asia/Ho_Chi_Minh and a 04:00
- * cutoff because those are the *framework's* defaults, not because the store chose them. An
- * operator who reads a plain "not published yet" and then edits one field would republish all
- * five from values nobody picked. The identity bar below has no such trap and uses the shared
+ * this store has never published means the 04:00 cutoff and the unticked boxes are the
+ * *framework's* defaults, not the store's choice, and that its country comes first, because the
+ * country fills the rest. The identity bar below has no such trap and uses the shared
  * wording.
  */
 function describeLocale(state: PublishState, at: number | null): string {
@@ -313,8 +301,9 @@ function sig<T extends string | number | boolean>(initial: T): Sig<T> {
 function createLocaleFields() {
   const f = {
     country: sig<string>(""),
-    currency: sig<string>("VND"),
-    timezone: sig<string>("Asia/Ho_Chi_Minh"),
+    // Blank until the country is chosen, which fills both from its pack: no country is the default one.
+    currency: sig<string>(FRAMEWORK_DEFAULTS.currency),
+    timezone: sig<string>(FRAMEWORK_DEFAULTS.timezone),
     cutoffHour: sig<number>(4),
     // The store's display language, which selects a compiled item's per-locale name at the edge
     // (ADR-0074). Blank means each item shows its default name.
@@ -343,8 +332,8 @@ function createLocaleFields() {
   /** Back to the framework's own defaults, before every hydration (see `StoreProfileEditor`). */
   const reset = () => {
     f.country[1]("");
-    f.currency[1]("VND");
-    f.timezone[1]("Asia/Ho_Chi_Minh");
+    f.currency[1](FRAMEWORK_DEFAULTS.currency);
+    f.timezone[1](FRAMEWORK_DEFAULTS.timezone);
     f.cutoffHour[1](4);
     f.displayLanguage[1]("");
     f.pricesIncludeTax[1](false);
@@ -373,7 +362,7 @@ type LocaleFields = ReturnType<typeof createLocaleFields>;
  * fixing a typo in the address could move a Tokyo store's currency to VND.
  *
  * Each field is read defensively: a node written by a fork, or by an older build, is a store this
- * console still has to draw. A value of the wrong type leaves the framework default in place.
+ * console still has to draw. A value of the wrong type leaves what the reset put there.
  */
 function hydrateLocale(f: LocaleFields["f"], effective: Json | null, countries: readonly Country[]) {
   const locale = node(effective, "locale");
@@ -496,6 +485,8 @@ function ClockSection(props: { locale: LocaleFields; countries: readonly Country
   const f = props.locale.f;
   // The currencies the platform's country modules declare, deduped, as datalist suggestions.
   const currencyOptions = createMemo(() => [...new Set(props.countries.map((row) => row.currency_code))].sort());
+  // The packs' own civil times. Any zone the browser knows may be typed; the cloud checks it.
+  const timezones = createMemo(() => [...new Set(props.countries.flatMap((row) => row.timezone ?? []))].sort());
   return (
     <FormSection title={t("storeSettings.sectionClock")}>
       {/* Upper-cased on the way in, not by CSS: `class="uppercase"` changed what an operator saw and
@@ -510,7 +501,7 @@ function ClockSection(props: { locale: LocaleFields; countries: readonly Country
         label={t("storeSettings.timezone")}
         value={f.timezone[0]()}
         onInput={f.timezone[1]}
-        suggestions={COMMON_TIMEZONES.map((zone) => ({ value: zone }))}
+        suggestions={timezones().map((zone) => ({ value: zone }))}
       />
       <NumberField
         label={t("storeSettings.cutoff")}
@@ -576,12 +567,14 @@ function LocaleForm(props: {
       <WhereSection locale={props.locale} countries={props.countries} pack={props.pack} effective={props.effective} />
       <ClockSection locale={props.locale} countries={props.countries} />
       <MoneySection locale={props.locale} />
-      <div class="rounded-token border border-line bg-surface-raised p-3 text-sm">
-        <span class="text-ink-muted">{t("storeSettings.businessDate")}</span>{" "}
-        <Show when={preview()} fallback={<span class="text-danger">{t("storeSettings.badTimezone")}</span>}>
-          {(date) => <span class="font-medium text-ink">{date()}</span>}
-        </Show>
-      </div>
+      <Show when={f.timezone[0]().trim()}>
+        <div class="rounded-token border border-line bg-surface-raised p-3 text-sm">
+          <span class="text-ink-muted">{t("storeSettings.businessDate")}</span>{" "}
+          <Show when={preview()} fallback={<span class="text-danger">{t("storeSettings.badTimezone")}</span>}>
+            {(date) => <span class="font-medium text-ink">{date()}</span>}
+          </Show>
+        </div>
+      </Show>
       {/* Whose values these are, and whether the store is running them. A form that silently shows
           defaults for a store running something else is worse than an empty one. */}
       <StickyActions>

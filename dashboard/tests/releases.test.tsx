@@ -18,7 +18,7 @@
 // that shipped to thirty-eight of forty shops is not one of them.
 
 import { createMemoryHistory, MemoryRouter, Route } from "@solidjs/router";
-import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@solidjs/testing-library";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { Releases } from "../src/screens/Releases";
@@ -110,6 +110,7 @@ const MENU = {
 const createRelease = vi.fn();
 const scheduleRelease = vi.fn();
 const readRelease = vi.fn();
+const cancelRelease = vi.fn();
 const readChannels = vi.fn();
 const capabilityCatalogue = vi.fn();
 const effectiveConfig = vi.fn();
@@ -126,7 +127,7 @@ vi.mock("../src/api/client", () => ({
     readRelease: (...args: unknown[]) => readRelease(...args),
     createRelease: (...args: unknown[]) => createRelease(...args),
     scheduleRelease: (...args: unknown[]) => scheduleRelease(...args),
-    cancelRelease: vi.fn(),
+    cancelRelease: (...args: unknown[]) => cancelRelease(...args),
   },
   ApiError: class ApiError extends Error {},
 }));
@@ -193,6 +194,32 @@ describe("the publish centre", () => {
     // The failed pair is still waiting, because the activator retries it. Drawing it as lost would
     // send an operator to fix by hand what the next tick is about to do.
     expect(screen.getByText(messages["releases.pair.pending"]!)).toBeTruthy();
+  });
+
+  it("asks before it cancels a release, says a refusal in the question, and sends one cancel", async () => {
+    // One click cancelled every store still waiting, and nothing brings a cancelled release back.
+    await mount();
+    const start = screen.getByRole("button", { name: messages["releases.cancel"]! });
+    fireEvent.click(start);
+    const dialog = await screen.findByRole("dialog", { name: "Cancel Opening day?" });
+    expect(cancelRelease).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole("button", { name: messages["releases.keep"]! }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(cancelRelease).not.toHaveBeenCalled();
+
+    cancelRelease.mockRejectedValueOnce(new Error("The release has already started"));
+    fireEvent.click(start);
+    const again = await screen.findByRole("dialog");
+    const confirm = within(again).getByRole("button", { name: messages["releases.cancel"]! }) as HTMLButtonElement;
+    fireEvent.click(confirm);
+    expect(confirm.disabled).toBe(true);
+    await within(again).findByText(/already started/);
+
+    cancelRelease.mockResolvedValueOnce({ ...REPORT, release: { ...DRAFT, status: "cancelled" } });
+    fireEvent.click(confirm);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(cancelRelease).toHaveBeenCalledTimes(2);
+    expect(cancelRelease).toHaveBeenLastCalledWith(TENANT.tenant_id, DRAFT.release_id);
   });
 
   it("carries the node a publish bar handed it into the schedule it opens", async () => {

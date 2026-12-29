@@ -63,12 +63,20 @@ export type PairOutcome =
   | { readonly pair: PendingPair; readonly outcome: "refused"; readonly reason: string }
   | { readonly pair: PendingPair; readonly outcome: "waiting"; readonly waitsFor: PendingNode };
 
-/** Runs `work` over `items`, at most `limit` at a time, keeping their order in the answer. */
-export async function bounded<T, R>(items: readonly T[], limit: number, work: (item: T) => Promise<R>): Promise<R[]> {
+/**
+ * Runs `work` over `items`, at most `limit` at a time, keeping their order in the answer. Once
+ * `wanted` says no, nothing more starts, and what did not start is absent from the answer.
+ */
+export async function bounded<T, R>(
+  items: readonly T[],
+  limit: number,
+  work: (item: T) => Promise<R>,
+  wanted: () => boolean = () => true,
+): Promise<R[]> {
   const results: R[] = new Array<R>(items.length);
   let next = 0;
   const lane = async () => {
-    while (next < items.length) {
+    while (next < items.length && wanted()) {
       const at = next++;
       results[at] = await work(items[at] as T);
     }
@@ -82,26 +90,38 @@ export function fieldsChanged(diff: unknown): number {
   return diff !== null && typeof diff === "object" && !Array.isArray(diff) ? Object.keys(diff).length : 0;
 }
 
+/** What one check found: the pairs, how many dry runs gave no answer, and the stores it covered. */
+export type PendingCheck = {
+  readonly pairs: readonly PendingPair[];
+  /** The dry runs that failed: whether those nodes are pending is not known. */
+  readonly failed: number;
+  readonly stores: readonly string[];
+};
+
 /**
- * The pairs pending across `stores`: each watched node previewed at each store, a few at a time. A
- * preview that fails is not counted as pending; the screen's own bar still says what it can.
+ * The pairs pending across the first `MAX_STORES` of `stores`: each watched node previewed at each
+ * store, a few at a time. A preview that fails is not pending and not applied either: it is counted,
+ * so nobody reads "nothing waiting" over a check that did not happen. A check that is no longer
+ * `wanted` stops asking.
  */
 export async function findPending(
   stores: readonly string[],
   preview: (node: PendingNode, storeId: string) => Promise<{ unchanged: boolean; diff: unknown }>,
-): Promise<PendingPair[]> {
-  const asks = stores
-    .slice(0, MAX_STORES)
-    .flatMap((storeId) => PENDING_NODES.map((node) => ({ node, storeId })));
+  wanted?: () => boolean,
+): Promise<PendingCheck> {
+  const covered = stores.slice(0, MAX_STORES);
+  let failed = 0;
+  const asks = covered.flatMap((storeId) => PENDING_NODES.map((node) => ({ node, storeId })));
   const answers = await bounded(asks, PREVIEW_CONCURRENCY, async (ask) => {
     try {
       const answer = await preview(ask.node, ask.storeId);
       return answer.unchanged ? null : { ...ask, fields: fieldsChanged(answer.diff) };
     } catch {
+      failed += 1;
       return null;
     }
-  });
-  return answers.filter((pair): pair is PendingPair => pair !== null);
+  }, wanted);
+  return { pairs: answers.filter((pair): pair is PendingPair => pair !== null), failed, stores: covered };
 }
 
 /**

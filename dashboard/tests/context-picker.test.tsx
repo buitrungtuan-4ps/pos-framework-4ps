@@ -19,7 +19,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ContextPicker } from "../src/components/ContextPicker";
 import { locale } from "../src/i18n";
-import { setStoreId, setTenantId, tenantId, tenantName } from "../src/state/session";
+import { setStoreId, setTenantId, setTenantName, tenantId, tenantName } from "../src/state/session";
 
 const TENANT = { tenant_id: "01M22190WCY5PS7KCA7ET7H679", name: "Demo Pizza Vietnam" };
 const OTHER = { tenant_id: "01M2219YDKJ4Q2X5N0R8BW3T61", name: "Demo Pizza Japan" };
@@ -53,9 +53,12 @@ function mountPicker(path = "/") {
   return history;
 }
 
+/** The button that opens the picker. Its name starts with the context it shows, so it is matched by its end. */
+const pickerButton = () => screen.getByRole("button", { name: /Change chain or store$/ });
+
 /** Open the picker, name the first tenant, and create it — the operator's three actions. */
 async function createFirstTenant() {
-  fireEvent.click(screen.getByLabelText("Change chain or store"));
+  fireEvent.click(pickerButton());
   await waitFor(() => expect(listTenants).toHaveBeenCalled());
   fireEvent.input(screen.getByLabelText("New chain name"), { target: { value: TENANT.name } });
   fireEvent.click(screen.getByRole("button", { name: "Create" }));
@@ -111,7 +114,7 @@ describe("the context picker on a cell that already has tenants", () => {
     // then focuses correctly from the *second* open onward, which is the one nobody notices is
     // broken. Asserting on a reopen would pass against exactly that bug.
     mountPicker();
-    fireEvent.click(screen.getByLabelText("Change chain or store"));
+    fireEvent.click(pickerButton());
 
     const box = await screen.findByLabelText("Search…");
     await waitFor(() => expect(document.activeElement).toBe(box));
@@ -119,7 +122,7 @@ describe("the context picker on a cell that already has tenants", () => {
 
   it("closes when a pointer goes down outside it", async () => {
     mountPicker();
-    const trigger = screen.getByLabelText("Change chain or store");
+    const trigger = pickerButton();
     fireEvent.click(trigger);
     await screen.findByRole("dialog");
 
@@ -128,11 +131,22 @@ describe("the context picker on a cell that already has tenants", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
+  it("is named by the words on it first, then by what it does", () => {
+    // Somebody who drives the console by voice says what they read. A label that replaced those
+    // words left the button impossible to say, and hid the chain and store from a screen reader.
+    setTenantId(TENANT.tenant_id);
+    setTenantName(TENANT.name);
+    mountPicker();
+    const said = (pickerButton().textContent ?? "").replace(/\s+/g, "");
+    expect(pickerButton().hasAttribute("aria-label")).toBe(false);
+    expect(said.startsWith("WorkinginDemoPizzaVietnam")).toBe(true);
+  });
+
   it("announces the panel as a dialog the trigger opens", async () => {
     // Without these the panel is an unnamed `div`: a screen reader reads its contents with nothing
     // to say what opened or what it is for.
     mountPicker();
-    const trigger = screen.getByLabelText("Change chain or store");
+    const trigger = pickerButton();
     expect(trigger.getAttribute("aria-haspopup")).toBe("dialog");
 
     fireEvent.click(trigger);
@@ -144,7 +158,7 @@ describe("the context picker on a cell that already has tenants", () => {
 
   it("closes on Escape and restores focus to the trigger button", async () => {
     mountPicker();
-    const trigger = screen.getByLabelText("Change chain or store");
+    const trigger = pickerButton();
     fireEvent.click(trigger);
 
     const box = await screen.findByLabelText("Search…");
@@ -157,7 +171,7 @@ describe("the context picker on a cell that already has tenants", () => {
 
   it("closes on Close button and restores focus to the trigger button", async () => {
     mountPicker();
-    const trigger = screen.getByLabelText("Change chain or store");
+    const trigger = pickerButton();
     fireEvent.click(trigger);
 
     const closeBtn = await screen.findByRole("button", { name: "Close" });
@@ -173,7 +187,7 @@ describe("the context picker on a cell that already has tenants", () => {
     setTenantId(TENANT.tenant_id);
 
     mountPicker();
-    const trigger = screen.getByLabelText("Change chain or store");
+    const trigger = pickerButton();
     fireEvent.click(trigger);
 
     const storeBtn = await screen.findByRole("button", { name: /Ben Thanh/ });
