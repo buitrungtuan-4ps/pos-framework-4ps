@@ -17,6 +17,7 @@ vi.mock("../src/api/client", async (actual) => ({
   ...(await actual<typeof import("../src/api/client")>()),
   api: {
     openOrders: async () => [order],
+    billCheck: async () => ({ bill_id: order.bill_id, state: "BILL_STATE_OPEN", total_due: order.total_due }),
     settleBill: (_billId: string, body: unknown) => {
       settles.push(body);
       return new Promise((resolve) => {
@@ -50,7 +51,8 @@ async function padOpen() {
   const find = (step: string) => target.querySelector<HTMLButtonElement>(`[data-step="${step}"]`);
   await vi.waitFor(() => expect(find("charge")).not.toBeNull());
   find("charge")?.click();
-  await vi.waitFor(() => expect(find("payCash")).not.toBeNull());
+  // Every tender waits for the bill's own figure.
+  await vi.waitFor(() => expect(find("payCash")?.disabled).toBe(false));
   return find;
 }
 

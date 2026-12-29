@@ -6405,6 +6405,69 @@ test("the counter's Take cash sends one settle for a double tap, and says it is 
   }
 });
 
+// A counter settle whose answer is lost is the table's money act (ADR-0204): the till said "The store
+// did not respond." over a payment the edge had taken, and gave every tender back to be tapped again.
+test("a counter settle whose answer is lost is looked up, sent once, and shows its receipt and change", async ({ page }) => {
+  const edge = await startEdge();
+  try {
+    await pair(page, edge);
+    await signIn(page, edge);
+    await aWalkInToCharge(page);
+    let settles = 0;
+    await page.route("**/api/bills/*/settle", async (route) => {
+      settles += 1;
+      await route.fetch();
+      await route.abort("connectionreset");
+    });
+    await page.locator('[data-step="charge"]').first().click();
+    await page.locator('[data-step="setTender"]').first().click();
+    await page.locator('[data-step="payCash"]').click();
+    await expect(page.locator('[data-outcome="settle-pending"]')).toBeVisible();
+    await expect(page.locator('[data-step="payCard"]')).toHaveCount(0);
+    await expect(page.locator('[data-outcome="settled"]')).toBeVisible();
+    await expect(page.getByText(/Receipt #\d+/)).toBeVisible();
+    await expect(page.locator('[data-outcome="change-due"]')).toHaveText(/[1-9]/);
+    expect(settles).toBe(1);
+  } finally {
+    await edge.stop();
+  }
+});
+
+// The other half: a settle the edge never got is said not taken, once the edge has been asked, and the
+// tenders come back only when that is read. Here the open list is also older than its order, as after
+// a dish added on another till: the pad charges the bill's own figure, not the list's.
+test("a counter settle that never arrived is said not taken, and the bill's own total is charged", async ({ page }) => {
+  const edge = await startEdge();
+  try {
+    await pair(page, edge);
+    await signIn(page, edge);
+    await page.route("**/api/orders/open", async (route) => {
+      const response = await fetchWhole(route);
+      const orders = await response.json();
+      await route.fulfill({ response, json: orders.map((order) => ({ ...order, total_due: { ...order.total_due, amount_minor: 1_000 } })) });
+    });
+    await aWalkInToCharge(page);
+    const bodies = [];
+    await page.route("**/api/bills/*/settle", async (route) => {
+      bodies.push(route.request().postDataJSON());
+      await (bodies.length === 1 ? route.abort("connectionreset") : route.continue());
+    });
+    await page.locator('[data-step="charge"]').first().click();
+    const card = page.locator('[data-step="payCard"]');
+    await card.click();
+    await expect(page.locator('[data-outcome="settle-pending"]')).toBeVisible();
+    await expect(page.locator('[data-outcome="money-refused"]')).toContainText("The payment was not taken");
+    await expect(card).toBeDisabled();
+    await page.locator('[data-step="dismissRefusal"]').click();
+    await card.click();
+    await expect(page.locator('[data-outcome="settled"]')).toBeVisible();
+    expect(bodies).toHaveLength(2);
+    expect(bodies[1].payments[0].applied_to_bill.amount_minor).toBeGreaterThan(1_000);
+  } finally {
+    await edge.stop();
+  }
+});
+
 // The counter's paid panel shows the e-invoice the settle issued, as the table's does (ADR-0242
 // decision 1; found in the phase-10 demo). The demo store issues none, so the edge's answer is given
 // an invoice here: a fake number and lookup code.
