@@ -72,6 +72,7 @@ pub mod order_in;
 pub mod payment;
 pub mod pricing;
 pub mod printer;
+pub mod request_ledger;
 pub mod scale;
 pub mod shipping;
 pub mod signer;
@@ -119,6 +120,8 @@ pub const __PORT_ORDER_IN: PortName = PortName::OrderIn;
 pub const __PORT_PAYMENT_TERMINAL: PortName = PortName::PaymentTerminal;
 #[doc(hidden)]
 pub const __PORT_PRINTER_DRIVER: PortName = PortName::PrinterDriver;
+#[doc(hidden)]
+pub const __PORT_REQUEST_LEDGER: PortName = PortName::RequestLedger;
 #[doc(hidden)]
 pub const __PORT_SCALE: PortName = PortName::Scale;
 #[doc(hidden)]
@@ -414,6 +417,7 @@ pub const SUITES: &[(PortName, &str)] = &[
     (PortName::StoreWake, "store_wake_suite"),
     (PortName::KeyKeeper, "key_keeper_suite"),
     (PortName::Scale, "scale_suite"),
+    (PortName::RequestLedger, "request_ledger_suite"),
 ];
 
 /// Turns a list of *synchronous* case functions into `#[test]` functions.

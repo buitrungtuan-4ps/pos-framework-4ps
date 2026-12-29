@@ -25,6 +25,8 @@ use pos_proto::envelope::{EventEnvelope, RawPayload};
 use pos_proto::ids::{BillId, EventId, OrderId, StoreId};
 use pos_proto::time::{BusinessDate, Timestamp};
 
+use crate::request_ledger::RequestCommand;
+use crate::tx::Writes;
 use chain_walk::verify_chain_chunk;
 pub(crate) use committed::ReadCommitted;
 pub(crate) use retention::PruneChunk;
@@ -192,13 +194,9 @@ pub(crate) struct DeviceSessionRow {
 
 /// A unit of work for the writer thread. Every variant carries the channel its result returns on.
 pub(crate) enum Command {
-    /// Flush a transaction's buffered events, config update, intake row and subject rows in one
-    /// SQLite transaction.
+    /// Flush what a transaction buffered in one SQLite transaction.
     Commit {
-        events: Vec<EventEnvelope<RawPayload>>,
-        config: Option<ConfigUpdate>,
-        intake: Option<IntakeWrite>,
-        subjects: Vec<SubjectWrite>,
+        writes: Box<Writes>,
         reply: oneshot::Sender<Result<(), PortError>>,
     },
     /// Read a store's chain head, for the anchor (ADR-0131).
@@ -241,6 +239,8 @@ pub(crate) enum Command {
     },
     /// Read a store's events in commit order, after an optional position.
     ReadCommitted(ReadCommitted),
+    /// Ask about the request keys used (ADR-0354).
+    Requests(RequestCommand),
     /// Whether a store already holds an event.
     Contains {
         store_id: StoreId,
@@ -506,14 +506,8 @@ pub(crate) enum RegistryCommand {
 pub(crate) fn run(mut conn: Connection, mut rx: mpsc::Receiver<Command>) {
     while let Some(command) = rx.blocking_recv() {
         match command {
-            Command::Commit {
-                events,
-                config,
-                intake,
-                subjects,
-                reply,
-            } => {
-                let _ = reply.send(commit(&mut conn, &events, config, intake, &subjects));
+            Command::Commit { writes, reply } => {
+                let _ = reply.send(commit(&mut conn, *writes));
             }
             Command::FetchSubject {
                 store_id,
@@ -760,6 +754,7 @@ pub(crate) fn run(mut conn: Connection, mut rx: mpsc::Receiver<Command>) {
                 ));
             }
             Command::Registry(command) => run_registry(&mut conn, command),
+            Command::Requests(command) => command.answer(&conn),
         }
     }
 }
@@ -1065,21 +1060,18 @@ fn write_events(
     Ok(())
 }
 
-fn commit(
-    conn: &mut Connection,
-    events: &[EventEnvelope<RawPayload>],
-    config: Option<ConfigUpdate>,
-    intake: Option<IntakeWrite>,
-    subjects: &[SubjectWrite],
-) -> Result<(), PortError> {
+fn commit(conn: &mut Connection, writes: Writes) -> Result<(), PortError> {
     let port = PortName::EventStore;
     let tx = conn
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(|error| db_error(port, error))?;
 
-    write_events(&tx, events)?;
+    write_events(&tx, &writes.events)?;
+    if let Some(request) = &writes.request {
+        request.insert(&tx)?;
+    }
 
-    if let Some(update) = config {
+    if let Some(update) = writes.config {
         let snapshot = match update {
             ConfigUpdate::Snapshot(snapshot) => snapshot,
             // A delta's target document is its patch: merging is P7's decision, and inventing a
@@ -1103,7 +1095,7 @@ fn commit(
         }
     }
 
-    if let Some(intake) = intake {
+    if let Some(intake) = writes.intake {
         // A PLAIN insert, not insert-or-ignore: a second order racing in on the same key must fail
         // and roll the whole transaction back (this one writer thread serialises the two), never
         // duplicate. The caller resolves the loss by looking the key up (ADR-0064). Returning here
@@ -1123,7 +1115,7 @@ fn commit(
         }
     }
 
-    for subject in subjects {
+    for subject in &writes.subjects {
         // Upsert rather than a plain insert: ids are minted fresh per record, so this is not a merge
         // policy anyone relies on — it is the absence of a failure mode, because a retried write must
         // not be able to fail a transaction that is otherwise sound (ADR-0107).
