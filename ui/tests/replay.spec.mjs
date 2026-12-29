@@ -9296,6 +9296,46 @@ test("take payment moves at once, and reads the amount while the bill is opened"
   }
 });
 
+// A bill that could not be opened, and then could not be read, said why once and waited for its figure
+// for good: the cashier had to go back and press Take payment again. Both are asked again now, and one
+// bill is opened.
+test("a pay screen whose bill could not be opened or read offers Retry", async ({ page }) => {
+  const edge = await startEdge();
+  try {
+    await pair(page, edge);
+    await signIn(page, edge);
+    await seatTable(page);
+    await addItem(page);
+    await sendOrder(page);
+    const refuse = (route) => route.fulfill({ status: 503, json: { error: "UNAVAILABLE" } });
+    const opened = [];
+    page.on("response", (response) => {
+      if (response.request().method() === "POST" && /\/api\/tables\/[^/]+\/bill$/.test(response.url()) && response.ok()) {
+        opened.push(response.url());
+      }
+    });
+    await page.route("**/api/tables/*/bill", refuse);
+    await page.route("**/api/bills/*/check", refuse);
+    await page.locator('[data-step="takePayment"]').click();
+    const failed = page.locator('[data-outcome="read-failed"]');
+    await expect(failed).toBeVisible();
+
+    await page.unroute("**/api/tables/*/bill");
+    await failed.locator('[data-step="retryRead"]').click();
+    await expect.poll(() => opened.length).toBe(1);
+    await expect(failed).toBeVisible();
+
+    await page.unroute("**/api/bills/*/check");
+    await failed.locator('[data-step="retryRead"]').click();
+    await expect(failed).toHaveCount(0);
+    await page.locator('[data-step="payExact"]').click();
+    await expect(page.locator('[data-outcome="settled"]')).toBeVisible();
+    expect(opened).toHaveLength(1);
+  } finally {
+    await edge.stop();
+  }
+});
+
 // The answer to a send lands after the lines were painted fired, and must not make the order read
 // the table's figure again: the send changed no price. The CI shard met this ordering by chance, as
 // two reads of the check behind one Take payment; here it is made certain. The send's answer is
