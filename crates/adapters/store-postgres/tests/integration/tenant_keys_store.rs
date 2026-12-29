@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Pizza 4P's. All rights reserved.
 // Proprietary and confidential. Internal use only. See LICENSE.
 
-//! Tenant keys (ADR-0217, migration 0100).
+//! Tenant keys (ADR-0217).
 
 use super::{TENANT_A, TENANT_B, block_on, prepared};
 

@@ -3,7 +3,7 @@
 
 //! The ledger of every e-invoice symbol a tenant's stores were given, over PostgreSQL
 //! ([ADR-0240](../../../../docs/adr/0240-the-cloud-allocates-each-issuing-points-invoice-symbol.md)
-//! decision 1, migration 0105). The adapter keeps only the SQL; `pos-cloud` owns the rule. Rows are
+//! decision 1). The adapter keeps only the SQL; `pos-cloud` owns the rule. Rows are
 //! only ever inserted: a symbol once used stays used.
 
 use deadpool_postgres::Pool;
@@ -120,7 +120,7 @@ impl PostgresEInvoiceSymbols {
 }
 
 impl crate::PostgresStore {
-    /// The e-invoice symbol ledger over this pool (ADR-0240, migration 0105). Here rather than in
+    /// The e-invoice symbol ledger over this pool (ADR-0240). Here rather than in
     /// `store.rs`, which is at its size baseline.
     #[must_use]
     pub fn einvoice_symbols(&self) -> PostgresEInvoiceSymbols {

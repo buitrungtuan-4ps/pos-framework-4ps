@@ -2,7 +2,7 @@
 // Proprietary and confidential. Internal use only. See LICENSE.
 
 //! A modifier group's options and assignments round-trip with the group, are replaced as a whole on
-//! an update, and stay inside their tenant (ADR-0291, migration 0116).
+//! an update, and stay inside their tenant (ADR-0291).
 
 use store_postgres::{
     CatalogGroupAssignmentRow, CatalogGroupOptionRow, CatalogModifierGroupRow,

@@ -11,8 +11,7 @@
 //!
 //! A tenant the console creates gets one editable role for each of `pos-core`'s built-in roles:
 //! owner, manager, supervisor, cashier, server and cook ([`Role::ALL`]). Each grants what the
-//! permission catalogue's `default_roles` say, the way migration 0074 gave the roles that already
-//! existed their approvals:
+//! permission catalogue's `default_roles` say:
 //!
 //! - a permission a role is a default for is granted **directly**;
 //! - a **PIN-flagged** permission it is not a default for is granted **with approval**, so its

@@ -2,8 +2,7 @@
 // Proprietary and confidential. Internal use only. See LICENSE.
 
 //! The room left on a store's database volume, as its heartbeat says, on its liveness row
-//! ([ADR-0284](../../../../docs/adr/0284-a-store-reports-its-free-disk-and-the-cloud-alerts-before-it-fills.md),
-//! migration 0111).
+//! ([ADR-0284](../../../../docs/adr/0284-a-store-reports-its-free-disk-and-the-cloud-alerts-before-it-fills.md)).
 
 use pos_ports::PortError;
 use pos_proto::ids::{StoreId, TenantId};

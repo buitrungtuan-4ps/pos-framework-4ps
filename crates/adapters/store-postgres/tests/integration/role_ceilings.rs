@@ -1,8 +1,7 @@
 // Copyright (c) 2026 Pizza 4P's. All rights reserved.
 // Proprietary and confidential. Internal use only. See LICENSE.
 
-//! A role's ceilings by currency, `role_templates.discount_ceilings` (migration 0123,
-//! [ADR-0303](../../../../../docs/adr/0303-a-roles-discount-ceiling-is-set-per-currency.md)).
+//! A role's ceilings by currency, `role_templates.discount_ceilings` ([ADR-0303](../../../../../docs/adr/0303-a-roles-discount-ceiling-is-set-per-currency.md)).
 
 use super::{block_on, prepared};
 use store_postgres::{RoleTemplateWrite, RowUpdate};

@@ -3,7 +3,7 @@
 
 //! Operational alerts over PostgreSQL ([ADR-0073](../../../../docs/adr/0073-alerting.md), Track O2).
 //!
-//! One row per alert with an open→resolved lifecycle (`alerts`, migration 0027). This adapter keeps
+//! One row per alert with an open→resolved lifecycle (`alerts`). This adapter keeps
 //! only the SQL and returns plain rows; `pos-cloud` implements its `AlertStore` seam over this type.
 //! Written and read by the trusted pool-owner connection (across tenants, and the server-wide
 //! NULL-tenant rows), so it never sets `app.tenant_id`. `detail` is bound and read as text around the

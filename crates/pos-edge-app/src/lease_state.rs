@@ -18,8 +18,8 @@
 //! becomes decorative — a replaced machine reads generation `N + 1`, adopts it, and calls itself
 //! active again until the next pull, which is to say forever.
 //!
-//! The take is therefore an `INSERT … ON CONFLICT DO NOTHING` on the store's own SQLite (migration
-//! `0008_lease.sql`), so the rule sits in the schema and not only in the Rust that happens to call
+//! The take is therefore an `INSERT … ON CONFLICT DO NOTHING` on the store's own SQLite, so the
+//! rule sits in the schema and not only in the Rust that happens to call
 //! it. Durable for the same reason `pos_edge::ota_state` is: an install **deliberately restarts the
 //! edge** ([ADR-0055](../../../docs/adr/0055-edge-ota-updater.md)), and a held generation in process
 //! memory would be re-taken from config on every boot.

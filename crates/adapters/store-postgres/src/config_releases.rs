@@ -3,7 +3,7 @@
 
 //! Releases over PostgreSQL ([ADR-0125](../../../../docs/adr/0125-a-release-is-one-decision-many-writes.md)).
 //!
-//! One row per release (`releases`, migration 0064) holding the identity, the moment and the roll-up.
+//! One row per release (`releases`) holding the identity, the moment and the roll-up.
 //! The **writes** are not here: they are `scheduled_publishes` rows carrying this release's id, read
 //! through [`crate::scheduling`]. That split is what keeps a release from becoming a second publish
 //! path — this table cannot produce a config version and has no statement that tries.

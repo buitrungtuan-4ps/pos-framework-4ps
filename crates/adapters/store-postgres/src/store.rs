@@ -416,8 +416,7 @@ impl PostgresStore {
         crate::packages::PostgresPackages::new(self.pool.clone())
     }
 
-    /// The stores whose people the cloud publishes again by itself (`people_republishes`,
-    /// migration 0083).
+    /// The stores whose people the cloud publishes again by itself (`people_republishes`).
     ///
     /// A cheap handle sharing the same pool; `pos-cloud` implements its `PeopleRepublishStore` seam
     /// over it, and the people republisher drains it.

@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Pizza 4P's. All rights reserved.
 // Proprietary and confidential. Internal use only. See LICENSE.
 
-//! A tenant's gateway endpoints (ADR-0198, migration 0098).
+//! A tenant's gateway endpoints (ADR-0198).
 
 use super::{TENANT_A, TENANT_B, block_on, prepared};
 

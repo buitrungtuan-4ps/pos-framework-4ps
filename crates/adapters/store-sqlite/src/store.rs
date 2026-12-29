@@ -183,8 +183,7 @@ impl SqliteStore {
         .await
     }
 
-    /// The queue number an order already holds, or `None` if it was never given one (migration
-    /// 0003).
+    /// The queue number an order already holds, or `None` if it was never given one.
     ///
     /// A read, so a counter screen can show the number without minting one. Keyed by
     /// `(store, order)` with no business date, which is what `queue_allocations` stores — so an
@@ -206,7 +205,7 @@ impl SqliteStore {
         .await
     }
 
-    /// Records the store's latest OTA self-test, replacing any earlier one (migration 0006, the
+    /// Records the store's latest OTA self-test, replacing any earlier one (the
     /// rollback rule of [ADR-0048]).
     ///
     /// `version` is the release that was tested, stored rather than inferred, because the rollback
@@ -253,7 +252,7 @@ impl SqliteStore {
     }
 
     /// Takes the store's lease generation if it holds none yet, and reports the one it holds either
-    /// way (migration 0008, [ADR-0108](../../../../docs/adr/0108-the-lease-generation-is-authority.md)).
+    /// way ([ADR-0108](../../../../docs/adr/0108-the-lease-generation-is-authority.md)).
     ///
     /// **Take-once, and there is deliberately no setter beside this.** A box that already holds a
     /// generation keeps it, so a machine a replacement has superseded reads back its *own* older
@@ -304,7 +303,7 @@ impl SqliteStore {
     }
 
     /// Puts a rendered job on an agent's queue, unless that printer is at `cap`
-    /// (migration 0009, [ADR-0112](../../../../docs/adr/0112-print-agents.md)).
+    /// ([ADR-0112](../../../../docs/adr/0112-print-agents.md)).
     ///
     /// The instants and the cap are the caller's, deliberately: the TTL and the allowance are
     /// constants in one edge module, so changing one is a release rather than a schema change, and
@@ -810,7 +809,7 @@ fn parse_id<T: From<Ulid>>(text: &str, what: &str) -> Result<T, PortError> {
     })
 }
 
-/// Converts a stored lease generation back into the `u64` the domain uses (migration 0008).
+/// Converts a stored lease generation back into the `u64` the domain uses.
 ///
 /// SQLite has no unsigned integer, so the column is signed and this adapter is the only writer —
 /// which means a negative value cannot have come from a take. Refusing it rather than clamping is
@@ -855,8 +854,8 @@ fn to_paired(row: &PairedDeviceRow) -> Result<PairedDevice, PortError> {
         device_id: parse_id(&row.device_id, "device id")?,
         token_digest: parse_digest(&row.token_digest)?,
         paired_at: parse_instant(row.paired_at_ms, "pairing instant")?,
-        // `NULL` is the honest value for the code a boot announces and for every row written
-        // before migration 0011, so an absent column is not a fault. A *present* one that is not
+        // `NULL` is the honest value for the code a boot announces and for a row written
+        // without one, so an absent column is not a fault. A *present* one that is not
         // a ULID is, and is reported rather than dropped.
         admitted_by: row
             .admitted_by

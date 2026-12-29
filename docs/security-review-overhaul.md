@@ -242,7 +242,7 @@ the buyer's `subject_id` and nothing personal; nothing is submitted but the stor
 date and the total until a vendor's field set is chosen. The list (`GET /admin/einvoices`) needs
 `console.data.read` and names no buyer. A correction needs `console.einvoices.correct` (OWNER, ADMIN),
 is audited as `einvoice.correct`, and takes its number under a correction symbol no store holds, with
-a number unique per tenant (migration 0107). A provider's refusal text is shown in the console as
+a number unique per tenant. A provider's refusal text is shown in the console as
 text, never as markup. Only `einvoice.sandbox` serves, so nothing reaches a tax authority.
 
 | # | Finding | Severity | Status |

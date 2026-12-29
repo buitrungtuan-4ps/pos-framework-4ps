@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Pizza 4P's. All rights reserved.
 // Proprietary and confidential. Internal use only. See LICENSE.
 
-//! The grants half of the [`AssignmentStore`] contract (ADR-0296, migration 0118): a store's read
+//! The grants half of the [`AssignmentStore`] contract (ADR-0296): a store's read
 //! lists the active grants that reach it, a country's by the country given, a group's by its
 //! membership; one active grant per person, role and scope; a revoke hides it and allows it again;
 //! a tenant that never chose resolves by union; nothing crosses a tenant.

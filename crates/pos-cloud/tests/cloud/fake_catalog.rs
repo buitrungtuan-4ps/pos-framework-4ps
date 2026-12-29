@@ -825,7 +825,7 @@ pub(crate) fn ulid_text(n: u128) -> String {
 /// An in-memory `TaxRateStore` for the route tests (ADR-0074, Track M4), tenant-scoped like the real
 /// adapter; `set` replaces the tenant's rows and leaves other tenants alone.
 ///
-/// `versions` mirrors the `catalog_tax_rate_versions` row (migration 0039): one token per tenant,
+/// `versions` mirrors the `catalog_tax_rate_versions` row: one token per tenant,
 /// moved by every applied save, because the rate rows themselves are deleted and reinserted and so
 /// have no version that survives one ([ADR-0095](../../../docs/adr/0095-conditional-writes-for-collections.md)).
 #[derive(Clone, Default)]

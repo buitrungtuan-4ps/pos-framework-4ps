@@ -2,8 +2,8 @@
 // Proprietary and confidential. Internal use only. See LICENSE.
 
 //! Tenant keys over PostgreSQL
-//! ([ADR-0217](../../../../docs/adr/0217-secrets-are-sealed-under-versioned-tenant-keys.md),
-//! migration 0100). Each row is one version of a tenant's key, wrapped by the environment key;
+//! ([ADR-0217](../../../../docs/adr/0217-secrets-are-sealed-under-versioned-tenant-keys.md)).
+//! Each row is one version of a tenant's key, wrapped by the environment key;
 //! the adapter stores and returns the wrapped bytes and never sees a key.
 
 use deadpool_postgres::Pool;
@@ -148,7 +148,7 @@ impl PostgresTenantKeys {
 }
 
 impl crate::PostgresStore {
-    /// Tenant keys over this pool (ADR-0217, migration 0100). Here rather than in `store.rs`,
+    /// Tenant keys over this pool (ADR-0217). Here rather than in `store.rs`,
     /// which is at its size baseline.
     #[must_use]
     pub fn tenant_keys(&self) -> PostgresTenantKeys {

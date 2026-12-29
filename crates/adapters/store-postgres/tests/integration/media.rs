@@ -285,7 +285,7 @@ fn a_batch_written_in_one_transaction_shares_one_timestamp_and_still_pages() {
     });
 }
 
-/// The index migration 0041 added covers this query's `ORDER BY`, so `LIMIT` stops the scan
+/// `media_assets_by_tenant_newest` covers this query's `ORDER BY`, so `LIMIT` stops the scan
 /// instead of truncating a sort of the whole library.
 ///
 /// Asserted through `EXPLAIN` rather than by timing: a timing test on 40 rows would pass either

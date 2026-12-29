@@ -32,8 +32,8 @@ pub(crate) type RecordedSeen = (Option<ConfigVersionId>, i64);
 /// `xmin` columns of one `config_trees` row.
 pub(crate) type ConfigRows = HashMap<(TenantId, StoreId), Versioned<ConfigTreeState>>;
 
-/// When each store's handover was retired and by whom — `store_lease.retired_at`/`retired_by`
-/// (migration 0054). Named because the two columns are written and cleared together and mean
+/// When each store's handover was retired and by whom — `store_lease.retired_at`/`retired_by`.
+/// Named because the two columns are written and cleared together and mean
 /// nothing apart: a schema in which one can exist without the other is one that will hold exactly
 /// that.
 pub(crate) type Retirements = HashMap<(TenantId, StoreId), (i64, String)>;
@@ -59,16 +59,16 @@ pub(crate) struct FakeConfigTrees {
     /// replaces the entry rather than leaving it — a manager releasing the last terminal must not
     /// leave a stale agent on the console.
     print_agents: Arc<Mutex<RecordedAgents>>,
-    /// The package a heartbeat last reported (migration 0090, ADR-0189).
+    /// The package a heartbeat last reported (ADR-0189).
     pub(crate) packages:
         Arc<Mutex<HashMap<(TenantId, StoreId), pos_cloud::config_tree::PackageBeat>>>,
     pub(crate) config_wakes:
         Arc<Mutex<HashMap<(TenantId, StoreId), pos_cloud::config_tree::ConfigWakeBeat>>>,
-    /// The tills' last reads a heartbeat reported (migration 0094, B7.3).
+    /// The tills' last reads a heartbeat reported (B7.3).
     pub(crate) device_reads: Arc<Mutex<HashMap<(TenantId, StoreId), DeviceReads>>>,
-    /// The disk reading a heartbeat last reported (migration 0111, ADR-0284).
+    /// The disk reading a heartbeat last reported (ADR-0284).
     pub(crate) disks: Arc<Mutex<HashMap<(TenantId, StoreId), pos_cloud::config_tree::DiskBeat>>>,
-    /// The store-LAN device counts a heartbeat last reported (migration 0113, ADR-0281).
+    /// The store-LAN device counts a heartbeat last reported (ADR-0281).
     pub(crate) store_lan:
         Arc<Mutex<HashMap<(TenantId, StoreId), pos_cloud::config_tree::StoreLanBeat>>>,
     /// A store's recorded answer to its region difference, mirroring
@@ -78,24 +78,24 @@ pub(crate) struct FakeConfigTrees {
     /// The authoritative lease generation per store, mirroring `store_lease` (ADR-0108). Absent
     /// until the first bump, which is what "no lease in force" means.
     leases: Arc<Mutex<HashMap<(TenantId, StoreId), u64>>>,
-    /// The edge placement per store, mirroring the `store_lease.edge_placement` column added by
-    /// migration 0052 (ADR-0110). Keyed and written only by [`LeaseStore::bump`], exactly as the
+    /// The edge placement per store, mirroring the `store_lease.edge_placement` column
+    /// (ADR-0110). Keyed and written only by [`LeaseStore::bump`], exactly as the
     /// column is, so a test cannot set it by a route that does not exist.
     placements: Arc<Mutex<HashMap<(TenantId, StoreId), EdgePlacement>>>,
     /// The generation the last bump displaced and nothing has proved drained, mirroring the
-    /// `store_lease.superseded_generation` column added by migration 0053 (ADR-0110). Written by
+    /// `store_lease.superseded_generation` column (ADR-0110). Written by
     /// the same `bump` call as the two maps above, under the same lock section, for the reason the
     /// placement's own note gives: a fake that updated them separately would pass tests the real
     /// column — one row, one statement — could not.
     superseded: Arc<Mutex<HashMap<(TenantId, StoreId), u64>>>,
     /// When a handover was retired and by whom, mirroring `store_lease.retired_at`/`retired_by`
-    /// (migration 0054, ADR-0110). Written under the same lock section as the three maps above for
+    /// (ADR-0110). Written under the same lock section as the three maps above for
     /// the same reason, and — like the real statement — **cleared by every bump**: a new handover
     /// has a new outgoing machine, so a retirement from the previous one no longer describes
     /// anything.
     retired: Arc<Mutex<Retirements>>,
     /// Where each store's hosted machine is, mirroring the `store_lease.region_country` and
-    /// `region_label` columns added by migration 0058 (ADR-0114). Absent is the honest state for an
+    /// `region_label` columns (ADR-0114). Absent is the honest state for an
     /// in-store placement: the machine is in the shop and has no region.
     ///
     /// One map holding the pair rather than two maps holding a half each, because the real
