@@ -208,6 +208,16 @@ impl FakePaymentTerminal {
     }
 }
 
+/// Whether `attempt` is the one named: by the store's id, and by the terminal's reference where given.
+fn is_named(
+    attempt: &PaymentAttempt,
+    payment_id: PaymentId,
+    reference: Option<&PaymentReference>,
+) -> bool {
+    attempt.payment_id == payment_id
+        && reference.is_none_or(|reference| attempt.reference == *reference)
+}
+
 impl PaymentTerminal for FakePaymentTerminal {
     async fn authorize(&self, request: &PaymentRequest) -> Result<PaymentAttempt, PortError> {
         let mut state = lock(&self.state);
@@ -236,12 +246,16 @@ impl PaymentTerminal for FakePaymentTerminal {
         Ok(attempt)
     }
 
-    async fn look_up(&self, reference: &PaymentReference) -> Result<PaymentAttempt, PortError> {
+    async fn look_up(
+        &self,
+        payment_id: PaymentId,
+        reference: Option<&PaymentReference>,
+    ) -> Result<PaymentAttempt, PortError> {
         let state = lock(&self.state);
         state
             .attempts
             .iter()
-            .find(|attempt| &attempt.reference == reference)
+            .find(|attempt| is_named(attempt, payment_id, reference))
             .cloned()
             .ok_or_else(|| {
                 PortError::not_found(
@@ -251,12 +265,16 @@ impl PaymentTerminal for FakePaymentTerminal {
             })
     }
 
-    async fn void(&self, reference: &PaymentReference) -> Result<PaymentAttempt, PortError> {
+    async fn void(
+        &self,
+        payment_id: PaymentId,
+        reference: Option<&PaymentReference>,
+    ) -> Result<PaymentAttempt, PortError> {
         let mut state = lock(&self.state);
         let Some(attempt) = state
             .attempts
             .iter_mut()
-            .find(|attempt| &attempt.reference == reference)
+            .find(|attempt| is_named(attempt, payment_id, reference))
         else {
             return Err(PortError::not_found(
                 PortName::PaymentTerminal,
