@@ -169,7 +169,6 @@ fn draft(menu_item_id: MenuItemId, name: &str, milli: i64, unit: i64, total: i64
         seat: None,
         course_id: None,
         modifier_menu_item_ids: Vec::new(),
-        note_present: false,
     }
 }
 
@@ -369,7 +368,6 @@ fn a_line_the_edge_prices_names_its_modifiers_and_keeps_them_across_a_restart() 
                 modifier_menu_item_ids: vec![size()],
                 seat: None,
                 course_id: None,
-                note_present: false,
                 typed_unit_price: None,
                 weight_source: None,
             };

@@ -125,7 +125,6 @@ fn a_set(modifiers: Vec<MenuItemId>) -> LineDraft {
         seat: None,
         course_id: None,
         modifier_menu_item_ids: modifiers,
-        note_present: false,
     }
 }
 

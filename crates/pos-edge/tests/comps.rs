@@ -157,7 +157,6 @@ fn a_line(item: u128, price: i64) -> pos_edge::LineDraft {
         seat: None,
         course_id: None,
         modifier_menu_item_ids: Vec::new(),
-        note_present: false,
     }
 }
 

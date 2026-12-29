@@ -19,8 +19,7 @@ import { PriceRules } from "./PriceRules";
 import { CatalogTaxClasses } from "./TaxClasses";
 import { CatalogTaxonomy } from "./Taxonomy";
 import { Layout } from "../Layout";
-import { CATALOG_TAB_PARAM } from "./LayoutRedirect";
-import { screenHref } from "../../state/screens";
+import { CATALOG_TAB_PARAM, screenHref } from "../../state/screens";
 import { tenantId } from "../../state/session";
 
 type TabKey = "items" | "taxonomy" | "taxClasses" | "modifiers" | "menus" | "priceRules" | "layout";
@@ -40,8 +39,7 @@ const TABS: readonly { key: TabKey; label: MessageKey }[] = [
 const isTab = (value: unknown): value is TabKey => TABS.some((entry) => entry.key === value);
 
 export function CatalogShell() {
-  // The open tab lives in the address (`?tab=layout`), so the old `/layout` link and a shared
-  // link both open the tab they name.
+  // The open tab lives in the address (`?tab=layout`), so a shared link opens the tab it names.
   const [search, setSearch] = useSearchParams();
   const tab = (): TabKey => {
     const asked = search[CATALOG_TAB_PARAM];

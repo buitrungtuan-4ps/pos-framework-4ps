@@ -163,7 +163,6 @@ fn a_combo() -> LineDraft {
         seat: None,
         course_id: None,
         modifier_menu_item_ids: Vec::new(),
-        note_present: false,
     }
 }
 

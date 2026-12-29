@@ -79,13 +79,10 @@ const MAX_GUEST_LINES: usize = 30;
 /// menu answer published it as `limits.max_line_quantity` (ADR-0324 decision 3).
 const MAX_GUEST_LINE_QUANTITY: i64 = 20;
 
-/// The request header a guest read carries the table token in (ADR-0324 decision 5). The query
-/// parameter `table_token` is still read after it, for an open tab of an older page.
+/// The request header a guest read carries the table token in (ADR-0324 decision 5): never its
+/// address, which a proxy logs. Only the status stream reads the query, as `EventSource` sends no
+/// header.
 const TABLE_TOKEN_HEADER: &str = "pos-table-token";
-
-/// The request header the page at `/qr/` sends on its menu reads, `table`: the code it was opened
-/// from is an old one (ADR-0332 decision 3). Not a credential.
-const GUEST_ADDRESS_HEADER: &str = "pos-guest-address";
 
 /// The longest reference a guest may send: what is left of the intake's 128 bytes once the token's
 /// table (a 26-character ULID) and a `:` are put in front of it.
@@ -198,9 +195,6 @@ pub struct GuestServices {
     pub progress: Arc<dyn ProgressStore>,
     /// How many order status streams this replica holds in all: `[guest_qr] status_streams_max`.
     pub status_streams_max: usize,
-    /// When each table's code was last opened at the old address, which the console's QR sheet
-    /// reads ([`crate::old_codes`], ADR-0332 decision 3).
-    pub old_addresses: Arc<crate::old_codes::OldAddresses>,
     /// When each store was last in contact ([`contact`], ADR-0348 decision 1).
     pub contact: Arc<dyn contact::StoreContact>,
 }
@@ -236,7 +230,6 @@ impl Default for GuestServices {
             relay: Arc::new(status::NoRelay),
             progress: Arc::new(MemoryProgress::new()),
             status_streams_max: status::DEFAULT_STATUS_STREAMS_MAX,
-            old_addresses: Arc::default(),
             contact: Arc::new(contact::AlwaysInContact),
         }
     }
@@ -525,14 +518,12 @@ fn to_inbound_qr_order(
     })
 }
 
-/// The table token a guest read carries: the `pos-table-token` header first, then the deprecated
-/// `table_token` query parameter (ADR-0324 decision 5). Neither reads as an empty token, which
+/// The table token in a guest read's `pos-table-token` header. None reads as an empty token, which
 /// does not verify.
-fn table_token<'a>(headers: &'a HeaderMap, query: Option<&'a str>) -> &'a str {
+fn table_token(headers: &HeaderMap) -> &str {
     headers
         .get(TABLE_TOKEN_HEADER)
         .and_then(|value| value.to_str().ok())
-        .or(query)
         .unwrap_or_default()
 }
 

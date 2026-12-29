@@ -8642,10 +8642,6 @@
             ],
             "description": "The guest's note for the kitchen: at most 200 characters, one line (ADR-0157)."
           },
-          "note_present": {
-            "type": "boolean",
-            "description": "Deprecated by `note`: a device that sends only the flag still records that a note exists."
-          },
           "quantity": {
             "$ref": "#/components/schemas/Quantity"
           },
@@ -9965,10 +9961,6 @@
               "null"
             ],
             "description": "The guest's note for the kitchen, held in memory and never logged (ADR-0157)."
-          },
-          "note_present": {
-            "type": "boolean",
-            "description": "Deprecated by `note`: a device that sends only the flag still records that a note exists."
           },
           "quantity": {
             "$ref": "#/components/schemas/Quantity"
