@@ -828,22 +828,10 @@ fn read_chain_anchor(
     store_id: StoreId,
 ) -> Result<Option<ChainAnchor>, PortError> {
     let port = PortName::EventStore;
-    // `INDEXED BY` because the planner, left alone, walks the primary key for this store — every
-    // row of the log, and on a row that spilled, the overflow page `seq` sits on — to count rows
-    // the partial index holds directly (migration 0014). On a store installed after 0013 that
-    // index is empty, and this is the shift-close path on the writer thread.
-    let unchained: i64 = conn
-        .query_row(
-            "SELECT COUNT(*) FROM events INDEXED BY idx_events_store_id_unchained
-             WHERE store_id = ?1 AND seq IS NULL",
-            params![store_id.to_string()],
-            |row| row.get(0),
-        )
-        .map_err(|error| db_error(port, error))?;
     let found = conn
         .query_row(
             "SELECT seq, hash FROM events
-             WHERE store_id = ?1 AND seq IS NOT NULL
+             WHERE store_id = ?1
              ORDER BY seq DESC LIMIT 1",
             params![store_id.to_string()],
             |row| Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?)),
@@ -853,7 +841,7 @@ fn read_chain_anchor(
     Ok(found.map(|(seq, hash)| ChainAnchor {
         seq: u64::try_from(seq).unwrap_or(0),
         head: ChainHash::from_hex(&hash),
-        unchained: u64::try_from(unchained).unwrap_or(0),
+        unchained: 0,
     }))
 }
 
@@ -882,8 +870,6 @@ pub(crate) struct ChainCursor {
     expect_prev: ChainHash,
     /// Records verified so far, across every chunk.
     checked: u64,
-    /// Records with no chain at all, counted once on the first chunk.
-    unchained: u64,
 }
 
 impl ChainCursor {
@@ -893,7 +879,6 @@ impl ChainCursor {
             after_seq: 0,
             expect_prev: ChainHash::genesis(),
             checked: 0,
-            unchained: 0,
         }
     }
 
@@ -905,7 +890,6 @@ impl ChainCursor {
             after_seq,
             expect_prev,
             checked: 0,
-            unchained: 0,
         }
     }
 }
@@ -965,16 +949,12 @@ impl ChainHead {
 }
 
 /// Reads a store's chain head inside the commit transaction.
-///
-/// `seq IS NOT NULL` skips the rows written before the migration: they are unchained, not broken,
-/// so a store upgrading mid-life starts its chain at the next event it writes rather than pretending
-/// to vouch for history nobody can.
 fn chain_head(tx: &rusqlite::Transaction<'_>, store_id: StoreId) -> Result<ChainHead, PortError> {
     let port = PortName::EventStore;
     let found = tx
         .prepare_cached(
             "SELECT seq, hash FROM events
-             WHERE store_id = ?1 AND seq IS NOT NULL
+             WHERE store_id = ?1
              ORDER BY seq DESC LIMIT 1",
         )
         .and_then(|mut statement| {
@@ -1014,8 +994,9 @@ fn write_events(
     // commit takes about a sixth less time and CPU (measured, docs/capacity-and-reliability.md §1).
     let mut insert_event = tx
         .prepare_cached(
-            "INSERT OR IGNORE INTO events (store_id, event_id, envelope, seq, prev_hash, hash)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            "INSERT INTO events (store_id, event_id, envelope, seq, prev_hash, hash)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+             ON CONFLICT (store_id, event_id) DO NOTHING",
         )
         .map_err(|error| db_error(port, error))?;
     let mut insert_outbox = tx
@@ -1040,9 +1021,10 @@ fn write_events(
         };
         let json = serde_json::to_string(&stamped).map_err(|error| json_error(port, error))?;
 
-        // INSERT OR IGNORE is the idempotency: a stored event_id keeps its row, the incoming copy is
+        // The conflict clause is the idempotency: a stored event_id keeps its row, the incoming copy is
         // discarded without a byte comparison (ADR-0026 §5). Only a genuinely new row gets an outbox
-        // entry, so a replay never re-queues an event.
+        // entry, so a replay never re-queues an event. It names the id, so a position already taken is
+        // an error that fails the commit rather than an event dropped in silence (ADR-0351).
         let inserted = insert_event
             .execute(params![
                 store_id,
