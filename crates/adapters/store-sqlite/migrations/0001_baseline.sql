@@ -11,13 +11,12 @@ CREATE TABLE events (
     store_id TEXT NOT NULL,
     event_id TEXT NOT NULL,
     envelope TEXT NOT NULL,
-    seq INTEGER,
-    prev_hash TEXT,
-    hash TEXT,
+    seq INTEGER NOT NULL,
+    prev_hash TEXT NOT NULL,
+    hash TEXT NOT NULL,
     PRIMARY KEY (store_id, event_id)
 ) WITHOUT ROWID;
-CREATE INDEX idx_events_store_id_seq ON events (store_id, seq) WHERE seq IS NOT NULL;
-CREATE INDEX idx_events_store_id_unchained ON events (store_id) WHERE seq IS NULL;
+CREATE UNIQUE INDEX idx_events_store_id_seq ON events (store_id, seq);
 
 -- One row per committed event waiting to be sent to the cloud, with its type.
 -- ADR-0026, ADR-0264.
