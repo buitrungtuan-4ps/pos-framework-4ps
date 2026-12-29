@@ -66,8 +66,13 @@ pub async fn number<F: Fiscalization>(
 
 /// Where the cloud writes a vendor's number for the store to learn.
 pub trait VendorNumbers: Send + Sync {
-    /// Writes `entry` on the store's own `einvoice` node and publishes it.
-    fn write(&self, tenant: TenantId, store: StoreId, entry: VendorNumber) -> FeedFuture<'_, ()>;
+    /// Writes `entries`, oldest first, on the store's own `einvoice` node in one publish.
+    fn write(
+        &self,
+        tenant: TenantId,
+        store: StoreId,
+        entries: Vec<VendorNumber>,
+    ) -> FeedFuture<'_, ()>;
 }
 
 /// [`VendorNumbers`] over the configuration trees: the Store layer's `einvoice` node, its other
@@ -89,16 +94,24 @@ where
         clippy::result_large_err,
         reason = "the composing closure's Err is an axum Response, the shape publish_config_nodes_with takes"
     )]
-    fn write(&self, tenant: TenantId, store: StoreId, entry: VendorNumber) -> FeedFuture<'_, ()> {
+    fn write(
+        &self,
+        tenant: TenantId,
+        store: StoreId,
+        entries: Vec<VendorNumber>,
+    ) -> FeedFuture<'_, ()> {
         Box::pin(async move {
-            let entry = serde_json::to_value(&entry).map_err(|error| error.to_string())?;
-            pos_cloud_config::publish::publish_config_nodes_with(
+            let entries = entries
+                .iter()
+                .map(serde_json::to_value)
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(|error| error.to_string())?;
+            pos_cloud_config::publish::publish_automatically(
                 &self.trees,
                 &self.clock,
                 tenant,
                 store,
-                ConfigLevel::Store,
-                |tree| Ok(vec![numbers_node(tree, &entry)]),
+                |tree| Ok(vec![numbers_node(tree, &entries)]),
             )
             .await
             .map(|_version| ())
@@ -112,11 +125,11 @@ where
     }
 }
 
-/// The store's `einvoice` node with `entry` in its `vendor_numbers`: the node's other fields kept,
+/// The store's `einvoice` node with `entries` in its `vendor_numbers`: the node's other fields kept,
 /// an earlier entry for the same bill replaced, and the newest [`VENDOR_NUMBERS_MAX`] kept.
 pub(crate) fn numbers_node(
     tree: Option<&ConfigTreeState>,
-    entry: &serde_json::Value,
+    entries: &[serde_json::Value],
 ) -> (String, serde_json::Value) {
     let mut node = tree
         .and_then(|tree| tree.layer(ConfigLevel::Store).get(PublishedEInvoice::NODE))
@@ -128,8 +141,10 @@ pub(crate) fn numbers_node(
         .and_then(serde_json::Value::as_array)
         .cloned()
         .unwrap_or_default();
-    numbers.retain(|held| held.get("bill_id") != entry.get("bill_id"));
-    numbers.push(entry.clone());
+    for entry in entries {
+        numbers.retain(|held| held.get("bill_id") != entry.get("bill_id"));
+        numbers.push(entry.clone());
+    }
     let excess = numbers.len().saturating_sub(VENDOR_NUMBERS_MAX);
     numbers.drain(..excess);
     node["vendor_numbers"] = serde_json::Value::Array(numbers);
@@ -141,14 +156,19 @@ pub(crate) fn numbers_node(
 pub struct Recorded(pub Arc<Mutex<Vec<(TenantId, StoreId, VendorNumber)>>>);
 
 impl VendorNumbers for Recorded {
-    fn write(&self, tenant: TenantId, store: StoreId, entry: VendorNumber) -> FeedFuture<'_, ()> {
+    fn write(
+        &self,
+        tenant: TenantId,
+        store: StoreId,
+        entries: Vec<VendorNumber>,
+    ) -> FeedFuture<'_, ()> {
         let done = self
             .0
             .lock()
             .map(|mut written| {
-                if written.len() < VENDOR_NUMBERS_MAX {
-                    written.push((tenant, store, entry));
-                }
+                let room = VENDOR_NUMBERS_MAX.saturating_sub(written.len());
+                let entries = entries.into_iter().take(room);
+                written.extend(entries.map(|entry| (tenant, store, entry)));
             })
             .map_err(|_| "poisoned".to_owned());
         Box::pin(async move { done })
@@ -184,7 +204,7 @@ mod tests {
             k: 3,
         };
         let entry = serde_json::json!({ "bill_id": "B204", "invoice_number": "V/204-again" });
-        let (key, written) = numbers_node(Some(&tree), &entry);
+        let (key, written) = numbers_node(Some(&tree), core::slice::from_ref(&entry));
         assert_eq!(key, "einvoice");
         assert_eq!(written["symbol"], "1C26MAA");
         let list = written["vendor_numbers"].as_array().expect("a list");

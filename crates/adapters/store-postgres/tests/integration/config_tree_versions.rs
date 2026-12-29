@@ -7,7 +7,7 @@
 use super::{block_on, prepared};
 use pos_proto::{StoreId, TenantId, Ulid};
 use serde_json::{Value, json};
-use store_postgres::{PostgresConfigTrees, RowUpdate, StoredVersion};
+use store_postgres::{KeptVersions, PostgresConfigTrees, RowUpdate, StoredVersion};
 
 fn tenant() -> TenantId {
     TenantId::new(Ulid::from_u128(0x0306_0001))
@@ -203,7 +203,7 @@ fn a_save_deletes_what_retention_no_longer_keeps_and_a_lost_race_writes_nothing(
         let with_fifth = tree(20, &[("V4", &[]), ("V5", &[])]);
         let after = applied(
             trees
-                .save_state_keeping(tenant(), store(), &with_fifth, Some(&at), Some(2))
+                .save_state_keeping(tenant(), store(), &with_fifth, Some(&at), Some(kept(2, 2)))
                 .await
                 .expect("the save"),
         );
@@ -220,7 +220,7 @@ fn a_save_deletes_what_retention_no_longer_keeps_and_a_lost_race_writes_nothing(
         let stale = tree(20, &[("V5", &[]), ("V6", &[])]);
         assert_eq!(
             trees
-                .save_state_keeping(tenant(), store(), &stale, Some(&at), Some(2))
+                .save_state_keeping(tenant(), store(), &stale, Some(&at), Some(kept(2, 2)))
                 .await
                 .expect("the save"),
             RowUpdate::VersionMismatch
@@ -241,5 +241,62 @@ fn a_save_deletes_what_retention_no_longer_keeps_and_a_lost_race_writes_nothing(
             .expect("load")
             .expect("a row");
         assert_eq!(now, after);
+    });
+}
+
+/// This many of the newest, and this many a person published.
+fn kept(newest: u32, by_a_person: u32) -> KeptVersions {
+    KeptVersions {
+        newest,
+        by_a_person,
+    }
+}
+
+/// Versions the cloud wrote by itself push out none that a person published, are neither listed nor read by
+/// id, and stay only while a delta may need them (ADR-0368).
+#[test]
+fn automatic_versions_are_kept_apart_from_a_persons() {
+    block_on(async {
+        let (store_handle, admin) = prepared().await.expect("prepare the database");
+        let trees = store_handle.config_trees();
+        let mut at: Option<String> = None;
+        // Two of a person's, then eight of the cloud's.
+        for n in 1..=10_u32 {
+            let version = serde_json::json!({
+                "id": format!("V{n:02}"), "effective": { "n": n }, "nodes": ["einvoice"],
+                "automatic": n > 2,
+            });
+            let state =
+                serde_json::json!({ "k": 2, "layers": [{}, {}, {}, {}], "history": [version] });
+            let saved = trees
+                .save_state_keeping(
+                    tenant(),
+                    store(),
+                    &state.to_string(),
+                    at.as_deref(),
+                    Some(kept(3, 2)),
+                )
+                .await
+                .expect("save");
+            at = Some(applied(saved));
+        }
+        let rows = admin
+            .query(
+                "SELECT version_id FROM config_tree_versions ORDER BY seq",
+                &[],
+            )
+            .await
+            .expect("rows");
+        let ids: Vec<String> = rows.iter().map(|row| row.get(0)).collect();
+        assert_eq!(ids, ["V01", "V02", "V08", "V09", "V10"]);
+
+        let listed = trees.stored_version_ids(tenant(), store()).await;
+        let listed = listed.expect("list").expect("a tree");
+        assert_eq!(listed, ["V01", "V02", "V10"], "and the current one");
+        for (id, found) in [("V01", true), ("V09", false), ("V10", true)] {
+            let read = trees.stored_version(tenant(), store(), id).await;
+            let read = read.expect("read").expect("a tree");
+            assert_eq!(read.is_some(), found, "{id}");
+        }
     });
 }

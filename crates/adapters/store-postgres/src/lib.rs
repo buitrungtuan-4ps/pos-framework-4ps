@@ -109,7 +109,7 @@ pub use claims::{ClaimBindRow, ClaimCollectRow, ClaimSlotRow, PostgresClaims};
 pub use config_drafts::PostgresConfigDrafts;
 pub use config_releases::{NewReleaseRow, PostgresConfigReleases, ReleaseRow};
 pub use config_saved::ConfigSaved;
-pub use config_tree_versions::StoredVersion;
+pub use config_tree_versions::{KeptVersions, StoredVersion};
 pub use config_trees::{
     BumpOutcome, PostgresConfigTrees, StoredBump, StoredRegionAcknowledgement, StoredRegionWrite,
     StoredRetire, StoredSettle,

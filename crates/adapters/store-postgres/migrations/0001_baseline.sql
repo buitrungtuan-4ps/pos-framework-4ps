@@ -614,7 +614,7 @@ CREATE POLICY config_node_drafts_tenant_isolation ON config_node_drafts USING ((
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE config_node_drafts TO app_tenant;
 
 -- One row per published configuration version of a store.
--- ADR-0306. Kept as many as the config_history.versions_kept setting says.
+-- ADR-0306, ADR-0368. The newest K + 1, and as many a person published as config_history.versions_kept says.
 CREATE TABLE config_tree_versions (
     tenant_id text NOT NULL,
     store_id text NOT NULL,
@@ -622,6 +622,7 @@ CREATE TABLE config_tree_versions (
     version_id text NOT NULL,
     effective jsonb NOT NULL,
     nodes jsonb DEFAULT '[]'::jsonb NOT NULL,
+    automatic boolean DEFAULT false NOT NULL,
     CONSTRAINT config_tree_versions_pkey PRIMARY KEY (tenant_id, store_id, seq),
     CONSTRAINT config_tree_versions_tenant_id_store_id_version_id_key UNIQUE (tenant_id, store_id, version_id)
 );

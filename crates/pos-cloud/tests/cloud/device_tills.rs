@@ -725,6 +725,7 @@ async fn the_xz_report_names_each_delivery_app_from_the_vendors_node() {
             id: ConfigVersionId::new(Ulid::from_u128(0xC0F1)),
             effective: serde_json::json!({ "vendors": vendors }),
             nodes: vec!["vendors".to_owned()],
+            automatic: false,
         }],
         k: 8,
     };
@@ -808,6 +809,7 @@ async fn the_xz_report_names_the_stores_order_types_and_sources() {
             id: ConfigVersionId::new(Ulid::from_u128(0xC0F2)),
             effective: serde_json::json!({ "order_channels": lists }),
             nodes: vec!["order_channels".to_owned()],
+            automatic: false,
         }],
         k: 8,
     };
