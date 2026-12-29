@@ -38,7 +38,8 @@ use pos_cloud_people::routes::{
     StorePeople, StorePeoplePublisher, permissions_nodes, store_locale,
 };
 use pos_proto::ids::{StoreId, TenantId};
-use store_postgres::PostgresStore;
+use pos_proto::ulid::Ulid;
+use store_postgres::{PostgresPeople, PostgresStore};
 
 #[tokio::test]
 async fn the_postgres_queue_holds_the_people_republish_contract() {
@@ -51,6 +52,24 @@ async fn the_postgres_queue_holds_the_people_republish_contract() {
     // A fresh high half for this run's ids; the low half is the contract's own small numbers.
     let seed = u128::from(u64::from_be_bytes(entropy)) << 64;
     people_republish_contract::holds(&store.people_republishes(), seed).await;
+}
+
+/// A role that grants one thing.
+async fn a_role(people: &PostgresPeople, tenant_id: TenantId, id: Ulid) -> RoleTemplateId {
+    let role_template_id = RoleTemplateId::new(id);
+    let template = NewRoleTemplate {
+        role_template_id,
+        tenant_id,
+        name: "Test role".to_owned(),
+        permissions: vec!["sales.order.create".to_owned()],
+        permissions_with_approval: Vec::new(),
+        discount_ceiling_minor: None,
+        discount_ceilings: Vec::new(),
+    };
+    RoleTemplateStore::create(people, &template)
+        .await
+        .expect("a role");
+    role_template_id
 }
 
 /// ADR-0362, amendment 1, over the real tables: an archived store's configuration names nobody, whoever
@@ -78,19 +97,7 @@ async fn an_archived_store_names_no_staff_and_a_restored_one_names_the_live_ones
         status: EntityStatus::Active,
     };
     let mut at = registry.create_store(&record).await.expect("a store");
-    let role = RoleTemplateId::new(id());
-    let template = NewRoleTemplate {
-        role_template_id: role,
-        tenant_id: tenant,
-        name: "Test role".to_owned(),
-        permissions: vec!["sales.order.create".to_owned()],
-        permissions_with_approval: Vec::new(),
-        discount_ceiling_minor: None,
-        discount_ceilings: Vec::new(),
-    };
-    RoleTemplateStore::create(&people, &template)
-        .await
-        .expect("a role");
+    let role = a_role(&people, tenant, id()).await;
     // Assigned to every store, so nothing would tell an archived one when they leave.
     let hire = async |code: &str| {
         let employee_id = EmployeeId::new(id());
@@ -100,7 +107,9 @@ async fn an_archived_store_names_no_staff_and_a_restored_one_names_the_live_ones
             code: code.to_owned(),
             name: format!("Fake {code}"),
         };
-        EmployeeStore::create(&people, &new).await.expect("a person");
+        EmployeeStore::create(&people, &new)
+            .await
+            .expect("a person");
         EmployeeStore::set_pin(&people, tenant, employee_id, "$argon2id$fake")
             .await
             .expect("a PIN");
@@ -120,9 +129,16 @@ async fn an_archived_store_names_no_staff_and_a_restored_one_names_the_live_ones
         let (nodes, _) = permissions_nodes(&people, tenant, store, locale)
             .await
             .expect("compiles");
-        publish_config_nodes(&trees, &SystemClock, tenant, store, ConfigLevel::Store, nodes)
-            .await
-            .expect("publishes");
+        publish_config_nodes(
+            &trees,
+            &SystemClock,
+            tenant,
+            store,
+            ConfigLevel::Store,
+            nodes,
+        )
+        .await
+        .expect("publishes");
     };
     let staff = async || {
         let tree = trees.load(tenant, store).await.expect("load");
