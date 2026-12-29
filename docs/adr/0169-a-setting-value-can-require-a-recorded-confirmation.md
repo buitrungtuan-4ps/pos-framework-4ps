@@ -106,3 +106,8 @@ Option **C**.
   console. `shift.drawer_access`'s register entry, with its `confirm`, lands no later than the
   edge slice that honours the field, so there is no window in which a store can be made to run
   `ASSIGNED` unconfirmed.
+
+## Amendment 1, 2026-12-29: a rollback keeps such a setting
+
+Amended by [ADR-0344](0344-each-config-node-declares-its-permission-and-every-write-path-holds-to-it.md) amendment 1. A rollback is no longer refused with `400` (decision 3): it keeps
+such a setting as it is and names it, in its answer and in the audit entry.
