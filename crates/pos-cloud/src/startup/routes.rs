@@ -949,6 +949,10 @@ fn order_routes(deps: &RouteDeps<'_>) -> Router {
             store.api_keys(),
             SystemClock,
             relay_wake.clone(),
+            // The held request also tells a store that its configuration changed (ADR-0376).
+            relay::config_news::ConfigNews::new(Arc::new(relay::config_news::TreeHeads(
+                store.config_trees(),
+            ))),
         ))
 }
 

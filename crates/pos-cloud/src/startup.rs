@@ -22,15 +22,15 @@ use blob_garage::S3Blobs;
 use pos_cloud::audit::AuditRecorder;
 use pos_cloud::cell::signed::{CellDirectory, Offer};
 use pos_cloud::clock::SystemClock;
-use pos_cloud::config_wakes::{ConfigWakes, WakeQueue};
 use pos_cloud::guest_progress::ProgressObserver;
 use pos_cloud::http::CloudApp;
 use pos_cloud::release_source::GithubReleases;
 use pos_cloud::sold_out::SoldOutObserver;
+use pos_cloud::wake::{RelayWake as _, SharedWake};
 use pos_cloud::{Cloud, CloudConfig, ReleaseToken};
 use store_postgres::{
-    PostgresAdmin, PostgresApiKeys, PostgresConfigTrees, PostgresRollups, PostgresStore,
-    PostgresWebhooks,
+    ConfigSaved, PostgresAdmin, PostgresApiKeys, PostgresConfigTrees, PostgresRollups,
+    PostgresStore, PostgresWebhooks,
 };
 
 /// The HTTP application state `run` serves, over the store's PostgreSQL views.
@@ -82,9 +82,13 @@ pub(super) struct Stores {
 /// QR ordering's one switch (ADR-0160 decision 5): once, before anything serves, every store's
 /// switch is published from what it did. A store that could not be set is logged by id where it
 /// failed; the run aborts the boot only when the stores cannot be listed or the run recorded.
+///
+/// Every committed save of a store's configuration raises `held`, which answers the order request
+/// that store holds open to this node (ADR-0376).
 pub(super) async fn open_store(
     config: &CloudConfig,
-) -> Result<(Stores, Option<WakeQueue>), Box<dyn std::error::Error>> {
+    held: &SharedWake,
+) -> Result<Stores, Box<dyn std::error::Error>> {
     // Over a pool of its own with no limits: a node waits for another's boot, and a schema file takes as
     // long as it takes.
     let store = PostgresStore::connect(&config.database_url).map_err(|error| error.to_string())?;
@@ -104,17 +108,13 @@ pub(super) async fn open_store(
         requests: connect(config.database.requests())?,
         jobs: connect(config.database.jobs())?,
     };
-    // Installed before the stores are shared: from here every committed
-    // config-tree save queues a wake for its store, and a cloud with no `[nats]` sends none (ADR-0195).
-    if config.nats.is_none() {
-        return Ok((stores, None));
-    }
-    let (wakes, queue) = ConfigWakes::channel();
-    let stores = Stores {
-        requests: stores.requests.with_config_saved(wakes.hook()),
-        jobs: stores.jobs.with_config_saved(wakes.hook()),
-    };
-    Ok((stores, Some(queue)))
+    // Installed before the stores are shared.
+    let held = held.clone();
+    let saved = ConfigSaved::new(move |tenant, store, _version| held.queued(tenant, store));
+    Ok(Stores {
+        requests: stores.requests.with_config_saved(saved.clone()),
+        jobs: stores.jobs.with_config_saved(saved),
+    })
 }
 
 /// The cloud's application layer over the store's one pool, with the store registry ingest stamps
@@ -199,9 +199,6 @@ pub(super) fn expected_tasks(config: &CloudConfig) -> Vec<String> {
         pos_cloud::health::WEBHOOK_DISPATCHER.to_owned(),
         pos_cloud::health::ALERT_EVALUATOR.to_owned(),
     ];
-    if config.nats.is_some() {
-        expected_tasks.push(pos_cloud::health::CONFIG_WAKE.to_owned());
-    }
     // The retention cron always runs: records kept with their own expiry are masked whether or not
     // the cloud has a period of its own (ADR-0215).
     expected_tasks.push(pos_cloud::health::RETENTION.to_owned());

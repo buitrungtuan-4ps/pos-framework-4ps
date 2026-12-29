@@ -20,21 +20,18 @@
 //! * The store, over its own outbound sync channel, pulls the pending batch
 //!   (`GET /sync/stores/{id}/orders`, a bounded long-poll) and reports each outcome back
 //!   (`POST /sync/stores/{id}/orders/{queued_id}/ack`) — [`orders_sync_router`], behind the
-//!   deny-by-default [`Scope::RelayOrders`].
+//!   deny-by-default [`Scope::RelayOrders`](crate::auth::apikey::Scope::RelayOrders).
 //!
-//! The per-store `store.order_relay.{enabled,wait_ms}` knobs are read from the config tree
+//! The same held request tells the store that its configuration changed ([`config_news`]), whether or
+//! not the store takes orders this way.
+//!
+//! The per-store `order_relay` node ([`PublishedOrderRelay`]) is read from the config tree
 //! ([ADR-0033](../../../docs/adr/0033-config-tree.md)), so an operator turns intake on/off or tunes
 //! the wait for one store from the dashboard, with no deploy.
 
 use core::future::Future;
 use core::time::Duration;
 
-use axum::Json;
-use axum::Router;
-use axum::extract::{Path, State};
-use axum::http::{HeaderMap, StatusCode};
-use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post};
 use serde::{Deserialize, Serialize};
 
 use pos_ports::PortError;
@@ -44,22 +41,24 @@ use pos_ports::order_in::{
 use pos_proto::determinism::ClockSource;
 use pos_proto::ids::{OrderId, StoreId, TenantId};
 use pos_proto::money::{CurrencyCode, Money};
+use pos_proto::order_relay::{DEFAULT_WAIT_MS, PublishedOrderRelay};
 use pos_proto::qr::PublishedQr;
 use pos_proto::wire_enum::Open;
 use pos_proto::{SalesChannel, Ulid};
 
-use store_postgres::ORDER_EXPIRED;
-
-use crate::auth::apikey::{ApiKeyStore, Scope};
-use crate::auth::bearer::{authenticate, require_scope, require_store};
 use crate::config_tree::ConfigTreeStore;
-use crate::http::{api_error, parse_ulid_fields};
 use crate::orders::StoreDirectory;
 use crate::published_nodes::PublishedNodes;
 use crate::wake::RelayWake;
 
-/// The default the relay parks for when a store publishes no `store.order_relay.wait_ms`.
-const DEFAULT_WAIT_MS: u64 = 3000;
+pub mod config_news;
+mod outcome;
+pub(crate) mod sync;
+
+pub(crate) use outcome::OrderRefused;
+use outcome::outcome_to_result;
+pub use sync::{orders_sync_router, orders_sync_router_with_cap};
+
 /// How often a waiter re-reads the queue **when no wake arrives**
 /// ([ADR-0062](../../../docs/adr/0062-the-relay-wake.md)).
 ///
@@ -341,8 +340,8 @@ pub trait OrderQueueStore: Send + Sync {
     /// Inserts a pending order if `(tenant, store, channel, reference)` is new, else returns the
     /// existing row unchanged. Idempotent: the caller's retry, and the queue's own at-least-once
     /// delivery, both converge here. With `expires_after_secs`, the order is refused as expired if no
-    /// pull has handed it to the store by then, and the same offer sent again opens it afresh
-    /// (ADR-0348).
+    /// pull has handed it to the store by then. The same offer sent again opens a guest's afresh
+    /// (ADR-0348) and answers anyone else's refusal (ADR-0377).
     ///
     /// # Errors
     ///
@@ -394,6 +393,17 @@ pub trait OrderQueueStore: Send + Sync {
         queued_id: OrderQueueId,
         outcome: &StoreOutcome,
     ) -> impl Future<Output = Result<bool, PortError>> + Send;
+
+    /// Notes that the vendor of a refused order has been told, so nobody calls it (ADR-0377 decision 4).
+    ///
+    /// # Errors
+    ///
+    /// [`PortError`] if the queue could not be written.
+    fn refusal_told(
+        &self,
+        tenant: TenantId,
+        queued_id: OrderQueueId,
+    ) -> impl Future<Output = Result<(), PortError>> + Send;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -428,6 +438,8 @@ struct RelayConfig {
     wait: Duration,
     /// How long a guest's order waits to be handed over; `None` for ever. Read for the QR channel only.
     guest_expiry_secs: Option<u32>,
+    /// The same for every other channel's order (ADR-0377 decision 1).
+    sender_expiry_secs: Option<u32>,
 }
 
 impl Default for RelayConfig {
@@ -436,6 +448,7 @@ impl Default for RelayConfig {
             enabled: true,
             wait: Duration::from_millis(DEFAULT_WAIT_MS),
             guest_expiry_secs: PublishedQr::default().queued_order_expiry_secs(),
+            sender_expiry_secs: PublishedOrderRelay::default().queued_order_expiry_secs(),
         }
     }
 }
@@ -477,7 +490,24 @@ where
         }
     }
 
-    /// Reads `store.order_relay.{enabled,wait_ms}` from the store's effective config, tolerating any
+    /// A refusal on its way back to a vendor in the answer to its webhook is one nobody has to call it
+    /// with. A failure to note that is harmless: the vendor is told the same thing again.
+    async fn told(
+        &self,
+        tenant: TenantId,
+        order: &InboundOrder,
+        queued_id: OrderQueueId,
+        result: &Result<OrderAcceptance, PortError>,
+    ) {
+        if order.vendor_id.is_some()
+            && result.is_err()
+            && let Err(error) = self.queue.refusal_told(tenant, queued_id).await
+        {
+            tracing::warn!(%queued_id, %error, "a refusal its vendor was told could not be noted");
+        }
+    }
+
+    /// Reads the `order_relay` node from the store's effective config, tolerating any
     /// shape: an absent or malformed value falls back to the default rather than failing intake.
     async fn config_for(&self, tenant: TenantId, store_id: StoreId) -> RelayConfig {
         let Some(published) = self
@@ -488,22 +518,16 @@ where
             return RelayConfig::default();
         };
         let effective = published.nodes;
-        let node = effective.get("order_relay");
-        let default = RelayConfig::default();
+        let relay = PublishedOrderRelay::of(&effective);
         RelayConfig {
-            enabled: node
-                .and_then(|relay| relay.get("enabled"))
-                .and_then(serde_json::Value::as_bool)
-                .unwrap_or(default.enabled),
-            wait: node
-                .and_then(|relay| relay.get("wait_ms"))
-                .and_then(serde_json::Value::as_u64)
-                .map_or(default.wait, Duration::from_millis),
+            enabled: relay.enabled(),
+            wait: Duration::from_millis(relay.wait_ms()),
             guest_expiry_secs: effective
                 .get(PublishedQr::NODE)
                 .and_then(PublishedQr::guardrails)
                 .unwrap_or_default()
                 .queued_order_expiry_secs(),
+            sender_expiry_secs: relay.queued_order_expiry_secs(),
         }
     }
 }
@@ -534,16 +558,20 @@ where
         let queued_id =
             OrderQueueId::new(mint_ulid(self.clock.now().as_milliseconds_since_epoch())?);
         let payload = QueuedOrderPayload::from_inbound(order);
-        // A guest can walk to the counter, so their order does not wait for a store that is away; a
-        // marketplace's does (ADR-0061, ADR-0348 decision 2).
-        let expires_after = (order.sales_channel.known() == SalesChannel::Qr)
-            .then_some(config.guest_expiry_secs)
-            .flatten();
+        // A guest can walk to the counter, so their order waits less for a store that is away than a
+        // vendor's or a partner's does (ADR-0348 decision 2, ADR-0377 decision 1).
+        let guest = order.sales_channel.known() == SalesChannel::Qr;
+        let expires_after = if guest {
+            config.guest_expiry_secs
+        } else {
+            config.sender_expiry_secs
+        };
         let record = self
             .queue
             .enqueue(tenant, queued_id, &payload, expires_after)
             .await?;
-        if let Some(result) = outcome_to_result(&record.status) {
+        if let Some(result) = outcome_to_result(&record.status, guest) {
+            self.told(tenant, order, record.queued_id, &result).await;
             return result;
         }
 
@@ -584,8 +612,9 @@ where
                 .queue
                 .outcome(tenant, order.store_id, channel, reference)
                 .await?
-                && let Some(result) = outcome_to_result(&found.status)
+                && let Some(result) = outcome_to_result(&found.status, guest)
             {
+                self.told(tenant, order, found.queued_id, &result).await;
                 return result;
             }
         }
@@ -615,45 +644,17 @@ where
             Some(OrderStatus::Reported(StoreOutcome::Accepted(record))) => {
                 Ok(record.to_acceptance())
             }
-            // Pending, rejected, or unknown all read as "no acceptance to hand back" — a rejected
-            // order was never accepted, and the caller learns that from the original submit's error.
-            _ => Ok(None),
+            // A refusal is an answer, and the only one the sender of an order its store refused after the
+            // request had ended can read (ADR-0377 decision 7).
+            Some(OrderStatus::Reported(StoreOutcome::Rejected { status, message })) => {
+                let refused = OrderRefused::of(&status);
+                Err(
+                    PortError::failed_precondition(pos_ports::PortName::OrderIn, message)
+                        .with_source(refused),
+                )
+            }
+            Some(OrderStatus::Pending) | None => Ok(None),
         }
-    }
-}
-
-/// Maps a stored status to the `submit`/park result: `Some(Ok)` accepted, `Some(Err)` rejected,
-/// `None` still pending (keep waiting).
-fn outcome_to_result(status: &OrderStatus) -> Option<Result<OrderAcceptance, PortError>> {
-    match status {
-        OrderStatus::Pending => None,
-        OrderStatus::Reported(StoreOutcome::Accepted(record)) => match record.to_acceptance() {
-            Some(acceptance) => Some(Ok(acceptance)),
-            None => Some(Err(PortError::internal(
-                pos_ports::PortName::OrderIn,
-                "the stored acceptance could not be read back",
-            ))),
-        },
-        OrderStatus::Reported(StoreOutcome::Rejected { status, message }) => {
-            Some(Err(port_error_from_wire(status, message)))
-        }
-    }
-}
-
-/// Rebuilds a [`PortError`] from a store's reported status/message so the caller sees the same class.
-fn port_error_from_wire(status: &str, message: &str) -> PortError {
-    let port = pos_ports::PortName::OrderIn;
-    let message = message.to_owned();
-    match status {
-        "invalid_argument" => PortError::invalid_argument(port, message),
-        "already_exists" => PortError::already_exists(port, message),
-        "resource_exhausted" => PortError::resource_exhausted(port, message),
-        "not_found" => PortError::not_found(port, message),
-        // The store was never handed it, so nothing was refused: as if it could not be reached.
-        ORDER_EXPIRED => PortError::unavailable(port, message),
-        // A store that refused for any other reason maps to failed_precondition (a 409) — a refusal
-        // is the store's decision, not a server fault.
-        _ => PortError::failed_precondition(port, message),
     }
 }
 
@@ -669,272 +670,12 @@ fn mint_ulid(now_ms: i64) -> Result<Ulid, PortError> {
     Ok(Ulid::from_parts(ms, u128::from_le_bytes(bytes)))
 }
 
-// ---------------------------------------------------------------------------------------------
-// The store-facing sync surface: pull + ack
-// ---------------------------------------------------------------------------------------------
-
-/// The collaborators the store-facing order routes compose.
-struct SyncState<Q, K, C, W> {
-    queue: Q,
-    keys: K,
-    clock: C,
-    /// The long-poll hold cap — a field so tests can drive it to zero.
-    longpoll_cap: Duration,
-    /// The signal this router waits on for an enqueue, and raises on an ack
-    /// ([ADR-0062](../../../docs/adr/0062-the-relay-wake.md)).
-    wake: W,
-}
-
-impl<Q: Clone, K: Clone, C: Clone, W: Clone> Clone for SyncState<Q, K, C, W> {
-    fn clone(&self) -> Self {
-        Self {
-            queue: self.queue.clone(),
-            keys: self.keys.clone(),
-            clock: self.clock.clone(),
-            longpoll_cap: self.longpoll_cap,
-            wake: self.wake.clone(),
-        }
-    }
-}
-
-/// Builds the store-facing order sync router: pull pending orders, ack an outcome. Store-initiated
-/// and scoped by [`Scope::RelayOrders`]; merged into the app router, so the `CloudApp` generics do not
-/// grow.
-pub fn orders_sync_router<Q, K, C, W>(queue: Q, keys: K, clock: C, wake: W) -> Router
-where
-    Q: OrderQueueStore + Clone + Send + Sync + 'static,
-    K: ApiKeyStore + Clone + Send + Sync + 'static,
-    C: ClockSource + Clone + Send + Sync + 'static,
-    W: RelayWake + Clone + 'static,
-{
-    orders_sync_router_with_cap(queue, keys, clock, wake, LONGPOLL_CAP)
-}
-
-/// [`orders_sync_router`] with an explicit long-poll cap (tests pass zero for an immediate answer).
-pub fn orders_sync_router_with_cap<Q, K, C, W>(
-    queue: Q,
-    keys: K,
-    clock: C,
-    wake: W,
-    longpoll_cap: Duration,
-) -> Router
-where
-    Q: OrderQueueStore + Clone + Send + Sync + 'static,
-    K: ApiKeyStore + Clone + Send + Sync + 'static,
-    C: ClockSource + Clone + Send + Sync + 'static,
-    W: RelayWake + Clone + 'static,
-{
-    Router::new()
-        .route(
-            "/sync/stores/{store_id}/orders",
-            get(pull_orders::<Q, K, C, W>),
-        )
-        .route(
-            "/sync/stores/{store_id}/orders/{queued_id}/ack",
-            post(ack_order::<Q, K, C, W>),
-        )
-        .with_state(SyncState {
-            queue,
-            keys,
-            clock,
-            longpoll_cap,
-            wake,
-        })
-}
-
-/// One pending order on the wire, for the pull response.
-#[derive(Debug, Clone, Serialize, utoipa::ToSchema)]
-struct PendingOrderDto {
-    queued_id: String,
-    order: QueuedOrderPayload,
-    /// The store was handed this order before and its time has passed since. The store reports the order
-    /// it holds under the reference, or a refusal of class `expired`, and makes nothing (ADR-0348). Left
-    /// out when it is not so.
-    #[serde(skip_serializing_if = "core::ops::Not::not")]
-    late: bool,
-}
-
-#[utoipa::path(
-    get,
-    path = "/sync/stores/{store_id}/orders",
-    security(("device_credential" = ["relay_orders"])),
-    params(
-        ("store_id" = String, Path, description = "The store, a ULID. It must be the credential's own"),
-    ),
-    responses(
-        (status = 200, body = [PendingOrderDto], description = "The store's pending relayed orders, each with its `queued_id` and the \
-                                      `order`. Held open for a bounded wait while there are none, and empty \
-                                      if none arrives"),
-        (status = 400, description = "store_id is not a ULID", body = pos_cloud_api::error_schema::ErrorResponse),
-        (status = 401, description = "No credential, or one the cloud does not accept: one answer for every \
-                                      credential problem", body = pos_cloud_api::error_schema::ErrorResponse),
-        (status = 403, description = "The credential lacks the `relay_orders` scope, or belongs to another \
-                                      store", body = pos_cloud_api::error_schema::ErrorResponse),
-        (status = 429, description = "Too many requests to the store sync surface: `Retry-After` says when \
-                                      to try again", body = pos_cloud_api::error_schema::ErrorResponse),
-        (status = 503, description = "The credential store, or the order queue, is unavailable", body = pos_cloud_api::error_schema::ErrorResponse),
-        (status = 500, description = "The order queue failed", body = pos_cloud_api::error_schema::ErrorResponse),
-    ),
-    tag = "order relay",
-)]
-/// `GET /sync/stores/{store_id}/orders` — the store pulls its pending batch (bounded long-poll).
-async fn pull_orders<Q, K, C, W>(
-    State(state): State<SyncState<Q, K, C, W>>,
-    headers: HeaderMap,
-    Path(store_id): Path<String>,
-) -> Response
-where
-    Q: OrderQueueStore + Clone + Send + Sync + 'static,
-    K: ApiKeyStore + Clone + Send + Sync + 'static,
-    C: ClockSource + Clone + Send + Sync + 'static,
-    W: RelayWake + Clone + 'static,
-{
-    let grant = match authenticate(&state.keys, &state.clock, &headers).await {
-        Ok(grant) => grant,
-        Err(denied) => return denied.into_response(),
-    };
-    if let Err(forbidden) = require_scope(&grant, Scope::RelayOrders) {
-        return forbidden.into_response();
-    }
-    let store_id = match parse_ulid_fields([("store_id", &store_id)]) {
-        Ok([store_id]) => StoreId::new(store_id),
-        Err(refusal) => return refusal,
-    };
-    if let Err(forbidden) = require_store(&grant, store_id) {
-        return forbidden.into_response();
-    }
-
-    // Answer immediately if anything is pending; otherwise hold the request open, re-checking, until
-    // the cap. The store still initiated the connection — this is its own outbound wait, not a push.
-    let deadline = tokio::time::Instant::now() + state.longpoll_cap;
-    // Subscribe before the first read: an order enqueued between the read and the wait would
-    // otherwise be missed and cost this store a whole fallback interval (ADR-0062).
-    let mut parked = state.wake.subscribe_queued(grant.tenant(), store_id);
-    loop {
-        let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
-        match state
-            .queue
-            .pull_pending(grant.tenant(), store_id, PULL_BATCH)
-            .await
-        {
-            Ok(pending) if !pending.is_empty() || remaining.is_zero() => {
-                let body: Vec<PendingOrderDto> = pending
-                    .into_iter()
-                    .map(|order| PendingOrderDto {
-                        queued_id: order.queued_id.to_string(),
-                        order: order.payload,
-                        late: order.late,
-                    })
-                    .collect();
-                return (StatusCode::OK, Json(body)).into_response();
-            }
-            Ok(_) => {
-                // Wait for the wake or the fallback, whichever lands first, without ever sleeping
-                // past the hold cap this request promised the store.
-                let _woke = state
-                    .wake
-                    .wait_queued(parked, FALLBACK_INTERVAL.min(remaining))
-                    .await;
-                // Re-subscribe before looping back to the read, never after: an order enqueued
-                // between that read and the next wait has to be buffered rather than missed.
-                parked = state.wake.subscribe_queued(grant.tenant(), store_id);
-            }
-            Err(error) => return relay_error(&error),
-        }
-    }
-}
-
-#[utoipa::path(
-    post,
-    path = "/sync/stores/{store_id}/orders/{queued_id}/ack",
-    security(("device_credential" = ["relay_orders"])),
-    params(
-        ("store_id" = String, Path, description = "The store, a ULID. It must be the credential's own"),
-        ("queued_id" = String, Path, description = "The queued order, a ULID"),
-    ),
-    request_body(
-        content = StoreOutcome, description = "The store's `outcome`: `accepted`, with the store's order id, its total and its queue \
-                       number where the channel issues one; or `rejected`, with the refusal's `status` and \
-                       `message`",
-        content_type = "application/json",
-    ),
-    responses(
-        (status = 204, description = "Recorded. A repeated acknowledgement also answers 204"),
-        (status = 400, description = "store_id or queued_id is not a ULID", body = pos_cloud_api::error_schema::ErrorResponse),
-        (status = 401, description = "No credential, or one the cloud does not accept: one answer for every \
-                                      credential problem", body = pos_cloud_api::error_schema::ErrorResponse),
-        (status = 403, description = "The credential lacks the `relay_orders` scope, or belongs to another \
-                                      store", body = pos_cloud_api::error_schema::ErrorResponse),
-        (status = 429, description = "Too many requests to the store sync surface: `Retry-After` says when \
-                                      to try again", body = pos_cloud_api::error_schema::ErrorResponse),
-        (status = 503, description = "The credential store, or the order queue, is unavailable", body = pos_cloud_api::error_schema::ErrorResponse),
-        (status = 500, description = "The order queue failed", body = pos_cloud_api::error_schema::ErrorResponse),
-    ),
-    tag = "order relay",
-)]
-/// `POST /sync/stores/{store_id}/orders/{queued_id}/ack` — the store reports an outcome.
-async fn ack_order<Q, K, C, W>(
-    State(state): State<SyncState<Q, K, C, W>>,
-    headers: HeaderMap,
-    Path((store_id, queued_id)): Path<(String, String)>,
-    Json(outcome): Json<StoreOutcome>,
-) -> Response
-where
-    Q: OrderQueueStore + Clone + Send + Sync + 'static,
-    K: ApiKeyStore + Clone + Send + Sync + 'static,
-    C: ClockSource + Clone + Send + Sync + 'static,
-    W: RelayWake + Clone + 'static,
-{
-    let grant = match authenticate(&state.keys, &state.clock, &headers).await {
-        Ok(grant) => grant,
-        Err(denied) => return denied.into_response(),
-    };
-    if let Err(forbidden) = require_scope(&grant, Scope::RelayOrders) {
-        return forbidden.into_response();
-    }
-    let (store_id, queued_id) =
-        match parse_ulid_fields([("store_id", &store_id), ("queued_id", &queued_id)]) {
-            Ok([store_id, queued_id]) => (StoreId::new(store_id), OrderQueueId::new(queued_id)),
-            Err(refusal) => return refusal,
-        };
-    if let Err(forbidden) = require_store(&grant, store_id) {
-        return forbidden.into_response();
-    }
-
-    match state
-        .queue
-        .record_outcome(grant.tenant(), store_id, queued_id, &outcome.kept())
-        .await
-    {
-        // `204` whether or not it updated a pending row: acking an unknown or already-acked id is an
-        // idempotent no-op, and telling the store which it was is a needless signal.
-        Ok(_updated) => {
-            // The write has committed, so the parked `submit` can resolve now rather than on its
-            // fallback timer (ADR-0062). Signalled unconditionally: an ack that updated nothing is
-            // one whose waiter has already gone, and waking nobody costs nothing.
-            state.wake.reported(grant.tenant(), queued_id);
-            StatusCode::NO_CONTENT.into_response()
-        }
-        Err(error) => relay_error(&error),
-    }
-}
-
 /// The tenant a look-up names, and the caller's own idempotency key — the `GET /v1/orders` query.
 #[derive(Debug, Clone, Deserialize)]
 pub(crate) struct LookUpQuery {
     pub(crate) store_id: String,
     pub(crate) sales_channel: String,
     pub(crate) external_reference: String,
-}
-
-/// Maps a queue [`PortError`] to a response for the store-facing routes.
-///
-/// This was the **second** hand-written copy of the `ErrorStatus` -> HTTP code map that
-/// `ErrorStatus::http_code` owns; `orders.rs` held the first, deleted in the previous slice.
-/// Finding it twice is what makes it a pattern rather than an oversight — the shape was being
-/// copied from one route module to the next — so both are gone and the map has one home again.
-fn relay_error(error: &PortError) -> Response {
-    api_error(error.status(), error.to_string())
 }
 
 /// Converts a wire look-up query to the typed parts, or the reason it is a `400`.

@@ -158,7 +158,7 @@ Identifiers are **ULIDs**: generated offline, sortable by time, collision-free w
 | `DeviceRegistry` | Which devices a store has admitted, and who is signed in on each | SQLite (edge-local) |
 | `IntakeLedger` | What a caller's `(channel, reference)` produced, so a retry is not a second order | SQLite (edge-local) |
 | `SubjectStore` | Where personal data lives, keyed by `SubjectId`, so the immutable log never holds any | SQLite (edge-local) |
-| `StoreWake` | Hears the cloud's wake that a store's configuration changed, so it pulls now rather than at the next poll | core NATS on the edge's existing connection (`link-nats`) |
+| `StoreWake` | Hears the cloud's wake that a store's configuration changed, so it pulls now rather than at the next poll | the order request the edge holds open to the cloud (`pos-edge`'s `held_request`, [ADR-0376](adr/0376-the-configuration-wake-travels-on-the-order-request-a-store-holds-open.md)) |
 | `KeyKeeper` | The cloud's environment key: wraps and unwraps tenant keys, nothing else | `systemd-creds` (production) and the file keeper (`integration_secret`, development only), both `pos_cloud::keys::EnvironmentKeys` |
 | `Scale` | The scale beside a till: one stable net weight in grams, or unstable, overloaded, under zero or absent | none yet (phase 8); the fake in `pos-fakes` |
 | `RequestLedger` | What a device's request key was used for and answered, so a request sent twice is carried out once | SQLite (edge-local) |

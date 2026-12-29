@@ -22,7 +22,7 @@ use crate::config_tree::{CapabilityValidator, ConfigTree, ConfigTreeStore};
 const KEPT: [&str; 5] = [
     pos_cloud_config::qr_ordering::SWITCH,
     pos_proto::qr::PublishedQr::NODE,
-    "order_relay",
+    pos_proto::order_relay::PublishedOrderRelay::NODE,
     "locale",
     "reason_codes",
 ];

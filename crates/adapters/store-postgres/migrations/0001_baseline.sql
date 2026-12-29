@@ -1244,8 +1244,9 @@ CREATE POLICY media_assets_tenant_isolation ON media_assets USING ((tenant_id = 
 GRANT SELECT,INSERT,DELETE ON TABLE media_assets TO app_tenant;
 
 -- One row per order a sales channel offered for a store, with its outcome once the store reports it.
--- expires_at is set as the order is queued and null for a channel whose orders wait; handed_at is when a
--- pull first gave it to the store, after which it is never expired here. ADR-0348.
+-- expires_at is set as the order is queued and null where the store lets orders wait for ever; handed_at is
+-- when a pull first gave it to the store, after which it is never expired here. refusal_due_at is when a
+-- refusal its delivery vendor (vendor_id) has yet to be told was recorded. ADR-0348, ADR-0377.
 CREATE TABLE order_queue (
     tenant_id text NOT NULL,
     store_id text NOT NULL,
@@ -1258,9 +1259,14 @@ CREATE TABLE order_queue (
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     expires_at timestamp with time zone,
     handed_at timestamp with time zone,
+    vendor_id text,
+    refusal_due_at timestamp with time zone,
     CONSTRAINT order_queue_pkey PRIMARY KEY (tenant_id, store_id, sales_channel, external_reference)
 );
 CREATE INDEX order_queue_by_store_order ON order_queue USING btree (tenant_id, store_id, ((outcome ->> 'order_id'::text))) WHERE (status = 'reported'::text);
+CREATE INDEX order_queue_expired ON order_queue USING btree (expires_at) WHERE ((outcome ->> 'status'::text) = 'expired'::text);
+CREATE INDEX order_queue_overdue ON order_queue USING btree (expires_at) WHERE ((status = 'pending'::text) AND (handed_at IS NULL));
+CREATE INDEX order_queue_refusals_due ON order_queue USING btree (refusal_due_at) WHERE (refusal_due_at IS NOT NULL);
 CREATE INDEX order_queue_pending ON order_queue USING btree (tenant_id, store_id, status, created_at);
 CREATE UNIQUE INDEX order_queue_tenant_queued ON order_queue USING btree (tenant_id, queued_id);
 ALTER TABLE order_queue ENABLE ROW LEVEL SECURITY;

@@ -54,7 +54,10 @@ connector's signed request, the guarded call and the run it records.
    each mark left, through the shared part of the store's path, with the same deadline and `Idempotency-Key`,
    and clears it. If both reach the vendor they say the same thing, and a repeated call carries the same key.
    The job tries each minute for ten minutes, then stops and logs the cloud's own id. Each try is a run of the
-   connection (ADR-0270).
+   connection (ADR-0270). A connection with no answer address, or whose connector takes no answers, is a
+   legitimate set-up: the job clears its mark without a call, and decision 8 does not count it as untold,
+   while its expired orders still count as expired. One switched off after its order was accepted keeps the
+   mark and is counted.
 5. **The reason is a word of the framework's**, beside the tenant's listed ones in the cloud's answer type:
    "store unavailable" for an expiry, "store refused" for the store server's own refusal.
    Each connector writes it as its vendor's own code. Nothing changes on the wire between store and cloud.

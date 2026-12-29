@@ -86,7 +86,6 @@ pub mod chain_audit;
 pub mod clock;
 pub mod cloud;
 pub mod config;
-pub mod config_wakes;
 pub mod connections;
 pub mod connectors;
 pub mod countries;
@@ -118,6 +117,8 @@ mod openapi_routes;
 #[cfg(test)]
 mod openapi_security;
 pub mod operational_retention;
+pub mod order_expiry;
+pub mod order_refusals;
 pub mod orders;
 pub mod ota;
 mod outbound;

@@ -4,16 +4,16 @@
 //! The cloud's background loops ([ADR-0309](../../../../docs/adr/0309-the-clouds-background-jobs-run-on-one-node-under-a-postgresql-lease.md)).
 //!
 //! Most are **jobs that run on one node at a time**: the ingest cursor, the rollup projector, the
-//! retention cron, the operational retention sweep, the sweep that masks people who have left, the store-archive retention sweep, the event
+//! retention cron, the operational retention sweep, the queued-order expiry, the sweep that masks people
+//! who have left, the store-archive retention sweep, the event
 //! partition and archive job, the webhook
 //! dispatcher, the alert evaluator, the scheduled-publish activator, the people republisher, the
 //! e-invoice submitter and the key re-seal pass. Every node registers all of them with
 //! [`job_lease::run`], and each runs on whichever node holds its lease. Each says at boot how it
 //! is configured, and the supervisor says when this node starts or stops running it.
 //!
-//! The rest run **on every node**, because their input is that node's own: the config wake sender
-//! (the saves this node made) and the metrics heartbeat (this node's liveness). Each drains on the
-//! process's shutdown.
+//! The metrics heartbeat runs **on every node**, because its input is that node's own liveness. It
+//! drains on the process's shutdown.
 
 use core::time::Duration;
 use std::sync::Arc;
@@ -25,7 +25,6 @@ use pos_cloud::alerts::{self, AlertThresholds};
 use pos_cloud::archive_retention;
 use pos_cloud::audit::AuditRecorder;
 use pos_cloud::clock::SystemClock;
-use pos_cloud::config_wakes::{self, WakeQueue};
 use pos_cloud::job_lease::{self, LeasedJob, PostgresLeases};
 use pos_cloud::keys::Keys;
 use pos_cloud::people_republish;
@@ -41,8 +40,6 @@ use crate::{consumer_config, shutdown_signal};
 pub(crate) struct LoopInputs<'a> {
     /// The console audit recorder the people republisher and the re-seal pass write to.
     pub(crate) audit: &'a Arc<dyn AuditRecorder>,
-    /// The queue of config-tree saves this node wakes stores for, when `[nats]` is set.
-    pub(crate) wakes: Option<WakeQueue>,
     /// The object store store archives live in, where one is configured.
     pub(crate) artifacts: Option<&'a S3Blobs>,
     /// The keys the re-seal pass moves values to, when the cloud has keys.
@@ -53,7 +50,6 @@ pub(crate) struct LoopInputs<'a> {
 pub(crate) struct Loops {
     leased: JoinHandle<()>,
     metrics: Option<JoinHandle<()>>,
-    config_wake: Option<JoinHandle<()>>,
 }
 
 impl Loops {
@@ -66,14 +62,11 @@ impl Loops {
         inputs: LoopInputs<'_>,
     ) -> Result<Self, Box<dyn std::error::Error>> {
         let (cursor, consumer) = ingest_cursor(config, cloud).await?;
-        let config_wake = inputs
-            .wakes
-            .zip(consumer.as_ref())
-            .map(|(queue, consumer)| config_wake_sender(queue, consumer, store));
         let mut jobs: Vec<LeasedJob> = cursor.into_iter().collect();
         jobs.push(rollup_projector(config, store));
         jobs.push(retention_cron(config, store));
         jobs.push(operational_retention(config, store));
+        jobs.push(order_expiry(store, inputs.keys.clone()));
         jobs.push(people_retention(store));
         jobs.extend(archive_retention_sweep(config, store, inputs.artifacts));
         jobs.extend(event_archive(config, store, inputs.artifacts));
@@ -97,11 +90,7 @@ impl Loops {
             jobs,
             shutdown_signal(),
         ));
-        Ok(Self {
-            leased,
-            metrics,
-            config_wake,
-        })
+        Ok(Self { leased, metrics })
     }
 
     /// Winds the loops down once the server has stopped. Their own shutdown signals have already
@@ -111,10 +100,6 @@ impl Loops {
         self.leased.abort();
         let _ = self.leased.await;
         if let Some(task) = self.metrics {
-            task.abort();
-            let _ = task.await;
-        }
-        if let Some(task) = self.config_wake {
             task.abort();
             let _ = task.await;
         }
@@ -175,7 +160,7 @@ pub(crate) fn einvoice_submitter(config: &CloudConfig, store: &PostgresStore) ->
 }
 
 /// The production ingest cursor, if configured, and the NATS connection it opened, which the alert
-/// evaluator's stream probe and the config wake sender share.
+/// evaluator's stream probe shares.
 pub(crate) async fn ingest_cursor(
     config: &CloudConfig,
     cloud: &Cloud<PostgresStore>,
@@ -216,29 +201,6 @@ pub(crate) async fn ingest_cursor(
         }
     });
     Ok((Some(cursor), Some(consumer)))
-}
-
-/// The config wake sender, on the cursor's own connection rather than a second one (ADR-0195).
-fn config_wake_sender(
-    queue: WakeQueue,
-    consumer: &NatsConsumer,
-    store: &PostgresStore,
-) -> JoinHandle<()> {
-    let client = consumer.client();
-    tracing::info!("config wakes enabled: a publish wakes its stores over NATS");
-    tokio::spawn(config_wakes::run(
-        queue,
-        move |store_id, wake| {
-            let client = client.clone();
-            async move { link_nats::publish_config_wake(&client, store_id, &wake).await }
-        },
-        (
-            store.task_health(),
-            SystemClock,
-            config_wakes::CONFIG_WAKE_TICK,
-        ),
-        shutdown_signal(),
-    ))
 }
 
 /// The rollup projector, the single writer of the materialised rollup the `/v1` dashboard reads.
@@ -333,6 +295,30 @@ pub(crate) fn operational_retention(config: &CloudConfig, store: &PostgresStore)
             store.task_health(),
             shutdown_signal(),
         )
+    })
+}
+
+/// The job that expires queued orders their store was not handed in time and tells vendors of refused ones
+/// (ADR-0377), which always runs. Two loops, so expiring never waits for a vendor.
+pub(crate) fn order_expiry(store: &PostgresStore, keys: Option<Keys>) -> LeasedJob {
+    let store = store.clone();
+    job(pos_cloud::health::ORDER_EXPIRY, move || {
+        let expiry = pos_cloud::order_expiry::run(
+            store.order_queue(),
+            SystemClock,
+            store.task_health(),
+            shutdown_signal(),
+        );
+        let refusals = pos_cloud::order_refusals::run(
+            store.order_queue(),
+            super::integrations::vendor_calls(&store, keys.as_ref()),
+            SystemClock,
+            store.task_health(),
+            shutdown_signal(),
+        );
+        async move {
+            tokio::join!(expiry, refusals);
+        }
     })
 }
 
@@ -438,6 +424,7 @@ async fn evaluate_alerts(
             einvoice_submissions: Some(Arc::new(store.einvoice_submissions())),
             late_events: Some(Arc::new(store.clone())),
             unserved_orders: Some(Arc::new(store.order_queue())),
+            expired_orders: Some(Arc::new(store.order_queue())),
         },
         store.task_health(),
         store.alerts(),
@@ -705,7 +692,6 @@ mod tests {
         let loops = Loops {
             leased: stuck("leased", &stopped),
             metrics: Some(stuck("metrics", &stopped)),
-            config_wake: Some(stuck("config_wake", &stopped)),
         };
 
         tokio::time::timeout(Duration::from_secs(10), loops.wind_down())
@@ -714,7 +700,7 @@ mod tests {
 
         assert_eq!(
             *stopped.lock().expect("not poisoned"),
-            ["leased", "metrics", "config_wake"]
+            ["leased", "metrics"]
         );
     }
 
@@ -724,7 +710,6 @@ mod tests {
         let loops = Loops {
             leased: stuck("leased", &stopped),
             metrics: None,
-            config_wake: None,
         };
 
         tokio::time::timeout(Duration::from_secs(10), loops.wind_down())

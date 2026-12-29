@@ -44,8 +44,8 @@ use pos_proto::{Open, Quantity, SalesChannel, Timestamp};
 use crate::auth::apikey::{ApiKeyStore, Grant, Scope};
 use crate::auth::bearer::{authenticate, require_scope};
 use crate::auth::rate_limit::SlidingRateLimiter;
-use crate::http::{api_error, too_many_requests};
-use crate::relay::{LookUpQuery, parse_look_up};
+use crate::http::{api_error, api_error_with_details, too_many_requests};
+use crate::relay::{LookUpQuery, OrderRefused, parse_look_up};
 
 /// Maps a request's store to the tenant that owns it, so the endpoint can refuse a cross-tenant
 /// submission ([ADR-0056](../../../docs/adr/0056-public-order-intake.md)).
@@ -231,7 +231,9 @@ where
         (status = 401, description = "The API key is missing, malformed, or invalid"),
         (status = 403, description = "The API key lacks the place_orders scope"),
         (status = 404, description = "No such store within the caller's tenant"),
-        (status = 409, description = "The store rejected the order (a precondition failed)"),
+        (status = 409, description = "The store refused the order, or it expired before the store was \
+                                      handed it: `details` name `ORDER_REFUSED` or `ORDER_EXPIRED`. The \
+                                      same reference sent again gets the same answer"),
         (status = 503, description = "The store did not confirm in time; retry the look-up"),
     ),
     tag = "orders",
@@ -393,7 +395,7 @@ pub(crate) fn order_response(acceptance: &OrderAcceptance) -> Response {
 /// `GET /v1/orders?store_id=&sales_channel=&external_reference=` — the resolution path for a caller
 /// whose `submit` timed out ([ADR-0061](../../../docs/adr/0061-order-relay.md)): look up what a
 /// reference produced rather than resubmit. Same tenant binding as `submit`; `404` while the store
-/// has not yet confirmed, or for an unknown reference.
+/// has not yet answered, or for an unknown reference, and `409` for a refused order (ADR-0377).
 #[utoipa::path(
     get,
     path = "/v1/orders",
@@ -408,7 +410,10 @@ pub(crate) fn order_response(acceptance: &OrderAcceptance) -> Response {
         (status = 400, description = "A query parameter is missing or malformed"),
         (status = 401, description = "The API key is missing, malformed, or invalid"),
         (status = 403, description = "The API key lacks the place_orders scope"),
-        (status = 404, description = "No such store, or the store has not confirmed the order yet"),
+        (status = 404, description = "No such store or order, or the store has not answered the order yet"),
+        (status = 409, description = "The order was refused, for good: `details` name `ORDER_EXPIRED` when \
+                                      the store was not handed it in time, or `ORDER_REFUSED` when the \
+                                      store refused it. A new order takes a new reference"),
         (status = 503, description = "The intake is unreachable"),
     ),
     tag = "orders",
@@ -460,8 +465,16 @@ where
 }
 
 /// Maps a submission [`PortError`] to the status the endpoint answers with.
+/// A refusal the queue recorded is named in `details` (ADR-0377 decision 7).
 pub(crate) fn intake_error(error: &PortError) -> Response {
-    api_error(error.status(), error.to_string())
+    match OrderRefused::in_error(error) {
+        Some(refused) => api_error_with_details(
+            error.status(),
+            error.to_string(),
+            &[("external_reference", refused.reason())],
+        ),
+        None => api_error(error.status(), error.to_string()),
+    }
 }
 
 /// A `400` carrying a one-line reason, in the envelope `/v1` documents.

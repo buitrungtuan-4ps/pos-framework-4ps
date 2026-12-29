@@ -56,8 +56,8 @@ use pos_cloud_api::error_schema::{ErrorBody, ErrorDetail, ErrorResponse};
         crate::http::edge_publish_events,
         crate::http::edge_events_hello,
         crate::http::reconcile::store_reconcile,
-        crate::relay::pull_orders,
-        crate::relay::ack_order,
+        crate::relay::sync::pull_orders,
+        crate::relay::sync::ack_order,
         crate::connectors::recipient::read_recipient,
         crate::gateway::sync::store_gateway_call,
         crate::http::ota::receive_store_report,
@@ -159,7 +159,7 @@ fn registered_device_paths() -> std::collections::BTreeSet<String> {
     let mut sources = crate::openapi_routes::router_sources();
     // The relay, the gateway and the delivery recipient serve `/sync` outside the router sources.
     for module in [
-        "src/relay.rs",
+        "src/relay/sync.rs",
         "src/gateway/sync.rs",
         "src/connectors/recipient.rs",
     ] {

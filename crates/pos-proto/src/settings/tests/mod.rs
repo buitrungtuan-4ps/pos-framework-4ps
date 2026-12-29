@@ -18,6 +18,7 @@ use crate::billing::PublishedBilling;
 use crate::config_history::PublishedConfigHistory;
 use crate::counter::PublishedCounter;
 use crate::locale::LocaleSettings;
+use crate::order_relay::PublishedOrderRelay;
 use crate::package::PublishedPackage;
 use crate::people::PublishedPermissions;
 use crate::printing::{DEFAULT_FONT_SIZE_DOTS, PublishedPrinting};
@@ -678,16 +679,7 @@ fn read_back(node: &str, field: &str, value: Option<&Value>) -> Option<Value> {
             }
         }
         PublishedQr::NODE => qr_read_back(document, field),
-        LocaleSettings::NODE => {
-            let locale: LocaleSettings = serde_json::from_value(document).ok()?;
-            match field {
-                "tax_rounding" => Some(json!(locale.tax_rounding().as_wire())),
-                "tax_point" => Some(json!(locale.tax_point().as_wire())),
-                "combo_tax_mode" => Some(json!(locale.combo_tax_mode().as_wire())),
-                "combo_component_void" => Some(json!(locale.combo_component_void().as_wire())),
-                _ => None,
-            }
-        }
+        LocaleSettings::NODE => read_back_locale(field, document),
         PublishedTenderKeys::NODE => {
             let keys: PublishedTenderKeys = serde_json::from_value(document).ok()?;
             match field {
@@ -721,6 +713,7 @@ fn read_back(node: &str, field: &str, value: Option<&Value>) -> Option<Value> {
         PublishedBackup::NODE => read_back_backup(field, document),
         PublishedConfigHistory::NODE => read_back_config_history(field, &document),
         crate::retention::PublishedRetention::NODE => read_back_retention(field, document),
+        PublishedOrderRelay::NODE => read_back_order_relay(field, document),
         crate::archived_people::PublishedPeople::NODE => read_back_people(field, document),
         crate::einvoice::PublishedEInvoice::NODE => read_back_einvoice(field, document),
         crate::store_lan::PublishedStoreLanTls::NODE => read_back_store_lan(field, document),
@@ -807,6 +800,25 @@ fn read_back_people(field: &str, document: Value) -> Option<Value> {
 fn read_back_store_lan(field: &str, document: Value) -> Option<Value> {
     let node: crate::store_lan::PublishedStoreLanTls = serde_json::from_value(document).ok()?;
     (field == "mode").then(|| json!(node.mode().as_wire()))
+}
+
+/// [`read_back`] for the `order_relay` node (ADR-0377): an order that never expires reads as `0`.
+fn read_back_order_relay(field: &str, document: Value) -> Option<Value> {
+    let relay: PublishedOrderRelay = serde_json::from_value(document).ok()?;
+    (field == "queued_order_expiry_secs")
+        .then(|| json!(relay.queued_order_expiry_secs().unwrap_or(0)))
+}
+
+/// [`read_back`] for the `locale` node: an unset choice reads as its default.
+fn read_back_locale(field: &str, document: Value) -> Option<Value> {
+    let locale: LocaleSettings = serde_json::from_value(document).ok()?;
+    match field {
+        "tax_rounding" => Some(json!(locale.tax_rounding().as_wire())),
+        "tax_point" => Some(json!(locale.tax_point().as_wire())),
+        "combo_tax_mode" => Some(json!(locale.combo_tax_mode().as_wire())),
+        "combo_component_void" => Some(json!(locale.combo_component_void().as_wire())),
+        _ => None,
+    }
 }
 
 /// [`read_back`] for the `config_history` node (ADR-0306): an unset figure reads as the default.
