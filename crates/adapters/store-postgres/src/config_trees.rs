@@ -255,6 +255,28 @@ impl PostgresConfigTrees {
         Ok(())
     }
 
+    /// When the store was last in contact, in Unix milliseconds: its heartbeat, its configuration pull or
+    /// its update report. `None` for a store that has never been.
+    ///
+    /// # Errors
+    ///
+    /// [`PortError::unavailable`] if the database cannot be reached.
+    pub async fn last_seen_at(
+        &self,
+        tenant: TenantId,
+        store_id: StoreId,
+    ) -> Result<Option<i64>, PortError> {
+        let connection = self.pool.get().await.map_err(pool_unavailable)?;
+        let row = connection
+            .query_opt(
+                "SELECT last_seen_at FROM store_liveness WHERE tenant_id = $1 AND store_id = $2",
+                &[&tenant.to_string(), &store_id.to_string()],
+            )
+            .await
+            .map_err(unavailable)?;
+        Ok(row.map(|row| row.get(0)))
+    }
+
     /// Records a store's OTA report ([ADR-0078](../../../../docs/adr/0078-sync-and-ota-closure.md)): the
     /// version it is now running and whether its self-test passed, onto the liveness read model. A
     /// report is contact, so it advances `last_seen_at` too (which lets a fresh row satisfy the
