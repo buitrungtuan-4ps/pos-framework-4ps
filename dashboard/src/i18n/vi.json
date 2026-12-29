@@ -1549,6 +1549,7 @@
   "layout.copyAction": "Sao chép nút",
   "layout.copyChooseTarget": "Chọn một kênh",
   "layout.copyMessage": "Mọi nút trên {from} được sao chép sang {to}; nút cùng món trên {to} sẽ bị ghi đè, phần còn lại giữ nguyên.",
+  "layout.copyPartial": "Đã sao chép {copied} nút, {refused} nút bị từ chối. Sao chép lần nữa chỉ thử lại các nút sau:",
   "layout.copyTarget": "Sao chép sang kênh",
   "layout.copyTitle": "Sao chép các nút của kênh này",
   "layout.description": "Sắp xếp màn hình bán cho từng kênh — các thẻ màn hình bán và nút món. Màn hình bán đến cửa hàng cùng thực đơn, qua thanh Áp dụng; nó đổi nút, không đổi giá.",

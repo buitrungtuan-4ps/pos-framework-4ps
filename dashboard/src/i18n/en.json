@@ -1549,6 +1549,7 @@
   "layout.copyAction": "Copy buttons",
   "layout.copyChooseTarget": "Choose a channel",
   "layout.copyMessage": "Every button on {from} is copied to {to}; a button for the same item on {to} is overwritten, and the rest stay.",
+  "layout.copyPartial": "{copied} copied, {refused} refused. Copying again tries only these:",
   "layout.copyTarget": "Copy to channel",
   "layout.copyTitle": "Copy this channel's buttons",
   "layout.description": "Lay out each channel's sale screen — its screen tabs and item buttons. The sale screen goes to stores with the menu, through the Publish bar; it changes buttons, never prices.",

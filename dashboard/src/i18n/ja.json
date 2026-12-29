@@ -1549,6 +1549,7 @@
   "layout.copyAction": "ボタンをコピー",
   "layout.copyChooseTarget": "チャネルを選択",
   "layout.copyMessage": "{from} のすべてのボタンを {to} にコピーします。{to} にある同じ商品のボタンは上書きされ、それ以外は残ります。",
+  "layout.copyPartial": "{copied} 個をコピーし、{refused} 個は拒否されました。もう一度コピーすると、次のボタンだけを再試行します：",
   "layout.copyTarget": "コピー先のチャネル",
   "layout.copyTitle": "このチャネルのボタンをコピー",
   "layout.description": "各チャネルの販売画面（タブと商品ボタン）を配置します。販売画面はメニューと一緒に適用バーから店舗に送られます。変わるのはボタンのみで、価格は変わりません。",
