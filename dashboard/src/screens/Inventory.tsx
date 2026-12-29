@@ -40,6 +40,7 @@ import {
   PublishBar,
 } from "../components/kit";
 import { toast } from "../components/Toast";
+import { Waiting } from "../components/Region";
 import type {
   Ingredient,
   Supplier,
@@ -395,7 +396,7 @@ export function Inventory() {
           >
             <Show
               when={ingredients()}
-              fallback={<p class="text-sm text-ink-muted">{t("inventory.loadHint")}</p>}
+              fallback={<Waiting of={inventory} />}
             >
               {(loaded) => (
                 <DataTable
