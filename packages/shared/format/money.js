@@ -1,49 +1,10 @@
-// Money as a person reads it, drawn once for the till, the console and the guest page
-// ([ADR-0322](../../../docs/adr/0322-the-currency-symbol-and-its-position-join-the-published-number-format.md)).
-//
-// A plain ES module with JSDoc types, so the guest page can load it with no build step and the two
-// TypeScript front ends import it through `money.d.ts` beside it.
-//
-// **Integer only.** `amount_minor` is an integer in the currency's minor unit (ADR-0028), and the
-// figure is read off its decimal digits: the last `exponent` digits are the fraction and the rest are
-// grouped. Nothing is divided, no float is formed, and no `Intl` currency style is asked, so the
-// string cannot disagree with the integer it came from — or with the receipt, whose `format_money`
-// in `crates/pos-edge-printing` draws the same digits, marks and groups (`money-vectors.json` holds
-// both to it).
-//
-// **The symbol comes from the published format, never from the currency code.** A format that names
-// a symbol and a known position draws it there (`49.000₫`); anything else — no symbol, no position,
-// a position this build does not know — is the never-blank fallback of ADR-0322 decision 3: the ISO
-// code before the amount with a space (`VND 49.000`).
+// Money as a person reads it, drawn once for the till, the console and the guest page (ADR-0322).
+// Integer only, and the symbol comes from the published format: the whole account is in `money.d.ts`,
+// because a guest's phone downloads this file and not that one.
 
-/**
- * Where a currency symbol goes, as `pos_proto::locale::SymbolPosition` writes it.
- * @typedef {"SYMBOL_POSITION_UNSPECIFIED" | "SYMBOL_POSITION_BEFORE" | "SYMBOL_POSITION_BEFORE_SPACED" | "SYMBOL_POSITION_AFTER" | "SYMBOL_POSITION_AFTER_SPACED"} SymbolPosition
- */
-
-/**
- * How a store writes a number and its money: the wire shape of `pos_proto::locale::NumberFormat`.
- * @typedef {object} NumberFormat
- * @property {string} decimal_separator Between the whole and the fraction.
- * @property {string} group_separator Between groups of digits.
- * @property {number} digits_per_group Digits per group, counted from the decimal mark.
- * @property {string} [currency_symbol] The symbol, such as `₫`. Absent: the ISO code.
- * @property {string} [symbol_position] A `SymbolPosition` token, or one from a newer build.
- */
-
-/**
- * An amount: the wire shape of `pos_proto::Money`.
- * @typedef {object} Money
- * @property {string} currency_code The ISO 4217 code.
- * @property {number | bigint} amount_minor An integer in the currency's minor unit.
- */
-
-/**
- * How a store writes money: its currency's decimals (ADR-0134) and its number format (ADR-0136).
- * @typedef {object} MoneyStyle
- * @property {number} exponent How many decimal places the currency has.
- * @property {NumberFormat} format The store's number format.
- */
+/** @typedef {import("./money.js").NumberFormat} NumberFormat */
+/** @typedef {import("./money.js").Money} Money */
+/** @typedef {import("./money.js").MoneyStyle} MoneyStyle */
 
 /**
  * The decimal digits of an integer amount, unsigned, and whether it was below zero.

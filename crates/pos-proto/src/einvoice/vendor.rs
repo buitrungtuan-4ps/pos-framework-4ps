@@ -11,6 +11,7 @@
 
 use serde::{Deserialize, Deserializer, Serialize};
 
+use super::InvoiceSymbol;
 use crate::ids::BillId;
 
 /// The most numbers the node holds; past it the oldest is dropped (ADR-0251 decision 4).
@@ -49,6 +50,17 @@ pub struct VendorNumber {
     /// The vendor's own reference for it, where it gave one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub authority_reference: Option<VendorCode>,
+}
+
+impl VendorNumber {
+    /// The symbol and sequence the number is made of, where the vendor writes it `symbol/sequence`:
+    /// it then counts as that symbol's, so a store numbering for itself continues after it
+    /// (ADR-0251 decision 5).
+    #[must_use]
+    pub fn symbol_and_sequence(&self) -> Option<(InvoiceSymbol, u32)> {
+        let (symbol, sequence) = self.invoice_number.as_str().rsplit_once('/')?;
+        Some((InvoiceSymbol::parse(symbol)?, sequence.parse().ok()?))
+    }
 }
 
 /// Reads the node's `vendor_numbers` leniently: an entry this release cannot read is dropped rather

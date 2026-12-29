@@ -63,6 +63,7 @@ impl<S: EventStore> Edge<S> {
         reason_code_id: ReasonCodeId,
         approval: Option<&Approval>,
     ) -> Result<SettledVoidView, AppError> {
+        let _turn = self.turn().await?;
         let mut ctx = self.decision_ctx(actor)?;
         let session = self.session();
         let record = self.paid_record(bill_id, &ctx)?;

@@ -2,16 +2,18 @@
 // adjustment or a replacement (ADR-0225 decision 7). A paid bill with an issued invoice is corrected
 // here, never voided at the store. No buyer is shown: the list names none.
 
-import { createSignal, Show } from "solid-js";
+import { createMemo, createSignal, Show } from "solid-js";
 
 import { correctEInvoice, type EInvoiceView, listEInvoices } from "../../api/einvoices";
 import { t } from "../../i18n";
 import { apiMessage } from "../../lib/errors";
 import { formatMinor } from "../../lib/format";
 import { createAdminResource, failureOf } from "../../lib/resource";
+import { newUlid } from "../../lib/ulid";
+import { exponentFor, formatAmount } from "../../state/money";
 import { tenantId } from "../../state/session";
-import { Banner, Button, NumberField, SelectField, StatusBadge } from "../../components/ui";
-import { DataTable, Drawer } from "../../components/kit";
+import { Banner, Button, MoneyField, SelectField, StatusBadge } from "../../components/ui";
+import { ConfirmDialog, DataTable, Drawer } from "../../components/kit";
 import { toast } from "../../components/Toast";
 
 /** The badge tone a submission state reads as. */
@@ -35,30 +37,53 @@ export function numberText(number: string): string {
   return numberPending(number) ? t("einvoices.numberPending") : number;
 }
 
-/** The money exponent of the currencies the pilot sells in; VND and JPY have none. */
-function exponentOf(currency: string): number {
-  return currency === "VND" || currency === "JPY" ? 0 : 2;
+/** What a correction does to the invoice, as it is asked: the amount is always typed above zero. */
+export type CorrectionWay = "LOWER" | "RAISE" | "REPLACE";
+
+/** The correction as the cloud records it: an adjustment's change, down or up, or a new total. */
+export function correctionOf(way: CorrectionWay, amount: number): { kind: "ADJUSTMENT" | "REPLACEMENT"; totalMinor: number } {
+  if (way === "REPLACE") {
+    return { kind: "REPLACEMENT", totalMinor: amount };
+  }
+  return { kind: "ADJUSTMENT", totalMinor: way === "LOWER" ? -amount : amount };
 }
 
-function CorrectionForm(props: { invoice: EInvoiceView; onDone: () => Promise<void> }) {
-  const [kind, setKind] = createSignal<"ADJUSTMENT" | "REPLACEMENT">("ADJUSTMENT");
+function CorrectionForm(props: { invoice: EInvoiceView; onDone: () => Promise<void>; onFailed: () => Promise<void> }) {
+  const [way, setWay] = createSignal<CorrectionWay>("LOWER");
   const [total, setTotal] = createSignal<number | null>(null);
   const [error, setError] = createSignal("");
   const [busy, setBusy] = createSignal(false);
-  const send = async () => {
-    const amount = total();
-    if (amount === null) {
+  const [asking, setAsking] = createSignal(false);
+  // One id for this form's correction, kept over a retry that got no answer and new once what is asked
+  // changes: the cloud records it once.
+  const id = createMemo(() => {
+    way();
+    total();
+    return newUlid();
+  });
+  const amount = () => formatAmount({ currency_code: props.invoice.currency, amount_minor: total() ?? 0 });
+  const ask = () => {
+    const typed = total();
+    if (typed === null || (typed === 0 && way() !== "REPLACE")) {
       setError(t("einvoices.correctAmountRequired"));
       return;
     }
+    setError("");
+    setAsking(true);
+  };
+  const send = async () => {
+    const { kind, totalMinor } = correctionOf(way(), total() ?? 0);
+    setAsking(false);
     setBusy(true);
     setError("");
     try {
-      const made = await correctEInvoice(tenantId(), props.invoice.invoice_id, kind(), amount);
+      const made = await correctEInvoice(tenantId(), props.invoice.invoice_id, kind, totalMinor, id());
       toast.ok(t("einvoices.corrected", { number: made.invoice_number }));
       await props.onDone();
     } catch (caught) {
       setError(apiMessage(caught));
+      // It may have been recorded with only its answer lost: the list behind shows it.
+      await props.onFailed();
     } finally {
       setBusy(false);
     }
@@ -68,25 +93,38 @@ function CorrectionForm(props: { invoice: EInvoiceView; onDone: () => Promise<vo
       <p class="text-sm text-ink-muted">{t("einvoices.correctHint", { number: props.invoice.invoice_number })}</p>
       <SelectField
         label={t("einvoices.correctKind")}
-        value={kind()}
+        value={way()}
         options={[
-          { value: "ADJUSTMENT", label: t("einvoices.kind.ADJUSTMENT") },
-          { value: "REPLACEMENT", label: t("einvoices.kind.REPLACEMENT") },
+          { value: "LOWER", label: t("einvoices.way.LOWER") },
+          { value: "RAISE", label: t("einvoices.way.RAISE") },
+          { value: "REPLACE", label: t("einvoices.way.REPLACE") },
         ]}
-        onChange={(value) => setKind(value === "REPLACEMENT" ? "REPLACEMENT" : "ADJUSTMENT")}
+        onChange={(value) => setWay(value as CorrectionWay)}
       />
-      <NumberField
-        label={kind() === "REPLACEMENT" ? t("einvoices.correctTotal") : t("einvoices.correctChange")}
+      <MoneyField
+        label={way() === "REPLACE" ? t("einvoices.correctTotal") : t("einvoices.correctChange")}
+        currencyCode={props.invoice.currency}
         value={total()}
         onChange={setTotal}
-        step={1}
       />
       <Show when={error()}>{(message) => <Banner tone="danger" message={message()} />}</Show>
       <div>
-        <Button onClick={() => void send()} disabled={busy()}>
+        <Button onClick={ask} disabled={busy()}>
           {t("einvoices.correctSend")}
         </Button>
       </div>
+      {/* A legal document, numbered and submitted: said back before it is made. */}
+      <ConfirmDialog
+        open={asking()}
+        title={t("einvoices.correctConfirmTitle")}
+        message={t(`einvoices.correctConfirm.${way()}`, { number: props.invoice.invoice_number, amount: amount() })}
+        confirmLabel={t("einvoices.correctSend")}
+        cancelLabel={t("action.cancel")}
+        closeLabel={t("action.close")}
+        busy={busy()}
+        onConfirm={() => void send()}
+        onCancel={() => setAsking(false)}
+      />
     </div>
   );
 }
@@ -108,7 +146,7 @@ export function InvoiceList() {
           { key: "number", header: t("einvoices.colNumber"), cell: (row) => <span class="font-mono">{numberText(row.invoice_number)}</span>, sortValue: (row) => row.invoice_number },
           { key: "date", header: t("einvoices.colDate"), cell: (row) => <>{row.issued_on}</>, sortValue: (row) => row.issued_on },
           { key: "kind", header: t("einvoices.colKind"), cell: (row) => <>{t(`einvoices.kind.${row.kind}` as never)}</> },
-          { key: "total", header: t("einvoices.colTotal"), cell: (row) => <>{formatMinor(row.total_minor, exponentOf(row.currency))} {row.currency}</> },
+          { key: "total", header: t("einvoices.colTotal"), cell: (row) => <>{formatMinor(row.total_minor, exponentFor(row.currency))} {row.currency}</> },
           { key: "state", header: t("einvoices.colState"), cell: (row) => <StatusBadge tone={stateTone(row.state)} label={t(`einvoices.state.${row.state}` as never)} /> },
           { key: "detail", header: t("einvoices.colDetail"), cell: (row) => <span class="text-sm text-ink-muted">{row.refusal ?? row.authority_reference ?? row.corrects_invoice_number ?? ""}</span> },
         ]}
@@ -129,6 +167,9 @@ export function InvoiceList() {
           {(invoice) => (
             <CorrectionForm
               invoice={invoice()}
+              onFailed={async () => {
+                await read.refetch();
+              }}
               onDone={async () => {
                 setOpen(null);
                 await read.refetch();

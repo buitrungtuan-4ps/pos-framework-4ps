@@ -38,6 +38,7 @@ impl<S: EventStore> Edge<S> {
         order_line_id: OrderLineId,
         station_id: Option<StationId>,
     ) -> Result<LineView, AppError> {
+        let _turn = self.turn().await?;
         let ctx = self.decision_ctx(actor)?;
         let session = self.session();
         let record = self
@@ -148,6 +149,7 @@ impl<S: EventStore> Edge<S> {
         order_id: OrderId,
         station_id: Option<StationId>,
     ) -> Result<Vec<LineView>, AppError> {
+        let _turn = self.turn().await?;
         self.check_flow_guard("sales.order.fire", order_id)?;
         self.fire_unsent(actor, order_id, station_id, None).await
     }
@@ -181,6 +183,7 @@ impl<S: EventStore> Edge<S> {
         course_id: CourseId,
         station_id: Option<StationId>,
     ) -> Result<Vec<LineView>, AppError> {
+        let _turn = self.turn().await?;
         self.check_flow_guard("sales.course.fire", order_id)?;
         self.fire_unsent(actor, order_id, station_id, Some(course_id))
             .await

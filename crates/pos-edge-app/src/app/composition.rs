@@ -174,8 +174,8 @@ impl<S: EventStore> Edge<S> {
             config_wake: ConfigWakeStanding::default(),
             device_reads: super::DeviceReads::default(),
             labels: RwLock::new(Arc::new(crate::labels::LabelGrid::default())),
-            custom_writes: tokio::sync::Mutex::new(super::record_slip::FreshSlips::default()),
-            invoicing: tokio::sync::Mutex::new(()),
+            fresh_slips: Mutex::new(super::record_slip::FreshSlips::default()),
+            turns: super::turn::Turns::default(),
             issue_limit: RwLock::new(None),
             scale: Arc::new(super::orders::NoScale),
             card_terminal: None,
@@ -472,6 +472,7 @@ impl<S: EventStore> Edge<S> {
         device_id: DeviceId,
         payload: &P,
     ) -> Result<(), AppError> {
+        let _turn = self.turn().await?;
         let now = self.clock.now();
         let session = self.session();
         let business_date = derive_business_date(now, &session.timezone, session.cutoff)

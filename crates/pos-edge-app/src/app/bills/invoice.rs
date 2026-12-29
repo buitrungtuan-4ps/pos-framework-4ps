@@ -13,7 +13,7 @@ use pos_core::einvoice::{IssueSchedule, due_time};
 use pos_ports::event_store::EventStore;
 use pos_proto::ClockSource;
 use pos_proto::einvoice::{
-    EInvoiceKind, EInvoiceNumberSource, FiscalInvoice, InvoiceSchedule, InvoiceSymbol,
+    EInvoiceKind, EInvoiceNumberSource, FiscalInvoice, InvoiceSchedule, InvoiceSymbol, VendorNumber,
 };
 use pos_proto::events::{
     BillingBillSettled, FiscalInvoiceIssued, FiscalInvoiceNumbered, FiscalInvoiceScheduled,
@@ -133,8 +133,8 @@ impl<S: EventStore> Edge<S> {
 
     /// The invoice for `bill_id`, numbered one after the last under `symbol` and dated `ctx.now`.
     ///
-    /// The caller holds [`Edge::invoicing`] from here until the invoice is folded, so no second
-    /// invoice reads the same last number.
+    /// The caller has the store's turn (ADR-0346) until the invoice is folded, so no second invoice
+    /// reads the same last number.
     ///
     /// # Errors
     ///
@@ -232,7 +232,7 @@ impl<S: EventStore> Edge<S> {
     ///
     /// The first store or clock failure; the invoices before it stay issued.
     pub async fn issue_due_invoices(&self) -> Result<usize, AppError> {
-        let _invoicing = self.invoicing.lock().await;
+        let _turn = self.turn().await?;
         let due = self
             .lock_projection()
             .invoices
@@ -312,12 +312,23 @@ impl<S: EventStore> Edge<S> {
     ///
     /// The first store or clock failure; the numbers before it stay recorded.
     pub async fn record_vendor_numbers(&self) -> Result<usize, AppError> {
+        let _turn = self.turn().await?;
         let published = self.session().einvoice.vendor_numbers.clone();
         if published.is_empty() {
             return Ok(0);
         }
-        let _invoicing = self.invoicing.lock().await;
-        let unnumbered = self.lock_projection().invoices.unnumbered(&published);
+        let unnumbered = {
+            let mut projection = self.lock_projection();
+            // Every number the vendor gave counts, also one for a bill whose issue the log no longer
+            // holds (ADR-0347 decision 2).
+            for (symbol, last) in published
+                .iter()
+                .filter_map(VendorNumber::symbol_and_sequence)
+            {
+                projection.invoices.raise(symbol, last);
+            }
+            projection.invoices.unnumbered(&published)
+        };
         let mut recorded = 0;
         for number in unnumbered {
             let ctx = self.box_ctx()?;

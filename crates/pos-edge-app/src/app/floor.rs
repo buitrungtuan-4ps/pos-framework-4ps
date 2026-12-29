@@ -85,6 +85,7 @@ impl<S: EventStore> Edge<S> {
         table_id: TableId,
         guest_count: Option<u16>,
     ) -> Result<TableView, AppError> {
+        let _turn = self.turn().await?;
         // A replaced machine seats nobody new (ADR-0123). The tables already seated on it finish
         // and settle here; this is what stops the floor refilling.
         self.refuse_if_superseded()?;
@@ -155,6 +156,7 @@ impl<S: EventStore> Edge<S> {
         table_id: TableId,
         guest_count: u16,
     ) -> Result<TableView, AppError> {
+        let _turn = self.turn().await?;
         let ctx = self.decision_ctx(actor)?;
         let current = self.table_state(table_id);
         pos_core::floor::guests::decide_guest_count(current, guest_count, &ctx)?;
@@ -185,6 +187,7 @@ impl<S: EventStore> Edge<S> {
         actor: Actor,
         table_id: TableId,
     ) -> Result<TableView, AppError> {
+        let _turn = self.turn().await?;
         let ctx = self.decision_ctx(actor)?;
         let current = self.table_state(table_id);
         let decision = decide_table(current, TableCommand::Clean, &ctx)?;
@@ -219,6 +222,7 @@ impl<S: EventStore> Edge<S> {
         actor: Actor,
         table_id: TableId,
     ) -> Result<TableView, AppError> {
+        let _turn = self.turn().await?;
         let ctx = self.decision_ctx(actor)?;
         let decision = decide_table(self.table_state(table_id), TableCommand::Release, &ctx)?;
         let order_id = {
@@ -299,6 +303,7 @@ impl<S: EventStore> Edge<S> {
         from_table_id: TableId,
         to_table_id: TableId,
     ) -> Result<TransferView, AppError> {
+        let _turn = self.turn().await?;
         let ctx = self.decision_ctx(actor)?;
         let session = self.session();
         let (from_state, to_state, order_id, held) = {

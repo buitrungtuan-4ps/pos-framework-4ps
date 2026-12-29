@@ -497,6 +497,7 @@ where
         // It is waited for even when serving failed, and especially then: a store whose HTTP
         // surface fell over still has committed events, and that is exactly when they should be
         // pushed out before the process goes.
+        crate::http::writes_finished(crate::http::STOP_WAITS).await;
         let drain = last_drain(publisher, &self.edge, self.store_id, self.drain_status_path).await;
 
         // Only now is there anything true to say. The drain above is what makes the outbox depth
@@ -1047,7 +1048,7 @@ fn finished(app: axum::Router, standing: Arc<crate::lease_state::CurrentStanding
     // and no lease standing on its answers.
     // Compressed inside the stamp, so the stamp's headers ride a compressed answer unchanged
     // (ADR-0138). A client that did not ask for gzip is served exactly what it was before.
-    let app = crate::http::compress(app);
+    let app = crate::http::finish_writes(crate::http::compress(app));
     let app = crate::http::stamp_version(app, standing);
     // Outermost of all, and after the stamp for the reason the stamp is after everything else: a
     // request the deadline cut off still gets an answer, and that answer should still say what this

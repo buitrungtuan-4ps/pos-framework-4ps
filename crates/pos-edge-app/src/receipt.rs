@@ -21,6 +21,7 @@ use std::pin::Pin;
 use std::sync::Mutex;
 
 use pos_ports::PortError;
+use pos_proto::einvoice::InvoiceSymbol;
 use pos_proto::ids::{BillId, StoreId};
 
 use store_sqlite::SqliteStore;
@@ -61,7 +62,22 @@ pub trait ReceiptAuthority: Send + Sync + std::fmt::Debug {
         store_id: StoreId,
         floor: u64,
     ) -> Pin<Box<dyn Future<Output = Result<(), PortError>> + Send + 'a>>;
+
+    /// The last number under each e-invoice symbol whose events the store no longer keeps
+    /// ([ADR-0347](../../../docs/adr/0347-an-invoice-sequence-outlives-the-events-that-recorded-it.md)),
+    /// so a sequence never starts again. Required, so an authority that wraps another cannot drop them.
+    ///
+    /// # Errors
+    ///
+    /// [`PortError`] if the authority cannot be read.
+    fn invoice_counters<'a>(
+        &'a self,
+        store_id: StoreId,
+    ) -> Pin<Box<dyn Future<Output = Result<Vec<InvoiceCounter>, PortError>> + Send + 'a>>;
 }
+
+/// What an e-invoice sequence is known to have reached: a symbol and its last number.
+pub type InvoiceCounter = (InvoiceSymbol, u32);
 
 impl ReceiptAuthority for SqliteStore {
     /// Forwards to the store's single-writer counter (ADR-0025), which is gapless while this one
@@ -83,6 +99,13 @@ impl ReceiptAuthority for SqliteStore {
             self.raise_receipt_floor(store_id, floor).await?;
             Ok(())
         })
+    }
+
+    fn invoice_counters<'a>(
+        &'a self,
+        store_id: StoreId,
+    ) -> Pin<Box<dyn Future<Output = Result<Vec<InvoiceCounter>, PortError>> + Send + 'a>> {
+        Box::pin(Self::invoice_counters(self, store_id))
     }
 }
 
@@ -114,6 +137,14 @@ impl InMemoryReceipts {
 }
 
 impl ReceiptAuthority for InMemoryReceipts {
+    /// None: it deletes no event.
+    fn invoice_counters<'a>(
+        &'a self,
+        _store_id: StoreId,
+    ) -> Pin<Box<dyn Future<Output = Result<Vec<InvoiceCounter>, PortError>> + Send + 'a>> {
+        Box::pin(core::future::ready(Ok(Vec::new())))
+    }
+
     fn allocate_receipt<'a>(
         &'a self,
         store_id: StoreId,
