@@ -90,6 +90,10 @@ pub enum AlertKind {
     /// ([ADR-0377](../../../../docs/adr/0377-a-vendor-or-partner-order-the-store-was-not-handed-expires.md)
     /// decision 8). Clears 24 hours after the last.
     OrdersExpired,
+    /// The cloud is short of events a store committed, and the store can no longer send them again
+    /// ([ADR-0381](../../../../docs/adr/0381-a-store-compares-its-log-with-the-clouds-once-a-day.md)
+    /// decision 6). Clears once a comparison finds no such day.
+    EventsMissing,
 }
 
 impl AlertKind {
@@ -107,6 +111,7 @@ impl AlertKind {
         Self::EventsArrivedLate,
         Self::OrdersUnserved,
         Self::OrdersExpired,
+        Self::EventsMissing,
     ];
 
     /// The stable wire/storage token (matches the serde representation).
@@ -125,6 +130,7 @@ impl AlertKind {
             Self::EventsArrivedLate => "events_arrived_late",
             Self::OrdersUnserved => "orders_unserved",
             Self::OrdersExpired => "orders_expired",
+            Self::EventsMissing => "events_missing",
         }
     }
 
@@ -154,12 +160,13 @@ impl AlertKind {
             // print agent does not admit that reading: in every placement it means paper that was
             // promised is not coming and the kitchen has not been told.
             // A chain break is a store's books disagreeing with themselves: data integrity, by
-            // definition.
+            // definition. So are the cloud's books short of a day's events.
             Self::ProjectorUnhealthy
             | Self::JetstreamCapacity
             | Self::PrintAgentStalled
             | Self::ChainBroken
-            | Self::EInvoiceOverdue => AlertSeverity::Critical,
+            | Self::EInvoiceOverdue
+            | Self::EventsMissing => AlertSeverity::Critical,
         }
     }
 

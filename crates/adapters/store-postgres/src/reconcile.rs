@@ -19,7 +19,7 @@ use crate::store::{pool_unavailable, unavailable};
 /// [`PostgresStore::reconcile`](crate::PostgresStore::reconcile).
 #[derive(Clone, Debug)]
 pub struct PostgresReconcile {
-    pool: Pool,
+    pub(crate) pool: Pool,
 }
 
 impl PostgresReconcile {

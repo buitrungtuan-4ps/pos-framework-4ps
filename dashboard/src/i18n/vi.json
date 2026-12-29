@@ -3600,6 +3600,7 @@
   "alerts.kind.eventsArrivedLate": "Sự kiện đến không đúng thứ tự",
   "alerts.kind.ordersUnserved": "Đơn hàng không được phục vụ",
   "alerts.kind.ordersExpired": "Đơn hàng hết hạn khi cửa hàng mất kết nối",
+  "alerts.kind.eventsMissing": "POS Cloud thiếu sự kiện của cửa hàng",
   "einvoices.listTitle": "Hóa đơn",
   "einvoices.listEmpty": "Chưa có hóa đơn điện tử nào từ cửa hàng này lên hệ thống.",
   "einvoices.colNumber": "Số hóa đơn",

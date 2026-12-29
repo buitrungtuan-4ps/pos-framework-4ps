@@ -3600,6 +3600,7 @@
   "alerts.kind.eventsArrivedLate": "Events arrived out of order",
   "alerts.kind.ordersUnserved": "Orders never served",
   "alerts.kind.ordersExpired": "Orders expired while the store was away",
+  "alerts.kind.eventsMissing": "Events missing from POS Cloud",
   "einvoices.listTitle": "Invoices",
   "einvoices.listEmpty": "No e-invoice has reached POS Cloud from this store yet.",
   "einvoices.colNumber": "Number",

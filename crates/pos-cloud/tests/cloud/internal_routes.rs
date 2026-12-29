@@ -10,7 +10,11 @@ use axum::body::Body;
 use axum::http::{Request, StatusCode};
 use pos_cloud::auth::admin::AdminRole;
 use pos_cloud::http;
-use pos_cloud::reconcile::{ReconcileError, ReconcileRun, ReconcileRunStore, ReconcileStore};
+use pos_cloud::reconcile::{
+    DayGap, DayStore, HeldDay, ReconcileError, ReconcileRun, ReconcileRunStore, ReconcileStore,
+    StoreDay,
+};
+use pos_proto::Timestamp;
 use pos_proto::ids::{EventId, StoreId, TenantId};
 use pos_proto::ulid::Ulid;
 use tower::ServiceExt as _;
@@ -144,13 +148,47 @@ async fn an_internal_route_with_no_secret_configured_refuses_rather_than_admits(
 pub(crate) struct FakeReconcile {
     present: HashSet<EventId>,
     runs: Arc<Mutex<Vec<(TenantId, ReconcileRun)>>>,
+    /// The days it holds (ADR-0381), and the gaps it was asked to keep.
+    pub(crate) days: Arc<Mutex<Vec<HeldDay>>>,
+    pub(crate) gaps: Arc<Mutex<Vec<DayGap>>>,
+}
+
+impl DayStore for FakeReconcile {
+    async fn held_days(
+        &self,
+        _tenant: TenantId,
+        _store: StoreId,
+        _days: &[StoreDay],
+    ) -> Result<Vec<HeldDay>, ReconcileError> {
+        Ok(self.days.lock().expect("lock").clone())
+    }
+
+    async fn settle_gaps(
+        &self,
+        _tenant: TenantId,
+        _store: StoreId,
+        gaps: &[DayGap],
+        keep: bool,
+        _now: Timestamp,
+    ) -> Result<(), ReconcileError> {
+        let mut kept = self.gaps.lock().expect("lock");
+        if keep {
+            *kept = gaps.to_vec();
+        } else {
+            kept.retain(|kept| {
+                gaps.iter()
+                    .any(|gap| gap.business_date == kept.business_date)
+            });
+        }
+        Ok(())
+    }
 }
 
 impl FakeReconcile {
     pub(crate) fn with_present(present: HashSet<EventId>) -> Self {
         Self {
             present,
-            runs: Arc::new(Mutex::new(Vec::new())),
+            ..Self::default()
         }
     }
 

@@ -968,6 +968,22 @@ CREATE TABLE event_archive_holds (
     CONSTRAINT event_archive_holds_pkey PRIMARY KEY (month)
 );
 
+-- One row per store and business day whose events the cloud is short of, and the store cannot send
+-- again. Goes when the day is found equal, or is too old to be compared.
+-- ADR-0381. No personal data.
+CREATE TABLE event_day_gaps (
+    tenant_id text NOT NULL,
+    store_id text NOT NULL,
+    business_date date NOT NULL,
+    store_events bigint NOT NULL,
+    cloud_events bigint NOT NULL,
+    noticed_at_ms bigint NOT NULL,
+    CONSTRAINT event_day_gaps_pkey PRIMARY KEY (tenant_id, store_id, business_date)
+);
+ALTER TABLE event_day_gaps ENABLE ROW LEVEL SECURITY;
+CREATE POLICY event_day_gaps_tenant_isolation ON event_day_gaps USING ((tenant_id = current_setting('app.tenant_id'::text, true)));
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE event_day_gaps TO app_tenant;
+
 -- One row per store-month of events written to the object store and verified.
 -- ADR-0308, ADR-0149.
 CREATE TABLE event_archive_runs (

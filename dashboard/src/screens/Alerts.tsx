@@ -50,6 +50,7 @@ const KIND_LABEL: Record<string, MessageKey> = {
   events_arrived_late: "alerts.kind.eventsArrivedLate",
   orders_unserved: "alerts.kind.ordersUnserved",
   orders_expired: "alerts.kind.ordersExpired",
+  events_missing: "alerts.kind.eventsMissing",
 };
 
 /** A chain break is read on the Chain integrity screen (ADR-0132); its alert links there, in the

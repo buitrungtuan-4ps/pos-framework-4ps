@@ -4,7 +4,8 @@
 //! The reconciliation membership query (ADR-0040): which candidate ids the
 //! cloud already holds, scoped by tenant and store.
 
-use super::{TENANT_A, block_on, prepared, seed_row};
+use super::{TENANT_A, TENANT_B, block_on, prepared, seed_row, seed_row_on};
+use store_postgres::{DayGapRow, HeldDayRow, StoreGapsRow};
 
 /// The event id `seed_row` writes for `seed`.
 fn evt(seed: i32) -> String {
@@ -116,5 +117,95 @@ fn records_and_lists_reconciliation_runs_scoped_by_tenant_and_store() {
             "run-2",
             "and keeps the newest"
         );
+    });
+}
+
+/// ADR-0381: a day's count is its store's alone, its last event is found by id, a day the log holds nothing of
+/// counts none, and a day in a month archived for the store is left out.
+#[test]
+fn a_stores_days_are_counted_without_an_archived_month() {
+    block_on(async {
+        let (store, admin) = prepared().await.expect("prepare the database");
+        for (seed, tenant, of, date) in [
+            (1, TENANT_A, "store-1", "2026-11-30"),
+            (2, TENANT_A, "store-1", "2026-12-01"),
+            (3, TENANT_A, "store-1", "2026-12-01"),
+            (4, TENANT_A, "store-2", "2026-12-01"),
+            (5, TENANT_B, "store-1", "2026-12-01"),
+        ] {
+            seed_row_on(&admin, seed, tenant, of, date)
+                .await
+                .expect("seed");
+        }
+        admin
+            .batch_execute(
+                "INSERT INTO event_archive_runs \
+                     (run_id, tenant_id, store_id, month, events, parts, manifest_key, archived_time_ms) \
+                 VALUES ('R1', 'tenant-x', 'store-1', '2026-11-01', 1, 1, 'k', 1)",
+            )
+            .await
+            .expect("archive November");
+        let asked: Vec<(String, String)> = [
+            ("2026-11-30", evt(1)),
+            ("2026-12-01", evt(3)),
+            ("2026-12-02", evt(4)),
+        ]
+        .map(|(date, id)| (date.to_owned(), id))
+        .to_vec();
+        let day = |date: &str, events, last: Option<&str>| HeldDayRow {
+            business_date: date.to_owned(),
+            events,
+            last_event: last.map(str::to_owned),
+        };
+        let reconcile = store.reconcile();
+        let held = reconcile.held_days(TENANT_A, "store-1", &asked).await;
+        assert_eq!(
+            held.expect("read"),
+            [day("2026-12-01", 2, Some("{}")), day("2026-12-02", 0, None)]
+        );
+    });
+}
+
+/// The days still short are kept once the store has sent again what it can, refreshed, listed by store, and
+/// let go of one by one as they are whole.
+#[test]
+fn the_days_a_store_is_short_of_are_kept_and_let_go_of() {
+    block_on(async {
+        let (store, _admin) = prepared().await.expect("prepare the database");
+        let reconcile = store.reconcile();
+        let gap = |date: &str, cloud_events| DayGapRow {
+            business_date: date.to_owned(),
+            store_events: 10,
+            cloud_events,
+        };
+        let settle = async |of: &'static str, gaps: &[DayGapRow], keep| {
+            let settled = reconcile.settle_day_gaps(TENANT_A, of, gaps, keep, 5).await;
+            settled.expect("settle");
+            store.stores_with_day_gaps().await.expect("list")
+        };
+        let listed = |days, first: &str, last: &str, missing| StoreGapsRow {
+            tenant_id: TENANT_A.to_owned(),
+            store_id: "store-1".to_owned(),
+            days,
+            first_day: first.to_owned(),
+            last_day: last.to_owned(),
+            missing,
+        };
+        let both = [gap("2026-12-01", 7), gap("2026-12-03", 10)];
+        assert_eq!(settle("store-1", &both, false).await, [], "not yet");
+        let two = listed(2, "2026-12-01", "2026-12-03", 3);
+        assert_eq!(
+            settle("store-1", &both, true).await,
+            std::slice::from_ref(&two)
+        );
+        assert_eq!(settle("store-2", &[], true).await, [two], "its own only");
+        let less = [gap("2026-12-01", 9)];
+        let one = listed(1, "2026-12-01", "2026-12-01", 1);
+        assert_eq!(
+            settle("store-1", &less, true).await,
+            std::slice::from_ref(&one)
+        );
+        assert_eq!(settle("store-1", &less, false).await, [one], "still short");
+        assert_eq!(settle("store-1", &[], false).await, []);
     });
 }

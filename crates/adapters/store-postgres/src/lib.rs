@@ -42,6 +42,7 @@ mod einvoice_held_voids;
 mod einvoice_submissions;
 mod einvoice_symbols;
 mod event_archive;
+mod event_days;
 mod fee_rules;
 mod fleet;
 mod floor;
@@ -129,6 +130,7 @@ pub use event_archive::{
     ArchiveMonth, ArchiveRunRow, MonthTable, PartitionEnsured, PartitionState, RetentionPolicyRow,
     StoredEvent,
 };
+pub use event_days::{DayGapRow, HeldDayRow, StoreGapsRow};
 pub use fee_rules::{FeeRuleRow, FeeRuleSlot, FeeRuleWrite, PostgresFeeRules};
 pub use fleet::{FleetStoreRow, PostgresFleet};
 pub use floor::{
