@@ -13,7 +13,7 @@
 
 import { For, Show, createEffect, createSignal, on } from "solid-js";
 
-import { api } from "../api/client";
+import { ApiError, api } from "../api/client";
 import type { CustomDataResponse, CustomField, ObjectType, ValueRequest } from "../api/schemas";
 import { ConsentBoxes, FieldInput, refusalKey } from "../components/FieldInputs";
 import { ReadFailed } from "../components/StoreData";
@@ -66,6 +66,8 @@ type FormProps = {
   kind: ObjectType;
   record: CustomDataResponse | null;
   onSaved: (saved: CustomDataResponse) => void;
+  /** A save the edge did not answer: the list is read again, to show whether it was made. */
+  onUnanswered: () => void;
   onCancel: () => void;
 };
 
@@ -124,6 +126,7 @@ function createRecordForm(props: FormProps) {
       props.onSaved(await (recordId === undefined ? api.createCustomRecord(body) : api.changeCustomRecord(recordId, body)));
     } catch (caught) {
       setError(refusalKey(caught));
+      if (!(caught instanceof ApiError)) props.onUnanswered();
     } finally {
       setSaving(false);
     }
@@ -233,7 +236,8 @@ function RecordsBody() {
     const shown = kind();
     return shown === undefined ? [] : (await api.customRecords(shown.object_type_id)).records;
   }, setRecords);
-  createEffect(on(() => kind()?.object_type_id, () => void read.run()));
+  // Another type's records are not this one's: the list is empty until its own read lands.
+  createEffect(on(() => kind()?.object_type_id, () => (setRecords(null), setSaved(null), void read.run())));
 
   const newRecord = () => (setSaved(null), setEditing("new"));
   const chooseRecord = (record: CustomDataResponse) => (setSaved(null), setEditing(record));
@@ -264,7 +268,7 @@ function RecordsBody() {
             )}
           </Show>
           <Show when={editing()} keyed>
-            {(form) => <RecordForm kind={shown()} record={form === "new" ? null : form} onSaved={onSaved} onCancel={() => setEditing(null)} />}
+            {(form) => <RecordForm kind={shown()} record={form === "new" ? null : form} onSaved={onSaved} onUnanswered={() => void read.run()} onCancel={() => setEditing(null)} />}
           </Show>
           <ReadFailed read={read} />
           <ul class="mt-4 divide-y divide-line">

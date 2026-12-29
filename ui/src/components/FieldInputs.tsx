@@ -13,9 +13,15 @@ import { customData } from "../state/custom-data";
 
 const INPUT = "mt-1 block min-h-touch w-full rounded-token border border-line bg-surface px-3";
 
-/** Why a save or a read was refused, as the operator reads it. */
+/**
+ * Why a save or a read was refused, as the operator reads it. No answer is not a refusal: the edge
+ * may have saved it, so saying "could not be saved" had a reservation entered twice.
+ */
 export function refusalKey(caught: unknown): MessageKey {
-  const reason = caught instanceof ApiError ? caught.reason : null;
+  if (!(caught instanceof ApiError)) {
+    return "records.unconfirmed";
+  }
+  const reason = caught.reason;
   if (reason === "CUSTOM_ENTRY_REFUSED") {
     return "records.refused_entry";
   }

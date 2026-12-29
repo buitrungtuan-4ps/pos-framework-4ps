@@ -887,6 +887,7 @@
   "records.refused_entry": "The store refused a value. Check each field and save again.",
   "records.refused_permission": "You may not do this.",
   "records.save_failed": "The record could not be saved. Try again.",
+  "records.unconfirmed": "The store server did not answer. The save is not confirmed: check whether it was made before saving again.",
   "records.print_slip": "Print slip",
   "records.slip_printed": "Slip printed.",
   "error.gateway_offline": "The store cannot reach POS Cloud right now, so nothing was looked up. Carry on without it, or try again later.",
