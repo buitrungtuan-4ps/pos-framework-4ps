@@ -823,7 +823,6 @@ mod tests {
         is_pin_flagged_permission, permission_catalogue,
     };
     use crate::store_groups::StoreGroupId;
-    use pos_core::permission::Permission;
     use pos_proto::ids::{StoreId, TenantId};
     use pos_proto::ulid::Ulid;
 
