@@ -10,6 +10,7 @@ use std::sync::Arc;
 use axum::http::StatusCode;
 use pos_cloud::Cloud;
 use pos_cloud::qr_http::contact::StoreContact;
+use pos_cloud::qr_http::limit::WindowCounterStore;
 use pos_cloud::qr_http::{GuestServices, qr_router_serving};
 use pos_cloud::sold_out::{MemorySoldOut, SoldOutObserver};
 use pos_contract_tests::fixtures;
@@ -623,6 +624,77 @@ async fn replicas_sharing_the_counters_hold_a_table_to_one_limit() {
         [
             StatusCode::CREATED,
             StatusCode::CREATED,
+            StatusCode::TOO_MANY_REQUESTS
+        ]
+    );
+}
+
+/// Shared counters whose readers wait for each other, so every request has read before any is counted.
+#[derive(Debug)]
+struct ReadTogether {
+    counters: pos_cloud::qr_http::limit::MemoryWindowCounters,
+    readers: tokio::sync::Barrier,
+}
+
+impl pos_cloud::qr_http::limit::WindowCounterStore for ReadTogether {
+    fn read<'a>(
+        &'a self,
+        key: &'a pos_cloud::qr_http::limit::TableBudget,
+    ) -> BoxFuture<'a, Result<Option<pos_cloud::qr_http::limit::WindowCounts>, String>> {
+        Box::pin(async move {
+            let row = self.counters.read(key).await;
+            self.readers.wait().await;
+            row
+        })
+    }
+
+    fn take<'a>(
+        &'a self,
+        key: &'a pos_cloud::qr_http::limit::TableBudget,
+        now_ms: i64,
+        window_ms: i64,
+        limit: u32,
+    ) -> BoxFuture<'a, Result<bool, String>> {
+        self.counters.take(key, now_ms, window_ms, limit)
+    }
+}
+
+/// Orders sent together from one table share its limit: two are taken, and the rest are refused.
+#[tokio::test]
+async fn orders_sent_together_share_the_tables_limit() {
+    use pos_cloud::qr_http::limit::{MemoryWindowCounters, SharedLimits};
+
+    let secret = TableTokenSecret::new("qr-endpoint-secret");
+    let token = mint_table_token(&secret, tenant(), order_store(), qr_table());
+    let router = qr_router_serving(
+        secret,
+        None,
+        FakeIntake::new(),
+        store_trees(2),
+        clock(),
+        GuestServices {
+            table_limits: Arc::new(SharedLimits::new(ReadTogether {
+                counters: MemoryWindowCounters::default(),
+                readers: tokio::sync::Barrier::new(4),
+            })),
+            ..GuestServices::default()
+        },
+    );
+    let (known, _price) = known_menu_item();
+    let mut sent = tokio::task::JoinSet::new();
+    for n in 0..4 {
+        let body = qr_body(&token, &format!("qr-together-{n}"), known);
+        let order = router.clone().oneshot(post_json("/v1/qr/orders", &body));
+        sent.spawn(async move { order.await.expect("route the QR order").status() });
+    }
+    let mut statuses = sent.join_all().await;
+    statuses.sort_unstable();
+    assert_eq!(
+        statuses,
+        [
+            StatusCode::CREATED,
+            StatusCode::CREATED,
+            StatusCode::TOO_MANY_REQUESTS,
             StatusCode::TOO_MANY_REQUESTS
         ]
     );
