@@ -25,15 +25,16 @@
 //! against this adapter unchanged.
 
 mod chain_verify;
-mod migrations;
 mod outbox_count;
 mod page_size;
+mod schema;
 mod snapshot;
 mod store;
 mod tx;
 mod writer;
 
 pub use page_size::{PAGE_SIZE, PageRebuild, needs_page_rebuild, rebuild_page_size};
+pub use schema::built_from_another_text;
 pub use snapshot::{integrity_check, snapshot_to};
 pub use store::SqliteStore;
 pub use tx::SqliteTx;
