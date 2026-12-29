@@ -18,6 +18,7 @@
 use core::future::Future;
 use core::time::Duration;
 
+use pos_cloud_config::node_register::is_withdrawn;
 use pos_proto::ids::{ConfigVersionId, StoreId, TenantId};
 use pos_proto::ulid::Ulid;
 
@@ -455,6 +456,18 @@ where
     pass_against(scheduled, config_trees, releases, &register, now_ms).await
 }
 
+/// Ends a pending publish of a node no store applies (ADR-0366): its reason is recorded, and it is
+/// cancelled so no later pass tries it.
+async fn refuse_for_good<S: ScheduledPublishStore>(scheduled: &S, publish: &ScheduledPublish) {
+    let reason = format!("the stores do not apply `{}` yet", publish.node_key);
+    tracing::warn!(id = %publish.id, node = %publish.node_key, "a scheduled publish was refused: {reason}");
+    let recorded = scheduled.mark_failed(&publish.id, &reason).await;
+    let ended = scheduled.cancel(publish.tenant_id, &publish.id).await;
+    if let Err(error) = recorded.and(ended.map(|_| ())) {
+        tracing::error!(%error, id = %publish.id, "a refused publish could not be ended; the next pass tries");
+    }
+}
+
 /// [`pass`] against `register`, which a test passes its own of.
 async fn pass_against<S, Cfg, R>(
     scheduled: &S,
@@ -474,6 +487,10 @@ where
         .map_err(|error| error.to_string())?;
     let mut applied = 0_usize;
     for publish in in_dependency_order(due) {
+        if is_withdrawn(&publish.node_key) {
+            refuse_for_good(scheduled, &publish).await;
+            continue;
+        }
         match apply_one(config_trees, register, &publish, now_ms).await {
             Ok(version_id) => {
                 if let Err(error) = scheduled
@@ -835,8 +852,8 @@ mod tests {
             id: id.to_owned(),
             tenant_id: tenant(),
             store_id: store(),
-            node_key: "campaigns".to_owned(),
-            node_value: serde_json::json!({ "campaigns": [] }),
+            node_key: "inventory".to_owned(),
+            node_value: serde_json::json!({ "ingredients": [] }),
             effective_at_ms,
             created_by: "admin-1".to_owned(),
             release_id: None,
@@ -976,6 +993,28 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_scheduled_publish_of_campaigns_is_refused_once_and_not_tried_again() {
+        let scheduled = FakeScheduled::default();
+        let config_trees = FakeConfigTrees::default();
+        let mut publish = new_publish("due-1", 1_000);
+        publish.node_key = "campaigns".to_owned();
+        scheduled.schedule(&publish).await.expect("schedule");
+
+        let applied = super::pass(&scheduled, &config_trees, &FakeReleases::default(), 5_000)
+            .await
+            .expect("pass");
+        assert_eq!(applied, 0);
+        let tree = config_trees.load(tenant(), store()).await.expect("load");
+        assert!(tree.is_none(), "nothing reached the store");
+        assert!(scheduled.due(5_000).await.expect("due").is_empty());
+        let rows = scheduled
+            .list_for_store(tenant(), store())
+            .await
+            .expect("list");
+        assert!(rows.is_empty(), "it is no longer pending");
+    }
+
+    #[tokio::test]
     async fn a_pass_applies_a_due_publish_to_the_config_tree_and_marks_it_applied() {
         let scheduled = FakeScheduled::default();
         let config_trees = FakeConfigTrees::default();
@@ -990,7 +1029,7 @@ mod tests {
             .expect("pass");
         assert_eq!(applied, 1);
 
-        // The config tree now carries the `campaigns` key on the Store layer (index 2).
+        // The config tree now carries the `inventory` key on the Store layer (index 2).
         let state = config_trees
             .load(tenant(), store())
             .await
@@ -999,8 +1038,8 @@ mod tests {
         assert!(
             state.record.layers[2]
                 .as_object()
-                .is_some_and(|map| map.contains_key("campaigns")),
-            "the scheduled campaigns node was published onto the Store layer"
+                .is_some_and(|map| map.contains_key("inventory")),
+            "the scheduled inventory node was published onto the Store layer"
         );
 
         // The row is now applied and out of the due set, so a second pass is a no-op.

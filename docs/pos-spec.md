@@ -80,6 +80,8 @@ Open a shift with a starting float; every transaction attaches to it. **One open
 
 *Built so far: HQ writes campaigns and publishes them, a store receives them, and `pos_core::campaign::evaluate` prices them as below. **The till does not apply them yet**: a published happy hour, combo price or voucher changes no bill until [ADR-0077](adr/0077-campaigns-and-scheduling.md)'s pricing step is wired into the order and the payment. A manual discount (§5) works.*
 
+**Not built: no till applies a campaign**, so the cloud refuses to publish one or to mint voucher codes ([ADR-0366](adr/0366-campaigns-are-not-offered-until-a-till-applies-them.md)). What works today: combos on the menu, a price per channel or price list, an item's sale hours, a menu publish set for a date, and a person's discount with a reason. The rest of this section, but for channel price lists, is the model a later record turns on.
+
 One model covers happy hours, item and category discounts, combos, vouchers, and manual reductions:
 
 ```
