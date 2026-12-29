@@ -165,6 +165,18 @@ wire_enum! {
     Replacement = "REPLACEMENT",
 }
 
+wire_enum! {
+    /// Whether an invoice's buyer may be erased from the store on request
+    /// ([ADR-0359](../../../docs/adr/0359-an-erasure-may-name-its-store-and-the-store-says-what-it-did.md)
+    /// decision 4). Whether the law allows it before the tax retention period ends is to be confirmed by
+    /// legal, per country.
+    BuyerErasure, prefix = "BUYER_ERASURE";
+    /// The store refuses, and says so. The default.
+    Refused = "REFUSED",
+    /// The store masks the buyer, as it does any other subject.
+    Allowed = "ALLOWED",
+}
+
 /// The symbol an invoice is numbered under, such as Vietnam's `1C26MAA`.
 ///
 /// A newtype, not text, so the event log's no-personal-data rule holds: it is at most 16 ASCII
@@ -315,6 +327,10 @@ pub struct PublishedEInvoice {
     /// Who numbers this store's invoices (ADR-0251). Read it through [`Self::number_source`].
     #[serde(default, deserialize_with = "token", skip_serializing_if = "is_absent")]
     pub number_source: Open<EInvoiceNumberSource>,
+    /// Whether an invoice's buyer may be erased on request (ADR-0359). Read it through
+    /// [`Self::buyer_erasure`].
+    #[serde(default, deserialize_with = "token", skip_serializing_if = "is_absent")]
+    pub buyer_erasure: Open<BuyerErasure>,
 }
 
 impl PublishedEInvoice {
@@ -421,6 +437,15 @@ impl PublishedEInvoice {
             EInvoiceNumberSource::Unspecified | EInvoiceNumberSource::Pos => {
                 EInvoiceNumberSource::Pos
             }
+        }
+    }
+
+    /// Whether an invoice's buyer may be erased on request: refused unless the node allows it.
+    #[must_use]
+    pub fn buyer_erasure(&self) -> BuyerErasure {
+        match self.buyer_erasure.known() {
+            BuyerErasure::Allowed => BuyerErasure::Allowed,
+            BuyerErasure::Unspecified | BuyerErasure::Refused => BuyerErasure::Refused,
         }
     }
 

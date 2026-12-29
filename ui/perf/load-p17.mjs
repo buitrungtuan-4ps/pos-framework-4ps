@@ -76,6 +76,7 @@ async function call(base, token, act, method, path, body) {
       headers: {
         ...(body === undefined ? {} : { "content-type": "application/json" }),
         ...(token ? { authorization: `Bearer ${token}` } : {}),
+        ...(method === "GET" ? {} : { "idempotency-key": crypto.randomUUID() }),
       },
       body: body === undefined ? undefined : JSON.stringify(body),
     });

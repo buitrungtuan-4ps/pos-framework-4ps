@@ -62,10 +62,12 @@ export function isStale(caught: unknown): boolean {
  * The replacement stays a stale `ApiError` — same status, same canonical token — so anything
  * downstream that asks `isStale` still gets a yes. Composes inside `EntityCrud.run`, which keeps
  * the form open carrying whatever message this ends up with.
+ *
+ * `reload` may answer what the other person changed (`createEditForm`), said under the prose.
  */
 export async function withStaleReload<T>(
   write: () => Promise<T>,
-  reload: () => Promise<unknown>,
+  reload: () => Promise<string | void>,
   prose: string,
 ): Promise<T> {
   try {
@@ -74,7 +76,7 @@ export async function withStaleReload<T>(
     if (!isStale(caught)) {
       throw caught;
     }
-    await reload();
-    throw new ApiError(412, prose, "FAILED_PRECONDITION", [], true);
+    const changed = await reload();
+    throw new ApiError(412, changed ? `${prose}\n${changed}` : prose, "FAILED_PRECONDITION", [], true);
   }
 }
