@@ -27,7 +27,6 @@ const TITLE: Record<ScreenId, string> = {
   storeGroups: "storeGroups.title",
   releases: "releases.title",
   catalog: "catalog.title",
-  campaigns: "campaigns.title",
   inventory: "inventory.title",
   reasonCodes: "reasonCodes.title",
   integrations: "integrations.title",

@@ -55,7 +55,6 @@ const NODE_NAME: Record<PendingNode, MessageKey> = {
   inventory: "pending.node.inventory",
   floor: "pending.node.floor",
   permissions: "pending.node.permissions",
-  campaigns: "pending.node.campaigns",
 };
 
 
@@ -103,7 +102,7 @@ export function pendingNodeName(node: PendingNode): string {
 
 /** The screens that edit configuration, where the bar is shown even with nothing pending. */
 const CONFIG_SCREENS: readonly ScreenId[] = [
-  "storeHub", "openStore", "catalog", "taxRates", "fees", "campaigns", "storeSettings", "channels", "settings", "settingsArea",
+  "storeHub", "openStore", "catalog", "taxRates", "fees", "storeSettings", "channels", "settings", "settingsArea",
   "floor", "stations", "people", "reasonCodes", "inventory", "config",
 ];
 

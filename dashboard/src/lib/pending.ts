@@ -24,7 +24,6 @@ export type PendingNode =
   | "inventory"
   | "floor"
   | "permissions"
-  | "campaigns"
   | "capabilities";
 
 /**
@@ -45,7 +44,6 @@ export const PENDING_NODES: readonly PendingNode[] = [
   "inventory",
   "floor",
   "permissions",
-  "campaigns",
   "capabilities",
 ];
 

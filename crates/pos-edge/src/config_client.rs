@@ -35,7 +35,6 @@ use pos_edge_app::store::EdgeStore;
 use std::sync::{Arc, Mutex};
 
 use pos_core::business_date::{CutoffHour, StoreTimeZone};
-use pos_core::campaign::campaigns_from_published;
 use pos_core::capability::{Capability, CapabilityContext};
 use pos_core::channels::{accepted_tender, enabled_channels};
 use pos_core::inventory::from_published as inventory_from_published;
@@ -47,7 +46,6 @@ use pos_ports::error::PortError;
 use pos_ports::tx::TxContext;
 use pos_proto::SalesChannel;
 use pos_proto::backup::PublishedBackup;
-use pos_proto::campaign::PublishedCampaigns;
 use pos_proto::channels::{PublishedChannels, PublishedTender};
 use pos_proto::counter::PublishedCounter;
 use pos_proto::devices::PublishedDevices;
@@ -1478,69 +1476,6 @@ mod tests {
 
         let (_, said) = applied("CGST");
         assert!(!said.contains("not a token"), "{said}");
-    }
-
-    #[test]
-    fn a_campaigns_document_rebuilds_the_session_and_the_engine_prices_it() {
-        use pos_core::campaign::{Connectivity, EvalContext, LocalTime, Timing, Weekday, evaluate};
-        use pos_proto::campaign::{
-            PublishedAction, PublishedCampaign, PublishedCampaignKind, PublishedCampaigns,
-            PublishedConditions,
-        };
-        use pos_proto::ids::CampaignId;
-        use pos_proto::money::{Money, Ratio, Rounding};
-
-        let node = PublishedCampaigns::new().with(PublishedCampaign {
-            id: CampaignId::new(Ulid::from_u128(0xC1)),
-            name: DisplayName::new("10% off the bill"),
-            kind: PublishedCampaignKind::BillLevel,
-            priority: 0,
-            exclusion_group: None,
-            action: PublishedAction::Percentage {
-                rate: Ratio::percent(10).expect("percent"),
-            },
-            conditions: PublishedConditions::default(),
-            quota_remaining: None,
-        });
-        let document =
-            serde_json::json!({ "campaigns": serde_json::to_value(&node).expect("campaigns") });
-
-        let rebuilt = session_from_config(&EdgeSession::bootstrap(), &document);
-        assert_eq!(
-            rebuilt.campaigns.len(),
-            1,
-            "the published campaign reaches the session"
-        );
-
-        // The delivered campaign is a real runtime `Campaign`: the engine prices a bill against it —
-        // 10% off 100,000 = 10,000 — proving the wire→session→engine path end to end.
-        let money = Money::new(CurrencyCode::VND, 100_000);
-        let ctx = EvalContext {
-            base: money,
-            bill_total: money,
-            channel: SalesChannel::DineIn,
-            now: LocalTime {
-                weekday: Weekday::Monday,
-                minute_of_day: 12 * 60,
-            },
-            connectivity: Connectivity::Online,
-            rounding: Rounding::HalfUp,
-        };
-        let applied = evaluate(&rebuilt.campaigns, Timing::PaymentStart, &ctx).expect("evaluate");
-        assert_eq!(applied.len(), 1);
-        assert_eq!(
-            applied.first().map(|reduction| reduction.reduction),
-            Some(Money::new(CurrencyCode::VND, 10_000))
-        );
-
-        // No `campaigns` node: the base list survives (a bad publish never drops a store's promotions).
-        let seeded = EdgeSession::bootstrap().with_campaigns(rebuilt.campaigns.clone());
-        let no_node = session_from_config(&seeded, &serde_json::json!({ "other": true }));
-        assert_eq!(
-            no_node.campaigns.len(),
-            1,
-            "an absent campaigns node leaves the list"
-        );
     }
 
     #[test]

@@ -164,14 +164,6 @@ export const SCREENS = {
     inPalette: true,
     icon: "book-open",
   },
-  campaigns: {
-    path: "/campaigns",
-    key: "nav.campaigns",
-    scope: "tenant",
-    roles: ADMIN_MANAGERS,
-    tenantScoped: true,
-    icon: "megaphone",
-  },
   inventory: {
     path: "/inventory",
     key: "nav.inventory",
@@ -556,8 +548,8 @@ export const NAV_GROUPS: readonly {
   // settings is opened from the Settings area since step 4.9; e-invoices, opened from it before,
   // takes its place here.
   { key: "nav.group.setup", items: ["openStore", "stores", "einvoices", "devices"] },
-  // What is sold and for how much: the chain's menu, its promotions, its tax and its fees.
-  { key: "nav.group.menu", items: ["catalog", "campaigns", "taxRates", "fees"] },
+  // What is sold and for how much: the chain's menu, its tax and its fees.
+  { key: "nav.group.menu", items: ["catalog", "taxRates", "fees"] },
   // Running one store: its settings, in one place, and its floor and kitchen. Shared settings,
   // Store settings and Channels & payments are opened from the Settings area (`OPENED_FROM`, step
   // 4.9), whose groups hold what they used to edit, so the menu is nineteen entries.

@@ -50,7 +50,6 @@ export type PendingApi = PackFillApi & {
   publishInventory: (tenant: string, store: string) => Promise<unknown>;
   publishFloor: (tenant: string, store: string) => Promise<unknown>;
   publishPermissions: (tenant: string, store: string) => Promise<unknown>;
-  publishCampaigns: (tenant: string, store: string) => Promise<unknown>;
   putSetting: (tenant: string, key: string, scope: SettingScope, scopeId: string, value: Json) => Promise<unknown>;
   publishSettings: (tenant: string, store: string) => Promise<SettingPublishReport>;
 };
@@ -177,7 +176,6 @@ export async function publishPair(
     inventory: () => api.publishInventory(tenant, store),
     floor: () => api.publishFloor(tenant, store),
     permissions: () => api.publishPermissions(tenant, store),
-    campaigns: () => api.publishCampaigns(tenant, store),
   };
   await calls[node]();
 }
