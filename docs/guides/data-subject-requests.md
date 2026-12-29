@@ -15,16 +15,40 @@ the operator's path for that — specifically for the part every other document 
 
 ## Where personal data actually is
 
-Only two places, and knowing that is most of the work:
+These places, and knowing them is most of the work:
 
 | Where | What | Who removes it |
 |---|---|---|
 | The cloud's `subjects` table | The person's fields, keyed by a `SubjectId`, among them a delivery order's recipient (name, phone, address; [ADR-0215](../adr/0215-a-delivery-order-names-its-vendor.md)). Events carry only the id ([ADR-0035](../adr/0035-retention-and-pii-masking.md)) | The subject-request tooling ([ADR-0076](../adr/0076-subject-request-tooling.md)), or the masking cron once the retention period passes, or at a record's own `retain_until` (a delivery recipient's: its store's retention) |
-| A **store's** `subjects` table | The buyer name, tax code and address a B2B invoice needs ([ADR-0107](../adr/0107-the-buyer-is-a-subject.md)) | The store's own hourly retention sweep, on the same period, or at a record's own `retain_until` where it has one ([ADR-0206](../adr/0206-a-personal-custom-value-stays-on-its-store-and-expires-on-its-own-clock.md)) |
+| A **store's** `subjects` table | What was typed at its tills: the buyer name, tax code and address a B2B invoice needs ([ADR-0107](../adr/0107-the-buyer-is-a-subject.md)), a delivery's recipient ([ADR-0265](../adr/0265-a-delivery-recipient-typed-at-the-till-stays-on-the-store.md)), a bar tab's name ([ADR-0221](../adr/0221-a-bar-tab-is-an-order-without-a-table-that-stays-open.md)) and personal custom values | The store's own hourly retention sweep, on the same period, or at a record's own `retain_until` where it has one ([ADR-0206](../adr/0206-a-personal-custom-value-stays-on-its-store-and-expires-on-its-own-clock.md)) |
 | **A store's sealed archives** | The store's whole database as it was on the day it was taken — including the buyer rows the sweeps have since redacted ([ADR-0124](../adr/0124-a-store-that-can-be-restored.md)) | The archive-retention sweep, automatically, within `archive_retention_days` |
 
-That third row is the one this guide exists for. An archive taken on Monday preserves exactly what
+Staff are people too, and this tool does not reach them: an employee's name, code and PIN hash are in the
+cloud's `employees` table and in each store's configuration history, and a console admin's email is in the
+cloud. There is no erasure path for them yet; escalate such a request.
+
+The archive row is the one this guide exists for. An archive taken on Monday preserves exactly what
 Tuesday's masking removed.
+
+## Finding the id
+
+The console finds a person by id, never by name or phone. Start from what the person can tell you, such as
+the store, the day and what they ordered, and ask the store to find the order.
+
+| The person's data is | The id is | In the console |
+|---|---|---|
+| A delivery recipient or a tab's name typed at a till | The order's id | **Subject requests**: look the id up, then **Typed at a till**, choose the store, **Erase at this store** |
+| An invoice's buyer | The settled bill's `buyer_subject_id` | The same. The store keeps an issued invoice's buyer unless `einvoice.buyer_erasure` allows erasing it |
+| A delivery that came through a vendor | The order's `subject_id` | Look the id up, then **Erase** |
+| A custom field or record | Its `subject_id` | Look the id up: the console lists the stores that hold it |
+
+The store answers when it next pulls its configuration, and the console shows what it did
+([ADR-0359](../adr/0359-an-erasure-may-name-its-store-and-the-store-says-what-it-did.md)): erased, **nothing
+held**, or kept. **Nothing held means the store or the id may be the wrong one**, so check the order before
+you tell the person it is done.
+
+For an access request, the console exports what the cloud holds. What a store holds is read at that store by
+a person with `data.personal.read`; the values never travel to the cloud.
 
 ## The ordinary case: erasure that does not need to touch an archive
 

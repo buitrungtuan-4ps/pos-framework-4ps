@@ -6,7 +6,7 @@
 use pos_core::billing;
 use pos_core::decision::{Actor, DecisionCtx, TableCommand, decide_table};
 use pos_core::permission::Permission;
-use pos_proto::events::BillingBillOpened;
+use pos_proto::events::{BillTaxTerms, BillingBillOpened};
 use pos_proto::fees::FrozenFee;
 use pos_proto::ids::{BillId, OrderId, OrderLineId, TableId};
 use pos_proto::{BillState, TableState};
@@ -102,13 +102,14 @@ impl<S: EdgeStore> Edge<S> {
             None => None,
         };
 
-        let (order_line_ids, fee_rules) = self.bill_contents(order_id);
+        let (order_line_ids, fee_rules, tax_terms) = self.bill_contents(order_id);
         let bill_id = BillId::new(self.next_ulid());
         let payload = BillingBillOpened {
             bill_id,
             order_id,
             order_line_ids,
             fee_rules,
+            tax_terms,
         };
         self.commit_and_publish(ctx, &payload).await?;
 
@@ -162,14 +163,15 @@ impl<S: EdgeStore> Edge<S> {
     }
 
     /// What a bill on the order bills: every unvoided line, named rather than implied (ADR-0128
-    /// decision 9), and the fee rules in force for it.
+    /// decision 9), and the fee rules and tax terms in force for it.
     ///
     /// Naming the lines is exactly what opening a bill has always meant; writing it down is what
     /// lets a split partition it, and what lets the log say which bill owed what without a live
     /// projection. The fee rules are frozen onto the bill (ADR-0159 decision 3): those for the
     /// channel it is taxed at, which is the order's, so a publish during the meal does not change
-    /// what it owes. Opening one again after a void freezes what is in force then.
-    fn bill_contents(&self, order_id: OrderId) -> (Vec<OrderLineId>, Vec<FrozenFee>) {
+    /// what it owes, and so are its rates, posture and rounding (ADR-0355). Opening one again after a
+    /// void freezes what is in force then.
+    fn bill_contents(&self, order_id: OrderId) -> (Vec<OrderLineId>, Vec<FrozenFee>, BillTaxTerms) {
         let (order_line_ids, channel) = {
             let projection = self.lock_projection();
             (
@@ -178,10 +180,12 @@ impl<S: EdgeStore> Edge<S> {
             )
         };
         let session = self.session();
-        let fee_rules = session
-            .fees
-            .in_force(channel.unwrap_or(session.sales_channel));
-        (order_line_ids, fee_rules)
+        let channel = channel.unwrap_or(session.sales_channel);
+        (
+            order_line_ids,
+            session.fees.in_force(channel),
+            session.tax_terms(channel),
+        )
     }
 
     /// Records the opened bill in the projection and, for a floor order, moves its table.
@@ -204,6 +208,7 @@ impl<S: EdgeStore> Edge<S> {
                 fee_wholes: billing::fee_wholes(&opened.fee_rules),
                 fee_rules: opened.fee_rules,
                 waived_fee_ids: Vec::new(),
+                tax_terms: opened.tax_terms,
             },
         );
         if let (Some(table_id), Some(table_state)) = (table_id, table_state) {

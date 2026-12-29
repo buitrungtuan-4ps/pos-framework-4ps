@@ -17,6 +17,7 @@ import type { RoutingRule, Station } from "../api/schemas";
 import { t, tFromServer } from "../i18n";
 import { createAdminResource, failureOf } from "../lib/resource";
 import { RequireContext } from "../lib/scoped";
+import { createScreenError } from "../lib/screen-error";
 import { describePublish } from "../lib/publish-copy";
 import { usePublishedNodes } from "../lib/published";
 import { actingAdmin, storeId, storeName, tenantId } from "../state/session";
@@ -40,6 +41,7 @@ import {
   EmptyState,
   PublishBar,
 } from "../components/kit";
+import { PanelActions } from "../components/panel-parts";
 import { toast } from "../components/Toast";
 import { apiMessage, isStale } from "../lib/errors";
 import { technicalColumn } from "../components/technical-column";
@@ -112,7 +114,7 @@ export function Stations() {
   // The form's own refusals — a blank name, a sort that is not a number. Kept apart from the read's
   // refusal (`failureOf`) because they are different failures with different fixes: one is the
   // operator's to correct, the other is not theirs at all.
-  const [error, setError] = createSignal("");
+  const { pageError, panelError, setError } = createScreenError(() => stationOpen());
   const [busy, setBusy] = createSignal(false);
   const [savedAtMs, setSavedAtMs] = createSignal<number | null>(null);
   const published = usePublishedNodes();
@@ -399,7 +401,7 @@ export function Stations() {
           <Show when={failureOf(plan)}>
             {(message) => <Banner tone="danger" message={message()} />}
           </Show>
-          <Show when={error()}>{(message) => <Banner tone="danger" message={message()} />}</Show>
+          <Show when={pageError()}>{(message) => <Banner tone="danger" message={message()} />}</Show>
 
           <Card
             title={t("stations.stations")}
@@ -576,16 +578,8 @@ export function Stations() {
           title={stationDraftId() ? t("stations.editStation") : t("stations.addStation")}
           closeLabel={t("action.close")}
           onClose={() => setStationOpen(false)}
-          footer={
-            <>
-              <Button variant="secondary" onClick={() => setStationOpen(false)}>
-                {t("action.cancel")}
-              </Button>
-              <Button disabled={busy()} onClick={() => void saveStation()}>
-                {t("action.save")}
-              </Button>
-            </>
-          }
+          footer={<PanelActions busy={busy()} onCancel={() => setStationOpen(false)} onSave={() => void saveStation()} />}
+          error={panelError()}
         >
           <div class="flex flex-col gap-4">
             <TextField

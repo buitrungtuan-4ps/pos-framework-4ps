@@ -17,8 +17,10 @@ use core::num::NonZeroU32;
 use pos_ports::PortError;
 use pos_ports::event_store::{EventStore, LogPosition};
 use pos_proto::envelope::{EventEnvelope, RawPayload};
+use pos_proto::erasures::SubjectErasure;
 use pos_proto::events::{
-    CustomFieldValue, DataCustomFieldSet, DataCustomRecordChanged, DataSubjectMasked, EventType,
+    CustomFieldValue, DataCustomFieldSet, DataCustomRecordChanged, DataSubjectErasureRefused,
+    DataSubjectMasked, EventType,
 };
 use pos_proto::ids::{CustomFieldId, ObjectTypeId, PackageVersionId, StoreId, SubjectId, TenantId};
 use pos_proto::package::DataObject;
@@ -82,12 +84,18 @@ pub enum CustomValueChange {
         /// When the event naming it was recorded.
         event_time: Timestamp,
     },
-    /// The store confirmed it masked this subject (`data.subject.masked`).
-    SubjectMasked {
+    /// The store answered a request to erase this subject (`data.subject.masked`,
+    /// `data.subject.erasure_refused`).
+    SubjectAnswered {
         /// The subject.
         subject_id: SubjectId,
-        /// When the store masked it.
-        masked_time: Timestamp,
+        /// What the store did, as its wire token, or `None` where it did not say.
+        answer: Option<String>,
+        /// Whether a record is masked at the store. A refusal masks none, and neither does an answer
+        /// that nothing was held.
+        masked: bool,
+        /// When the store answered, or masked the record.
+        time: Timestamp,
     },
 }
 
@@ -100,9 +108,27 @@ pub fn fold_custom_data(event: &EventEnvelope<RawPayload>) -> Vec<CustomValueCha
             .data
             .decode::<DataSubjectMasked>()
             .map(|masked| {
-                vec![CustomValueChange::SubjectMasked {
+                let nothing_held =
+                    masked.outcome.as_ref().map(Open::known) == Some(SubjectErasure::NothingHeld);
+                vec![CustomValueChange::SubjectAnswered {
                     subject_id: masked.subject_id,
-                    masked_time: masked.masked_time,
+                    answer: masked.outcome.map(|outcome| outcome.as_wire().to_owned()),
+                    masked: !nothing_held,
+                    time: masked.masked_time,
+                }]
+            })
+            .unwrap_or_default();
+    }
+    if event.event_type.known() == Some(EventType::DataSubjectErasureRefused) {
+        return event
+            .data
+            .decode::<DataSubjectErasureRefused>()
+            .map(|refused| {
+                vec![CustomValueChange::SubjectAnswered {
+                    subject_id: refused.subject_id,
+                    answer: Some(refused.reason.as_wire().to_owned()),
+                    masked: false,
+                    time: refused.refused_time,
                 }]
             })
             .unwrap_or_default();
@@ -200,7 +226,7 @@ pub struct CustomPass {
     pub read: u64,
     /// Whether any was a `data.subject.masked`: the store confirmed an erasure, so the ids it
     /// confirmed can come off its `erasures` node.
-    pub masked: bool,
+    pub answered: bool,
 }
 
 /// Brings one store's custom values up to date with its log, a page at a time, in the order the events
@@ -234,9 +260,9 @@ where
             .flat_map(|event| fold_custom_data(&event.envelope))
             .collect();
         values.apply(tenant, store_id, &changes, last).await?;
-        pass.masked |= changes
+        pass.answered |= changes
             .iter()
-            .any(|change| matches!(change, CustomValueChange::SubjectMasked { .. }));
+            .any(|change| matches!(change, CustomValueChange::SubjectAnswered { .. }));
         pass.read = pass
             .read
             .saturating_add(u64::try_from(batch.len()).unwrap_or(u64::MAX));
