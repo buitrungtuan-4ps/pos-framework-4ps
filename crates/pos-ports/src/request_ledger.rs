@@ -114,12 +114,12 @@ pub struct UsedKey {
 ///
 /// # Contract
 ///
-/// 1. **`record` buffers into the caller's transaction**: the key is used if and only if the act commits.
+/// 1. **`use_key` buffers into the caller's transaction**: the key is used if and only if the act commits.
 /// 2. **A used key is refused, not ignored.** Committing a transaction whose key is already used fails
 ///    with [`PortError::already_exists`] and changes nothing.
 /// 3. **The first answer stands.** `keep_answer` for a key that has one, or that was never used, changes
 ///    nothing.
-/// 4. **`sweep` forgets the oldest keys first**, at most `limit` of them, and only those received before
+/// 4. **`forget_keys` forgets the oldest keys first**, at most `limit` of them, and only those received before
 ///    the given time.
 pub trait RequestLedger: Transactional {
     /// Buffers `key`'s row into the caller's transaction.
@@ -127,7 +127,7 @@ pub trait RequestLedger: Transactional {
     /// # Errors
     ///
     /// [`PortError::internal`] if the row cannot be written down.
-    fn record(
+    fn use_key(
         &self,
         tx: &mut <Self as Transactional>::Tx,
         store_id: StoreId,
@@ -141,7 +141,7 @@ pub trait RequestLedger: Transactional {
     ///
     /// [`PortError::unavailable`] if the store cannot be reached, or [`PortError::internal`] if a
     /// stored row cannot be read.
-    fn look_up(
+    fn used_key(
         &self,
         store_id: StoreId,
         key: &RequestKey,
@@ -164,7 +164,7 @@ pub trait RequestLedger: Transactional {
     /// # Errors
     ///
     /// [`PortError::unavailable`] if the store cannot be reached.
-    fn sweep(
+    fn forget_keys(
         &self,
         store_id: StoreId,
         before: Timestamp,

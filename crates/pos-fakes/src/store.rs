@@ -567,7 +567,7 @@ impl IntakeLedger for FakeStore {
 }
 
 impl RequestLedger for FakeStore {
-    async fn record(
+    async fn use_key(
         &self,
         tx: &mut FakeTx,
         store_id: StoreId,
@@ -578,7 +578,7 @@ impl RequestLedger for FakeStore {
         Ok(())
     }
 
-    async fn look_up(
+    async fn used_key(
         &self,
         store_id: StoreId,
         key: &RequestKey,
@@ -603,7 +603,7 @@ impl RequestLedger for FakeStore {
         }
     }
 
-    async fn sweep(
+    async fn forget_keys(
         &self,
         store_id: StoreId,
         before: Timestamp,
