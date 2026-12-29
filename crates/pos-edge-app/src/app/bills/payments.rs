@@ -123,7 +123,8 @@ impl<S: EdgeStore> Edge<S> {
             .bill(bill_id)
             .ok_or(AppError::UnknownBill)?;
         let totals = self.bill_totals(bill_id)?;
-        let paid = self.paid_total(bill_id, session.currency)?;
+        let currency = totals.total_due.currency_code;
+        let paid = self.paid_total(bill_id, currency)?;
         let remaining = owed(&totals, paid)?;
         let applied = payment.applied_to_bill;
         if remaining
@@ -146,7 +147,7 @@ impl<S: EdgeStore> Edge<S> {
                 .await?;
             return Ok(PaymentTaken {
                 paid_total: totals.total_due,
-                remaining: Money::zero(session.currency),
+                remaining: Money::zero(currency),
                 open_drawer: settled.open_drawer,
                 drawer_till: settled.drawer_till,
                 settled: Some(settled),
@@ -322,13 +323,12 @@ impl<S: EdgeStore> Edge<S> {
         let session = self.session();
         let order = self.bill_snapshot(bill, &session)?;
         let reduced = billing::assemble(&Self::bill_input(
-            &session,
             &order,
             &bill.fee_rules,
             waived,
             reductions,
         ))?;
-        let paid = self.paid_total(bill_id, session.currency)?;
+        let paid = self.paid_total(bill_id, order.terms.currency_code)?;
         if owed(&reduced, paid)?.is_negative() {
             return Err(AppError::BillPartPaid);
         }

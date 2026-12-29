@@ -20,6 +20,10 @@ const REASONS: Readonly<Record<string, MessageKey>> = {
   INTERNAL: "error.internal",
   INVALID_ARGUMENT: "error.invalid_argument",
   STORE_BUSY: "error.store_busy",
+  REQUEST_IN_PROGRESS: "error.request_in_progress",
+  REQUEST_DONE_ANSWER_NOT_KEPT: "error.request_done_answer_not_kept",
+  IDEMPOTENCY_KEY_REUSED: "error.idempotency_key_reused",
+  IDEMPOTENCY_KEY_REQUIRED: "error.idempotency_key_required",
   SHIFT_ALREADY_OPEN: "error.shift_already_open",
   OPEN_SHIFT_REQUIRED: "error.open_shift_required",
   UNKNOWN_SHIFT: "error.unknown_shift",
@@ -37,6 +41,7 @@ const REASONS: Readonly<Record<string, MessageKey>> = {
   BILLS_ON_DIFFERENT_TABLES: "error.bills_on_different_tables",
   // The till merges only to undo a split, so it never asks for this; a direct caller can.
   BILLS_ON_DIFFERENT_ORDERS: "error.bills_on_different_orders",
+  BILL_TERMS_DIFFER: "error.bill_terms_differ",
   UNROUTABLE_LINE: "error.unroutable_line",
   AWAITING_STAFF_CONFIRMATION: "error.awaiting_staff_confirmation",
   NOT_AWAITING_STAFF_CONFIRMATION: "error.not_awaiting_staff_confirmation",

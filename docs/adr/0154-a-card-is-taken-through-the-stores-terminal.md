@@ -1,6 +1,6 @@
 # ADR-0154 — A card is taken through the store's terminal, and an unknown answer parks the bill
 
-**Status** Proposed · **Owner** @maintainers-architecture · **Date** 2026-09-29
+**Status** Superseded by [ADR-0230](0230-a-card-is-taken-through-the-terminal-port-and-an-unknown-result-parks-the-bill.md) · **Owner** @maintainers-architecture · **Date** 2026-09-29
 · Relates to [ADR-0153](0153-a-vendor-is-a-provider-the-cloud-chooses.md),
 [ADR-0028](0028-settlement-and-payment-invariant.md), [ADR-0001](0001-offline-first-store-autonomy.md)
 

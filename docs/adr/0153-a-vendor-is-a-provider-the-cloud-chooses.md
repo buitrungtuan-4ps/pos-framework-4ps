@@ -1,6 +1,6 @@
 # ADR-0153 — A vendor is a provider in a catalogue, and the cloud chooses it
 
-**Status** Proposed · **Owner** @maintainers-architecture · **Date** 2026-09-29
+**Status** Accepted; the `integrations` node it waited on is merged and in use · **Owner** @maintainers-architecture · **Date** 2026-09-29
 · Relates to [ADR-0083](0083-integration-doctrine.md), [ADR-0027](0027-country-modules.md),
 [ADR-0001](0001-offline-first-store-autonomy.md), [ADR-0112](0112-print-agents.md),
 [ADR-0152](0152-a-receipt-number-belongs-to-a-series-and-each-country-sets-its-rules.md)

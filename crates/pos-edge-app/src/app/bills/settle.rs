@@ -259,11 +259,10 @@ impl<S: EdgeStore> Edge<S> {
         }
         let order = self.bill_snapshot(&bill, &session)?;
         let totals = billing::assemble(&Self::bill_input(
-            &session,
             &order,
             &bill.fee_rules,
             &bill.waived_fee_ids,
-            bill.reductions(session.currency),
+            bill.reductions(order.terms.currency_code),
         ))?;
 
         if let Some(table_id) = bill.table_id {
@@ -274,7 +273,7 @@ impl<S: EdgeStore> Edge<S> {
         // remains of it.
         let remaining = totals
             .total_due
-            .checked_sub(self.paid_total(bill_id, session.currency)?)
+            .checked_sub(self.paid_total(bill_id, order.terms.currency_code)?)
             .map_err(DomainError::from)?;
 
         // Prove the settlement invariant against the assembled total, and that the bill can settle.

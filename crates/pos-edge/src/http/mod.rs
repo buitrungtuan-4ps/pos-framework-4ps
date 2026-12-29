@@ -56,6 +56,7 @@ mod recipient;
 mod region_errors;
 mod reports;
 mod reprice;
+mod request_keys;
 mod revalidate;
 pub mod route_permissions;
 mod scan;
@@ -90,6 +91,7 @@ use pos_ports::subject_store::SubjectStore;
 use pos_proto::ulid::Ulid;
 
 pub use self::finish_writes::{STOP_WAITS, finish_writes, writes_finished};
+pub use self::request_keys::{IDEMPOTENCY_KEY_HEADER, IDEMPOTENCY_REPLAYED_HEADER};
 use self::revalidate::revalidated;
 use crate::app::{AppError, Edge};
 use crate::auth::Sessions;
@@ -436,7 +438,7 @@ where
     // gate is layered on the merged router below (outer), so it runs first and leaves the `DeviceId`
     // the signed-in gate reads.
     let guarded = signed_in(
-        guarded::guarded_routes::<S>(),
+        keyed(guarded::guarded_routes::<S>(), &edge),
         Arc::clone(&sessions),
         scope_of(&edge),
     )
@@ -484,6 +486,19 @@ where
         // inside the gate would answer every preflight `401` and every cross-origin call would fail
         // — reading to an operator as "pairing is broken" (ADR-0111).
         .layer(crate::origins::cors_layer(origins))
+}
+
+/// Honours a request's key on `router`'s routes (ADR-0354): the acts a person starts. Not on pairing,
+/// sign-in or the print agent, whose answers carry a credential or a job.
+fn keyed<T, S>(router: Router<T>, edge: &Arc<Edge<S>>) -> Router<T>
+where
+    T: Clone + Send + Sync + 'static,
+    S: EdgeStore + Send + Sync + 'static,
+{
+    router.layer(axum::middleware::from_fn_with_state(
+        Arc::clone(edge),
+        request_keys::honour_key::<S>,
+    ))
 }
 
 /// The signed-in gate over `router`: a person signed in on the paired device, and inside it the
@@ -543,7 +558,9 @@ where
     Q: crate::queue::QueueNumberAuthority + 'static,
 {
     let scope = scope_of(&edge);
-    signed_in(counter::router(edge, queue), sessions, scope)
+    let ledger = Arc::clone(&edge);
+    let routes = keyed(counter::router(edge, queue), &ledger);
+    signed_in(routes, sessions, scope)
 }
 
 /// Binding a terminal's print agent, in its own sub-router for the same reason and behind the
@@ -652,6 +669,7 @@ pub(crate) fn error_reason(error: &AppError) -> &'static str {
         AppError::CheckRequired => "CHECK_REQUIRED",
         AppError::BillsOnDifferentTables => "BILLS_ON_DIFFERENT_TABLES",
         AppError::BillsOnDifferentOrders => "BILLS_ON_DIFFERENT_ORDERS",
+        AppError::BillTermsDiffer => "BILL_TERMS_DIFFER",
         AppError::UnknownShift => "UNKNOWN_SHIFT",
         AppError::ShiftAlreadyOpen => "SHIFT_ALREADY_OPEN",
         AppError::NotATill => "NOT_A_TILL",
@@ -788,6 +806,7 @@ pub(crate) fn error_response(error: &AppError) -> Response {
         | AppError::CheckRequired
         | AppError::BillsOnDifferentTables
         | AppError::BillsOnDifferentOrders
+        | AppError::BillTermsDiffer
         | AppError::UnknownShift
         | AppError::ShiftAlreadyOpen
         | AppError::NotATill

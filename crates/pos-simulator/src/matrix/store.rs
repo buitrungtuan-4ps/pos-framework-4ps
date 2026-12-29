@@ -155,6 +155,7 @@ impl Till {
             .method(method)
             .uri(uri)
             .header("content-type", "application/json")
+            .header("idempotency-key", pos_fakes::fresh_request_key())
             .header("authorization", format!("Bearer {}", self.token))
             .body(body)
             .map_err(|error| format!("{method} {uri} does not build: {error}"))?;

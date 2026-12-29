@@ -78,6 +78,10 @@ const CEILING_MS = 15_000;
 
 const [status, setStatus] = createStore<Record<string, Status>>({});
 const [started, setStarted] = createSignal(false);
+// Asks again who is signed in, while the boot gate's own read of it has failed (`bootFailed`).
+const [bootAgain, setBootAgain] = createSignal<(() => void) | null>(null);
+let bootFailures = 0;
+let bootTimer: ReturnType<typeof setTimeout> | undefined;
 let entries: readonly Entry[] = [];
 // One tag, one timer and one read in flight per entry, so each is bounded by the registry.
 const etags = new Map<string, string>();
@@ -248,9 +252,30 @@ export function rereadWhole(key: string): Promise<void> {
   return load(key, true);
 }
 
+// The boot gate could not learn who is signed in, so the store's load cannot start. The till waits
+// and says so, and `again` is asked after the backoff, on a Retry, and when the live link is back.
+// It drew the floor's placeholder before, tables the store does not have, and never asked again.
+export function bootFailed(error: unknown, again: () => void): void {
+  bootFailures += 1;
+  setStatus("session", { failing: true, failures: bootFailures });
+  setBootAgain(() => again);
+  clearTimeout(bootTimer);
+  if (retryable(error)) {
+    bootTimer = setTimeout(again, backoff(bootFailures));
+  }
+}
+
+// The boot gate has its answer, or somebody signed in meanwhile and the store is loading.
+export function bootAnswered(): void {
+  clearTimeout(bootTimer);
+  bootFailures = 0;
+  setBootAgain(null);
+}
+
 // Reads every entry but those in `except`: the store's load at the boot gate and at sign-in, and a
 // `resync`, where each read that names a tag costs a `304` when nothing changed.
 export async function loadAll(except: readonly string[] = [], fresh = false): Promise<void> {
+  bootAnswered();
   setStarted(true);
   await restore();
   await Promise.all(
@@ -273,6 +298,7 @@ export function prime(key: string, body: unknown): void {
 // The live link is back after a drop, or fell behind and cannot be replayed: everything is read
 // again, once the store's load has started, and an unchanged copy costs a `304`.
 export async function readAgain(): Promise<void> {
+  bootAgain()?.();
   if (started()) {
     // Fresh, because a read already out may have been answered before what this one must include.
     await loadAll([], true);
@@ -305,6 +331,11 @@ export function reload(node: string): Promise<void> {
 
 // Reads every entry that is failing now, from the start of its backoff: the Retry button.
 export async function retryFailing(): Promise<void> {
+  const boot = bootAgain();
+  if (boot !== null) {
+    boot();
+    return;
+  }
   const failing = entries.filter((each) => status[each.key]?.failing === true);
   for (const each of failing) {
     setStatus(each.key, "failures", 0);
@@ -315,6 +346,9 @@ export async function retryFailing(): Promise<void> {
 // Whether the till may be drawn: before the store's load starts there is nothing to wait for, and
 // after it every required entry has loaded or been answered absent.
 export function storeReady(): boolean {
+  if (bootAgain() !== null) {
+    return false;
+  }
   return (
     !started() ||
     entries.every((each) => !each.required || status[each.key]?.loaded || status[each.key]?.absent)
@@ -330,6 +364,9 @@ export function storeLoaded(): boolean {
 
 // The required entries the till is still waiting for.
 export function waitingFor(): readonly string[] {
+  if (bootAgain() !== null) {
+    return ["session"];
+  }
   return entries
     .filter((each) => each.required && !status[each.key]?.loaded && !status[each.key]?.absent)
     .map((each) => each.key);
