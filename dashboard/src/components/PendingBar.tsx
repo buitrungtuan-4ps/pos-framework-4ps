@@ -33,9 +33,9 @@ import {
   setApplyScope, storesIn,
 } from "../lib/apply-scope";
 import { type PackOutcome, toastPackOutcome } from "../lib/country-pack";
+import { copiedMenu } from "../lib/copied-menu";
 import { countryName } from "../lib/setting-source";
-import { heldArgs, menuUnknown, previewPair, publishPair } from "../lib/pending-calls";
-import { stagedFor } from "../lib/staged";
+import { menuUnknown, previewPair, publishPair } from "../lib/pending-calls";
 import { screenHref, type ScreenId, screenIdAtPath, screenPathOf } from "../state/screens";
 import { actingAdmin, storeId, storeName, tenantId } from "../state/session";
 import { Drawer } from "./kit";
@@ -120,32 +120,15 @@ function refusalOf(outcomes: readonly PairOutcome[], pair: PendingPair): string 
   return found?.outcome === "waiting" ? t("pending.waitsFor", { node: t(NODE_NAME[found.waitsFor]) }) : null;
 }
 
-/**
- * Re-checks a moment after a form's body changes, so typing does not send a dry run per key, and
- * asks before the page is left while a form's edit is pending: it lives in this page only.
- */
-function useFormChecks(check: () => Promise<void>, pairs: () => readonly PendingPair[]): void {
-  let pause: ReturnType<typeof setTimeout> | undefined;
-  createEffect(
-    on(
-      () => stagedFor(storeId()),
-      () => {
-        clearTimeout(pause);
-        pause = setTimeout(() => void check(), 800);
-      },
-      { defer: true },
-    ),
-  );
+/** Asks before the page is left while a menu copied for a new store waits: it lives in this page only. */
+function useLeaveGuard(pairs: () => readonly PendingPair[]): void {
   const guard = (event: BeforeUnloadEvent) => {
-    if (pairs().some((pair) => heldArgs(pair.node, pair.storeId) !== undefined)) {
+    if (pairs().some((pair) => pair.node === "menu" && copiedMenu(pair.storeId) !== undefined)) {
       event.preventDefault();
     }
   };
   window.addEventListener("beforeunload", guard);
-  onCleanup(() => {
-    clearTimeout(pause);
-    window.removeEventListener("beforeunload", guard);
-  });
+  onCleanup(() => window.removeEventListener("beforeunload", guard));
 }
 
 /** What a check of one scope found, and how many stores that scope holds. */
@@ -229,7 +212,7 @@ export function PendingBar() {
   createEffect(
     on([tenantId, storeId, applyScope, () => registry(), () => location.pathname, () => actingAdmin()?.role, pendingRevision], () => void check()),
   );
-  useFormChecks(check, pairs);
+  useLeaveGuard(pairs);
 
   const applyAll = async () => {
     setBusy(true);

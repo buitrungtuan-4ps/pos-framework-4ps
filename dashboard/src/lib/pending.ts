@@ -10,7 +10,7 @@
 
 /**
  * A node the bar carries: one compiled from the chain's own authoring, previewed with no arguments,
- * or a form-driven one (`lib/staged.ts`), previewed with the body its screen's form holds.
+ * or one the store keeps a saved draft of (ADR-0331), previewed from that draft.
  */
 export type PendingNode =
   | "locale"
@@ -30,8 +30,7 @@ export type PendingNode =
 /**
  * The nodes the bar watches, in the order they are applied: the store's locale and identity, then
  * tax, then the menu, which is compiled against all three (ADR-0122 §7). The menu is the one the
- * store's node names (ADR-0267); channels, tender and store-level settings are what a copy from
- * another store staged (`lib/staged.ts`).
+ * store's node names (ADR-0267).
  */
 export const PENDING_NODES: readonly PendingNode[] = [
   "locale",
