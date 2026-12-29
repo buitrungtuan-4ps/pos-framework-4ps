@@ -37,7 +37,7 @@ export function productMixRows(days: readonly DailyRevenue[], limit = 10): MixRo
 
 function Figure(props: { qtyMilli: number; value: number; currency: string }) {
   return (
-    <td class="text-right tabular-nums">
+    <td class="text-end tabular-nums">
       {formatMilli(props.qtyMilli)} · {formatAmount({ amount_minor: props.value, currency_code: props.currency })}
     </td>
   );
@@ -52,10 +52,10 @@ export function ProductMix(props: { days: readonly DailyRevenue[]; currency: str
     >
       <table class="w-full text-sm" data-outcome="product-mix">
         <thead>
-          <tr class="text-left text-ink-muted">
+          <tr class="text-start text-ink-muted">
             <th>{t("reports.productMixItem")}</th>
-            <th class="text-right">{t("reports.productMixOrdered")}</th>
-            <th class="text-right">{t("reports.productMixSold")}</th>
+            <th class="text-end">{t("reports.productMixOrdered")}</th>
+            <th class="text-end">{t("reports.productMixSold")}</th>
           </tr>
         </thead>
         <tbody>

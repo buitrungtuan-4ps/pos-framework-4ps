@@ -330,7 +330,7 @@ pub static VIETNAMESE: PaperLabels = PaperLabels {
     x_by_base_kind: "TỔNG THEO ĂN TẠI CHỖ / MANG VỀ / GIAO HÀNG",
     sale_tokens: &[
         ("SALE_SOURCE_POS", "POS tại quầy"),
-        ("SALE_SOURCE_QR", "Gọi món QR"),
+        ("SALE_SOURCE_QR", "Gọi món bằng QR"),
         ("SALE_SOURCE_KIOSK", "Kiosk"),
         ("SALE_SOURCE_API", "API"),
         ("ORDER_TYPE_DINE_IN", "Ăn tại chỗ"),

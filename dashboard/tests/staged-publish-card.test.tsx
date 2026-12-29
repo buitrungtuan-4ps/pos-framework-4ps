@@ -71,7 +71,7 @@ describe("the staged publish card after Publish", () => {
     fireEvent.change(select("Publish to"), { target: { value: `SETTING_SCOPE_STORE:${STORE.store_id}` } });
     const readsBefore = listAudit.mock.calls.length;
 
-    fireEvent.click(screen.getByRole("button", { name: "Publish 1 staged change(s)" }));
+    fireEvent.click(screen.getByRole("button", { name: "Publish 1 staged change" }));
 
     await waitFor(() => expect(putSetting).toHaveBeenCalledTimes(1));
     expect(putSetting.mock.calls[0]).toEqual([
@@ -85,6 +85,6 @@ describe("the staged publish card after Publish", () => {
     const after = select("Correction of a voided invoiced bill");
     expect(after.value).toBe("");
     expect(after.selectedOptions[0]?.textContent).toBe("Unchanged");
-    expect(screen.getByRole("button", { name: "Publish 0 staged change(s)" })).toHaveProperty("disabled", true);
+    expect(screen.getByRole("button", { name: "Publish 0 staged changes" })).toHaveProperty("disabled", true);
   });
 });

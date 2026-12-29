@@ -67,7 +67,7 @@ function ScreenList(props: {
             <li>
               <button
                 type="button"
-                class="w-full rounded-token px-2 py-1 text-left text-sm"
+                class="w-full rounded-token px-2 py-1 text-start text-sm"
                 classList={{ "bg-surface-raised font-medium": at() === props.chosen }}
                 aria-pressed={at() === props.chosen}
                 onClick={() => props.onChoose(at())}
@@ -195,7 +195,7 @@ export function ScreensPart(props: PartProps) {
           <For each={props.refusals}>
             {(refusal) => (
               <li>
-                <button type="button" class="text-left underline" onClick={() => edit.choose(refusal.screen_index ?? 0)}>
+                <button type="button" class="text-start underline" onClick={() => edit.choose(refusal.screen_index ?? 0)}>
                   {refusalText(refusal, props.draft())}
                 </button>
               </li>

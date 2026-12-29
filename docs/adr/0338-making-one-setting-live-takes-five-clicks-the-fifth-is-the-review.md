@@ -1,7 +1,8 @@
 # ADR-0338 — Making one setting live takes five clicks, and the fifth is the review
 
-**Status** Accepted 2026-12-27 under the owner's decision of 2026-12-27 · **Owner**
-@maintainers-architecture · **Date** 2026-12-27 · Supersedes
+**Status** Accepted 2026-12-27 under the owner's decision of 2026-12-27; its number
+is restated by [ADR-0378](0378-the-console-click-gate-counts-menu-headings-and-row-menus.md) on 2026-12-29 (6, once
+the menu heading is counted; no screen changed) · **Owner** @maintainers-architecture · **Date** 2026-12-27 · Supersedes
 [ADR-0323](0323-settings-are-authored-then-published.md) decision 5's click rule (one change costs
 no more clicks than before, and the count may not rise) · Relates to
 [ADR-0326](0326-the-settings-node-is-previewed-not-batch-published.md),

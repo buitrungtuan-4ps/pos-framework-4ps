@@ -199,6 +199,16 @@ async function seatTable(page) {
   await expect(page.locator('[data-outcome="order-open"]')).toBeVisible();
 }
 
+/**
+ * {@link seatTable}, and the store server's answer to it. For a test that then moves the page's clock: a
+ * request still out when the clock passes its time limit is given up, and the till goes back to the floor.
+ */
+async function seatTableAnswered(page) {
+  const answered = page.waitForResponse((response) => /\/api\/tables\/[^/]+\/seat$/.test(new URL(response.url()).pathname));
+  await seatTable(page);
+  await answered;
+}
+
 /** Starts a walk-in at the counter and lands on its order screen (ADR-0146). */
 async function startWalkIn(page) {
   await navigateTo(page, "/counter");
@@ -2381,7 +2391,7 @@ test("the floor says how long a table has been seated, and a reload still knows"
     await page.clock.install();
     await pair(page, edge);
     await signIn(page, edge);
-    await seatTable(page);
+    await seatTableAnswered(page);
     await navigateTo(page, "/");
 
     const seated = page.locator('[data-step="onCard"]').first().locator('[data-outcome="table-seated"]');
@@ -9085,7 +9095,7 @@ test("a till left untouched locks, signs its person out, and opens again with th
     await page.clock.install();
     await pair(page, edge);
     await signIn(page, edge);
-    await seatTable(page);
+    await seatTableAnswered(page);
     const where = new URL(page.url()).pathname;
 
     await page.clock.fastForward(119_000);
@@ -9135,7 +9145,7 @@ test("the lock covers a sheet left open, takes the PIN over it, and gives the sh
     await page.clock.install();
     await pair(page, edge);
     await signIn(page, edge);
-    await seatTable(page);
+    await seatTableAnswered(page);
     await page.locator("#menu-search").fill("margherita");
     await page.locator('[data-step="onItem"]').click();
     const chosen = page.locator('[data-step="chooseModifier"]').first();
