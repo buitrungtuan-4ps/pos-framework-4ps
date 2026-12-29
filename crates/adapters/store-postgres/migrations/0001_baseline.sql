@@ -990,6 +990,11 @@ CREATE UNIQUE INDEX event_retention_policies_scope ON event_retention_policies U
 
 -- One row per event from a store: the append-only cloud event log, partitioned by month.
 -- ADR-0022, ADR-0026, ADR-0308. No rows are archived or deleted without a retention policy.
+-- `position` is the order events arrived in, from one sequence; 0 only on a row restored from an
+-- archive, which every reader had passed (ADR-0349, ADR-0351). The sequence caches nothing: a cached
+-- range would hand a store's later append a lower position over another connection.
+CREATE SEQUENCE events_position_seq AS bigint CACHE 1;
+GRANT USAGE ON SEQUENCE events_position_seq TO app_tenant;
 CREATE TABLE events (
     business_date date NOT NULL,
     event_id text NOT NULL,
@@ -997,10 +1002,13 @@ CREATE TABLE events (
     store_id text NOT NULL,
     envelope json NOT NULL,
     ingested_at timestamp with time zone DEFAULT now() NOT NULL,
+    "position" bigint NOT NULL,
+    CONSTRAINT events_position_check CHECK (("position" >= 0)),
     CONSTRAINT events_pkey PRIMARY KEY (business_date, event_id)
 )
 PARTITION BY RANGE (business_date);
 CREATE INDEX events_store_event ON events USING btree (store_id, event_id);
+CREATE INDEX events_store_position ON events USING btree (store_id, "position", event_id);
 CREATE INDEX events_tenant_store_date ON events USING btree (tenant_id, store_id, business_date);
 ALTER TABLE events ENABLE ROW LEVEL SECURITY;
 CREATE POLICY events_tenant_isolation ON events USING ((tenant_id = current_setting('app.tenant_id'::text, true)));
@@ -1689,6 +1697,18 @@ CREATE TABLE store_liveness (
 ALTER TABLE store_liveness ENABLE ROW LEVEL SECURITY;
 CREATE POLICY store_liveness_tenant_isolation ON store_liveness USING ((tenant_id = current_setting('app.tenant_id'::text, true)));
 GRANT SELECT,INSERT,UPDATE ON TABLE store_liveness TO app_tenant;
+
+-- One row per store with events in the cloud's log. An append holds it to its commit, so a store's
+-- positions become visible in order.
+-- ADR-0349. No personal data.
+CREATE TABLE store_log_heads (
+    store_id text NOT NULL,
+    tenant_id text NOT NULL,
+    CONSTRAINT store_log_heads_pkey PRIMARY KEY (store_id)
+);
+ALTER TABLE store_log_heads ENABLE ROW LEVEL SECURITY;
+CREATE POLICY store_log_heads_tenant_isolation ON store_log_heads USING ((tenant_id = current_setting('app.tenant_id'::text, true)));
+GRANT SELECT,INSERT,UPDATE ON TABLE store_log_heads TO app_tenant;
 
 -- One row per store: the reason given for its data resting in a country other than its own.
 -- ADR-0114.
