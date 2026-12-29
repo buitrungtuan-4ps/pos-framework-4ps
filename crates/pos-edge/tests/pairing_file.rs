@@ -117,27 +117,18 @@ async fn a_box_that_binds_writes_its_pairing_file() {
 
     // Bounded, so a regression that never announces fails here rather than holding the job.
     let deadline = tokio::time::Instant::now() + Duration::from_secs(60);
-    while !pairing.exists() {
+    // The file is there before it is written, so what is waited for is what it says: a code to pair with.
+    let mut written = String::new();
+    while !written.contains("pair?code=") {
         if tokio::time::Instant::now() > deadline
             || edge.try_wait().expect("poll pos-edge").is_some()
         {
             let _killed = edge.kill();
-            panic!("pos-edge bound port {port} but wrote no pairing file within 60 seconds");
+            panic!("pos-edge bound port {port} but wrote no code to pair with: {written:?}");
         }
         tokio::time::sleep(Duration::from_millis(50)).await;
+        written = std::fs::read_to_string(&pairing).unwrap_or_default();
     }
     let _killed = edge.kill();
     let _reaped = edge.wait();
-    // The file may be caught between being created and being written; what it says once written
-    // is a code to pair with.
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
-    let mut written = String::new();
-    while !written.contains("pair?code=") && tokio::time::Instant::now() < deadline {
-        written = std::fs::read_to_string(&pairing).unwrap_or_default();
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
-    assert!(
-        written.contains("pair?code="),
-        "the pairing file names a code to pair with: {written:?}"
-    );
 }

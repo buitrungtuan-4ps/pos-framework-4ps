@@ -40118,6 +40118,12 @@
             "description": "How often the guest page re-reads its menu, in seconds (ADR-0316). Read it through\n[`PublishedQr::menu_refresh_secs`].",
             "minimum": 0
           },
+          "offline_after_secs": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How long the store may be out of contact before the cloud refuses its guests' orders, in seconds\n(ADR-0348 decision 1). Read it through [`PublishedQr::offline_after_secs`].",
+            "minimum": 0
+          },
           "per_table_limit": {
             "type": "integer",
             "format": "int32",
