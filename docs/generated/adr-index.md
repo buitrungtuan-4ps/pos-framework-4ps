@@ -29,6 +29,9 @@ A citation is `ADR-NNNN`, or a link to `adr/NNNN-…`, in a tracked file under `
 - [ADR-0347](../adr/0347-an-invoice-sequence-outlives-the-events-that-recorded-it.md) An invoice sequence outlives the events that recorded it
 - [ADR-0348](../adr/0348-a-guests-order-is-refused-while-the-store-is-silent-and-an-unhanded-one-expires.md) A guest's order is refused while the store is silent, and one the store was not handed expires
 - [ADR-0349](../adr/0349-a-reader-of-the-log-pages-by-where-the-event-was-stored.md) A reader of the log pages by where the event was stored, not by its id
+- [ADR-0350](../adr/0350-each-database-is-built-from-one-baseline-and-a-ledger-says-what-was-applied.md) Each database is built from one baseline, and a ledger says what was applied
+- [ADR-0351](../adr/0351-every-event-is-chained-and-positioned-from-the-first-one.md) Every event is chained and positioned from the first one a database holds
+- [ADR-0352](../adr/0352-what-is-published-starts-at-launch-and-code-for-earlier-data-is-removed.md) What is published starts at launch, and code for earlier data is removed
 
 ## Citations of ADRs that do not exist
 
