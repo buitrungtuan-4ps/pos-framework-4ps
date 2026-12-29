@@ -22,7 +22,6 @@ use blob_garage::S3Blobs;
 use pos_cloud::audit::AuditRecorder;
 use pos_cloud::cell::signed::{CellDirectory, Offer};
 use pos_cloud::clock::SystemClock;
-use pos_cloud::config_wakes::{ConfigWakes, WakeQueue};
 use pos_cloud::guest_progress::ProgressObserver;
 use pos_cloud::http::CloudApp;
 use pos_cloud::release_source::GithubReleases;
@@ -89,7 +88,7 @@ pub(super) struct Stores {
 pub(super) async fn open_store(
     config: &CloudConfig,
     held: &SharedWake,
-) -> Result<(Stores, Option<WakeQueue>), Box<dyn std::error::Error>> {
+) -> Result<Stores, Box<dyn std::error::Error>> {
     // Over a pool of its own with no limits: a node waits for another's boot, and a schema file takes as
     // long as it takes.
     let store = PostgresStore::connect(&config.database_url).map_err(|error| error.to_string())?;
@@ -109,26 +108,13 @@ pub(super) async fn open_store(
         requests: connect(config.database.requests())?,
         jobs: connect(config.database.jobs())?,
     };
-    // Installed before the stores are shared. A cloud with `[nats]` also queues a wake for the bus
-    // (ADR-0195).
-    let (bus, queue) = if config.nats.is_some() {
-        let (wakes, queue) = ConfigWakes::channel();
-        (Some(wakes.hook()), Some(queue))
-    } else {
-        (None, None)
-    };
+    // Installed before the stores are shared.
     let held = held.clone();
-    let saved = ConfigSaved::new(move |tenant, store, version| {
-        held.queued(tenant, store);
-        if let Some(bus) = &bus {
-            bus.notify(tenant, store, version);
-        }
-    });
-    let stores = Stores {
+    let saved = ConfigSaved::new(move |tenant, store, _version| held.queued(tenant, store));
+    Ok(Stores {
         requests: stores.requests.with_config_saved(saved.clone()),
         jobs: stores.jobs.with_config_saved(saved),
-    };
-    Ok((stores, queue))
+    })
 }
 
 /// The cloud's application layer over the store's one pool, with the store registry ingest stamps
@@ -213,9 +199,6 @@ pub(super) fn expected_tasks(config: &CloudConfig) -> Vec<String> {
         pos_cloud::health::WEBHOOK_DISPATCHER.to_owned(),
         pos_cloud::health::ALERT_EVALUATOR.to_owned(),
     ];
-    if config.nats.is_some() {
-        expected_tasks.push(pos_cloud::health::CONFIG_WAKE.to_owned());
-    }
     // The retention cron always runs: records kept with their own expiry are masked whether or not
     // the cloud has a period of its own (ADR-0215).
     expected_tasks.push(pos_cloud::health::RETENTION.to_owned());

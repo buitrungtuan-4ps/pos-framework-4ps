@@ -52,7 +52,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let (cell, directory_reload) = startup::cell_directory(&config)?;
     // One signal for the held order requests: an order queued, or a configuration saved (ADR-0376).
     let relay_wake = wake::SharedWake::new();
-    let (stores, wakes) = startup::open_store(&config, &relay_wake).await?;
+    let stores = startup::open_store(&config, &relay_wake).await?;
     let store = stores.requests;
     let cloud = startup::cloud(&store);
     // The console audit recorder (ADR-0069): every `/admin` write route records who changed what to
@@ -65,7 +65,6 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     let artifacts = startup::artifact_store(&config);
     let inputs = startup::loops::LoopInputs {
         audit: &audit,
-        wakes,
         artifacts: artifacts.as_ref(),
         keys: startup::keys::keys(&config, &store)?,
     };
