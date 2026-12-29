@@ -67,6 +67,11 @@
 | Change one setting and make it live | 5 | 6 | group |
 | Make a channel follow dine-in | 6 | 7 | group |
 
+**2026-12-29, the five routine flows (decision 5)**, counted in the browser: apply everything pending
+2, approve a correction request 3, archive a role 4, correct an e-invoice 6, add a person, give them a
+role and publish it to the store 9. The last is above the create ceiling of 4 after one step was taken
+out (the person just added is already chosen in the assign form); its note says why.
+
 ## Consequences accepted
 
 - **UX:** nothing changes on a screen. The true cost of the screens under **Kỹ thuật** shows, and a

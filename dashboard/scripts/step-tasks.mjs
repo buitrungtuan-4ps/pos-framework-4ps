@@ -11,7 +11,9 @@
 //
 //  * `task` — what an operator is doing, in their words. The test's name, too.
 //  * `budget` — the decided ceiling (D7, or the note's reasoning where D7's number does not fit).
-//  * `steps` — the clicks, in order. Four shapes; `step-budget.mjs` documents each. A step may add
+//  * `steps` — the clicks, in order, from the store overview with the menu as a first visit finds it:
+//    only Overview open (ADR-0378). A menu heading and a row's action menu are steps of their own; a
+//    picker is one step, opening it and choosing. `step-budget.mjs` documents each shape. A step may add
 //    `value` when its action sits on several controls that are *not* interchangeable — the catalog
 //    tabs, where one `setTab` handler serves five destinations. The element then carries
 //    `data-step-value`, and the browser gate clicks that one rather than the first.
@@ -26,9 +28,10 @@
 export const TASKS = [
   {
     task: "Change an item's price on a menu and publish it to the store",
-    budget: 7,
-    note: "The flow Q7 exists to measure, and D7's publish ceiling of 6 does not fit it — see the top of this file. The last step is the operational risk: a price saved and not published leaves the till charging the old one, and neither screen says so. Any proposal to shorten this should shorten the *first* six, not merge the publish into the save. It was eight until `openMenuDetail` started selecting the opened menu in the publish card, which removed the one tap that was asking the operator to say twice which menu they were working on.",
+    budget: 8,
+    note: "The flow Q7 exists to measure, and D7's publish ceiling of 6 does not fit it — see the top of this file. Eight: the menu heading, the catalog, its Menus tab, the menu, the placement, the price, the save and the publish. The last step is the operational risk: a price saved and not published leaves the till charging the old one, and neither screen says so. Any proposal to shorten this should shorten the *first* seven, not merge the publish into the save. `openMenuDetail` selects the opened menu in the publish card, so the operator is not asked twice which menu they are working on.",
     steps: [
+      { group: "nav.group.menu" },
       { nav: "catalog" },
       { file: "screens/catalog/CatalogShell.tsx", action: "setTab", value: "menus" },
       { file: "screens/catalog/Menus.tsx", action: "openMenuDetail" },
@@ -48,9 +51,10 @@ export const TASKS = [
   },
   {
     task: "Provision a new store and get its installer",
-    budget: 6,
-    note: "Six, and it was declared as five until the browser gate ran it. The missing one is **Next**, between the key and the files: the key is shown exactly once, so the wizard holds that step until the operator says they have it — which is a real safeguard and not an accidental click. None of the six is removable: the wizard is not in the sidebar (this gate caught that too), so it is reached through Stores; the store must exist before a key can be scoped to it; the key must exist before the installer can embed it; and the key must be acknowledged before the screen moves past it. That is the flow D7's create ceiling of 4 cannot hold without unscoping the key from its store or showing the key twice. Since UX Phase 2 the key and the files are a technician's, on their own screen linked at the wizard's end: the link replaces the **Next** that stood between the key and the files, because that screen shows the key once above the files that already carry it.",
+    budget: 7,
+    note: "Seven, the first of them the menu heading. None is removable: the wizard is not in the sidebar, so it is reached through Stores; the store must exist before a key can be scoped to it; and the key must exist before the installer can embed it. That is the flow D7's create ceiling of 4 cannot hold without unscoping the key from its store or showing the key twice. Since UX Phase 2 the key and the files are a technician's, on their own screen linked at the wizard's end, which shows the key once above the files that already carry it.",
     steps: [
+      { group: "nav.group.setup" },
       { nav: "stores" },
       { link: { from: "stores", to: "newStore" } },
       { screen: "newStore", action: "createStore" },
@@ -62,10 +66,12 @@ export const TASKS = [
   },
   {
     task: "Replace a store's machine and get its files back",
-    budget: 4,
-    note: "Four, and the middle two are the point rather than overhead: the drawer opens without writing anything (so reading what a dead machine costs cannot mint a credential), and the key is issued deliberately, because it is a new secret and the old one keeps working until somebody revokes it. It was unbounded before this flow existed — the only way to get an installer for an existing store was to create a second store — so the honest comparison is not four against three, it is four against reading a generator's source.",
+    budget: 6,
+    note: "Six: the menu heading, Stores, the row's menu, the drawer, the key and the files. The drawer and the key are the point rather than overhead: the drawer opens without writing anything (so reading what a dead machine costs cannot mint a credential), and the key is issued deliberately, because it is a new secret and the old one keeps working until somebody revokes it. It was unbounded before this flow existed — the only way to get an installer for an existing store was to create a second store — so the honest comparison is with reading a generator's source.",
     steps: [
+      { group: "nav.group.setup" },
       { nav: "stores" },
+      { rowMenu: "stores" },
       { screen: "stores", action: "openHandoff" },
       { screen: "stores", action: "issueHandoffKey" },
       { file: "components/HandoffFiles.tsx", action: "downloadHandoff" },
@@ -74,9 +80,10 @@ export const TASKS = [
   },
   {
     task: "Publish one menu to a whole cohort of shops",
-    budget: 6,
-    note: "Six, in Đợt phát hành, which is now the one way to push to many shops (UX Phase 5, ux-hq #9); it was five on the Store groups screen's batch publish, which is gone. The extra tap opens the new release, whose name is typed, not tapped. The rest is the instruction itself: which cohort, what kind, which menu, and Hẹn giờ, with the moment left at its default, as soon as it is scheduled. The number still stands against 3N for the same change made shop by shop — 150 taps at fifty shops (ADR-0122) — and the last tap answers with the node × shop report, where fifty separate publishes answered fifty times.",
+    budget: 7,
+    note: "Seven, the first of them the menu heading, in Đợt phát hành, the one way to push to many shops (UX Phase 5, ux-hq #9). One tap opens the new release, whose name is typed, not tapped. The rest is the instruction itself: which cohort, what kind, which menu, and Hẹn giờ, with the moment left at its default, as soon as it is scheduled. The number still stands against 3N for the same change made shop by shop — 150 taps at fifty shops (ADR-0122) — and the last tap answers with the node × shop report, where fifty separate publishes answered fifty times.",
     steps: [
+      { group: "nav.group.history" },
       { nav: "releases" },
       { screen: "releases", action: "openDraft" },
       { file: "screens/releases/NewRelease.tsx", action: "setGroup" },
@@ -97,9 +104,10 @@ export const TASKS = [
   },
   {
     task: "Turn a capability off for a store and publish it",
-    budget: 5,
-    note: "ADR-0342: five, from the Settings area's Features group: open the area, the Features group, a preset, Save draft, and Apply on the group's draft row, which shows what Apply changes as soon as the group opens. It was declared three on Configuration's capability card, which published on the press, and really cost four, because Configuration sits under the collapsed Kỹ thuật heading the replay opens without counting it. The extra click separates saving from applying, so a draft survives a reload and a second admin sees who saved it before it goes live. Five is the ceiling.",
+    budget: 6,
+    note: "ADR-0342, its number restated by ADR-0378: six, from the Settings area's Features group: the menu heading, the area, the Features group, a preset, Save draft, and Apply on the group's draft row, which shows what Apply changes as soon as the group opens. The extra click separates saving from applying, so a draft survives a reload and a second admin sees who saved it before it goes live. Six is the ceiling.",
     steps: [
+      { group: "nav.group.store" },
       { nav: "settingsArea" },
       { file: "screens/settings-area/NodeGroup.tsx", action: "openNodeGroup", value: "capabilities" },
       { file: "screens/config/CapabilityCard.tsx", action: "applyPreset" },
@@ -110,9 +118,10 @@ export const TASKS = [
   },
   {
     task: "Add a fee, try it on a sample bill and publish it",
-    budget: 8,
-    note: "Eight, the measured cost, against D7's create ceiling of 4 — and the four over it are the fee itself and the check ADR-0159 asks for. A fee cannot be saved without a code, a name, how it charges and how much: four entries, one of them the kind, because a new fee starts as a percentage (the owner's default shape) and this flow writes an amount per bill. A percentage costs seven, since its rate is typed where the kind was tapped. The seventh tap is the sample bill, which ADR-0159's consequences require before publishing because a fee is part of a price; it is a tap rather than automatic so the bill shown is the one asked for, not one assembled from a half-typed rule. The eighth saves, and is also the publish: every store the rule reaches is republished in the same request and answers in the report this flow ends on, so there is no separate publish to forget — the risk the price flow's seventh tap exists for.",
+    budget: 9,
+    note: "Nine, the measured cost, against D7's create ceiling of 4 — and the five over it are the menu heading, the fee itself and the check ADR-0159 asks for. A fee cannot be saved without a code, a name, how it charges and how much: four entries, one of them the kind, because a new fee starts as a percentage (the owner's default shape) and this flow writes an amount per bill. A percentage costs eight, since its rate is typed where the kind was tapped. The eighth tap is the sample bill, which ADR-0159's consequences require before publishing because a fee is part of a price; it is a tap rather than automatic so the bill shown is the one asked for, not one assembled from a half-typed rule. The ninth saves, and is also the publish: every store the rule reaches is republished in the same request and answers in the report this flow ends on, so there is no separate publish to forget — the risk the price flow's last tap exists for.",
     steps: [
+      { group: "nav.group.menu" },
       { nav: "fees" },
       { screen: "fees", action: "openCreate" },
       { screen: "fees", action: "setCode" },
@@ -126,9 +135,11 @@ export const TASKS = [
   },
   {
     task: "Run one package version on every store",
-    budget: 3,
-    note: "Three: open Packages, choose the version, confirm. The confirm is not ceremony: every store is republished by it, and a store whose edge is too old keeps what it runs, which the dialog says before anything changes (ADR-0189). Rolling back is the same three clicks on an earlier version, which is why there is no separate rollback flow to learn.",
+    budget: 5,
+    note: "Five: the Kỹ thuật heading, its group, Packages, the version, confirm. The confirm is not ceremony: every store is republished by it, and a store whose edge is too old keeps what it runs, which the dialog says before anything changes (ADR-0189). Rolling back is the same clicks on an earlier version, which is why there is no separate rollback flow to learn.",
     steps: [
+      { heading: "technical" },
+      { group: "nav.group.techServers" },
       { nav: "packages" },
       { screen: "packages", action: "lockVersion" },
       { screen: "packages", action: "confirmLock" },
@@ -137,9 +148,11 @@ export const TASKS = [
   },
   {
     task: "Publish a new package's first version from the designer",
-    budget: 4,
-    note: "Four: open the designer, start a new package, create it, publish. Naming the package and its version is typing, not clicking. Publish asks the cloud's dry run first and publishes only a draft it accepts, so there is no separate check click on the way (ADR-0190 decision 8); Check exists for a designer who wants the verdict without publishing.",
+    budget: 6,
+    note: "Six: the Kỹ thuật heading, its group, the designer, start a new package, create it, publish. Naming the package and its version is typing, not clicking. Publish asks the cloud's dry run first and publishes only a draft it accepts, so there is no separate check click on the way (ADR-0190 decision 8); Check exists for a designer who wants the verdict without publishing.",
     steps: [
+      { heading: "technical" },
+      { group: "nav.group.techServers" },
       { nav: "packageDesigner" },
       { screen: "packageDesigner", action: "newPackage" },
       { screen: "packageDesigner", action: "createNamed" },
@@ -149,9 +162,11 @@ export const TASKS = [
   },
   {
     task: "Roll every store back to an earlier package version",
-    budget: 3,
-    note: "Three, the same as running a version: open Packages, roll back to the earlier version, confirm. A rollback is pinning the earlier version (ADR-0189), so it is the same act with the earlier version's own button, and the confirm says every store is republished.",
+    budget: 5,
+    note: "Five, the same as running a version: the Kỹ thuật heading, its group, Packages, roll back to the earlier version, confirm. A rollback is pinning the earlier version (ADR-0189), so it is the same act with the earlier version's own button, and the confirm says every store is republished.",
     steps: [
+      { heading: "technical" },
+      { group: "nav.group.techServers" },
       { nav: "packages" },
       { screen: "packages", action: "rollBack" },
       { screen: "packages", action: "confirmLock" },
@@ -160,9 +175,11 @@ export const TASKS = [
   },
   {
     task: "Let each store choose its package version",
-    budget: 3,
-    note: "Three: open Packages, offer a version, save. The first version offered becomes what a store runs until it chooses, so the common case needs no second control; another default is one more pick.",
+    budget: 5,
+    note: "Five: the Kỹ thuật heading, its group, Packages, offer a version, save. The first version offered becomes what a store runs until it chooses, so the common case needs no second control; another default is one more pick.",
     steps: [
+      { heading: "technical" },
+      { group: "nav.group.techServers" },
       { nav: "packages" },
       { file: "screens/packages/ChoiceCard.tsx", action: "allowVersion" },
       { file: "screens/packages/ChoiceCard.tsx", action: "saveChoice" },
@@ -171,9 +188,11 @@ export const TASKS = [
   },
   {
     task: "Choose the package version one store runs",
-    budget: 2,
-    note: "Two: open Packages with the store in context, and pick the version. HQ makes the choice for the store (ADR-0189 decision 2); the store's own staff choosing waits for its own record.",
+    budget: 4,
+    note: "Four: the Kỹ thuật heading, its group, Packages with the store in context, and pick the version. HQ makes the choice for the store (ADR-0189 decision 2); the store's own staff choosing waits for its own record.",
     steps: [
+      { heading: "technical" },
+      { group: "nav.group.techServers" },
       { nav: "packages" },
       { file: "screens/packages/StoreChoiceCard.tsx", action: "chooseForStore" },
     ],
@@ -181,23 +200,33 @@ export const TASKS = [
   },
   {
     task: "See why a store does not run its pinned package version yet",
-    budget: 1,
-    note: "One: open Packages with the store in context. The store's card says what it runs, what it is pinned to, and why it waits — its edge's release, or that it never reported one — in words, so HQ does not have to infer it from two version ids (ADR-0189 decision 5).",
-    steps: [{ nav: "packages" }],
+    budget: 3,
+    note: "Three: the Kỹ thuật heading, its group, and Packages with the store in context. The store's card says what it runs, what it is pinned to, and why it waits — its edge's release, or that it never reported one — in words, so HQ does not have to infer it from two version ids (ADR-0189 decision 5).",
+    steps: [
+      { heading: "technical" },
+      { group: "nav.group.techServers" },
+      { nav: "packages" },
+    ],
     outcome: { file: "screens/packages/StorePackageCard.tsx", mark: "package-waiting" },
   },
   {
     task: "See which stores take configuration on the poll alone",
-    budget: 1,
-    note: "One: the fleet table's Config delivery column says, per store, whether it hears the cloud's wake or waits for the 30-second poll, with how long a change took to apply (ADR-0195). It sorts the poll-only stores first.",
-    steps: [{ nav: "fleet" }],
+    budget: 3,
+    note: "Three: the Kỹ thuật heading, its group, and the fleet, whose table's Config delivery column says, per store, whether it hears the cloud's wake or waits for the 30-second poll, with how long a change took to apply (ADR-0195). It sorts the poll-only stores first.",
+    steps: [
+      { heading: "technical" },
+      { group: "nav.group.techServers" },
+      { nav: "fleet" },
+    ],
     outcome: { file: "screens/fleet/package-columns.tsx", mark: "config-delivery" },
   },
   {
     task: "Rotate a partner's API key",
-    budget: 3,
-    note: "Three: open API keys, Rotate on the key's row, and confirm with the overlap already on one day (ADR-0287 decision 4). The replacement is shown once in the same dialog a new key uses. The overlap choice is a select with a default, not a step, because a day is right for a planned rotation; a leak changes it to none.",
+    budget: 5,
+    note: "Five: the Kỹ thuật heading, its group, API keys, Rotate on the key's row, and confirm with the overlap already on one day (ADR-0287 decision 4). The replacement is shown once in the same dialog a new key uses. The overlap choice is a select with a default, not a step, because a day is right for a planned rotation; a leak changes it to none.",
     steps: [
+      { heading: "technical" },
+      { group: "nav.group.techAccess" },
       { nav: "apiKeys" },
       { file: "screens/api-keys/partner.tsx", action: "openRotation" },
       { file: "screens/api-keys/partner.tsx", action: "rotate" },
@@ -206,9 +235,10 @@ export const TASKS = [
   },
   {
     task: "Give an option a price of its own and save its group",
-    budget: 6,
-    note: "ADR-0291: an option's price lives on the link, so one Size group serves every pizza. Six: reach the Modifiers tab (two), open the group, choose the price mode, type the price, save. The mode is one tap because the five modes are a row of buttons rather than a select. Saving does not publish: the group reaches a store with the menu, which the saved line says.",
+    budget: 7,
+    note: "ADR-0291: an option's price lives on the link, so one Size group serves every pizza. Seven: reach the Modifiers tab (three, with the menu heading), open the group, choose the price mode, type the price, save. The mode is one tap because the five modes are a row of buttons rather than a select. Saving does not publish: the group reaches a store with the menu, which the saved line says.",
     steps: [
+      { group: "nav.group.menu" },
       { nav: "catalog" },
       { file: "screens/catalog/CatalogShell.tsx", action: "setTab", value: "modifiers" },
       { file: "screens/catalog/Modifiers.tsx", action: "openEditGroup" },
@@ -220,9 +250,10 @@ export const TASKS = [
   },
   {
     task: "Change one setting in the Settings area and make it live",
-    budget: 5,
-    note: "ADR-0323: a setting is saved as authored and made live from «Xem & áp dụng». Five: open the Settings area (the first group is open beside the list on a wide screen), type the value, Lưu, which saves without publishing, open the review from the bar, and Áp dụng thay đổi này on that one row. A setting in another group costs one more click to open it. **This is one more than before.** Before step 4.2 the same change was four: the Settings area, Đổi ở Cài đặt chung, the value, and Save and publish, which publishes on save. ADR-0323 decision 5 says this count may not rise when the per-setting publish buttons go, so they stay on Shared settings (decision 8 keeps that screen unchanged anyway) and the extra click is the review's, the step that shows old → new and who saved it before anything goes live.",
+    budget: 6,
+    note: "ADR-0323: a setting is saved as authored and made live from «Xem & áp dụng». Six, restated by ADR-0378: the menu heading, the Settings area (the first group is open beside the list on a wide screen), type the value, Lưu, which saves without publishing, open the review from the bar, and Áp dụng thay đổi này on that one row. A setting in another group costs one more click to open it. ADR-0338 accepted the review's click, the step that shows old → new and who saved it before anything goes live.",
     steps: [
+      { group: "nav.group.store" },
       { nav: "settingsArea" },
       { file: "screens/settings-area/SettingEditor.tsx", action: "setSettingValue" },
       { file: "screens/settings-area/SettingEditor.tsx", action: "saveSetting" },
@@ -233,9 +264,10 @@ export const TASKS = [
   },
   {
     task: "Make a channel's prices follow dine-in plus an amount",
-    budget: 6,
-    note: "ADR-0292: a channel is one rule rather than a price typed per item. Six: reach the Channel prices tab (two), add a rule (the first free channel, following dine-in, is chosen for you), choose the adjustment, type it, save. The preview of every item's price on the channel is on the way, not an extra tap. Saving does not publish, which the saved line says.",
+    budget: 7,
+    note: "ADR-0292: a channel is one rule rather than a price typed per item. Seven: reach the Channel prices tab (three, with the menu heading), add a rule (the first free channel, following dine-in, is chosen for you), choose the adjustment, type it, save. The preview of every item's price on the channel is on the way, not an extra tap. Saving does not publish, which the saved line says.",
     steps: [
+      { group: "nav.group.menu" },
       { nav: "catalog" },
       { file: "screens/catalog/CatalogShell.tsx", action: "setTab", value: "priceRules" },
       { file: "screens/catalog/PriceRules.tsx", action: "openAddRule" },
@@ -244,5 +276,69 @@ export const TASKS = [
       { file: "screens/catalog/PriceRules.tsx", action: "saveRule" },
     ],
     outcome: { file: "screens/catalog/PriceRules.tsx", mark: "price-rule-saved" },
+  },
+  {
+    task: "Apply everything that is pending",
+    budget: 2,
+    note: "Two, against D7's publish ceiling of 6: the review from the bar, which the overview shows, and Apply. The review is the step that shows what goes live before it does (ADR-0262).",
+    steps: [
+      { file: "components/PendingBar.tsx", action: "openReview" },
+      { file: "components/PendingBar.tsx", action: "applyAll" },
+    ],
+    outcome: { file: "components/PendingBar.tsx", mark: "nothing-pending" },
+  },
+  {
+    task: "Correct an issued e-invoice",
+    budget: 6,
+    note: "Six, against D7's publish ceiling of 6: what it makes is a legal document that is numbered and sent. The menu heading, E-invoices, Correct on the invoice, the amount, Send, and the confirmation that says the correction back before it is made. The kind starts at lowering the invoice; another kind is one more pick.",
+    steps: [
+      { group: "nav.group.store" },
+      { nav: "einvoices" },
+      { file: "screens/einvoices/InvoiceList.tsx", action: "openCorrection" },
+      { file: "screens/einvoices/InvoiceList.tsx", action: "setTotal" },
+      { file: "screens/einvoices/InvoiceList.tsx", action: "askCorrection" },
+      { file: "screens/einvoices/InvoiceList.tsx", action: "sendCorrection" },
+    ],
+    outcome: { file: "screens/einvoices/InvoiceList.tsx", mark: "invoice-corrected" },
+  },
+  {
+    task: "Approve a store's correction request",
+    budget: 3,
+    note: "Three, against D7's publish ceiling of 6: the menu heading, E-invoices, and Approve on the request's row, which already names the store, the bill, the amount and the reason. The queue opens on what waits, so nothing is filtered first.",
+    steps: [
+      { group: "nav.group.store" },
+      { nav: "einvoices" },
+      { file: "screens/einvoices/CorrectionQueue.tsx", action: "decide", value: "approve" },
+    ],
+    outcome: { file: "screens/einvoices/CorrectionQueue.tsx", mark: "correction-queue-clear" },
+  },
+  {
+    task: "Add a person, give them a role and publish it to the store",
+    budget: 9,
+    note: "Nine, against D7's create ceiling of 4. It is three acts, and the five over are what they need: the menu heading, a code and a name typed, the role, and the publish, because a role given at one store reaches its till only when the store is published. The person just added is already chosen in the assign form, which removed the search for them. Going lower means one form for the person and the role, or publishing on assign, which is the safeguard and not the overhead.",
+    steps: [
+      { group: "nav.group.people" },
+      { nav: "people" },
+      { screen: "people", action: "openCreateEmployee" },
+      { screen: "people", action: "setNewCode" },
+      { screen: "people", action: "setNewName" },
+      { screen: "people", action: "createEmployee" },
+      { screen: "people", action: "setAssignRole" },
+      { screen: "people", action: "createAssignment" },
+      { screen: "people", action: "publish" },
+    ],
+    outcome: { screen: "people", mark: "people-published" },
+  },
+  {
+    task: "Archive a role",
+    budget: 4,
+    note: "Four, against D7's publish ceiling of 6: the menu heading, People, Archive on the role's row, and the confirmation, which says that every store where someone holds the role is published at once (ADR-0158 decision 7).",
+    steps: [
+      { group: "nav.group.people" },
+      { nav: "people" },
+      { file: "screens/people/RoleStatusButton.tsx", action: "askArchive" },
+      { file: "screens/people/RoleStatusButton.tsx", action: "archiveRole" },
+    ],
+    outcome: { file: "components/role-columns.tsx", mark: "role-archived" },
   },
 ];
