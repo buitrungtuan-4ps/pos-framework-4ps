@@ -494,6 +494,15 @@ pub fn is_taken(number: &str) -> bool {
     number.starts_with(TAKEN_PREFIX)
 }
 
+/// The number the store issued, whether or not another invoice holds it.
+#[must_use]
+pub fn issued_number(number: &str) -> &str {
+    number
+        .strip_prefix(TAKEN_PREFIX)
+        .and_then(|taken| taken.rsplit_once('/'))
+        .map_or(number, |(issued, _id)| issued)
+}
+
 /// `row` kept as refused, because another invoice of the tenant holds its number: HQ reads it, the overdue
 /// alert counts it, and the provider never gets one number twice.
 fn number_taken(row: SubmissionRow) -> SubmissionRow {

@@ -83,6 +83,9 @@ names a number, and that number is the other invoice's. A void of an invoice ref
 numbered it is likewise left to HQ. An outcome that cannot be written makes that invoice wait under decision
 2's retry rule, so the pass goes on with the next.
 
+The list answers the number the store issued and a flag that another invoice holds it; `TAKEN/…` is never
+shown as a number. The alert stays until a later record decides how such an invoice is closed.
+
 ## Amendment 4, 2026-12-29: a pass submits until nothing is due
 
 Decision 2 submitted a bounded page a pass, one invoice after another: about 190,000 a day at 300 ms an
@@ -92,3 +95,9 @@ to 64) invoices of one connection are with the provider together, a setting beca
 fast it may be asked. Corrections go in turn, and one is due only once the invoice it corrects is no longer
 waiting. The overdue alert of decision 4 counts the unsubmitted invoices by date in the database, where it
 read the newest 1,000 and could miss the oldest.
+
+Up to `submissions_at_once` invoices per connection may be asked twice after a crash or a moved lease; an
+adapter must answer a repeated number as the same invoice, and its contract suite holds it to that
+(`submits_the_number_the_store_issued`). Invoices of one store may reach the provider out of number order.
+Whether that matters is to be confirmed with the provider and the accountant; `submissions_at_once = 1` sends
+them one at a time.

@@ -34626,6 +34626,7 @@
           "store_id",
           "bill_id",
           "invoice_number",
+          "number_taken",
           "kind",
           "issued_on",
           "total_minor",
@@ -34667,7 +34668,7 @@
           },
           "invoice_number": {
             "type": "string",
-            "description": "`1C26MAA/00000042`."
+            "description": "The number the store issued, `1C26MAA/00000042`."
           },
           "issued_on": {
             "type": "string",
@@ -34680,6 +34681,10 @@
           "next_attempt_ms": {
             "type": "integer",
             "format": "int64"
+          },
+          "number_taken": {
+            "type": "boolean",
+            "description": "Whether another invoice of the tenant holds that number. This one was then refused and never sent."
           },
           "recorded_at_ms": {
             "type": "integer",
