@@ -1294,13 +1294,8 @@ where
     let (drained_tx, drained_rx) = tokio::sync::oneshot::channel();
     let mut keyed_client = None;
     let mut farewell = None;
-    // One broker connection, opened before the loops: the config loop listens for its wake on it and
-    // the event rail publishes on it (ADR-0195).
     let rail = event_rail::connect_nats(nats).await;
-    let wake = event_rail::config_wake(rail.as_ref(), wiring.store_id).await;
-    if let Some(loops) =
-        spawn_cloud_loops(wiring, sync_key, shutdown_rx, drained_rx, wake, grid_file)
-    {
+    if let Some(loops) = spawn_cloud_loops(wiring, sync_key, shutdown_rx, drained_rx, grid_file) {
         keyed_client = Some(loops.client);
         farewell = Some(FarewellBeat {
             drained: drained_tx,

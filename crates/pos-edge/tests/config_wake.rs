@@ -13,6 +13,7 @@ use std::sync::Mutex;
 use pos_edge::app::ConfigDelivery;
 use pos_edge::config_client::{
     ConfigClient, ConfigTransport, ConfigTransportError, SyncedConfig, WAKE_PULL_SPACING,
+    WAKE_PULL_SPREAD,
 };
 use pos_edge::{Edge, EdgeSession, InMemoryReceipts, StoreIdentity};
 use pos_fakes::FakeStore;
@@ -139,11 +140,18 @@ async fn a_wake_pulls_at_once_and_a_wake_for_the_held_version_does_nothing() {
 
         cloud.publish(2);
         wake.send(wake_for(2)).await.expect("send");
-        sleep(Duration::from_millis(100)).await;
-        assert_eq!(cloud.pulls(), 2, "a wake for a new version pulls at once");
+        sleep(WAKE_PULL_SPREAD + Duration::from_millis(100)).await;
+        assert_eq!(
+            cloud.pulls(),
+            2,
+            "a wake for a new version pulls within the spread"
+        );
         let report = edge.config_wake_standing().report();
         assert_eq!(report.samples, 1, "its wake-to-apply time is kept");
-        assert!(report.max_ms.is_some_and(|ms| ms < 100));
+        assert!(
+            report.max_ms.is_some_and(|ms| ms < 400),
+            "the wait is in the time reported: {report:?}"
+        );
 
         wake.send(wake_for(2)).await.expect("send");
         sleep(Duration::from_millis(500)).await;
@@ -153,7 +161,7 @@ async fn a_wake_pulls_at_once_and_a_wake_for_the_held_version_does_nothing() {
             "a wake for the held version pulls nothing"
         );
 
-        sleep(Duration::from_millis(1700)).await;
+        sleep(Duration::from_millis(1600)).await;
         assert_eq!(cloud.pulls(), 3, "and the poll carries on");
     })
     .await;
@@ -218,6 +226,28 @@ async fn a_dead_bus_leaves_the_poll() {
         cloud.publish(2);
         sleep(POLL + Duration::from_millis(300)).await;
         assert_eq!(cloud.pulls(), 3, "the poll still delivers");
+    })
+    .await;
+}
+
+/// A link that is lost while a wake waits out its random time says so once, and that once is kept.
+#[tokio::test]
+async fn a_link_lost_while_a_wake_waits_is_not_missed() {
+    let cloud = &Cloud::at(1);
+    with_loop(cloud, |wake, edge| async move {
+        wake.send(WakeSignal::Connected).await.expect("send");
+        sleep(Duration::from_millis(100)).await;
+        cloud.publish(2);
+        // Within the second after the connect's pull, so the wake waits at least that out.
+        wake.send(wake_for(2)).await.expect("send");
+        drop(wake);
+        sleep(Duration::from_millis(100)).await;
+        assert_eq!(
+            edge.config_wake_standing().report().delivery,
+            ConfigDelivery::Poll
+        );
+        sleep(WAKE_PULL_SPACING).await;
+        assert_eq!(cloud.pulls(), 3, "and the wake still pulls");
     })
     .await;
 }

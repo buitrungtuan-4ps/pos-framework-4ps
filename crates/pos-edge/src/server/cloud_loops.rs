@@ -7,7 +7,6 @@
 use std::sync::Arc;
 
 use cloud_sync_http::HttpCloudSync;
-use link_nats::NatsStoreWake;
 use pos_ports::config_store::ConfigStore;
 use pos_ports::intake_ledger::IntakeLedger;
 use pos_ports::subject_store::SubjectStore;
@@ -26,6 +25,7 @@ use crate::config_client::ConfigClient;
 use crate::config_client::erasures::EdgeErasures;
 use crate::device_revocations::DeviceRevocations;
 use crate::heartbeat_client::{HeartbeatClient, StoreReport};
+use crate::held_request::HeldRequest;
 use crate::lease_state::{LeaseAuthority, LeaseWatch};
 use crate::order_in::EdgeOrderIn;
 use crate::queue::QueueNumberAuthority;
@@ -54,7 +54,6 @@ pub(super) fn spawn_cloud_loops<S, Q, L, P>(
     sync_key: Option<String>,
     shutdown_rx: &tokio::sync::watch::Receiver<bool>,
     drained: tokio::sync::oneshot::Receiver<()>,
-    wake: Option<NatsStoreWake>,
     grid_file: std::path::PathBuf,
 ) -> Option<CloudLoops>
 where
@@ -80,6 +79,11 @@ where
         store_lan_devices,
     } = wiring;
     let client = sync_client(cloud_url, cloud_roots, sync_key)?;
+    let held = HeldRequest::new(
+        held_config_version
+            .as_deref()
+            .and_then(|version| version.parse().ok()),
+    );
     let config_client = config_client(
         &client,
         store_id,
@@ -90,11 +94,8 @@ where
         lease_watch,
     );
     let shutdown = wait_for_shutdown(shutdown_rx.clone());
-    // With a wake, a publish reaches the store at once; without one, on the next poll (ADR-0195).
-    match wake {
-        Some(wake) => tokio::spawn(config_client.run_waking(wake, CONFIG_POLL_INTERVAL, shutdown)),
-        None => tokio::spawn(config_client.run(CONFIG_POLL_INTERVAL, shutdown)),
-    };
+    // The order request the relay holds open also says when the configuration changed (ADR-0376).
+    tokio::spawn(config_client.run_waking(held.clone(), CONFIG_POLL_INTERVAL, shutdown));
     // The grid file sits in the store's state directory, beside the database whose volume the
     // heartbeat reports the free space of (ADR-0284).
     let state_dir = grid_file.parent().map_or_else(
@@ -109,7 +110,14 @@ where
         shutdown_rx,
         drained,
     );
-    spawn_relay(&client, store_id, edge, queue, delivery, shutdown_rx);
+    spawn_relay(
+        &client,
+        (store_id, held),
+        edge,
+        queue,
+        delivery,
+        shutdown_rx,
+    );
     // The tenant's labels, pulled whole beside the configuration (ADR-0043).
     tokio::spawn(
         crate::grid_client::GridClient::new(
@@ -244,7 +252,7 @@ where
 /// The relay paces itself on the cloud's long-poll, so it takes no interval of its own.
 fn spawn_relay<S, Q>(
     client: &CloudHttpClient,
-    store_id: StoreId,
+    (store_id, held): (StoreId, HeldRequest),
     edge: &Arc<Edge<S>>,
     queue: Q,
     delivery: Option<crate::delivery_slips::Delivery>,
@@ -253,7 +261,7 @@ fn spawn_relay<S, Q>(
     S: EdgeStore + IntakeLedger + SubjectStore + Send + Sync + 'static,
     Q: QueueNumberAuthority + 'static,
 {
-    let transport = RelayHttpTransport::new(client.clone(), store_id);
+    let transport = RelayHttpTransport::new(client.clone(), store_id, held);
     let relay_client = RelayClient::new(
         transport.clone(),
         EdgeOrderIn::new(Arc::clone(edge), queue, system_device_id(store_id)),

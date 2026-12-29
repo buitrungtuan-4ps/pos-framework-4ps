@@ -315,7 +315,7 @@ mod tests {
     fn the_api_prefixes_match_the_routers() {
         let mut sources = vec![
             include_str!("main.rs").to_owned(),
-            include_str!("relay.rs").to_owned(),
+            include_str!("relay/sync.rs").to_owned(),
         ];
         sources.extend(crate::openapi_routes::router_sources());
         let mut found: Vec<&str> = Vec::new();

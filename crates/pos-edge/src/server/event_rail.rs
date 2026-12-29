@@ -1,15 +1,13 @@
 // Copyright (c) 2026 Pizza 4P's. All rights reserved.
 // Proprietary and confidential. Internal use only. See LICENSE.
 
-//! The event rail an activated store publishes its outbox on, and the broker connection it shares
-//! with the config wake.
+//! The event rail an activated store publishes its outbox on.
 
 use std::sync::Arc;
 
 use cloud_sync_http::HttpLink;
-use link_nats::{NatsConfig as StreamConfig, NatsLink, NatsStoreWake};
+use link_nats::{NatsConfig as StreamConfig, NatsLink};
 use pos_ports::key_vault::{KeyVault, SecretName};
-use pos_proto::ids::StoreId;
 use tokio_rustls::rustls::pki_types::CertificateDer;
 
 use super::{NATS_MAX_BYTES, NATS_MAX_MESSAGES, NATS_URL_ENV, vault_text, wait_for_shutdown};
@@ -61,9 +59,7 @@ where
     spawn_https_publish(edge, cloud, vault, shutdown_rx).await
 }
 
-/// The store's broker connection: the link the event rail publishes on and the client the config
-/// wake listens on ([ADR-0195](../../../../docs/adr/0195-the-cloud-wakes-a-store-to-pull-its-config.md):
-/// the connection the edge already opens).
+/// The store's broker connection: the link the event rail publishes on.
 pub(super) struct NatsRail {
     link: NatsLink,
     stream: String,
@@ -71,7 +67,7 @@ pub(super) struct NatsRail {
 }
 
 /// Connects the broker when `config.toml` names a `[nats]` stream and [`NATS_URL_ENV`] carries its
-/// address; `None`, said once, otherwise, and the store publishes over HTTPS and keeps the poll.
+/// address; `None`, said once, otherwise, and the store publishes over HTTPS.
 ///
 /// A broker that is not reachable yet is not a failure here: the link connects in the background,
 /// and the publisher reports the store offline until it does. Only an address that cannot be used at
@@ -85,7 +81,7 @@ pub(super) async fn connect_nats(nats: Option<&NatsConfig>) -> Option<NatsRail> 
         (Some(_), None) => {
             tracing::info!(
                 "a [nats] stream is configured but {NATS_URL_ENV} is unset; publishing events over \
-                 HTTPS to the cloud instead, and pulling config on the poll alone"
+                 HTTPS to the cloud instead"
             );
             return None;
         }
@@ -109,26 +105,6 @@ pub(super) async fn connect_nats(nats: Option<&NatsConfig>) -> Option<NatsRail> 
                 "the event-stream address in {NATS_URL_ENV} is unusable; falling back to publishing \
                  events over HTTPS to the cloud"
             );
-            None
-        }
-    }
-}
-
-/// The config wake on the broker connection, or `None` on a store without one: that store keeps
-/// the 30 s poll ([ADR-0195](../../../../docs/adr/0195-the-cloud-wakes-a-store-to-pull-its-config.md)
-/// consequences).
-pub(super) async fn config_wake(
-    rail: Option<&NatsRail>,
-    store_id: StoreId,
-) -> Option<NatsStoreWake> {
-    let rail = rail?;
-    match NatsStoreWake::subscribe(rail.link.client().clone(), store_id).await {
-        Ok(wake) => {
-            tracing::info!("config wake enabled over NATS: a publish reaches this store at once");
-            Some(wake)
-        }
-        Err(error) => {
-            tracing::warn!(%error, "the config wake could not subscribe; pulling config on the poll alone");
             None
         }
     }
