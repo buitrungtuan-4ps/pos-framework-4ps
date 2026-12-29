@@ -17,9 +17,9 @@ Each implements one or more ports from `pos-ports`. Each crate's `README.md` say
 - A new adapter starts from [`templates/adapter-template`](../../templates/adapter-template/README.md),
   joins the workspace `members`, and gets a README and a contract card (`xtask crates`).
 - A new third-party dependency needs an ADR first and must pass `cargo deny`.
-- Migrations live in `store-postgres/migrations/` and `store-sqlite/migrations/`. A shipped
-  migration is never edited, and a migration never drops or renames
-  ([ADR-0017](../../docs/adr/0017-migrations.md)).
+- The schemas live in `store-postgres/migrations/` and `store-sqlite/migrations/`, a baseline each. Until
+  launch a change is made in the baseline; from then it is a new numbered file, which never drops or
+  renames ([ADR-0350](../../docs/adr/0350-each-database-is-built-from-one-baseline-and-a-ledger-says-what-was-applied.md)).
 - A vendor adapter exports a `ProviderDescriptor` for the catalogue
   ([ADR-0153](../../docs/adr/0153-a-vendor-is-a-provider-the-cloud-chooses.md)). The core never
   names a vendor (`xtask vendor-neutral-core`).
