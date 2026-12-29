@@ -28,7 +28,6 @@ A citation is `ADR-NNNN`, or a link to `adr/NNNN-…`, in a tracked file under `
 - [ADR-0338](../adr/0338-making-one-setting-live-takes-five-clicks-the-fifth-is-the-review.md) Making one setting live takes five clicks, and the fifth is the review
 - [ADR-0348](../adr/0348-a-guests-order-is-refused-while-the-store-is-silent-and-an-unhanded-one-expires.md) A guest's order is refused while the store is silent, and one the store was not handed expires
 - [ADR-0352](../adr/0352-what-is-published-starts-at-launch-and-code-for-earlier-data-is-removed.md) What is published starts at launch, and code for earlier data is removed
-- [ADR-0355](../adr/0355-a-bill-keeps-the-terms-it-opened-with.md) A bill keeps the terms it opened with, and a setting says whether its rates may be taken again
 
 ## Citations of ADRs that do not exist
 

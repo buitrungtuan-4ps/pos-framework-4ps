@@ -88,6 +88,8 @@ impl<S: EdgeStore> Edge<S> {
                 order_id: bill.order_id,
                 order_line_ids: lines.clone(),
                 fee_rules: fee_rules.clone(),
+                // The same bill in pieces, on the same terms (ADR-0355 decision 3).
+                tax_terms: bill.tax_terms.clone(),
             };
             let (envelope, message) = self.prepare(&ctx, &opened)?;
             envelopes.push(envelope);
@@ -120,6 +122,7 @@ impl<S: EdgeStore> Edge<S> {
                         fee_wholes: billing::fee_wholes(&fee_rules),
                         fee_rules,
                         waived_fee_ids: Vec::new(),
+                        tax_terms: bill.tax_terms.clone(),
                     },
                 );
             }
@@ -156,6 +159,7 @@ impl<S: EdgeStore> Edge<S> {
     /// [`AppError::UnknownBill`] if the target or any absorbed bill is unknown;
     /// [`AppError::BillsOnDifferentTables`] if they do not share a table, or the target is among the
     /// absorbed; [`AppError::BillsOnDifferentOrders`] if they share a table but not an order;
+    /// [`AppError::BillTermsDiffer`] if they are not computed under the same rates and rounding;
     /// [`AppError::Domain`] if the target or an absorbed bill is not open, or the actor lacks
     /// `billing.bill.split`.
     pub async fn merge_bills(
@@ -199,6 +203,10 @@ impl<S: EdgeStore> Edge<S> {
             // absorbed order's lines would ride on a bill that charges only the target's.
             if record.order_id != target.order_id {
                 return Err(AppError::BillsOnDifferentOrders);
+            }
+            // One bill has one set of terms, and neither side's may change what the other owes.
+            if record.tax_terms != target.tax_terms {
+                return Err(AppError::BillTermsDiffer);
             }
             let decided = decide_bill(record.state, BillCommand::Merge, &ctx)?;
             folded.push((*absorbed_id, record, decided.next_state));

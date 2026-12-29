@@ -669,6 +669,7 @@ pub(crate) fn error_reason(error: &AppError) -> &'static str {
         AppError::CheckRequired => "CHECK_REQUIRED",
         AppError::BillsOnDifferentTables => "BILLS_ON_DIFFERENT_TABLES",
         AppError::BillsOnDifferentOrders => "BILLS_ON_DIFFERENT_ORDERS",
+        AppError::BillTermsDiffer => "BILL_TERMS_DIFFER",
         AppError::UnknownShift => "UNKNOWN_SHIFT",
         AppError::ShiftAlreadyOpen => "SHIFT_ALREADY_OPEN",
         AppError::NotATill => "NOT_A_TILL",
@@ -805,6 +806,7 @@ pub(crate) fn error_response(error: &AppError) -> Response {
         | AppError::CheckRequired
         | AppError::BillsOnDifferentTables
         | AppError::BillsOnDifferentOrders
+        | AppError::BillTermsDiffer
         | AppError::UnknownShift
         | AppError::ShiftAlreadyOpen
         | AppError::NotATill

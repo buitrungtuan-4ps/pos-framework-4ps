@@ -41,6 +41,14 @@ impl<S: EdgeStore> Edge<S> {
             // A free table owes nothing, which is a real answer for a screen to show.
             return Ok(Self::nothing_owed(self.session().currency));
         };
+        self.totals_of_order_now(order_id)
+    }
+
+    /// What an order's open bills owe together, or the order itself before it has one.
+    pub(in crate::app) fn totals_of_order_now(
+        &self,
+        order_id: OrderId,
+    ) -> Result<BillTotals, AppError> {
         // Through the bill where there is one, because that is where a reduction is recorded. The
         // order's own worth is what it sold; the bill's is what the guest owes, and once anything
         // has come off they are different numbers. Quoting the first would have the operator read
@@ -223,15 +231,15 @@ impl<S: EdgeStore> Edge<S> {
             .bill(bill_id)
             .ok_or(AppError::UnknownBill)?;
         let order = self.bill_snapshot(&bill, &session)?;
+        let currency = order.terms.currency_code;
         if order.class_bases.is_empty() {
-            return Ok(Self::nothing_owed(session.currency));
+            return Ok(Self::nothing_owed(currency));
         }
         Ok(billing::assemble(&Self::bill_input(
-            &session,
             &order,
             &bill.fee_rules,
             &bill.waived_fee_ids,
-            bill.reductions(session.currency),
+            bill.reductions(currency),
         ))?)
     }
 
@@ -266,7 +274,7 @@ impl<S: EdgeStore> Edge<S> {
         channel: pos_proto::SalesChannel,
     ) -> Result<BillTotals, AppError> {
         let session = self.session();
-        let order = Self::snapshot_of_lines(lines, channel)?;
+        let order = Self::snapshot_of_lines(lines, channel, &session)?;
         Self::totals_of(&session, &order)
     }
 
@@ -289,7 +297,6 @@ impl<S: EdgeStore> Edge<S> {
         // its channel now would freeze (ADR-0159 decision 3): the figure the bill will open at.
         let in_force = session.fees.in_force(order.sales_channel);
         Ok(billing::assemble(&Self::bill_input(
-            session,
             order,
             &in_force,
             // No bill, so nothing waived.

@@ -349,20 +349,19 @@ event_catalogue! {
         /// The order lines this bill covers
         /// ([ADR-0128](../../../docs/adr/0128-a-bill-splits-and-merges.md) decisions 1 and 9).
         ///
-        /// A bill covers *lines*, not an order, which makes a split a partition the store's own log
-        /// can check and a replay can rebuild. A merge's set is the target's plus every absorbed
-        /// bill's. A bill that names none covers every unvoided line on the order.
+        /// A split partitions them; a merge's set is the target's plus every absorbed bill's. A bill
+        /// that names none covers every unvoided line on the order.
         #[serde(default)]
         order_line_ids: Vec<OrderLineId>,
         /// The fee rules in force for the bill when it opened, frozen
         /// ([ADR-0159](../../../docs/adr/0159-a-fee-is-configuration.md) decision 3): active, clear
-        /// of every fault, and applying on the bill's channel. The bill is computed from these
-        /// until it settles, so a publish during the meal does not change what its pre-bill showed.
-        ///
-        /// Each rule carries what the bill is computed from, its code and its published name,
-        /// frozen as a line's is (ADR-0129). Left out when empty: a bill with no rule has no fees.
+        /// of every fault, and applying on the bill's channel, each with its published name. The bill
+        /// is computed from these until it settles. Left out when empty: a bill with no rule has no fees.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         fee_rules: Vec<FrozenFee>,
+        /// The rates, price posture, rounding and currency the bill is computed under until it settles
+        /// ([ADR-0355](../../../docs/adr/0355-a-bill-keeps-the-terms-it-opened-with.md) decision 1).
+        tax_terms: BillTaxTerms,
     },
     /// A bill was split.
     ///
@@ -991,7 +990,7 @@ event_catalogue! {
 mod bill_parts;
 mod cash_count;
 mod custom_data;
-pub use bill_parts::{BillFeeLine, BillTaxComponent, BillTaxLine};
+pub use bill_parts::*;
 pub use cash_count::DenominationCount;
 pub use custom_data::CustomFieldValue;
 
