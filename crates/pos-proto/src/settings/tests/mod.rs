@@ -671,16 +671,7 @@ fn read_back(node: &str, field: &str, value: Option<&Value>) -> Option<Value> {
             }
         }
         PublishedQr::NODE => qr_read_back(document, field),
-        LocaleSettings::NODE => {
-            let locale: LocaleSettings = serde_json::from_value(document).ok()?;
-            match field {
-                "tax_rounding" => Some(json!(locale.tax_rounding().as_wire())),
-                "tax_point" => Some(json!(locale.tax_point().as_wire())),
-                "combo_tax_mode" => Some(json!(locale.combo_tax_mode().as_wire())),
-                "combo_component_void" => Some(json!(locale.combo_component_void().as_wire())),
-                _ => None,
-            }
-        }
+        LocaleSettings::NODE => read_back_locale(field, document),
         PublishedTenderKeys::NODE => {
             let keys: PublishedTenderKeys = serde_json::from_value(document).ok()?;
             match field {
@@ -792,6 +783,18 @@ fn read_back_order_relay(field: &str, document: Value) -> Option<Value> {
     let relay: PublishedOrderRelay = serde_json::from_value(document).ok()?;
     (field == "queued_order_expiry_secs")
         .then(|| json!(relay.queued_order_expiry_secs().unwrap_or(0)))
+}
+
+/// [`read_back`] for the `locale` node: an unset choice reads as its default.
+fn read_back_locale(field: &str, document: Value) -> Option<Value> {
+    let locale: LocaleSettings = serde_json::from_value(document).ok()?;
+    match field {
+        "tax_rounding" => Some(json!(locale.tax_rounding().as_wire())),
+        "tax_point" => Some(json!(locale.tax_point().as_wire())),
+        "combo_tax_mode" => Some(json!(locale.combo_tax_mode().as_wire())),
+        "combo_component_void" => Some(json!(locale.combo_component_void().as_wire())),
+        _ => None,
+    }
 }
 
 /// [`read_back`] for the `config_history` node (ADR-0306): an unset figure reads as the default.
