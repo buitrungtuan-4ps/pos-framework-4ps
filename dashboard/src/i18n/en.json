@@ -3787,6 +3787,8 @@
   "settings.item.qr.guest_reads_per_window.help": "How many times one table's guest pages may read the menu or an order's status within the QR rate window. Orders are counted separately, by the order limit.",
   "settings.item.qr.status_shows_reason.title": "Show the guest why an order was refused",
   "settings.item.qr.status_shows_reason.help": "When staff refuse a guest's QR order, the guest's page shows the reason's name from your reason list, in the guest's language. Off, it says only that the order was refused and to ask a member of staff. No person's name or note is ever shown.",
+  "settings.item.qr.offline_after_secs.title": "Refuse guest orders when the store is silent (seconds)",
+  "settings.item.qr.offline_after_secs.help": "How long the store server may be out of contact before guests are told to order with staff. 0 never refuses.",
   "settings.item.qr.status_poll_secs.title": "Guest order status check (seconds)",
   "settings.item.qr.status_poll_secs.help": "How often a guest's order status is checked again while their page follows it. Lower shows a change sooner and costs more checks.",
   "settings.item.qr.status_stream_idle_secs.title": "Guest order status: close a quiet stream after (seconds)",
