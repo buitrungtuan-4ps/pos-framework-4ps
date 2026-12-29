@@ -79,8 +79,19 @@ pub fn void_correction(kind: EInvoiceKind, standing: i64) -> Option<Correction> 
     })
 }
 
+impl Correction {
+    /// Whether `row` is this correction of `original`, already recorded.
+    #[must_use]
+    pub fn is_recorded_as(&self, original: &SubmissionRow, row: &SubmissionRow) -> bool {
+        row.corrects_invoice_number.as_ref() == Some(&original.invoice_number)
+            && row.kind == kind_token(self.kind)
+            && row.total_minor == self.total_minor
+    }
+}
+
 /// Numbers `correction` of `original` under the tenant's correction symbol and records it as
-/// `invoice_id`, `PENDING` and due at once. The symbol is the ledger's for this year, or allocated
+/// `invoice_id`, `PENDING` and due at once; answers the row recorded under that id, and whether this
+/// call recorded it. The symbol is the ledger's for this year, or allocated
 /// from `country`'s rule.
 ///
 /// # Errors
@@ -95,7 +106,7 @@ pub async fn record_correction(
     correction: Correction,
     invoice_id: Ulid,
     now: Timestamp,
-) -> Result<SubmissionRow, CorrectionError> {
+) -> Result<(SubmissionRow, bool), CorrectionError> {
     let tenant = original
         .tenant_id
         .parse::<Ulid>()
@@ -105,6 +116,12 @@ pub async fn record_correction(
         .corrections_of(tenant, original.invoice_number.clone())
         .await
         .map_err(|_| CorrectionError::Unavailable("e-invoice submissions"))?;
+    // The same request, recorded meanwhile, is not counted against itself.
+    let id = invoice_id.to_string();
+    let earlier: Vec<_> = earlier
+        .into_iter()
+        .filter(|row| row.invoice_id != id)
+        .collect();
     let standing = standing_total(original, &earlier);
     if correction.kind == EInvoiceKind::Adjustment
         && standing.saturating_add(correction.total_minor) < 0
@@ -143,11 +160,18 @@ pub async fn record_correction(
         updated_at_ms: now_ms,
         ..original.clone()
     };
+    let unreachable = |_| CorrectionError::Unavailable("e-invoice submissions");
+    if submissions.record(row.clone()).await.map_err(unreachable)? {
+        return Ok((row, true));
+    }
+    // The id was recorded meanwhile, by a request sent twice: that one stands, and the caller sees
+    // whether it is this correction.
     submissions
-        .record(row.clone())
+        .get(tenant, invoice_id)
         .await
-        .map_err(|_| CorrectionError::Unavailable("e-invoice submissions"))?;
-    Ok(row)
+        .map_err(unreachable)?
+        .map(|row| (row, false))
+        .ok_or(CorrectionError::Unavailable("e-invoice submissions"))
 }
 
 /// The tenant's correction symbol for this year: the ledger's, or a new one allocated from
