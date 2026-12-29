@@ -19,17 +19,21 @@ export type FormField<T> = {
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
-/** A text, a number or a switch as it reads; anything else is named without its value. */
-const plain = (value: unknown) => {
+/** The longest text a message repeats; a longer one, or one of several lines, is only named. */
+const SAID_MAX = 80;
+
+/** A short text, a number or a switch as it reads; anything else is named without its value. */
+export const plain = (value: unknown): string => {
   if (typeof value === "boolean") {
     return t(value ? "settings.on" : "settings.off");
   }
-  return typeof value === "string" || typeof value === "number" ? String(value) : "";
+  const text = typeof value === "string" || typeof value === "number" ? String(value) : "";
+  return text.length > SAID_MAX || text.includes("\n") ? "" : text;
 };
 
-/** A field named `label`, held by a signal, read from a row by `of` and said to the operator by `words`. */
+/** A field named `label` (a key, or the words themselves for a name the server gave), held by a signal, read from a row by `of` and said to the operator by `words`. */
 export function formField<T, V>(
-  label: MessageKey,
+  label: MessageKey | (() => string),
   typed: () => V,
   set: (value: V) => void,
   of: (row: T) => V,
@@ -47,7 +51,8 @@ export function formField<T, V>(
         set(theirs);
       }
       const value = words(theirs);
-      return { kept, said: value === "" ? t(label) : t("form.changedTo", { field: t(label), value }) };
+      const field = typeof label === "function" ? label() : t(label);
+      return { kept, said: value === "" ? field : t("form.changedTo", { field, value }) };
     },
   };
 }
@@ -62,12 +67,13 @@ export function moveForm<T>(fields: readonly FormField<T>[], opened: T, now: T):
     .join("\n");
 }
 
-/** Opens and moves the form `crud` drives. */
-export function createEditForm<T>(crud: EntityCrud<T>, fields: readonly FormField<T>[]) {
+/** Opens and moves the form `crud` drives. `fields` may be a function, for a form whose fields depend on a choice in it. */
+export function createEditForm<T>(crud: EntityCrud<T>, fields: readonly FormField<T>[] | (() => readonly FormField<T>[])) {
+  const current = typeof fields === "function" ? fields : () => fields;
   return {
     /** Opens the form on `row`. */
     open: (row: T) => {
-      fields.forEach((field) => field.take(row));
+      current().forEach((field) => field.take(row));
       crud.edit(row);
     },
     /**
@@ -82,7 +88,7 @@ export function createEditForm<T>(crud: EntityCrud<T>, fields: readonly FormFiel
         return "";
       }
       crud.follow(now);
-      return crud.mode() === "editing" ? moveForm(fields, opened, now) : "";
+      return crud.mode() === "editing" ? moveForm(current(), opened, now) : "";
     },
   };
 }
