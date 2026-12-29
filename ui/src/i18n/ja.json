@@ -893,7 +893,7 @@
   "lookup.yes": "はい",
   "lookup.no": "いいえ",
   "error.card_terminal_unavailable": "決済端末が応答しませんでした。請求は発生していません。もう一度お試しください。",
-  "error.card_in_progress": "この伝票のカードを処理中です。カード端末をお待ちください。",
+  "error.card_in_progress": "この伝票のカードを処理中です。カードの結果をお待ちください。",
   "error.card_result_unknown": "この伝票のカードにまだ結果がありません。先に解決してください。",
   "error.card_not_parked": "この伝票はもうそのカードを待っていません。",
   "error.card_already_captured": "決済端末はすでにそのカードで決済しました。代わりに確認してください。",
