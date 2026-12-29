@@ -6501,6 +6501,41 @@ test("a company buyer's details go with the counter's settle, and not with the n
   }
 });
 
+// A store that takes payment only against a printed check (ADR-0218) refuses it at the counter too, and
+// the counter had no way to print one. The till says so before it sends, then prints and is paid. The
+// example does not ask for a check, so the store's setting is turned on in the till's read of it.
+test("a store that asks for a printed check gets it at the counter, before the payment", async ({ page }) => {
+  const edge = await startEdge();
+  try {
+    await page.route(/\/api\/menu(\?|$)/, async (route) => {
+      const response = await fetchWhole(route);
+      await route.fulfill({ response, json: { ...(await response.json()), check_before_payment: true } });
+    });
+    await pair(page, edge);
+    await signIn(page, edge);
+    await aWalkInToCharge(page);
+    let settles = 0;
+    page.on("request", (request) => {
+      if (request.method() === "POST" && /\/api\/bills\/[^/]+\/settle$/.test(request.url())) {
+        settles += 1;
+      }
+    });
+    await page.locator('[data-step="charge"]').first().click();
+    const exact = page.locator('[data-step="payExact"]');
+    await exact.click();
+    await expect(page.locator('[data-outcome="money-refused"]')).toBeVisible();
+    expect(settles).toBe(0);
+    await page.locator('[data-step="dismissRefusal"]').click();
+    await page.locator('[data-outcome="bill-pre-bill"]').click();
+    await expect(page.locator('[data-outcome="check-printed"]')).toContainText("copy 1");
+    await exact.click();
+    await expect(page.locator('[data-outcome="settled"]')).toBeVisible();
+    expect(settles).toBe(1);
+  } finally {
+    await edge.stop();
+  }
+});
+
 // The counter's paid panel shows the e-invoice the settle issued, as the table's does (ADR-0242
 // decision 1; found in the phase-10 demo). The demo store issues none, so the edge's answer is given
 // an invoice here: a fake number and lookup code.

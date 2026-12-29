@@ -11,7 +11,7 @@ import { CompPanel } from "../components/CompPanel";
 import { PendingSettle } from "../components/PendingSettle";
 import { RefusalPanel } from "../components/RefusalPanel";
 import { ObjectFields } from "../components/ObjectFields";
-import { PrintedCheck } from "../components/PrintedCheck";
+import { PreBill } from "../components/PreBill";
 import { usePayActs } from "../state/pay-acts";
 import { useBuyer } from "../state/buyer";
 import { usePayPad } from "../state/pay-pad";
@@ -54,7 +54,6 @@ import { endedElsewhere } from "../state/closing";
 import { createBillRead } from "../state/bill-read";
 import { PartPayments } from "../components/PartPayments";
 import { useSplitActs } from "../state/split-acts";
-import { printOutcomeKey } from "../lib/print";
 import { RegionsContext, type Regions } from "../../../packages/package-renderer/src/regions";
 import { NO_ACTS, PackageScreen } from "../package/screen";
 import { KitFrame } from "../package/screen-frame";
@@ -140,9 +139,6 @@ export function Pay() {
   const [waiving, setWaiving] = createSignal<FeeLine | null>(null);
   const [waivedFee, setWaivedFee] = createSignal<string | null>(null);
 
-  // This bill's pre-bill, for the guest who wants to check it on paper before paying — on a split
-  // table, their own part (roadmap-v3 B2.1). What came of it, or null before the first press.
-  const [preBill, setPreBill] = createSignal<string | null>(null);
   // A copy of the receipt just settled, for the guest who asks for one before they leave
   // (ADR-0164): what came of the last press, or null before the first. The same act as the Today
   // screen's reprint, marked COPY and counted the same way.
@@ -150,18 +146,6 @@ export function Pay() {
   const print = createPrint(setError);
   const printAgain = (id: string) =>
     print.run("billing.receipt.reprint", () => api.reprintReceipt(id), setCopy);
-  const printPreBill = async () => {
-    const id = billId();
-    if (id === null) {
-      return;
-    }
-    setPreBill(null);
-    await print.run("billing.check.print", () => api.printBillCheck(id), (printed) => {
-      setPreBill(printed.prints[0] ?? null);
-      // The check read now carries it, fresh (ADR-0218), and the pay pad reads it before it pays.
-      void showBill();
-    });
-  };
 
   // The bill on screen: opened where the table has none, then read (`../state/bill-read`).
   const billRead = createBillRead({
@@ -525,26 +509,7 @@ export function Pay() {
               {t("pay.put_back", { count: otherParts().length + 1 })}
             </button>
           </Show>
-          {/* Before any money is taken: once a payment is against the bill, the guest has agreed
-              the figure and the receipt is the paper that follows. */}
-          <Show when={taken().length === 0 && can("billing.bill.open")}>
-            <button
-              type="button"
-              class="mt-2 min-h-touch w-full rounded-token border border-line text-sm text-ink-muted disabled:opacity-50"
-              disabled={billId() === null || check() === null || print.printing()}
-              onClick={() => void printPreBill()}
-            >
-              {t(print.printing() ? "common.sending" : "order.pre_bill")}
-            </button>
-          </Show>
-          <Show when={preBill()}>
-            {(outcome) => (
-              <p class="mt-1 text-sm text-ink-muted" role="status" data-outcome="bill-pre-bill-print">
-                {t(printOutcomeKey(outcome(), "order.pre_bill_printed"))}
-              </p>
-            )}
-          </Show>
-          <PrintedCheck printed={check()?.check_printed} class="mt-1" />
+          <PreBill billId={billId()} check={check()} report={setError} onPrinted={() => void showBill()} />
           <ObjectFields object="DATA_OBJECT_BILL" objectId={billId() ?? undefined} />
           <RefusalPanel message={voiding.open() ? null : acts.refusal()} onDismiss={acts.dismiss} />
           <Show when={shape.pending()}>

@@ -12,6 +12,7 @@ import { PageHeader } from "../components/ui";
 import { BillReductions } from "../components/BillReductions";
 import { DrawerOwner } from "../components/DrawerOwner";
 import { BuyerFields } from "../components/BuyerFields";
+import { PreBill } from "../components/PreBill";
 import { CashKeys } from "../components/CashKeys";
 import { TipKeys } from "../components/TipKeys";
 import { VendorBadge } from "../components/VendorBadge";
@@ -271,6 +272,8 @@ function CounterPad(props: {
                 </p>
               )}
             </Show>
+
+            <PreBill billId={billId()} check={check()} report={setError} onPrinted={() => void billRead.run()} />
 
             {/* The tip and the tenders are taking payment (ADR-0158). */}
             <Show when={can("billing.payment.take")}>
