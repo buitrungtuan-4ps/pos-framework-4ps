@@ -1610,6 +1610,38 @@ test("each kitchen ticket turns late at its own station's threshold", async ({ p
   }
 });
 
+/** A stand-in speaker in every page of `context`: `window.__notes` counts the notes a board plays. */
+async function countNotes(context) {
+  await context.addInitScript(() => {
+    window.__notes = 0;
+    class Speaker {
+      constructor() {
+        this.state = "running";
+        this.currentTime = 0;
+        this.destination = {};
+      }
+      resume() {
+        this.state = "running";
+        return Promise.resolve();
+      }
+      createOscillator() {
+        window.__notes += 1;
+        return {
+          type: "sine",
+          frequency: { setValueAtTime() {} },
+          connect() {},
+          start() {},
+          stop() {},
+        };
+      }
+      createGain() {
+        return { gain: { setValueAtTime() {}, exponentialRampToValueAtTime() {} }, connect() {} };
+      }
+    }
+    window.AudioContext = Speaker;
+  });
+}
+
 // The kitchen board rings when new food reaches it, once a cook has turned its sound on — and not
 // for what was already on the board when it came on.
 //
@@ -1623,34 +1655,7 @@ test("each kitchen ticket turns late at its own station's threshold", async ({ p
 test("the kitchen board rings when new food arrives, once its sound is on", async ({ context }) => {
   const edge = await startEdge();
   try {
-    await context.addInitScript(() => {
-      window.__notes = 0;
-      class Speaker {
-        constructor() {
-          this.state = "running";
-          this.currentTime = 0;
-          this.destination = {};
-        }
-        resume() {
-          this.state = "running";
-          return Promise.resolve();
-        }
-        createOscillator() {
-          window.__notes += 1;
-          return {
-            type: "sine",
-            frequency: { setValueAtTime() {} },
-            connect() {},
-            start() {},
-            stop() {},
-          };
-        }
-        createGain() {
-          return { gain: { setValueAtTime() {}, exponentialRampToValueAtTime() {} }, connect() {} };
-        }
-      }
-      window.AudioContext = Speaker;
-    });
+    await countNotes(context);
     const till = await context.newPage();
     await pair(till, edge);
     await signIn(till, edge);
@@ -1692,6 +1697,48 @@ test("the kitchen board rings when new food arrives, once its sound is on", asyn
     await addByName(till, "water");
     await till.locator('[data-step="fireOrder"]').click();
     await expect.poll(notes).toBe(2);
+  } finally {
+    await edge.stop();
+  }
+});
+
+// Choosing another station shows food that was already waiting, which is not news; food sent to the
+// shown station still rings.
+test("choosing another station does not ring for the food already there", async ({ context }) => {
+  const edge = await startEdge("kitchen-stations");
+  try {
+    await countNotes(context);
+    const till = await context.newPage();
+    await pair(till, edge);
+    await signIn(till, edge);
+    await seatTable(till);
+    await addByName(till, "salad");
+    await sendOrder(till);
+
+    const board = await context.newPage();
+    await board.goto(`${edge.baseURL}/kds`);
+    const tickets = board.locator('[data-step="onBump"]');
+    await expect(tickets).toHaveCount(1);
+    await board.locator('[data-outcome="kds-sound"]').click();
+    const notes = () => board.evaluate(() => window.__notes);
+    await expect.poll(notes).toBe(2);
+
+    await board.getByRole("tab", { name: "Bar" }).click();
+    await expect(tickets).toHaveCount(0);
+    await board.getByRole("tab", { name: "Kitchen" }).click();
+    await expect(tickets).toHaveCount(1);
+    // Nothing to wait for but the absence of a note, so the wait is a fixed one.
+    await board.waitForTimeout(700);
+    expect(await notes()).toBe(2);
+
+    // The bar's drink does not ring the kitchen's board; the kitchen's next dish does.
+    await addByName(till, "iced");
+    await till.locator('[data-step="fireOrder"]').click();
+    await board.waitForTimeout(700);
+    expect(await notes()).toBe(2);
+    await addByName(till, "salad");
+    await till.locator('[data-step="fireOrder"]').click();
+    await expect.poll(notes).toBe(4);
   } finally {
     await edge.stop();
   }

@@ -87,6 +87,11 @@ function formatWaited(seconds: number): string {
   return `${hours}:${String(minutes % 60).padStart(2, "0")}:${rest}`;
 }
 
+/// The lines on `tickets`.
+function linesOn(tickets: KitchenTicket[]): Set<string> {
+  return new Set(tickets.flatMap((ticket) => ticket.lineIds));
+}
+
 /// Two key lists are the same board.
 function sameKeys(a: string[], b: string[]): boolean {
   return a.length === b.length && a.every((key, index) => key === b[index]);
@@ -239,24 +244,25 @@ export function Kds() {
   // "New" means a line that reached the board after the board's own first read of what is open.
   // The lines already there when it came on — a reload mid-service, a tablet waking — are not news,
   // and a board that rang for every ticket at start-up would teach a kitchen to ignore it. Kept as
-  // the set on the board now, replaced every time, so it is never larger than the board.
+  // every station's lines waiting now, not only the shown station's, so choosing another station
+  // shows its food without ringing for it. Replaced every time, so it is never larger than that.
   const [sound, setSound] = createSignal(soundChosen());
   const [soundLive, setSoundLive] = createSignal(chimeReady());
   const [armed, setArmed] = createSignal(false);
-  let onBoard = new Set<string>();
+  let waiting = new Set<string>();
   const shownLines = () => shownKeys().flatMap((key) => byKey().get(key)?.lineIds ?? []);
   onMount(() => {
     void loadLiveOrders().finally(() => {
-      onBoard = new Set(shownLines());
+      waiting = linesOn(tickets());
       setArmed(true);
     });
   });
   createEffect(() => {
     const lines = shownLines();
-    if (armed() && sound() && lines.some((lineId) => !onBoard.has(lineId))) {
+    if (armed() && sound() && lines.some((lineId) => !waiting.has(lineId))) {
       chime();
     }
-    onBoard = new Set(lines);
+    waiting = linesOn(tickets());
   });
   // Any tap on the board wakes the sound once it is chosen, since a board that reloaded cannot
   // start it by itself. The toggle is a tap too, and rings once so the cook hears it working.
