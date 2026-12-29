@@ -27,6 +27,7 @@ import {
   toggleGrant,
 } from "../lib/role-grants";
 import { onScopedContext, RequireContext } from "../lib/scoped";
+import { createScreenError } from "../lib/screen-error";
 import { GrantResolutionCard } from "../components/GrantResolutionCard";
 import { PermissionsRollout } from "../components/PermissionsRollout";
 import { actingAdmin, storeId, tenantId, tenantName } from "../state/session";
@@ -42,6 +43,7 @@ import {
   FormPanel,
   Modal,
 } from "../components/kit";
+import { PanelActions } from "../components/panel-parts";
 import { toast } from "../components/Toast";
 import { RoleStatusButton } from "./people/RoleStatusButton";
 import { apiMessage, isStale } from "../lib/errors";
@@ -103,7 +105,7 @@ export function People() {
   const [roles, setRoles] = createSignal<RoleTemplate[]>([]);
   const [catalogue, setCatalogue] = createSignal<PermissionInfo[]>([]);
   const [assignments, setAssignments] = createSignal<Assignment[]>([]);
-  const [error, setError] = createSignal("");
+  const { pageError, panelError, setError } = createScreenError(() => pinFor() !== null || roleOpen());
   const [busy, setBusy] = createSignal(false);
 
   // console.people.manage → owner/admin (mirrors the backend role set; the server re-checks).
@@ -175,9 +177,10 @@ export function People() {
   const fail = async (caught: unknown) => {
     if (isStale(caught)) {
       const message = t("people.stale");
-      setError(message);
       toast.error(message);
+      // Said after the reload, which clears the message.
       await load();
+      setError(message);
       return;
     }
     const message = apiMessage(caught);
@@ -687,7 +690,7 @@ export function People() {
       <PageHeader title={t("people.title")} description={t("people.description")} />
       <RequireContext need="tenant">
         <div class="flex flex-col gap-6">
-          <Show when={error()}>{(message) => <Banner tone="danger" message={message()} />}</Show>
+          <Show when={pageError()}>{(message) => <Banner tone="danger" message={message()} />}</Show>
           <Show when={unpublished().length > 0}>
             <div class="flex flex-col gap-2">
               <Banner tone="danger" message={t("people.unpublishedStores", { count: unpublished().length })} />
@@ -1001,16 +1004,8 @@ export function People() {
           title={t("people.setPinTitle")}
           closeLabel={t("action.close")}
           onClose={() => setPinFor(null)}
-          footer={
-            <>
-              <Button variant="secondary" onClick={() => setPinFor(null)}>
-                {t("action.cancel")}
-              </Button>
-              <Button disabled={busy()} onClick={() => void savePin()}>
-                {t("people.setPin")}
-              </Button>
-            </>
-          }
+          footer={<PanelActions busy={busy()} onCancel={() => setPinFor(null)} onSave={() => void savePin()} saveLabel={t("people.setPin")} />}
+          error={panelError()}
         >
           <div class="flex flex-col gap-3">
             <p class="text-sm text-ink-muted">{t("people.pinHint", pinRange())}</p>
@@ -1029,14 +1024,8 @@ export function People() {
           title={roleDraftId() ? t("people.editRole") : t("people.addRole")}
           closeLabel={t("action.close")}
           onClose={() => setRoleOpen(false)}
-          footer={
-            <>
-              <Button variant="secondary" onClick={() => setRoleOpen(false)}>{t("action.cancel")}</Button>
-              <Button disabled={busy()} onClick={() => void saveRole()}>
-                {t("action.save")}
-              </Button>
-            </>
-          }
+          footer={<PanelActions busy={busy()} onCancel={() => setRoleOpen(false)} onSave={() => void saveRole()} />}
+          error={panelError()}
         >
           <div class="flex flex-col gap-4">
             <TextField

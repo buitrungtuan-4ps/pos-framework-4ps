@@ -289,10 +289,10 @@ function FindBill(props: { count: number; number: string; onNumber: (digits: str
 }
 
 /** The chosen bill's Reprint, for somebody who may, and what came of the copy. */
-function ReprintReceipt(props: { printing: boolean; copy: ReprintResponse | null; onPrint: () => void }) {
+function ReprintReceipt(props: { printing: boolean; copy: ReprintResponse | null; reprintReceipt: () => void }) {
   return (
     <Show when={can("billing.receipt.reprint")}>
-      <Button kind="primary" class="mt-2 w-full" data-step="reprintReceipt" disabled={props.printing} onClick={() => props.onPrint()}>
+      <Button kind="primary" class="mt-2 w-full" data-step="reprintReceipt" disabled={props.printing} onClick={() => props.reprintReceipt()}>
         {t(props.printing ? "common.sending" : "today.reprint")}
       </Button>
       <Show when={props.copy}>
@@ -421,7 +421,7 @@ export function Today() {
                     </p>
                   </Show>
                   <Show when={chosen() === bill.bill_id}>
-                    <ReprintReceipt printing={print.printing()} copy={copy()} onPrint={() => void reprintReceipt()} />
+                    <ReprintReceipt printing={print.printing()} copy={copy()} reprintReceipt={() => void reprintReceipt()} />
                     <Show when={bill.bill_id in voidedHere()}>
                       <VoidedOutcome voided={voidedHere()[bill.bill_id] ?? null} />
                     </Show>

@@ -16,7 +16,10 @@
 //!   citation is `ADR-NNNN`, or a link to `adr/NNNN-…`, in a tracked file under [`CITING_ROOTS`].
 //!   It changes only when an ADR is first cited, stops being cited, or is added.
 //!
-//! Both are deterministic: everything is sorted and nothing records a time, so the same tree always
+//! It also holds the hand-written index of decisions, `docs/adr/README.md`, to the records: one row
+//! each, with the status the record's header has ([`adr_status`]).
+//!
+//! The documents are deterministic: everything is sorted and nothing records a time, so the same tree always
 //! renders the same bytes. `--check` renders in memory and fails where a committed file differs,
 //! the way the snapshots do; without it the files are written. Either way, **a citation of an ADR
 //! that does not exist is a finding**: that list must stay empty.
@@ -25,6 +28,7 @@
 //! committed. `--adr-citations [ADR-NNNN]` prints it, for every ADR or for one, as Markdown on
 //! standard output.
 
+mod adr_status;
 mod codeowners;
 mod route_map;
 
@@ -101,6 +105,10 @@ pub fn run(args: &[String]) -> Result<Vec<Finding>, Error> {
     findings.extend(codeowners::mismatches(
         &crates,
         &std::fs::read_to_string(root.join("CODEOWNERS"))?,
+    ));
+    findings.extend(adr_status::findings(
+        &adr_statuses(&root.join("docs/adr"), &adrs)?,
+        &std::fs::read_to_string(root.join(adr_status::INDEX))?,
     ));
     let routes = route_map::render(&root, GENERATED)?;
     for (path, text) in documents(&crates, &adrs, &citations, routes) {
@@ -272,6 +280,20 @@ fn adr_titles(dir: &Path) -> Result<BTreeMap<u32, (String, String)>, Error> {
         adrs.insert(number, (file, title.to_owned()));
     }
     Ok(adrs)
+}
+
+/// Each ADR's number, file name and the status in its header.
+fn adr_statuses(
+    dir: &Path,
+    adrs: &BTreeMap<u32, (String, String)>,
+) -> Result<BTreeMap<u32, (String, Option<String>)>, Error> {
+    let mut statuses = BTreeMap::new();
+    for (number, (file, _)) in adrs {
+        let text = std::fs::read_to_string(dir.join(file))?;
+        let status = adr_status::of_record(&text).map(str::to_owned);
+        statuses.insert(*number, (file.clone(), status));
+    }
+    Ok(statuses)
 }
 
 /// The tracked files under [`CITING_ROOTS`] that are text, with their contents.

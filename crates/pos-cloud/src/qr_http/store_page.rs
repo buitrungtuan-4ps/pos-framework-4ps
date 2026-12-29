@@ -29,7 +29,7 @@ use pos_ports::order_in::OrderIn;
 use pos_proto::determinism::ClockSource;
 
 use super::cache::{Built, MenuKey, PageKey};
-use super::menu::document::{PAGE_LANGUAGES, document, region};
+use super::menu::document::{document, region};
 use super::menu::{guest_menu, well_formed};
 use super::{QrState, page, qr_config_from, store_published};
 use crate::config_tree::ConfigTreeStore;
@@ -67,8 +67,7 @@ fn words_for(tag: Option<&str>) -> &'static str {
     let base = tag
         .and_then(|tag| tag.split('-').next())
         .unwrap_or_default();
-    PAGE_LANGUAGES
-        .into_iter()
+    page::languages()
         .find(|known| *known == base)
         .unwrap_or("en")
 }
@@ -78,8 +77,9 @@ fn words_for(tag: Option<&str>) -> &'static str {
 /// browser may send.
 fn reduced(tag: Option<&str>, store_language: Option<&str>) -> Option<String> {
     let tag = tag?;
-    let named =
-        |candidate: &str| PAGE_LANGUAGES.contains(&candidate) || store_language == Some(candidate);
+    let named = |candidate: &str| {
+        page::languages().any(|known| known == candidate) || store_language == Some(candidate)
+    };
     let base = tag.split('-').next().unwrap_or_default();
     [tag, base]
         .into_iter()
@@ -159,7 +159,7 @@ where
                 || Built::new(Vec::new()),
                 |region| {
                     Built::new(
-                        document(page::INDEX, &region, words, &menu.language, &json.tag)
+                        document(page::index(), &region, words, &menu.language, &json.tag)
                             .into_bytes(),
                     )
                 },

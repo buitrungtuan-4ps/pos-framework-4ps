@@ -10,10 +10,19 @@ import { onCleanup } from "solid-js";
 
 import { afterPaint } from "./after-paint";
 
+// Whether anybody has tapped or typed yet. Until then a page shows its panels as part of itself: the
+// gallery, or a screen just loaded. Asked of the page's own events: the browser's `userActivation` also
+// counts a script run by a debugger or a test.
+let touched = false;
+if (typeof addEventListener === "function") {
+  for (const kind of ["pointerdown", "keydown"]) {
+    addEventListener(kind, () => (touched = true), { capture: true, once: true });
+  }
+}
+
 /** For a panel's `ref`. Give the panel a role and a label, which is what is read out. */
 export function takeFocus(panel: HTMLElement): void {
-  // A page that nobody has touched shows its panels as part of itself: the gallery, or a reload.
-  if (navigator.userActivation?.hasBeenActive === false) {
+  if (!touched) {
     return;
   }
   const before = document.activeElement;
