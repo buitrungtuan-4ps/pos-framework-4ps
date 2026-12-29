@@ -247,6 +247,10 @@ impl Projection {
     /// Marks lines bumped (prepared) — from a live `bump_ticket` and from the fold on rebuild.
     pub(in crate::app) fn mark_bumped(&mut self, order_line_ids: &[OrderLineId], at: Timestamp) {
         for line_id in order_line_ids {
+            // Only a line held here: one already forgotten would never be dropped again.
+            if !self.lines.contains_key(line_id) {
+                continue;
+            }
             if let Entry::Vacant(first) = self.bumped_lines.entry(*line_id) {
                 first.insert(at);
                 self.note_recent_bump(*line_id, at);

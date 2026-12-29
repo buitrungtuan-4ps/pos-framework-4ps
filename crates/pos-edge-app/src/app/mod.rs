@@ -52,6 +52,7 @@ mod orders;
 mod package;
 mod projection;
 mod publish;
+mod quiet;
 mod receipt_fields;
 mod record_slip;
 mod records;
@@ -118,6 +119,9 @@ type SaleTokens = (
 /// decisions apply, so a screen is answered without replaying events per request. This slice tracks
 /// tables, the order each table holds, and each line's state; the bill and shift aggregates join it
 /// as their flows land.
+///
+/// It holds the orders still open and those that ended in the last two days
+/// ([`Self::forget_ended`]), so it does not grow with every order the store has sold.
 #[derive(Debug, Default)]
 struct Projection {
     tables: HashMap<TableId, TableState>,

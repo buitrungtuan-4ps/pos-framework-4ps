@@ -25,7 +25,7 @@ use pos_proto::events::{
 };
 use pos_proto::ids::EventId;
 use pos_proto::time::Timestamp;
-use pos_proto::{BillState, PaymentMethod, ShiftState, TableState};
+use pos_proto::{BillState, ClockSource as _, PaymentMethod, ShiftState, TableState};
 
 use crate::app::{
     AppError, BillRecord, CashMovement, Edge, LineRecord, Projection, ShiftRecord, StaffDecision,
@@ -63,6 +63,22 @@ impl<S: EdgeStore> Edge<S> {
         Timestamp::from_milliseconds_since_epoch(aged.min(open).max(0)).unwrap_or(Timestamp::EPOCH)
     }
 
+    /// Drops from memory the orders that ended over two days before `now`, with their lines, bills
+    /// and receipts, and answers how many. The event log keeps them for its own retention.
+    ///
+    /// # Errors
+    ///
+    /// [`AppError::StoreBusy`] if the command in progress does not finish.
+    ///
+    /// # Panics
+    ///
+    /// If the projection lock is poisoned.
+    pub async fn forget_ended_orders(&self, now: Timestamp) -> Result<usize, AppError> {
+        // A command may be between its read of a bill and its fold.
+        let _turn = self.turn().await?;
+        Ok(self.lock_projection().forget_ended(now))
+    }
+
     /// Rebuilds the in-memory projection from the durable event log (P5 crash recovery).
     ///
     /// The log in the store is the truth; the projection is a cache. On boot the edge replays every
@@ -84,6 +100,7 @@ impl<S: EdgeStore> Edge<S> {
         let limit = NonZeroU32::new(512).unwrap_or(NonZeroU32::MIN);
         let mut after: Option<LogPosition> = None;
         let mut highest: Option<EventId> = None;
+        let mut day = None;
         loop {
             let batch = self
                 .store
@@ -95,6 +112,13 @@ impl<S: EdgeStore> Edge<S> {
             for event in &batch {
                 highest = highest.max(Some(event.envelope.event_id));
                 Self::fold(&mut projection, &event.envelope)?;
+            }
+            // Once a replayed day, as of that day, so a replay holds no more than the store did then.
+            // Never later than now: a clock that once ran ahead would forget the days still needed.
+            if day != Some(last.envelope.business_date) {
+                day = Some(last.envelope.business_date);
+                let reached = last.envelope.event_time.min(self.clock.now());
+                projection.forget_ended(reached);
             }
         }
         // The highest id, not the last one: a clock set back leaves lower ids after higher ones.
