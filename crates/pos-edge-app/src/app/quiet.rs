@@ -28,12 +28,19 @@ impl<S> Edge<S> {
     /// Whether nobody is being served at `now`, or the business day has just turned.
     #[must_use]
     pub fn is_quiet(&self, now: Timestamp) -> bool {
-        let day_turned = day_just_turned(&self.session(), now);
-        let projection = self
-            .projection
+        day_just_turned(&self.session(), now) || self.held().between_guests(now)
+    }
+
+    /// Whether a card terminal is being asked now: its answer would be lost with the process.
+    #[must_use]
+    pub fn takes_a_card(&self) -> bool {
+        !self.held().asked_cards.is_empty()
+    }
+
+    fn held(&self) -> std::sync::MutexGuard<'_, Projection> {
+        self.projection
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        projection.asked_cards.is_empty() && (day_turned || projection.between_guests(now))
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 }
 
