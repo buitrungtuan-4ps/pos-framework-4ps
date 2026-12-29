@@ -38,6 +38,7 @@ import { expect, test as base } from "@playwright/test";
 
 import { TASKS } from "../scripts/step-tasks.mjs";
 import { freePort, startEdge } from "./edge.mjs";
+import { becomeAKiosk } from "./kiosk-device.mjs";
 
 /**
  * A stub that forwards to the edge can still be running when its test's `finally` stops that edge:
@@ -398,6 +399,53 @@ async function pickShiftCard(page, step) {
     await tab.click();
   }
 }
+/** A walk-in on a store that sells the first dish of its book at a price typed for it. */
+async function aWalkInWithAnOpenPrice(page) {
+  await page.route("**/api/menu*", async (route) => {
+    const response = await fetchWhole(route);
+    const book = await response.json();
+    const [item] = book.items;
+    item.open_price = {
+      minimum: { ...item.unit_price, amount_minor: 10_000 },
+      maximum: { ...item.unit_price, amount_minor: 90_000 },
+    };
+    await route.fulfill({ response, json: book });
+  });
+  await page.reload();
+  await startWalkIn(page);
+}
+
+/**
+ * One guest order waiting for staff, on the queue's screen. The example edge has no cloud for a guest
+ * to order through, so the queue and its two answers are the test's.
+ */
+async function aWaitingGuestOrder(page) {
+  const money = (amount) => ({ amount_minor: amount, currency_code: "VND" });
+  let orders = [
+    {
+      order_id: "01J0000000000000000000GUE1",
+      table_id: "01J0000000000000000000TAB1",
+      items: [{ display_name: "Iced tea", quantity: { milli: 1000 }, line_total: money(39_500) }],
+      total: money(43_450),
+    },
+  ];
+  const reasons = [{ reason_code_id: "01J00000000000000000REASON", code: "KITCHEN_CLOSED", display_name: "Kitchen closed" }];
+  await page.route("**/api/orders/awaiting-confirmation", (route) => route.fulfill({ json: { orders, reject_reasons: reasons } }));
+  await page.route(/\/api\/orders\/[^/]+\/(confirm|reject)$/, (route) => {
+    orders = [];
+    return route.fulfill({ status: 204 });
+  });
+  await navigateTo(page, "/guests");
+}
+
+// The demo store each flow runs on, where it is not the table-service one.
+const STORES = {
+  "Sell an item by its weight": "weighed",
+  "Open a bar tab": "bar",
+  "Pay a bar tab in exact cash": "bar",
+  "Order one dish at the kiosk, to pay at the counter": "kiosk",
+};
+
 // How the harness reaches each flow's starting line. Every entry ends with the browser on the
 // route the task's first step declares, with that tap available. A task with no entry starts on the
 // floor, which is where signing in leaves the device. A flow that takes payment starts from an order
@@ -525,6 +573,26 @@ const PRECONDITIONS = {
     await addByName(page, "iced");
     await sendOrder(page);
   },
+  "Give a dish away on an open bill": async (page) => {
+    await seatTable(page);
+    await addItem(page);
+    await sendOrder(page);
+  },
+  "Change the price of one line": async (page) => {
+    await seatTable(page);
+    await addItem(page);
+    await expect(page.locator('[data-outcome="line-sending"]')).toHaveCount(0);
+  },
+  // The garden salad, 97,900₫ with its tax, so the walk can say what the bill comes to after.
+  "Take money off a counter order": async (page) => {
+    await startWalkIn(page);
+    await sellTheSalad(page, "VND 89,000");
+    await sendOrder(page);
+    await navigateTo(page, "/counter");
+  },
+  "Void a counter order's bill before it settles": aWalkInToCharge,
+  "Drop cash from the drawer to the safe": openShift,
+  "Hand the drawer over to the next cashier": openShift,
   // A line to void. Unfired on purpose: that is the flow this task declares, and the fired one is
   // skipped for a reason the declaration states.
   "Remove a line the kitchen has not been sent": async (page) => {
@@ -549,6 +617,24 @@ const PRECONDITIONS = {
     await navigateTo(page, "/expo");
     await expect(page.locator('[data-outcome="pass-modifiers"]').first()).toBeVisible();
   },
+  "Sell an item by its weight": async (page) => {
+    await startWalkIn(page);
+    await page.locator("#menu-search").fill("rye");
+    await expect(page.locator('[data-step="onItem"]')).toHaveCount(1);
+  },
+  "Sell an item at a price typed for it": aWalkInWithAnOpenPrice,
+  "Open a bar tab": (page) => navigateTo(page, "/tabs"),
+  "Pay a bar tab in exact cash": async (page) => {
+    await navigateTo(page, "/tabs");
+    await page.locator('[data-step="newTab"]').click();
+    await expect(page.locator('[data-outcome="order-open"]')).toBeVisible();
+    await addItem(page);
+    await sendOrder(page);
+    await navigateTo(page, "/tabs");
+  },
+  "Accept a guest's QR order": aWaitingGuestOrder,
+  "Refuse a guest's QR order": aWaitingGuestOrder,
+  "Order one dish at the kiosk, to pay at the counter": (page) => becomeAKiosk(page),
   "Open the cash shift with a float": async (page) => {
     await navigateTo(page, "/shift");
     await page.locator("#float").fill("100000");
@@ -572,13 +658,63 @@ const PRECONDITIONS = {
   },
 };
 
+/** Types a manager's badge and PIN into the panel `prefix` names, where it asks for one. */
+async function approveIn(page, edge, prefix) {
+  const code = page.locator(`#${prefix}-approver-code`);
+  if ((await code.count()) > 0) {
+    await code.fill(edge.staffCode);
+    await page.locator(`#${prefix}-approver-pin`).fill(edge.staffPin);
+  }
+}
+
 // What is typed after a declared tap and before the next, by task and the tap's index: typing is not
 // a tap (ADR-0109), but a field a tap reveals can only be typed into once it has.
 const TYPED_AFTER = {
+  "Sell an item at a price typed for it": {
+    0: async (page) => {
+      const prompt = page.locator('[data-outcome="open-price"]');
+      for (const digit of "50000") await prompt.getByRole("button", { name: digit, exact: true }).click();
+    },
+  },
+  "Give a dish away on an open bill": { 2: (page, edge) => approveIn(page, edge, "comp") },
+  "Change the price of one line": {
+    1: async (page, edge) => {
+      const keypad = page.locator('[data-step="repriceKeypad"]');
+      for (const digit of "50000") await keypad.getByRole("button", { name: digit, exact: true }).click();
+      await approveIn(page, edge, "reprice");
+    },
+  },
+  "Take money off a counter order": {
+    1: async (page, edge) => {
+      await page.locator("#discount-amount").fill("10000");
+      await approveIn(page, edge, "discount");
+    },
+  },
+  "Void a counter order's bill before it settles": { 1: (page, edge) => approveIn(page, edge, "void-bill") },
+  "Drop cash from the drawer to the safe": { 0: (page) => page.locator("#drop-amount").fill("50000") },
+  "Hand the drawer over to the next cashier": {
+    1: (page) => page.locator("#handover-out").fill("100000"),
+    2: async (page, edge) => {
+      await page.locator("#handover-incoming-code").fill(edge.staffCode);
+      await page.locator("#handover-incoming-pin").fill(edge.staffPin);
+    },
+    3: (page) => page.locator("#handover-in").fill("100000"),
+  },
   "Add a dish with a note for the kitchen": { 0: (page) => page.locator("#line-note").fill("No ice, please") },
   "Enter the blind cash count": { 0: (page) => page.locator("#count").fill("100000") },
   // Not typing but the real precondition: the second tap raises a line the edge has answered for.
   "Two of the same dish on one line": { 0: (page) => expect(page.locator('[data-outcome="line-sending"]')).toHaveCount(0) },
+};
+
+// What the outcome's mark cannot say by itself: a mark that was on the screen before the last tap has
+// to say something new after it.
+const REACHED = {
+  "Change the price of one line": (page) =>
+    expect(page.locator('[data-outcome="line-added"]').first()).toContainText("VND 50,000"),
+  "Take money off a counter order": async (page) => {
+    await expect(page.locator("#discount-amount")).toHaveCount(0);
+    await expect(page.locator('[data-outcome="counter-total"]')).toHaveText("VND 86,900");
+  },
 };
 
 const replayed = TASKS.filter((declared) => declared.unreplayable === undefined);
@@ -586,7 +722,7 @@ const skipped = TASKS.filter((declared) => declared.unreplayable !== undefined);
 
 for (const declared of replayed) {
   test(declared.task, async ({ page }) => {
-    const edge = await startEdge();
+    const edge = await startEdge(STORES[declared.task]);
     try {
       await pair(page, edge);
       // Every flow but the sign-in itself starts from a signed-in device on the floor, which is
@@ -607,7 +743,7 @@ for (const declared of replayed) {
           `step ${index + 1} of "${declared.task}" taps \`${step.action}\`, and nothing on ${step.route} offers it — the flow grew a step, or the declaration is stale`,
         ).toBeVisible();
         await tap.click();
-        await TYPED_AFTER[declared.task]?.[index]?.(page);
+        await TYPED_AFTER[declared.task]?.[index]?.(page, edge);
       }
 
       await expectRoute(page, declared.outcome.route, `the end of "${declared.task}"`);
@@ -615,6 +751,7 @@ for (const declared of replayed) {
         page.locator(`[data-outcome="${declared.outcome.mark}"]`).first(),
         `"${declared.task}" ran its ${declared.steps.length} declared taps and did not reach \`${declared.outcome.mark}\` — either the flow now needs a tap nobody declared, or it no longer does what the map says`,
       ).toBeVisible();
+      await REACHED[declared.task]?.(page);
     } finally {
       await edge.stop();
     }
@@ -1502,6 +1639,19 @@ async function secondsShown(locator) {
 }
 
 // Not a flow: the guard on the list above. A task that stops being replayable has to say so in the
+/**
+ * Lets a test move time forward on the page alone. The till follows the store server's clock, which
+ * no test can move, so its answers here name no time, and the page's clock stands for both.
+ */
+async function pageClockStandsForTheStores(page) {
+  await page.addInitScript(() => {
+    const read = Headers.prototype.get;
+    Headers.prototype.get = function get(name) {
+      return name.toLowerCase() === "date" ? null : read.call(this, name);
+    };
+  });
+}
+
 // A kitchen board says how long a ticket has been waiting, and says it louder once it is late.
 //
 // The board had no clock at all: every ticket looked the same whether it was fired ten seconds ago
@@ -1518,6 +1668,7 @@ async function secondsShown(locator) {
 test("the kitchen board counts how long a ticket has waited, and marks it late", async ({ page }) => {
   const edge = await startEdge();
   try {
+    await pageClockStandsForTheStores(page);
     await page.clock.install();
     await pair(page, edge);
     await signIn(page, edge);
@@ -1556,6 +1707,33 @@ test("the kitchen board counts how long a ticket has waited, and marks it late",
   }
 });
 
+// A tablet whose clock is wrong still says how long the kitchen has had a ticket: the ticket is dated
+// by the store server, and so is the board that ages it.
+for (const [wrong, minutes] of [["fast", 11], ["slow", -11]]) {
+  test(`a board on a tablet eleven minutes ${wrong} ages a ticket on the store server's clock`, async ({
+    page,
+  }) => {
+    const edge = await startEdge();
+    try {
+      await page.clock.install({ time: Date.now() + minutes * 60_000 });
+      await pair(page, edge);
+      await signIn(page, edge);
+      await seatTable(page);
+      await addItem(page);
+      await sendOrder(page);
+      await navigateTo(page, "/kds");
+
+      // Past its first seconds, so a slow clock's clamped zero is not mistaken for an age.
+      const waited = page.locator('[data-outcome="ticket-waited"]').first();
+      await expect.poll(() => secondsShown(waited)).toBeGreaterThan(3);
+      expect(await secondsShown(waited)).toBeLessThan(60);
+      await expect(page.locator('[data-outcome="ticket-late"]')).toHaveCount(0);
+    } finally {
+      await edge.stop();
+    }
+  });
+}
+
 // Each kitchen station says when its tickets are late (ADR-0160 decision 2).
 //
 // The `kitchen-stations` store publishes a kitchen whose tickets are late after two minutes and a
@@ -1566,6 +1744,7 @@ test("the kitchen board counts how long a ticket has waited, and marks it late",
 test("each kitchen ticket turns late at its own station's threshold", async ({ page }) => {
   const edge = await startEdge("kitchen-stations");
   try {
+    await pageClockStandsForTheStores(page);
     await page.clock.install();
     await pair(page, edge);
     await signIn(page, edge);
@@ -1610,6 +1789,38 @@ test("each kitchen ticket turns late at its own station's threshold", async ({ p
   }
 });
 
+/** A stand-in speaker in every page of `context`: `window.__notes` counts the notes a board plays. */
+async function countNotes(context) {
+  await context.addInitScript(() => {
+    window.__notes = 0;
+    class Speaker {
+      constructor() {
+        this.state = "running";
+        this.currentTime = 0;
+        this.destination = {};
+      }
+      resume() {
+        this.state = "running";
+        return Promise.resolve();
+      }
+      createOscillator() {
+        window.__notes += 1;
+        return {
+          type: "sine",
+          frequency: { setValueAtTime() {} },
+          connect() {},
+          start() {},
+          stop() {},
+        };
+      }
+      createGain() {
+        return { gain: { setValueAtTime() {}, exponentialRampToValueAtTime() {} }, connect() {} };
+      }
+    }
+    window.AudioContext = Speaker;
+  });
+}
+
 // The kitchen board rings when new food reaches it, once a cook has turned its sound on — and not
 // for what was already on the board when it came on.
 //
@@ -1623,34 +1834,7 @@ test("each kitchen ticket turns late at its own station's threshold", async ({ p
 test("the kitchen board rings when new food arrives, once its sound is on", async ({ context }) => {
   const edge = await startEdge();
   try {
-    await context.addInitScript(() => {
-      window.__notes = 0;
-      class Speaker {
-        constructor() {
-          this.state = "running";
-          this.currentTime = 0;
-          this.destination = {};
-        }
-        resume() {
-          this.state = "running";
-          return Promise.resolve();
-        }
-        createOscillator() {
-          window.__notes += 1;
-          return {
-            type: "sine",
-            frequency: { setValueAtTime() {} },
-            connect() {},
-            start() {},
-            stop() {},
-          };
-        }
-        createGain() {
-          return { gain: { setValueAtTime() {}, exponentialRampToValueAtTime() {} }, connect() {} };
-        }
-      }
-      window.AudioContext = Speaker;
-    });
+    await countNotes(context);
     const till = await context.newPage();
     await pair(till, edge);
     await signIn(till, edge);
@@ -1692,6 +1876,48 @@ test("the kitchen board rings when new food arrives, once its sound is on", asyn
     await addByName(till, "water");
     await till.locator('[data-step="fireOrder"]').click();
     await expect.poll(notes).toBe(2);
+  } finally {
+    await edge.stop();
+  }
+});
+
+// Choosing another station shows food that was already waiting, which is not news; food sent to the
+// shown station still rings.
+test("choosing another station does not ring for the food already there", async ({ context }) => {
+  const edge = await startEdge("kitchen-stations");
+  try {
+    await countNotes(context);
+    const till = await context.newPage();
+    await pair(till, edge);
+    await signIn(till, edge);
+    await seatTable(till);
+    await addByName(till, "salad");
+    await sendOrder(till);
+
+    const board = await context.newPage();
+    await board.goto(`${edge.baseURL}/kds`);
+    const tickets = board.locator('[data-step="onBump"]');
+    await expect(tickets).toHaveCount(1);
+    await board.locator('[data-outcome="kds-sound"]').click();
+    const notes = () => board.evaluate(() => window.__notes);
+    await expect.poll(notes).toBe(2);
+
+    await board.getByRole("tab", { name: "Bar" }).click();
+    await expect(tickets).toHaveCount(0);
+    await board.getByRole("tab", { name: "Kitchen" }).click();
+    await expect(tickets).toHaveCount(1);
+    // Nothing to wait for but the absence of a note, so the wait is a fixed one.
+    await board.waitForTimeout(700);
+    expect(await notes()).toBe(2);
+
+    // The bar's drink does not ring the kitchen's board; the kitchen's next dish does.
+    await addByName(till, "iced");
+    await till.locator('[data-step="fireOrder"]').click();
+    await board.waitForTimeout(700);
+    expect(await notes()).toBe(2);
+    await addByName(till, "salad");
+    await till.locator('[data-step="fireOrder"]').click();
+    await expect.poll(notes).toBe(4);
   } finally {
     await edge.stop();
   }

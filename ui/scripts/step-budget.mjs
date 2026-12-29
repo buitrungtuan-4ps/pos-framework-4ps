@@ -120,7 +120,16 @@ function routeTable() {
   return routes;
 }
 
-const routes = routeTable();
+// The kiosk draws self-order alone, apart from the till's shell and its screen table (ADR-0224), so
+// its route is named here, with the file that draws it.
+const KIOSK = { path: "/kiosk", component: "KioskApp" };
+
+/** The file under `src/` that draws `component`, without its extension. */
+const fileOf = (component) => (component === KIOSK.component ? `components/${component}` : `screens/${component}`);
+
+const routes = routeTable().set(KIOSK.path, KIOSK.component);
+/** What the package draws on any screen, whatever the screen's own file imports. */
+const registry = read(`${SRC}/package/registry.tsx`) ?? "";
 const screenCache = new Map();
 
 /** The tap actions of the screen `route` renders, or `null` with a reason if it cannot be resolved. */
@@ -134,15 +143,16 @@ function actionsForRoute(route) {
     screenCache.set(route, resolved);
     return resolved;
   }
-  const path = `${SRC}/screens/${component}.tsx`;
+  const file = `src/${fileOf(component)}.tsx`;
+  const path = `${SRC}/${fileOf(component)}.tsx`;
   const text = read(path);
   const resolved =
     text === null
-      ? { error: `route ${route} renders ${component}, but src/screens/${component}.tsx is missing` }
+      ? { error: `route ${route} renders ${component}, but ${file} is missing` }
       : { ...tapActions(path, text), component };
   if (resolved.parseError !== undefined && resolved.parseError !== null) {
     screenCache.set(route, {
-      error: `route ${route} renders ${component}, and src/screens/${component}.tsx does not parse (${resolved.parseError}) — fix the syntax; nothing on that screen can be resolved until it does`,
+      error: `route ${route} renders ${component}, and ${file} does not parse (${resolved.parseError}) — fix the syntax; nothing on that screen can be resolved until it does`,
     });
     return screenCache.get(route);
   }
@@ -156,8 +166,8 @@ function actionsForPart(route, part) {
   if (screen.error !== undefined) {
     return screen;
   }
-  const screenText = read(`${SRC}/screens/${screen.component}.tsx`) ?? "";
-  return scanPart({ route, component: screen.component, screenText, part, read: (path) => read(`${SRC}/${path}`) });
+  const screenText = read(`${SRC}/${fileOf(screen.component)}.tsx`) ?? "";
+  return scanPart({ route, component: screen.component, screenText, registryText: registry, part, read: (path) => read(`${SRC}/${path}`) });
 }
 
 /** A declared place — a step, or an outcome — resolved in its screen, or in the part it names. */
