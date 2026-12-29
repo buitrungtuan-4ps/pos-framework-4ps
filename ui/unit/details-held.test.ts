@@ -8,6 +8,7 @@ import { createComponent, render } from "solid-js/web";
 import { ApiError, api } from "../src/api/client";
 import type { SessionState } from "../src/api/client";
 import type { CustomDataResponse } from "../src/api/schemas";
+import { refusalKey } from "../src/components/FieldInputs";
 import { ObjectFields } from "../src/components/ObjectFields";
 import { t } from "../src/i18n";
 import { Records } from "../src/screens/Records";
@@ -111,4 +112,9 @@ it("says a record with no answer is unconfirmed, and reads the list again", asyn
   step("saveRecord")?.click();
   await vi.waitFor(() => expect(outcome("record-refused")).toBe(t("records.unconfirmed")));
   expect(read).toHaveBeenCalledTimes(2);
+});
+
+it("takes the store server's own time limit for no answer, and a refusal for one", () => {
+  expect(refusalKey(new ApiError(408, "too long"))).toBe("records.unconfirmed");
+  expect(refusalKey(new ApiError(409, "refused", "CUSTOM_ENTRY_REFUSED"))).toBe("records.refused_entry");
 });
