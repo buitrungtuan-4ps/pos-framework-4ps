@@ -1,12 +1,15 @@
-// Waiving a fee on the pay screen (ADR-0159 decision 5, `../screens/Pay.tsx`): the reasons the store
+// Waiving a fee on the pay screen (ADR-0159 decision 5, `../screens/Pay.tsx`), and from the order
+// screen's check (`./OrderFeeWaive`): the reasons the store
 // publishes for a waive, and the manager's badge and PIN where the person needs an approver, typed
 // rather than tapped, so the act is three taps from the order screen — pay, waive, reason — as the
-// discount is. The reasons stay disabled until the approver is typed.
+// discount is. The reasons stay disabled until the approver is typed. A waive still out, or refused,
+// with the panel shut, as after its table was left and opened again, is said where the panel was.
 
 import { For, Show } from "solid-js";
 
 import type { FeeLine } from "../api/schemas";
 import { t } from "../i18n";
+import { reveal } from "../lib/reveal";
 import { WAIVE_FEE } from "../state/pay-figures";
 import type { WaiveAct } from "../state/reduction-acts";
 import { reasonsFor } from "../state/store";
@@ -25,11 +28,19 @@ export function FeeWaivePanel(props: {
   readonly act: WaiveAct;
   readonly waiveFeeReason: (reasonCodeId: string) => void;
   readonly closeWaive: () => void;
+  /** Leaves a waive the store server has not answered, to be looked up later. */
+  readonly leave: () => void;
 }) {
+  const outcome = () => (
+    <>
+      <Show when={props.act.phase() !== "idle"}><PendingSettle act="waive" phase={props.act.phase()} amount="" onLeave={props.leave} /></Show>
+      <RefusalPanel message={props.act.refusal()} onDismiss={props.act.dismiss} />
+    </>
+  );
   return (
-    <Show when={props.fee}>
+    <Show when={props.fee} fallback={outcome()}>
       {(fee) => (
-        <div class="mt-3 rounded-token border border-line bg-surface p-3">
+        <div ref={reveal} class="mt-3 rounded-token border border-line bg-surface p-3">
           <h2 class="font-semibold">{t("pay.waive_title", { fee: fee().display_name })}</h2>
           <Show when={props.asks}>
             <p class="mt-1 text-sm text-ink-muted">{t("pay.waive_manager")}</p>
@@ -59,8 +70,7 @@ export function FeeWaivePanel(props: {
               )}
             </For>
           </div>
-          <Show when={props.act.phase() !== "idle"}><PendingSettle act="waive" phase={props.act.phase()} amount="" onLeave={props.closeWaive} /></Show>
-          <RefusalPanel message={props.act.refusal()} onDismiss={props.act.dismiss} />
+          {outcome()}
           <button
             type="button"
             class="mt-3 min-h-touch rounded-token border border-line px-3 text-sm"

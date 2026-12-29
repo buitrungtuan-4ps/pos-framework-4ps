@@ -8,6 +8,9 @@
 //! the store's `event_log_days`, and nothing still open began before it. The projection answers the
 //! third ([`Edge::retention_horizon`]); the store answers the first and keeps its chain head
 //! ([`SqliteStore::prune_events`]). This module only puts the two together, once an hour.
+//!
+//! The same sweep drops from memory the orders that ended days ago ([`Edge::forget_ended_orders`]),
+//! which the log keeps for far longer.
 
 use core::time::Duration;
 use std::sync::Arc;
@@ -29,13 +32,17 @@ const SWEEP_INTERVAL: Duration = Duration::from_secs(60 * 60);
 /// to it like a record torn out of the middle of the log. Ten minutes is long past a year of log.
 const FIRST_SWEEP_DELAY: Duration = Duration::from_secs(10 * 60);
 
-/// One sweep: deletes what the store may forget as of `now`, and returns how many events went.
+/// One sweep: drops ended orders from memory, deletes what the store may forget as of `now`, and returns how many events went.
 ///
 /// # Errors
 ///
 /// [`PortError`] if the store cannot be reached. What was deleted before the failure stays
 /// deleted, with its checkpoint, and the next sweep carries on from there.
 pub async fn sweep_once(edge: &Edge<SqliteStore>, now: Timestamp) -> Result<u64, PortError> {
+    match edge.forget_ended_orders(now).await {
+        Ok(forgotten) => tracing::debug!(forgotten, "ended orders dropped from memory"),
+        Err(error) => tracing::warn!(%error, "ended orders could not be dropped from memory"),
+    }
     let horizon = edge.retention_horizon(now);
     edge.store().prune_events(edge.store_id(), horizon).await
 }

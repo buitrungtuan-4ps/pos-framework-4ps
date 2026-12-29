@@ -17,6 +17,7 @@ vi.mock("../src/api/client", async (actual) => ({
   ...(await actual<typeof import("../src/api/client")>()),
   api: {
     openOrders: async () => [order],
+    billCheck: async () => ({ bill_id: order.bill_id, state: "BILL_STATE_OPEN", total_due: order.total_due }),
     // No card holds the bill: the edge answers 404, and the mock an error the till reads as nothing known.
     parkedCard: () => Promise.reject(new Error("no card on this bill")),
     takeCard: (_billId: string, body: unknown) => {
@@ -58,7 +59,8 @@ async function padOpen() {
   const find = (step: string) => target.querySelector<HTMLButtonElement>(`[data-step="${step}"]`);
   await vi.waitFor(() => expect(find("charge")).not.toBeNull());
   find("charge")?.click();
-  await vi.waitFor(() => expect(find("payCash")).not.toBeNull());
+  // Every tender waits for the bill's own figure.
+  await vi.waitFor(() => expect(find("payCash")?.disabled).toBe(false));
   return find;
 }
 

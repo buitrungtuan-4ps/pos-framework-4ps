@@ -3,6 +3,8 @@
 
 //! Bumping a ticket when it is ready, and the live orders the floor and the kitchen display read.
 
+use std::collections::BTreeMap;
+
 use pos_core::business_date::derive_business_date;
 use pos_core::decision::Actor;
 use pos_core::permission::Permission;
@@ -23,6 +25,10 @@ impl<S: EdgeStore> Edge<S> {
     /// "done" flag. A bump is orthogonal to a line's order state (a made line is still "fired"), so it
     /// is recorded on the projection's bumped set, not as a state-machine transition.
     ///
+    /// Each line is recorded under the station it was fired to, whatever the device named: the pass
+    /// sends a whole table away at once, and its food comes from several. One event a station, all in
+    /// one transaction. `station_id` stands for a line fired to none.
+    ///
     /// # Errors
     ///
     /// [`AppError::Domain`] if the actor lacks `sales.ticket.bump`, or [`AppError`] if the business
@@ -37,12 +43,32 @@ impl<S: EdgeStore> Edge<S> {
         let _turn = self.turn().await?;
         let ctx = self.decision_ctx(actor)?;
         ctx.require(Permission::BumpTicket)?;
-        let payload = KitchenTicketBumped {
-            order_id,
-            station_id,
-            order_line_ids: order_line_ids.clone(),
-        };
-        self.commit_and_publish(&ctx, &payload).await?;
+        let mut by_station: BTreeMap<StationId, Vec<OrderLineId>> = BTreeMap::new();
+        {
+            let projection = self.lock_projection();
+            for line_id in &order_line_ids {
+                let fired_to = projection.line(*line_id).and_then(|line| line.station_id);
+                by_station
+                    .entry(fired_to.unwrap_or(station_id))
+                    .or_default()
+                    .push(*line_id);
+            }
+        }
+        let mut envelopes = Vec::with_capacity(by_station.len());
+        let mut messages = Vec::with_capacity(by_station.len());
+        for (station_id, order_line_ids) in by_station {
+            let (envelope, message) = self.prepare(
+                &ctx,
+                &KitchenTicketBumped {
+                    order_id,
+                    station_id,
+                    order_line_ids,
+                },
+            )?;
+            envelopes.push(envelope);
+            messages.push(message);
+        }
+        self.append_and_publish(envelopes, messages).await?;
         self.lock_projection().mark_bumped(&order_line_ids);
         // A paid order's note is kept for the kitchen only until the line is made (ADR-0161).
         self.forget_notes_off_screen();
