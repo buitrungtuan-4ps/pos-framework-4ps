@@ -40,7 +40,7 @@ import { listsBeyondBuiltIns, type OrderRecording } from "../state/order-channel
 import { OrderTypePicker } from "../components/OrderTypePicker";
 import { createApprover } from "../components/ApproverFields";
 import { useVoidBill } from "../components/VoidBillPanel";
-import { usePayActs } from "../state/pay-acts";
+import { tenderOut, usePayActs } from "../state/pay-acts";
 import { createScreenRead } from "../state/screen-read";
 import { invoiceLine, receiptLine } from "../state/settle-act";
 import { useBuyer } from "../state/buyer";
@@ -328,7 +328,7 @@ function CounterPad(props: {
                   {t("pay.take_cash")}
                 </Button>
               </Show>
-              <OtherTenders card={card} waiting={check() === null} busy={acts.busy() ?? (card.busy() ? "PAYMENT_METHOD_CARD" : null)} payCard={() => void card.take()} payQr={payQr} />
+              <OtherTenders card={card} waiting={check() === null} busy={tenderOut(acts, card)} payCard={() => void card.take()} payQr={payQr} />
             </div>
             </Show>
             {/* Money off and the void, as on the table's pay screen (UX-10). A voided bill
