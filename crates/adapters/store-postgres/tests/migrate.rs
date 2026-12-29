@@ -341,6 +341,42 @@ mod live {
         });
     }
 
+    /// The baseline of ADR-0350 builds what the migration files build, fact for fact. The only rows the
+    /// files leave in an empty database are the marks of one-time changes to rows that existed before
+    /// them, which a database built from the baseline has none of.
+    #[test]
+    fn the_baseline_builds_what_the_replay_builds() {
+        let replayed = Scratch::new();
+        let built = Scratch::new();
+        block_on(async {
+            let by_files = client(&replayed.url()).await;
+            for (name, sql) in &migration_files() {
+                by_files
+                    .batch_execute(sql)
+                    .await
+                    .unwrap_or_else(|error| panic!("apply {name} by hand: {error}"));
+            }
+            let by_baseline = client(&built.url()).await;
+            by_baseline
+                .batch_execute(include_str!("../baseline/0001_baseline.sql"))
+                .await
+                .expect("apply the baseline");
+            assert_eq!(
+                fingerprint(&by_baseline).await,
+                fingerprint(&by_files).await
+            );
+
+            let without_marks = |rows: Vec<String>| -> Vec<String> {
+                rows.into_iter()
+                    .filter(|row| !row.starts_with("data_migrations "))
+                    .collect()
+            };
+            let rows = without_marks(row_counts(&by_baseline).await);
+            assert!(rows.iter().all(|row| row.ends_with(" 0")), "{rows:?}");
+            assert_eq!(rows, without_marks(row_counts(&by_files).await));
+        });
+    }
+
     /// The cloud runs `migrate` on every boot, so a second run on a migrated database must be a
     /// no-op: the same schema, and the rows the first run seeded neither doubled nor lost.
     #[test]
