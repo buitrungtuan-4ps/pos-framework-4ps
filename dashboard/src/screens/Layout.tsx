@@ -18,6 +18,8 @@ import { createMemo, createSignal, Show } from "solid-js";
 import { api } from "../api/client";
 import type { ETag } from "../api/types";
 import { t } from "../i18n";
+import { ArchiveButton } from "../components/archive-button";
+import { toggleArchived } from "../lib/archive";
 import { createAdminResource, failureOf } from "../lib/resource";
 import { RequireContext } from "../lib/scoped";
 import { tenantId } from "../state/session";
@@ -43,6 +45,7 @@ import { toast } from "../components/Toast";
 import { errorMessage, isStale, StatusCell } from "./catalog/shared";
 import { CHANNEL_LABEL, SALES_CHANNELS, type KnownSalesChannel } from "../lib/channels";
 import { type Cell, LayoutGrid } from "./layout/LayoutGrid";
+import { copyButtons } from "./layout/copy-buttons";
 import { DefaultLayoutOffer } from "./layout/DefaultLayoutOffer";
 import { TabOrder } from "./layout/TabOrder";
 import type { DisplayCategory, DisplaySubcategory, LayoutButton } from "../api/schemas";
@@ -88,6 +91,7 @@ export function Layout(props: { embedded?: boolean } = {}) {
   // Copy-between-channels.
   const [copyTarget, setCopyTarget] = createSignal<KnownSalesChannel | "">("");
   const [copyConfirm, setCopyConfirm] = createSignal(false);
+  const [copyRefused, setCopyRefused] = createSignal("");
 
   // Display category create/edit.
   const [creatingCategory, setCreatingCategory] = createSignal(false);
@@ -318,11 +322,12 @@ export function Layout(props: { embedded?: boolean } = {}) {
           );
         }
       }
-      await reloadButtons();
     } catch (caught) {
       toast.error(errorMessage(caught));
     } finally {
       setBusy(false);
+      // Also after a refusal: the buttons before it have moved, at versions this page does not hold.
+      await reloadButtons();
     }
   };
 
@@ -333,49 +338,19 @@ export function Layout(props: { embedded?: boolean } = {}) {
     if (!target) {
       return;
     }
-    const source = channelButtons();
-    // What the target channel already has, by item. A copy still overwrites — that is what the
-    // confirmation promises — but each overwrite now goes through the update at the version the row
-    // was read at, so a button someone edited since this page loaded refuses the write instead of
-    // losing their change (ADR-0095).
-    const onTarget = new Map(
-      (buttons() ?? [])
-        .filter((button) => button.sales_channel === target)
-        .map((button) => [button.menu_item_id, button] as const),
-    );
     setBusy(true);
-    try {
-      for (const button of source) {
-        const fields = {
-          displayCategoryId: button.display_category_id,
-          displaySubcategoryId: button.display_subcategory_id,
-          label: button.label,
-          gridColumn: button.position?.column ?? null,
-          gridRow: button.position?.row ?? null,
-          sort: button.sort,
-        };
-        const already = onTarget.get(button.menu_item_id);
-        if (already) {
-          await api.updateLayoutButton(
-            tenantId(),
-            target,
-            button.menu_item_id,
-            already.etag,
-            fields,
-          );
-        } else {
-          await api.createLayoutButton(tenantId(), target, button.menu_item_id, fields);
-        }
-      }
-      toast.ok(t("layout.copied", { count: source.length, channel: t(CHANNEL_LABEL[target]) }));
-      setCopyConfirm(false);
-      setCopyTarget("");
-      await reloadButtons();
-    } catch (caught) {
-      toast.error(errorMessage(caught));
-    } finally {
-      setBusy(false);
+    setCopyRefused("");
+    const refused = await copyButtons(tenantId(), channelButtons(), target, buttons() ?? [], itemName);
+    // Whatever happened, the page must know the buttons that were made: trying again starts from them.
+    await reloadButtons();
+    setBusy(false);
+    if (refused) {
+      setCopyRefused(refused);
+      return;
     }
+    toast.ok(t("layout.copied", { count: channelButtons().length, channel: t(CHANNEL_LABEL[target]) }));
+    setCopyConfirm(false);
+    setCopyTarget("");
   };
 
   // --- display taxonomy ---
@@ -408,28 +383,28 @@ export function Layout(props: { embedded?: boolean } = {}) {
   const applyCategory = async (
     row: DisplayCategory,
     fields: { name?: string; status?: "active" | "archived"; parentId?: string | null },
-  ): Promise<boolean> => {
+  ): Promise<DisplayCategory | null> => {
     const name = (fields.name ?? row.name).trim();
     if (!name) {
       toast.error(t("catalog.nameRequired"));
-      return false;
+      return null;
     }
     setBusy(true);
     try {
-      await api.updateDisplayCategory(row.display_category_id, tenantId(), {
+      const saved = await api.updateDisplayCategory(row.display_category_id, tenantId(), {
         name,
         status: fields.status ?? row.status,
         parentId: fields.parentId !== undefined ? fields.parentId : (row.parent_display_category_id ?? null),
       }, row.etag);
       await layout.refetch();
-      return true;
+      return saved;
     } catch (caught) {
       toast.error(errorMessage(caught));
       // A stale copy is recovered by reloading, so the reader sees what actually changed.
       if (isStale(caught)) {
         await layout.refetch();
       }
-      return false;
+      return null;
     } finally {
       setBusy(false);
     }
@@ -453,13 +428,11 @@ export function Layout(props: { embedded?: boolean } = {}) {
     }
   };
 
-  const toggleCategory = async (row: DisplayCategory) => {
-    const archiving = row.status !== "archived";
-    const ok = await applyCategory(row, { status: archiving ? "archived" : "active" });
-    if (ok) {
-      toast.ok(archiving ? t("layout.categoryArchived") : t("layout.categoryRestored"));
-    }
-  };
+  const toggleCategory = (row: DisplayCategory) =>
+    toggleArchived(row, (at, status) => applyCategory(at, { status }), {
+      archived: t("layout.categoryArchived"),
+      restored: t("layout.categoryRestored"),
+    });
 
   const openCreateSubcategory = () => {
     setNewSubcategoryName("");
@@ -493,28 +466,28 @@ export function Layout(props: { embedded?: boolean } = {}) {
   const applySubcategory = async (
     row: DisplaySubcategory,
     fields: { name?: string; status?: "active" | "archived" },
-  ): Promise<boolean> => {
+  ): Promise<DisplaySubcategory | null> => {
     const name = (fields.name ?? row.name).trim();
     if (!name) {
       toast.error(t("catalog.nameRequired"));
-      return false;
+      return null;
     }
     setBusy(true);
     try {
-      await api.updateDisplaySubcategory(row.display_subcategory_id, tenantId(), {
+      const saved = await api.updateDisplaySubcategory(row.display_subcategory_id, tenantId(), {
         displayCategoryId: row.display_category_id,
         name,
         status: fields.status ?? row.status,
       }, row.etag);
       await layout.refetch();
-      return true;
+      return saved;
     } catch (caught) {
       toast.error(errorMessage(caught));
       // A stale copy is recovered by reloading, so the reader sees what actually changed.
       if (isStale(caught)) {
         await layout.refetch();
       }
-      return false;
+      return null;
     } finally {
       setBusy(false);
     }
@@ -537,13 +510,11 @@ export function Layout(props: { embedded?: boolean } = {}) {
     }
   };
 
-  const toggleSubcategory = async (row: DisplaySubcategory) => {
-    const archiving = row.status !== "archived";
-    const ok = await applySubcategory(row, { status: archiving ? "archived" : "active" });
-    if (ok) {
-      toast.ok(archiving ? t("layout.subcategoryArchived") : t("layout.subcategoryRestored"));
-    }
-  };
+  const toggleSubcategory = (row: DisplaySubcategory) =>
+    toggleArchived(row, (at, status) => applySubcategory(at, { status }), {
+      archived: t("layout.subcategoryArchived"),
+      restored: t("layout.subcategoryRestored"),
+    });
 
   // The tabs a tab may sit inside: the live ones other than itself (the cloud refuses a loop or a
   // fifth level and says why).
@@ -645,7 +616,7 @@ export function Layout(props: { embedded?: boolean } = {}) {
                   <Button
                     variant="secondary"
                     disabled={busy() || !copyTarget() || channelButtons().length === 0}
-                    onClick={() => setCopyConfirm(true)}
+                    onClick={() => { setCopyRefused(""); setCopyConfirm(true); }}
                   >
                     {t("layout.copyAction")}
                   </Button>
@@ -744,13 +715,7 @@ export function Layout(props: { embedded?: boolean } = {}) {
                         >
                           {t("action.edit")}
                         </Button>
-                        <Button
-                          variant={row.status === "archived" ? "secondary" : "danger"}
-                          disabled={busy()}
-                          onClick={() => void toggleCategory(row)}
-                        >
-                          {row.status === "archived" ? t("catalog.restore") : t("catalog.archive")}
-                        </Button>
+                        <ArchiveButton row={row} busy={busy()} onToggle={() => void toggleCategory(row)} />
                       </div>
                     )}
                   />
@@ -787,13 +752,7 @@ export function Layout(props: { embedded?: boolean } = {}) {
                         >
                           {t("action.edit")}
                         </Button>
-                        <Button
-                          variant={row.status === "archived" ? "secondary" : "danger"}
-                          disabled={busy()}
-                          onClick={() => void toggleSubcategory(row)}
-                        >
-                          {row.status === "archived" ? t("catalog.restore") : t("catalog.archive")}
-                        </Button>
+                        <ArchiveButton row={row} busy={busy()} onToggle={() => void toggleSubcategory(row)} />
                       </div>
                     )}
                   />
@@ -1025,6 +984,7 @@ export function Layout(props: { embedded?: boolean } = {}) {
 
         <ConfirmDialog
           open={copyConfirm()}
+          error={copyRefused()}
           title={t("layout.copyTitle")}
           message={t("layout.copyMessage", {
             from: t(CHANNEL_LABEL[channel()]),

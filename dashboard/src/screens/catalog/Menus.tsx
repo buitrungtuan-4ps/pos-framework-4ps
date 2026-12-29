@@ -13,6 +13,8 @@ import { t } from "../../i18n";
 import { formatAmount } from "../../state/money";
 import { describePublish, previewNode } from "../../lib/publish-copy";
 import { usePublishedNodes } from "../../lib/published";
+import { ArchiveButton } from "../../components/archive-button";
+import { toggleArchived } from "../../lib/archive";
 import { createAdminResource, failureOf } from "../../lib/resource";
 import { storeId, storeName, tenantId } from "../../state/session";
 import {
@@ -224,28 +226,28 @@ export function CatalogMenus() {
   const applyMenu = async (
     menu: Menu,
     fields: { name?: string; parentMenuId?: string | null; status?: "active" | "archived" },
-  ): Promise<boolean> => {
+  ): Promise<Menu | null> => {
     const name = (fields.name ?? menu.name).trim();
     if (!name) {
       toast.error(t("catalog.nameRequired"));
-      return false;
+      return null;
     }
     setBusy(true);
     try {
-      await api.updateMenu(menu.menu_id, tenantId(), {
+      const saved = await api.updateMenu(menu.menu_id, tenantId(), {
         name,
         parentMenuId: fields.parentMenuId === undefined ? menu.parent_menu_id : fields.parentMenuId,
         status: fields.status ?? menu.status,
       }, menu.etag);
       await reload();
-      return true;
+      return saved;
     } catch (caught) {
       toast.error(errorMessage(caught));
       // A stale copy is recovered by reloading, so the reader sees what actually changed.
       if (isStale(caught)) {
         await reload();
       }
-      return false;
+      return null;
     } finally {
       setBusy(false);
     }
@@ -272,13 +274,11 @@ export function CatalogMenus() {
     }
   };
 
-  const toggleMenu = async (menu: Menu) => {
-    const archiving = menu.status !== "archived";
-    const ok = await applyMenu(menu, { status: archiving ? "archived" : "active" });
-    if (ok) {
-      toast.ok(archiving ? t("catalog.menuArchived") : t("catalog.menuRestored"));
-    }
-  };
+  const toggleMenu = (menu: Menu) =>
+    toggleArchived(menu, (at, status) => applyMenu(at, { status }), {
+      archived: t("catalog.menuArchived"),
+      restored: t("catalog.menuRestored"),
+    });
 
   // --- sections ---
 
@@ -315,28 +315,28 @@ export function CatalogMenus() {
   const applySection = async (
     section: MenuSection,
     fields: { name?: string; sort?: number; status?: "active" | "archived" },
-  ): Promise<boolean> => {
+  ): Promise<MenuSection | null> => {
     const name = (fields.name ?? section.name).trim();
     if (!name) {
       toast.error(t("catalog.nameRequired"));
-      return false;
+      return null;
     }
     setBusy(true);
     try {
-      await api.updateMenuSection(tenantId(), selectedMenu(), section.menu_section_id, {
+      const saved = await api.updateMenuSection(tenantId(), section.menu_id, section.menu_section_id, {
         name,
         sort: fields.sort ?? section.sort,
         status: fields.status ?? section.status,
       }, section.etag);
       await loadMenuDetail(selectedMenu());
-      return true;
+      return saved;
     } catch (caught) {
       toast.error(errorMessage(caught));
       // A stale copy is recovered by reloading, so the reader sees what actually changed.
       if (isStale(caught)) {
         await loadMenuDetail(selectedMenu());
       }
-      return false;
+      return null;
     } finally {
       setBusy(false);
     }
@@ -365,13 +365,11 @@ export function CatalogMenus() {
     }
   };
 
-  const toggleSection = async (section: MenuSection) => {
-    const archiving = section.status !== "archived";
-    const ok = await applySection(section, { status: archiving ? "archived" : "active" });
-    if (ok) {
-      toast.ok(archiving ? t("catalog.sectionArchived") : t("catalog.sectionRestored"));
-    }
-  };
+  const toggleSection = (section: MenuSection) =>
+    toggleArchived(section, (at, status) => applySection(at, { status }), {
+      archived: t("catalog.sectionArchived"),
+      restored: t("catalog.sectionRestored"),
+    });
 
   // --- placements ---
 
@@ -648,13 +646,7 @@ export function CatalogMenus() {
                   <Button variant="secondary" disabled={busy()} onClick={() => openEditMenu(row)}>
                     {t("action.edit")}
                   </Button>
-                  <Button
-                    variant={row.status === "archived" ? "secondary" : "danger"}
-                    disabled={busy()}
-                    onClick={() => void toggleMenu(row)}
-                  >
-                    {row.status === "archived" ? t("catalog.restore") : t("catalog.archive")}
-                  </Button>
+                  <ArchiveButton row={row} busy={busy()} onToggle={() => void toggleMenu(row)} />
                 </div>
               )}
             />
@@ -684,13 +676,7 @@ export function CatalogMenus() {
                 <Button variant="secondary" disabled={busy()} onClick={() => openEditSection(row)}>
                   {t("action.edit")}
                 </Button>
-                <Button
-                  variant={row.status === "archived" ? "secondary" : "danger"}
-                  disabled={busy()}
-                  onClick={() => void toggleSection(row)}
-                >
-                  {row.status === "archived" ? t("catalog.restore") : t("catalog.archive")}
-                </Button>
+                <ArchiveButton row={row} busy={busy()} onToggle={() => void toggleSection(row)} />
               </div>
             )}
           />

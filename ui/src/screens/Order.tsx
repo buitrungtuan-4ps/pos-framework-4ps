@@ -50,7 +50,6 @@ import {
   unfiredLinesForTable,
   unsentCoursesForTable,
   PENDING,
-  waiveFee,
   walkInAsks,
   walkInKey,
   walkInOrderChannel,
@@ -90,16 +89,13 @@ import { createNextNote } from "../state/next-note";
 import { createSendFirst, waitingByCourse } from "../state/unsent";
 import { DRAFT, draftChannel, eatenIn, keyToAddTo, openDraftOrder, walkInHeading } from "../state/draft-walk-in";
 import { asksApprover, can } from "../state/permissions";
+import { WAIVE_FEE } from "../state/pay-figures";
 import { menuScreen } from "../state/menu-screen";
 
 // The action a void of one line cites, so the picker offers what the store holds *for voiding* and
 // nothing else (ADR-0115). A reason valid only for refusing a guest's order — `OUT_OF_STOCK` is one
 // in the framework's own default set — never appears here, because the edge would refuse it.
 const VOID_LINE = "REASON_ACTION_VOID_LINE";
-
-// The action waiving a fee cites (ADR-0159 decision 5), so the picker offers the reasons the store
-// holds for a waive and nothing else.
-const WAIVE_FEE = "REASON_ACTION_WAIVE_FEE";
 
 // A table's order: the running check on the left, the menu on the right (the tablet layout with a
 // sliding bill). Tapping a menu item adds it optimistically; a fresh line can be fired to the
@@ -317,51 +313,33 @@ export function Order() {
   };
 
   // Waiving a fee from the check (ADR-0159 decision 5), on the one bill open on the table: a split
-  // table's fees are each part's, and the pay screen waives them part by part. The manager fields
-  // are the void's, and only one of the two panels is open at a time. A waive changes no line, so
-  // the check is read again once it lands.
+  // table's fees are each part's, and the pay screen waives them part by part. The panel and the act
+  // are `../components/OrderFeeWaive`. A waive changes no line, so the check is read again once it
+  // lands.
   const [waiving, setWaiving] = createSignal<FeeLine | null>(null);
   const waivedScope = createTableScoped<string>(scope);
   const waivedFee = waivedScope.get;
   const setWaivedFee = waivedScope.set;
   const openBillOnly = () => (openBillsFor(key()).length === 1 ? openBillsFor(key())[0] : undefined);
-  const waiveAsks = () => asksApprover("billing.fee.waive");
-  const readyToWaive = () =>
-    !waiveAsks() || (approverCode().trim() !== "" && approverPin() !== "");
   const canWaive = (fee: FeeLine) =>
     fee.waivable === true &&
     openBillOnly() !== undefined &&
     can("billing.fee.waive") &&
     reasonsFor(WAIVE_FEE).length > 0;
-  const closeWaive = () => {
-    setWaiving(null);
-    setApproverCode("");
-    setApproverPin("");
-  };
+  const closeWaive = () => setWaiving(null);
   const askWaiveFee = (fee: FeeLine) => {
     setError(null);
     setWaivedFee(null);
     closeVoid();
     setWaiving(fee);
   };
-  const waiveFeeReason = (fee: FeeLine, reasonCodeId: string) =>
-    guard(async () => {
-      const bill = openBillOnly();
-      if (bill === undefined) {
-        return;
-      }
-      await waiveFee(
-        bill,
-        fee.fee_id,
-        reasonCodeId,
-        waiveAsks()
-          ? { approver_code: approverCode().trim(), approver_pin: approverPin() }
-          : undefined,
-      );
-      setWaivedFee(fee.display_name);
-      closeWaive();
-      void refetchCheck();
-    });
+  const waived = (name: string | undefined) => {
+    if (name !== undefined) {
+      setWaivedFee(name);
+    }
+    closeWaive();
+    void refetchCheck();
+  };
 
   // The first tap: open the picker for this line. Not a void of its own — nothing is written until a
   // reason is chosen, which is what makes the reason mandatory rather than a follow-up question.
@@ -874,21 +852,8 @@ export function Order() {
         <CheckTotals check={check()} barClosed={!billOpen()} canWaive={(fee) => canWaive(fee) && waiving() === null} askWaiveFee={askWaiveFee} />
 
         {/* Waiving a fee (ADR-0159 decision 5, `../components/OrderFeeWaive`), beside the check it changes. */}
-        <Show when={waiving()}>
-          {(fee) => (
-            <OrderFeeWaive
-              fee={fee()}
-              asks={waiveAsks()}
-              approverCode={approverCode()}
-              approverPin={approverPin()}
-              onApproverCode={setApproverCode}
-              onApproverPin={setApproverPin}
-              reasons={reasonsFor(WAIVE_FEE)}
-              ready={readyToWaive()}
-              waiveFeeReason={(reason) => void waiveFeeReason(fee(), reason)}
-              closeWaive={closeWaive}
-            />
-          )}
+        <Show when={openBillOnly()} keyed>
+          {(bill) => <OrderFeeWaive billId={bill} fee={waiving()} onWaived={waived} closeWaive={closeWaive} leave={() => navigate("/")} />}
         </Show>
         <Show when={waivedFee()}>
           {(name) => (

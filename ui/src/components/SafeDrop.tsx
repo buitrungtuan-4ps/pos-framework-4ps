@@ -31,6 +31,7 @@ export function SafeDrop(props: {
     const value = fieldAmount(text(), count());
     return value !== null && value.minor > 0 ? value : null;
   };
+  const openDrop = () => setOpen(true);
   const close = () => {
     setOpen(false);
     setText("");
@@ -39,19 +40,20 @@ export function SafeDrop(props: {
   // Kept open while the drop is out, so a refusal leaves the pile as it was typed; closed once the
   // edge commits it.
   createEffect(on(() => props.dropped, close, { defer: true }));
-  const drop = (reasonCodeId?: string) => {
+  const dropToSafe = (reasonCodeId?: string) => {
     const value = dropped();
     if (value !== null) {
       props.onDrop(value.minor, value.breakdown, reasonCodeId);
     }
   };
+  const dropReason = (id: string) => dropToSafe(id);
   const button = "min-h-touch rounded-token border border-line bg-surface font-semibold disabled:opacity-50";
 
   return (
     <Show
       when={open()}
       fallback={
-        <button type="button" class={`${button} col-span-2`} onClick={() => setOpen(true)}>
+        <button type="button" class={`${button} col-span-2`} data-step="openDrop" onClick={() => openDrop()}>
           {t("shift.safe_drop")}
         </button>
       }
@@ -74,7 +76,7 @@ export function SafeDrop(props: {
             reasons={reasonChoices(reasonsFor(CASH_DROPPED))}
             disabled={dropped() === null || props.busy}
             data-step="dropReason"
-            onChange={(reason) => drop(reason)}
+            onChange={(reason) => dropReason(reason)}
           />
         </Show>
         <div class="mt-3 grid grid-cols-2 gap-2">
@@ -83,7 +85,7 @@ export function SafeDrop(props: {
             class={`${button} border-primary`}
             disabled={dropped() === null || props.busy}
             data-step="dropToSafe"
-            onClick={() => drop()}
+            onClick={() => dropToSafe()}
           >
             {t("shift.drop_confirm", {
               amount: formatAmount(money(storeCurrency(), dropped()?.minor ?? 0)),
