@@ -11,6 +11,7 @@ mod correction_request;
 mod frozen;
 mod invoice;
 
+pub(in crate::app) use card::AskedCards;
 pub(in crate::app) use card::CardTerminal;
 pub use card::{CardAsk, CardOutcome, CardRefusal, CardResolution, ParkedCard};
 pub use checks::CheckPrinted;
