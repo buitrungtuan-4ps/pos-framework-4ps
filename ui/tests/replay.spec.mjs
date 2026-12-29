@@ -3206,9 +3206,10 @@ test("a settle answered after the cashier left the pay screen does not pull them
 
 // A fee waived from the order screen is a money act as the pay screen's is (ADR-0204): one the edge
 // did, whose answer was lost, used to be said to have failed, with the reason ready to be tapped again.
-// The example store charges no fee, so one is added to its checks here until the edge is asked to
-// waive it.
-test("a fee waive the edge did not answer is looked up from the order screen, and never sent twice", async ({ page }) => {
+// It is sent again under the same key, which the edge carries out once (ADR-0354). The example store
+// charges no fee, so one is added to its checks here until the edge is asked to waive it, and the second
+// send is told what the edge says when it no longer has the first one's answer: the bill is read.
+test("a fee waive the edge did not answer is made once from the order screen, and read off the bill", async ({ page }) => {
   const edge = await startEdge();
   try {
     await pair(page, edge);
@@ -3217,7 +3218,7 @@ test("a fee waive the edge did not answer is looked up from the order screen, an
     await addItem(page);
     await sendThenTakePayment(page);
     const table = new URL(page.url()).pathname.replace(/\/pay$/, "");
-    let waives = 0;
+    const waives = [];
     const charged = (currency) => ({
       fee_id: "01J0000000000000000000FEE1",
       display_name: "Service charge",
@@ -3227,12 +3228,14 @@ test("a fee waive the edge did not answer is looked up from the order screen, an
     await page.route(/\/api\/(tables|bills)\/[^/]+\/check$/, async (route) => {
       const response = await fetchWhole(route);
       const check = await response.json();
-      const fees = waives === 0 ? [charged(check.total_due.currency_code)] : [];
+      const fees = waives.length === 0 ? [charged(check.total_due.currency_code)] : [];
       await route.fulfill({ response, json: { ...check, fee_lines: fees } });
     });
     await page.route("**/api/bills/*/fees/*/waive", async (route) => {
-      waives += 1;
-      await route.abort("connectionreset");
+      waives.push(route.request().headers()["idempotency-key"]);
+      await (waives.length === 1
+        ? route.abort("connectionreset")
+        : route.fulfill({ status: 200, headers: { "idempotency-replayed": "true" }, body: "" }));
     });
     await page.locator(`a[href="${table}"]`).first().click();
     await page.locator('[data-outcome="order-open"]').waitFor();
@@ -3246,7 +3249,8 @@ test("a fee waive the edge did not answer is looked up from the order screen, an
     await expect(page.locator('[data-step="waiveFeeReason"]').first()).toBeDisabled();
     await expect(page.locator('[data-outcome="check-fee-waived"]')).toHaveText("Service charge waived");
     await expect(page.locator('[data-outcome="check-fee"]')).toHaveCount(0);
-    expect(waives).toBe(1);
+    expect(waives).toHaveLength(2);
+    expect(waives[1]).toBe(waives[0]);
     await page.unrouteAll({ behavior: "wait" });
   } finally {
     await edge.stop();
