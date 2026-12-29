@@ -116,7 +116,7 @@ snapshotted to [`snapshots/capabilities.txt`](snapshots/capabilities.txt).
 | The entry | `permissions!` in `crates/pos-core/src/permission.rs`: id, group, risk, PIN flag, default roles | compile |
 | Generated files | [`permissions.md`](permissions.md) and [`snapshots/permissions.txt`](snapshots/permissions.txt), via `POS_UPDATE_SNAPSHOTS=1 cargo test -p pos-core` | `the_snapshot_matches_the_committed_file`; `xtask snapshot` refuses a removal |
 | Where it is checked | `pos_core::decision`, and the route in `crates/pos-edge/src/http/route_permissions.rs`, or listed in its `NOT_ON_A_ROUTE` | the route-permissions test |
-| Existing roles | a PIN-flagged permission is granted to existing roles by a backfill migration in `crates/adapters/store-postgres/migrations/`, listed in `crates/pos-cloud-people/src/people.rs` | `the_with_approval_backfills_list_exactly_the_pin_flagged_permissions`; `postgres` job |
+| Existing roles | from launch, a PIN-flagged permission is granted to the roles that exist by a numbered file in `crates/adapters/store-postgres/migrations/`, which also queues the stores to publish again ([engineering guide](engineering-guide.md) §3) | `postgres` job |
 | Labels | `permission.<id>` in `dashboard/src/i18n/en.json` and `vi.json`; the till's view in `ui/src/state/permissions.ts` | `dashboard build`, `ui build` |
 
 Console permissions are separate: see the cloud route table.
@@ -261,8 +261,8 @@ Guide: [add a country module](guides/add-a-country-module.md). Law-specific beha
 
 | Step | Files | Checked by |
 |---|---|---|
-| Cloud | a new numbered file in `crates/adapters/store-postgres/migrations/`, and one `migration!("<stem>")` line at the end of `MIGRATIONS` in `crates/adapters/store-postgres/src/migrations.rs` | `every_migration_file_is_applied_exactly_once` and `the_runner_applies_migrations_in_numeric_order`; `xtask migrations --base` (a shipped file is immutable, no `DROP` or `RENAME`, [ADR-0017](adr/0017-migrations.md)); `postgres` job |
-| Store | a new numbered file in `crates/adapters/store-sqlite/migrations/` | the same gate; `store-sqlite` tests |
+| Cloud | until launch, `crates/adapters/store-postgres/migrations/0001_baseline.sql`; from launch, a new numbered file beside it and one `file!` line at the end of `FILES` in `crates/adapters/store-postgres/src/schema.rs` ([ADR-0350](adr/0350-each-database-is-built-from-one-baseline-and-a-ledger-says-what-was-applied.md)) | `the_list_is_the_directory_in_order`; `xtask migrations --base`; `postgres` job |
+| Store | until launch, `crates/adapters/store-sqlite/migrations/0001_baseline.sql`; from launch, a new numbered file beside it and one entry at the end of `FILES` in `crates/adapters/store-sqlite/src/schema.rs` | `the_list_is_the_directory_in_order`; `store-sqlite` tests |
 
 ## CI job
 
