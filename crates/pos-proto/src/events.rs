@@ -901,9 +901,6 @@ event_catalogue! {
         chain_seq: u64,
         /// The hash of the last record.
         chain_head: ChainHash,
-        /// How many records carry no chain because they predate it. Not a fault, and reported so
-        /// the cloud can tell a store that upgraded mid-life from one that lost its history.
-        unchained: u64,
     },
     /// A device finished activation and became able to trade.
     DeviceActivationCompleted => "device.activation.completed", version = 1 {

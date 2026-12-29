@@ -103,13 +103,11 @@ pub struct EventEnvelope<D> {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shift_id: Option<ShiftId>,
 
-    /// Where this record sits in its store's hash chain, or `None` for one written before
-    /// the chain existed ([ADR-0131](../../../docs/adr/0131-a-chained-event-log.md)).
+    /// Where this record sits in its store's hash chain ([ADR-0131](../../../docs/adr/0131-a-chained-event-log.md)).
     ///
-    /// Additive, and `None` is a real answer rather than a defect: a store's chain begins
-    /// at its first record after the migration, and everything earlier verifies as
-    /// **unchained** rather than as broken. Backfilling would compute a chain over history
-    /// nobody can vouch for, which is the false confidence the record rejects.
+    /// `None` until the store commits the event, and never after: the store stamps the link in
+    /// the transaction that keeps the event and refuses one without it
+    /// ([ADR-0351](../../../docs/adr/0351-every-event-is-chained-and-positioned-from-the-first-one.md)).
     ///
     /// It rides on the envelope rather than in a store's own columns so that it crosses
     /// every channel the envelope does — a cloud reader verifies the same bytes the store
@@ -131,7 +129,7 @@ impl<D> EventEnvelope<D> {
     /// and forgotten here is silently dropped by every caller, and nothing fails to
     /// compile because the struct literal is still complete. `MenuCatalog::localized`
     /// lost its modifier groups that exact way. `chain` in particular must survive —
-    /// a decode step that dropped it would leave every decoded event looking unchained.
+    /// a decode step that dropped it would leave every decoded event without its link.
     /// `keeps_every_field_including_the_chain` below is the guard.
     pub fn map_data<T>(self, transform: impl FnOnce(D) -> T) -> EventEnvelope<T> {
         EventEnvelope {
@@ -440,8 +438,7 @@ mod chain_tests {
     /// `map_data` restates every field by hand, so a new field is dropped silently and
     /// nothing fails to compile. `MenuCatalog::localized` lost its modifier groups that
     /// exact way, and a decode step that dropped `chain` would leave every decoded event
-    /// looking unchained — which reads as "written before the chain existed", not as
-    /// tampering, so nothing would ever report it.
+    /// without the link its store gave it.
     #[test]
     fn map_data_keeps_every_field_including_the_chain() {
         let link = ChainLink::following(41, ChainHash::of([7; 32]));
@@ -520,16 +517,16 @@ mod chain_tests {
     }
 
     #[test]
-    fn an_envelope_written_before_the_chain_existed_still_loads() {
+    fn an_envelope_its_store_has_not_kept_yet_loads_without_a_link() {
         // Through text, the form the edge's log keeps an envelope in.
-        let older = serde_json::to_string(&envelope()).expect("serialise");
+        let unkept = serde_json::to_string(&envelope()).expect("serialise");
         assert!(
-            !older.contains("\"chain\""),
-            "an unstamped envelope carries no chain field on the wire: {older}"
+            !unkept.contains("\"chain\""),
+            "an unstamped envelope carries no chain field on the wire: {unkept}"
         );
         let loaded: EventEnvelope<RawPayload> =
-            serde_json::from_str(&older).expect("an envelope without the field still loads");
-        assert_eq!(loaded.chain, None, "and reads as unchained, not as broken");
+            serde_json::from_str(&unkept).expect("an envelope without the field still loads");
+        assert_eq!(loaded.chain, None);
     }
 
     #[test]

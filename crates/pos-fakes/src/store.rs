@@ -370,8 +370,6 @@ impl EventStore for FakeStore {
         Ok(state.chain.get(&store_id).map(|head| ChainAnchor {
             seq: head.seq,
             head: head.head.clone(),
-            // A fake starts empty, so nothing in it ever predates the chain.
-            unchained: 0,
         }))
     }
 

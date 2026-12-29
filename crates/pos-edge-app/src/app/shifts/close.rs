@@ -415,7 +415,6 @@ impl<S: EventStore> Edge<S> {
             &StoreChainAnchored {
                 chain_seq: anchor.seq,
                 chain_head: anchor.head,
-                unchained: anchor.unchained,
             },
         )
         .await

@@ -54,7 +54,7 @@ impl PostgresAnchors {
         let connection = self.pool.get().await.map_err(pool_unavailable)?;
         let rows = connection
             .query(
-                "SELECT chain_seq, chain_head, unchained, observed_at, \
+                "SELECT chain_seq, chain_head, observed_at, \
                         chain_seq = $3 AS at_offered_length \
                  FROM chain_anchors \
                  WHERE tenant_id = $1 AND store_id = $2 \
@@ -71,12 +71,11 @@ impl PostgresAnchors {
             let anchor = AnchorRow {
                 chain_seq: row.get(0),
                 chain_head: row.get(1),
-                unchained: row.get(2),
-                observed_at: row.get(3),
+                observed_at: row.get(2),
             };
             // One row can be both — the head *is* the offered length when a store re-sends its
             // latest anchor — so this is two independent assignments, not a match.
-            if row.get::<_, bool>(4) {
+            if row.get::<_, bool>(3) {
                 at_offered_length = Some(anchor.clone());
             }
             if head
@@ -109,15 +108,14 @@ impl PostgresAnchors {
         connection
             .execute(
                 "INSERT INTO chain_anchors \
-                     (tenant_id, store_id, chain_seq, chain_head, unchained, observed_at) \
-                 VALUES ($1, $2, $3, $4, $5, $6) \
+                     (tenant_id, store_id, chain_seq, chain_head, observed_at) \
+                 VALUES ($1, $2, $3, $4, $5) \
                  ON CONFLICT (tenant_id, store_id, chain_seq) DO NOTHING",
                 &[
                     &tenant_id,
                     &store_id,
                     &anchor.chain_seq,
                     &anchor.chain_head,
-                    &anchor.unchained,
                     &anchor.observed_at,
                 ],
             )
@@ -271,8 +269,6 @@ pub struct AnchorRow {
     pub chain_seq: i64,
     /// The hash of the last of them.
     pub chain_head: String,
-    /// How many records predate the chain and carry none.
-    pub unchained: i64,
     /// The store's own timestamp on the anchor event, Unix ms. Its claim, not a finding.
     pub observed_at: i64,
 }

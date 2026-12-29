@@ -16,7 +16,6 @@ fn anchor(chain_seq: i64, head: &str) -> AnchorRow {
     AnchorRow {
         chain_seq,
         chain_head: head.to_owned(),
-        unchained: 0,
         observed_at: 1_700_000_000_000,
     }
 }

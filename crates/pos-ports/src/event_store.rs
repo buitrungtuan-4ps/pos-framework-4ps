@@ -76,8 +76,6 @@ pub struct ChainAnchor {
     pub seq: u64,
     /// The hash of the most recent one.
     pub head: ChainHash,
-    /// How many records carry no chain because they predate it. Not a fault.
-    pub unchained: u64,
 }
 
 /// One undelivered event, with the position that acknowledges it.

@@ -188,9 +188,7 @@ pub enum ChainStatus {
     Intact {
         /// How many chained records were walked.
         checked: u64,
-        /// How many records carry no chain because they predate it. Not a fault.
-        unchained: u64,
-        /// The hash of the last record, or `None` when nothing is chained yet. This is the value
+        /// The hash of the last record, or `None` when nothing is written yet. This is the value
         /// that is published to the cloud.
         head: Option<ChainHash>,
     },

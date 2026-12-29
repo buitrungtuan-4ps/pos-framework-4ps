@@ -68,7 +68,6 @@ pub(super) fn verify_chain_chunk(
     // Fewer rows than the window, so this is the end of the log rather than the end of a chunk.
     Ok(ChainChunk::Finished(ChainStatus::Intact {
         checked,
-        unchained: 0,
         head: if checked == 0 { None } else { Some(previous) },
     }))
 }

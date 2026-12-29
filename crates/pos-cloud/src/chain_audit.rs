@@ -143,16 +143,16 @@ pub enum EnvelopeCheck {
         /// The head the payload reports.
         claimed: ChainHash,
     },
-    /// The anchor carries no chain link, so its envelope settles nothing. Not a fault: a store
-    /// whose events predate the chain publishes unchained anchors.
-    Unchained,
+    /// The anchor's record carries no chain link. Impossible: a store writes no event without one
+    /// (ADR-0351).
+    NoLink,
 }
 
 impl EnvelopeCheck {
     /// Whether this anchor may be trusted enough to become a store's head.
     #[must_use]
     pub fn is_consistent(&self) -> bool {
-        matches!(self, Self::Consistent | Self::Unchained)
+        matches!(self, Self::Consistent)
     }
 }
 
@@ -176,7 +176,7 @@ pub fn check_envelope(
     claimed_head: &ChainHash,
 ) -> EnvelopeCheck {
     let Some(link) = link else {
-        return EnvelopeCheck::Unchained;
+        return EnvelopeCheck::NoLink;
     };
     if link.seq <= claimed_seq {
         return EnvelopeCheck::ImpossibleLength {
@@ -482,8 +482,8 @@ mod tests {
         StoreId::new(Ulid::from_u128(7))
     }
 
-    /// An event with `event_id(seed)`, carrying no chain link yet.
-    fn unchained(seed: u128) -> EventEnvelope<RawPayload> {
+    /// An event with `event_id(seed)`, before its store gave it a link.
+    fn unlinked(seed: u128) -> EventEnvelope<RawPayload> {
         EventEnvelope {
             event_id: EventId::new(Ulid::from_u128(seed)),
             event_type: EventType::DeviceActivationCompleted.into(),
@@ -513,7 +513,7 @@ mod tests {
         let mut chain = Vec::new();
         let mut link = ChainLink::first();
         for seed in 1..=count {
-            let mut event = unchained(u128::from(seed));
+            let mut event = unlinked(u128::from(seed));
             let hash = record_hash(&event, &link).expect("a fixture record hashes");
             event.chain = Some(link.clone());
             link = ChainLink::following(link.seq, hash);
@@ -591,12 +591,12 @@ mod tests {
     }
 
     #[test]
-    fn an_unchained_anchor_settles_nothing_and_is_not_a_fault() {
+    fn an_anchor_without_a_link_is_refused() {
         let verdict = check_envelope(None, 42, &ChainHash::from_hex("ab"));
-        assert_eq!(verdict, EnvelopeCheck::Unchained);
+        assert_eq!(verdict, EnvelopeCheck::NoLink);
         assert!(
-            verdict.is_consistent(),
-            "a store whose events predate the chain is not accused of anything"
+            !verdict.is_consistent(),
+            "a store writes no event without a link"
         );
     }
 
@@ -617,7 +617,7 @@ mod tests {
         // The truncation case: the store cut its log back and traded on, so the cloud now holds the
         // original record at seq 4 and a different one claiming the same place.
         let mut chain = honest_chain(6);
-        let mut impostor = unchained(0xF00D);
+        let mut impostor = unlinked(0xF00D);
         impostor.chain = chain[3].chain.clone();
         chain.push(impostor);
 
@@ -691,7 +691,7 @@ mod tests {
         let mut chain = Vec::new();
         let mut link = ChainLink::first();
         for seed in 1..=count {
-            let mut event = unchained(u128::from(seed));
+            let mut event = unlinked(u128::from(seed));
             event.tenant_id = TenantId::new(Ulid::NIL);
             event.brand_id = BrandId::new(Ulid::NIL);
             let hash = record_hash(&event, &link).expect("a fixture record hashes");
@@ -816,7 +816,7 @@ mod tests {
 
     #[test]
     fn a_window_the_cloud_holds_nothing_chained_for_is_unverified() {
-        let audit = audit_window(&[unchained(1)], 1, 3, &ChainHash::genesis());
+        let audit = audit_window(&[unlinked(1)], 1, 3, &ChainHash::genesis());
         assert_eq!(
             audit.findings,
             vec![ChainFinding::Unverified(Unverified::NothingChained)]
@@ -845,7 +845,7 @@ mod tests {
         let chain = honest_chain(MAX_FINDINGS as u64 + 10);
         let mut forked = chain.clone();
         for (index, event) in chain.iter().enumerate() {
-            let mut impostor = unchained(0x1000 + index as u128);
+            let mut impostor = unlinked(0x1000 + index as u128);
             impostor.chain = event.chain.clone();
             forked.push(impostor);
         }

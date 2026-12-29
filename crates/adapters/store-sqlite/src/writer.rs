@@ -841,7 +841,6 @@ fn read_chain_anchor(
     Ok(found.map(|(seq, hash)| ChainAnchor {
         seq: u64::try_from(seq).unwrap_or(0),
         head: ChainHash::from_hex(&hash),
-        unchained: 0,
     }))
 }
 

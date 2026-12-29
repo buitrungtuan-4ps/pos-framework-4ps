@@ -1861,8 +1861,6 @@ fn anchor_from_row(store: StoreId, row: &AnchorRow) -> Result<StoreAnchor, Ancho
         chain_seq: u64::try_from(row.chain_seq)
             .map_err(|_| AnchorError::new("a stored anchor chain_seq is negative"))?,
         head: ChainHash::from_hex(&row.chain_head),
-        unchained: u64::try_from(row.unchained)
-            .map_err(|_| AnchorError::new("a stored anchor unchained count is negative"))?,
         observed_at: Timestamp::from_milliseconds_since_epoch(row.observed_at)
             .map_err(|_| AnchorError::new("a stored anchor observed_at is out of range"))?,
     })
@@ -1949,7 +1947,6 @@ impl AnchorLedger for PostgresAnchors {
                 chain_seq: i64::try_from(anchor.chain_seq)
                     .map_err(|_| AnchorError::new("a chain_seq beyond i64 cannot be recorded"))?,
                 chain_head: anchor.head.as_str().to_owned(),
-                unchained: i64::try_from(anchor.unchained).unwrap_or(i64::MAX),
                 observed_at: anchor.observed_at.as_milliseconds_since_epoch(),
             };
             self.record_anchor(&tenant.to_string(), &anchor.store.to_string(), &row)

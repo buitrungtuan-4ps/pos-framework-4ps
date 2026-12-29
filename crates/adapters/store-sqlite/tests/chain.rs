@@ -210,13 +210,8 @@ fn a_record_deleted_at_the_start_of_the_second_chunk_is_named_as_a_gap() {
 fn an_untouched_log_verifies_and_reports_its_head() {
     let (_fixture, store) = Fixture::new();
     match verify(&store) {
-        ChainStatus::Intact {
-            checked,
-            unchained,
-            head,
-        } => {
+        ChainStatus::Intact { checked, head } => {
             assert_eq!(checked, 4, "all four records are chained");
-            assert_eq!(unchained, 0, "nothing predates the chain in a fresh store");
             let head = head.expect("a chained store has a head");
             assert_eq!(head.as_str().len(), 64);
             assert!(!head.is_genesis(), "the head is a real digest, not genesis");
@@ -450,12 +445,8 @@ fn an_empty_log_is_intact_with_nothing_checked_and_no_head() {
     let dir = tempfile::tempdir().expect("temp dir");
     let store = SqliteStore::open(dir.path().join("store.db")).expect("open");
     match verify(&store) {
-        ChainStatus::Intact {
-            checked,
-            unchained,
-            head,
-        } => {
-            assert_eq!((checked, unchained), (0, 0));
+        ChainStatus::Intact { checked, head } => {
+            assert_eq!(checked, 0);
             assert!(
                 head.is_none(),
                 "nothing written, nothing to anchor a head on"

@@ -75,9 +75,6 @@ pub struct StoreAnchor {
     pub chain_seq: u64,
     /// The hash of the last of them.
     pub head: ChainHash,
-    /// How many records carry no chain because they predate it. Not a fault — it tells a store that
-    /// upgraded mid-life from one that lost its history.
-    pub unchained: u64,
     /// The store's own timestamp on the anchor event.
     pub observed_at: Timestamp,
 }
@@ -318,7 +315,6 @@ mod tests {
             store: store(),
             chain_seq,
             head: ChainHash::from_hex(head),
-            unchained: 0,
             observed_at: Timestamp::from_milliseconds_since_epoch(1_700_000_000_000)
                 .expect("a fixed instant inside the representable range"),
         }

@@ -159,7 +159,6 @@ fn anchor_event(seed: u32, chain_seq: u64, head: &str) -> EventEnvelope<RawPaylo
         &pos_proto::events::StoreChainAnchored {
             chain_seq,
             chain_head: ChainHash::from_hex(head),
-            unchained: 0,
         },
     )
 }
@@ -170,7 +169,6 @@ fn held_anchor(chain_seq: u64, head: &str) -> StoreAnchor {
         store: store_id(),
         chain_seq,
         head: ChainHash::from_hex(head),
-        unchained: 0,
         observed_at: fixtures::instant(),
     }
 }
@@ -405,7 +403,6 @@ fn anchor_over(log: &[EventEnvelope<RawPayload>], seed: u32) -> EventEnvelope<Ra
         &pos_proto::events::StoreChainAnchored {
             chain_seq: log.len() as u64,
             chain_head: head.clone(),
-            unchained: 0,
         },
     );
     event.chain = Some(ChainLink::following(log.len() as u64, head));
@@ -492,7 +489,6 @@ async fn a_busy_till_does_not_make_an_anchor_look_forged() {
         &pos_proto::events::StoreChainAnchored {
             chain_seq: 5,
             chain_head: head_at_five.clone(),
-            unchained: 0,
         },
     );
     event.chain = Some(ChainLink::following(8, log_head(&log)));

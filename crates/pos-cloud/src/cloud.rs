@@ -286,7 +286,6 @@ impl<S: EventStore> Cloud<S> {
                 store: event.store_id,
                 chain_seq: published.chain_seq,
                 head: published.chain_head,
-                unchained: published.unchained,
                 observed_at: event.event_time,
             };
             self.weigh_anchor(ledger.as_ref(), event, &offered).await;
@@ -364,7 +363,6 @@ impl<S: EventStore> Cloud<S> {
                 tracing::info!(
                     store = %offered.store,
                     chain_seq = offered.chain_seq,
-                    unchained = offered.unchained,
                     new_head = verdict.advances_the_head(),
                     "recorded a store's chain head"
                 );
@@ -384,8 +382,8 @@ impl<S: EventStore> Cloud<S> {
     /// Returns whether the anchor may go on to be judged against the ledger.
     ///
     /// A `HeadMismatch` is two heads claiming to describe one chain length, which is exactly what a
-    /// [`ConflictReport`] holds, so it is recorded as one. An `ImpossibleLength` has no second head
-    /// to pair — it is a single malformed record — so it is refused and logged rather than filed
+    /// [`ConflictReport`] holds, so it is recorded as one. An `ImpossibleLength` and a `NoLink` have no second
+    /// head to pair — each is a single malformed record — so it is refused and logged rather than filed
     /// under a shape it does not fit. Inventing a head to make the row look tidy would be worse
     /// than the gap; the durable record for that case arrives with the findings table.
     async fn envelope_holds(
@@ -395,7 +393,16 @@ impl<S: EventStore> Cloud<S> {
         offered: &StoreAnchor,
     ) -> bool {
         match check_envelope(event.chain.as_ref(), offered.chain_seq, &offered.head) {
-            EnvelopeCheck::Consistent | EnvelopeCheck::Unchained => true,
+            EnvelopeCheck::Consistent => true,
+            EnvelopeCheck::NoLink => {
+                tracing::error!(
+                    store = %offered.store,
+                    event_id = %event.event_id,
+                    "a store published an anchor whose record carries no link, which cannot happen; the \
+                     anchor was refused"
+                );
+                false
+            }
             EnvelopeCheck::ImpossibleLength {
                 envelope_seq,
                 claimed_seq,

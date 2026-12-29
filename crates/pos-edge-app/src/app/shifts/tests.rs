@@ -95,10 +95,6 @@ fn closing_a_shift_publishes_the_chain_head() {
             !anchor.chain_head.is_genesis(),
             "a real digest, not genesis"
         );
-        assert_eq!(
-            anchor.unchained, 0,
-            "a fresh store has no unchained history"
-        );
     });
 }
 

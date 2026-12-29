@@ -254,10 +254,8 @@ fn spawn_store_loops(edge: &Arc<Edge<SqliteStore>>, chain: SqliteStore, config: 
     let store_id = config.store_id;
     tokio::spawn(async move {
         match chain.verify_chain(store_id).await {
-            Ok(ChainStatus::Intact {
-                checked, unchained, ..
-            }) => {
-                tracing::info!(%store_id, checked, unchained, "the event chain verified");
+            Ok(ChainStatus::Intact { checked, .. }) => {
+                tracing::info!(%store_id, checked, "the event chain verified");
             }
             Ok(ChainStatus::Broken { at_seq, reason }) => {
                 // Deliberately loud, and deliberately not fatal. The figure an operator needs is
