@@ -39,7 +39,7 @@ use core::future::Future;
 use core::pin::Pin;
 
 use pos_proto::wire_enum::Open;
-use pos_proto::{BusinessDate, CalendarDate, PaymentOutcome, ReasonCodeId, StoreId};
+use pos_proto::{BusinessDate, CalendarDate, PaymentId, PaymentOutcome, ReasonCodeId, StoreId};
 
 use crate::delivery::{BusyMode, DeliveryVendor, PendingDecision, PrepTime, VendorOrderRef};
 use crate::erp::{ErpBatch, ErpPostingRef, ErpSink};
@@ -100,12 +100,14 @@ pub trait DynPaymentTerminal: Send + Sync {
     /// See [`PaymentTerminal::look_up`].
     fn look_up<'a>(
         &'a self,
-        reference: &'a PaymentReference,
+        payment_id: PaymentId,
+        reference: Option<&'a PaymentReference>,
     ) -> BoxFuture<'a, Result<PaymentAttempt, PortError>>;
     /// See [`PaymentTerminal::void`].
     fn void<'a>(
         &'a self,
-        reference: &'a PaymentReference,
+        payment_id: PaymentId,
+        reference: Option<&'a PaymentReference>,
     ) -> BoxFuture<'a, Result<PaymentAttempt, PortError>>;
 }
 
@@ -119,16 +121,18 @@ impl<T: PaymentTerminal> DynPaymentTerminal for T {
 
     fn look_up<'a>(
         &'a self,
-        reference: &'a PaymentReference,
+        payment_id: PaymentId,
+        reference: Option<&'a PaymentReference>,
     ) -> BoxFuture<'a, Result<PaymentAttempt, PortError>> {
-        Box::pin(PaymentTerminal::look_up(self, reference))
+        Box::pin(PaymentTerminal::look_up(self, payment_id, reference))
     }
 
     fn void<'a>(
         &'a self,
-        reference: &'a PaymentReference,
+        payment_id: PaymentId,
+        reference: Option<&'a PaymentReference>,
     ) -> BoxFuture<'a, Result<PaymentAttempt, PortError>> {
-        Box::pin(PaymentTerminal::void(self, reference))
+        Box::pin(PaymentTerminal::void(self, payment_id, reference))
     }
 }
 
