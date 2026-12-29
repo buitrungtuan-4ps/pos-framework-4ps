@@ -89,7 +89,6 @@ export function Webhooks() {
       setRows(await api.listWebhooks(tenantId()));
     } catch (caught) {
       setError(apiMessage(caught));
-    } finally {
     }
   };
 
