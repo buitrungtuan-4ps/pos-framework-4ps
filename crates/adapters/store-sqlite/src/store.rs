@@ -17,6 +17,7 @@ use pos_ports::event_store::{AppendOutcome, EventQuery, EventStore, OutboxPositi
 use pos_ports::intake_ledger::{IntakeLedger, IntakeRecord};
 use pos_ports::subject_store::{SubjectRecord, SubjectStore};
 use pos_ports::{PortError, PortName, Transactional};
+use pos_proto::einvoice::InvoiceSymbol;
 use pos_proto::envelope::{EventEnvelope, RawPayload};
 use pos_proto::events::EventType;
 use pos_proto::ids::{BillId, ConfigVersionId, DeviceId, EventId, OrderId, StoreId, SubjectId};
@@ -130,6 +131,22 @@ impl SqliteStore {
                 floor,
                 reply,
             }
+        })
+        .await
+    }
+
+    /// The last e-invoice number under each symbol whose events retention has deleted (ADR-0347). A
+    /// symbol whose events are all still in the log is not listed, so the caller takes the higher.
+    ///
+    /// # Errors
+    ///
+    /// [`PortError`] if the store cannot be reached or read.
+    pub async fn invoice_counters(
+        &self,
+        store_id: StoreId,
+    ) -> Result<Vec<(InvoiceSymbol, u32)>, PortError> {
+        self.ask(PortName::EventStore, move |reply| {
+            Command::InvoiceCounters { store_id, reply }
         })
         .await
     }
