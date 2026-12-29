@@ -12,7 +12,6 @@
 "crates/pos-cloud/src/http.rs" = 2827
 "crates/pos-cloud/src/lease.rs" = 1236
 "crates/pos-cloud/src/persistence.rs" = 2129
-"crates/pos-cloud/tests/cloud.rs" = 11335
 "crates/pos-core/src/billing.rs" = 3441
 "crates/pos-core/src/decision.rs" = 1774
 "crates/pos-edge-app/src/auth.rs" = 1112

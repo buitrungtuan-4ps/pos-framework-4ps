@@ -9,19 +9,21 @@ use std::sync::Arc;
 
 use axum::http::StatusCode;
 use pos_cloud::Cloud;
+use pos_cloud::qr::{TableTokenSecret, mint_table_token};
 use pos_cloud::qr_http::contact::StoreContact;
-use pos_cloud::qr_http::{GuestServices, qr_router_serving};
+use pos_cloud::qr_http::{GuestServices, qr_router, qr_router_serving};
 use pos_cloud::sold_out::{MemorySoldOut, SoldOutObserver};
 use pos_contract_tests::fixtures;
-use pos_fakes::FakeStore;
+use pos_fakes::vendors::known_menu_item;
+use pos_fakes::{FakeIntake, FakeStore};
 use pos_ports::dynamic::BoxFuture;
 use pos_proto::events::{InventoryItemRestored, InventoryItemSoldOut};
 use pos_proto::ids::{MenuItemId, StoreId, TenantId};
 use tower::ServiceExt;
 
 use crate::{
-    FakeConfigTrees, FakeIntake, NOW_MS, TableTokenSecret, clock, get, json_body, known_menu_item,
-    mint_table_token, order_store, post_json, qr_body, qr_router, qr_table, seed_versions, tenant,
+    FakeConfigTrees, NOW_MS, clock, get, json_body, order_store, post_json, qr_body, qr_table,
+    seed_versions, tenant,
 };
 
 /// A store with QR ordering on, a per-table limit of `limit`, and a one-item QR menu.
