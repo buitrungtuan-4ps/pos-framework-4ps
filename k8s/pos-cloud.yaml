@@ -63,7 +63,8 @@ spec:
             - -c
             - wal_level=replica
             - -c
-            - archive_command=test ! -f /wal-archive/%f && cp %p /wal-archive/%f
+            - >-
+              archive_command=cmp -s %p /wal-archive/%f || { test ! -f /wal-archive/%f && cp %p /wal-archive/%f.part && sync /wal-archive/%f.part && mv /wal-archive/%f.part /wal-archive/%f; }
             - -c
             - max_wal_size=1GB
           envFrom:
