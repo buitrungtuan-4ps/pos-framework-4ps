@@ -1712,11 +1712,15 @@ CREATE POLICY store_liveness_tenant_isolation ON store_liveness USING ((tenant_i
 GRANT SELECT,INSERT,UPDATE ON TABLE store_liveness TO app_tenant;
 
 -- One row per store with events in the cloud's log. An append holds it to its commit, so a store's
--- positions become visible in order.
+-- positions become visible in order. It keeps the highest event id, and how many events arrived below it
+-- and when the last did.
 -- ADR-0349. No personal data.
 CREATE TABLE store_log_heads (
     store_id text NOT NULL,
     tenant_id text NOT NULL,
+    highest_event_id text,
+    late_events bigint DEFAULT 0 NOT NULL,
+    last_late_time timestamp with time zone,
     CONSTRAINT store_log_heads_pkey PRIMARY KEY (store_id)
 );
 ALTER TABLE store_log_heads ENABLE ROW LEVEL SECURITY;
