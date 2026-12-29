@@ -27,6 +27,7 @@
   "action.save": "Save",
   "action.search": "Search",
   "action.signIn": "Sign in",
+  "action.undo": "Undo",
   "activation.archive": "Archive",
   "activation.archiveMessage": "The device comes off this store's roster and stops being offered an activation code. It does not retire a paired till — do that from the till's own Devices screen.",
   "activation.archiveTitle": "Archive this device?",

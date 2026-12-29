@@ -27,6 +27,7 @@
   "action.save": "保存",
   "action.search": "検索",
   "action.signIn": "サインイン",
+  "action.undo": "元に戻す",
   "activation.archive": "アーカイブ",
   "activation.archiveMessage": "このデバイスは店舗の一覧から外れ、アクティベーションコードの対象ではなくなります。ペアリング済みのレジは登録解除されません。それはレジ自身のデバイス画面で行ってください。",
   "activation.archiveTitle": "このデバイスをアーカイブしますか？",

@@ -27,6 +27,7 @@
   "action.save": "Lưu",
   "action.search": "Tìm kiếm",
   "action.signIn": "Đăng nhập",
+  "action.undo": "Hoàn tác",
   "activation.archive": "Lưu trữ",
   "activation.archiveMessage": "Thiết bị rời khỏi danh sách của cửa hàng và không được cấp mã kích hoạt nữa. Việc này không thu hồi quầy thu ngân đã ghép — hãy dùng màn hình Thiết bị trên chính máy đó.",
   "activation.archiveTitle": "Lưu trữ thiết bị này?",
