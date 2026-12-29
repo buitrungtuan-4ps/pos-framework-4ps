@@ -20,10 +20,8 @@
 //! the next tick retries. Idempotent, because [`project`] advances a
 //! per-store cursor and folds each event exactly once.
 
-use core::future::{Future, poll_fn};
+use core::future::Future;
 use core::num::NonZeroUsize;
-use core::pin::Pin;
-use core::task::Poll;
 use core::time::Duration;
 
 use pos_ports::PortError;
@@ -36,6 +34,8 @@ use pos_cloud_reports::custom_data::{CustomValueStore, project_custom_values};
 use pos_cloud_reports::dashboard::rows::pass::{PassSettings, project_rows};
 
 use super::projection::RollupStore;
+
+use crate::bounded::bounded;
 
 /// How often the projector sweeps the fleet, by default. Frequent enough that a dashboard is never
 /// meaningfully stale, cheap because a store with no new events folds nothing.
@@ -59,37 +59,6 @@ impl Default for FleetSettings {
             concurrency: NonZeroUsize::MIN,
             pass: PassSettings::default(),
         }
-    }
-}
-
-/// Runs `jobs` with at most `limit` of them in flight at once, on the calling task, handing each
-/// output to `done` as it finishes.
-async fn bounded<F: Future>(
-    jobs: impl IntoIterator<Item = F>,
-    limit: NonZeroUsize,
-    mut done: impl FnMut(F::Output),
-) {
-    let mut waiting = jobs.into_iter();
-    let mut running: Vec<Pin<Box<F>>> = Vec::with_capacity(limit.get());
-    loop {
-        while running.len() < limit.get() {
-            let Some(job) = waiting.next() else { break };
-            running.push(Box::pin(job));
-        }
-        if running.is_empty() {
-            return;
-        }
-        let (at, output) = poll_fn(|context| {
-            for (at, job) in running.iter_mut().enumerate() {
-                if let Poll::Ready(output) = job.as_mut().poll(context) {
-                    return Poll::Ready((at, output));
-                }
-            }
-            Poll::Pending
-        })
-        .await;
-        drop(running.swap_remove(at));
-        done(output);
     }
 }
 
@@ -305,7 +274,8 @@ mod tests {
     use core::cell::Cell;
     use core::num::NonZeroUsize;
 
-    use super::{FleetReport, FleetSettings, StoreCatalog, bounded, project_fleet};
+    use super::{FleetReport, FleetSettings, StoreCatalog, project_fleet};
+    use crate::bounded::bounded;
 
     use pos_contract_tests::fixtures;
     use pos_fakes::FakeStore;

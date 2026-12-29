@@ -36,7 +36,7 @@ serde_json = { workspace = true }
 thiserror  = { workspace = true }
 
 [dev-dependencies]
-tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "test-util"] }
 # The application layer runs against the in-memory fakes in tests, exactly as it does against
 # store-sqlite in the field.
 pos-fakes = { path = "../pos-fakes" }

@@ -1,16 +1,20 @@
 // Copyright (c) 2026 Pizza 4P's. All rights reserved.
 // Proprietary and confidential. Internal use only. See LICENSE.
 
-//! A card through the terminal (ADR-0230): a capture is a payment, a decline records nothing, and
-//! an unknown result parks the bill until a person resolves it — across a restart too.
+//! A card through the terminal (ADR-0230, ADR-0353): the attempt is recorded before the terminal is
+//! asked, a capture is a payment, a decline ends the attempt, and an unknown result holds the bill
+//! until a person resolves it — across a restart too.
 
 use std::num::NonZeroU32;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use pos_fakes::{FakePaymentTerminal, FakeStore};
+use pos_ports::dynamic::BoxFuture;
 use pos_ports::event_store::{EventQuery, EventStore};
+use pos_ports::payment::{PaymentAttempt, PaymentReference, PaymentRequest, PaymentTerminal};
+use pos_ports::{PortError, PortName};
 use pos_proto::events::BillingPaymentCaptured;
-use pos_proto::ids::{BillId, FeeId, ReasonCodeId, TableId};
+use pos_proto::ids::{BillId, FeeId, PaymentId, ReasonCodeId, TableId};
 use pos_proto::money::Money;
 use pos_proto::ulid::Ulid;
 use pos_proto::{BillState, EventType, PaymentOutcome};
@@ -89,6 +93,13 @@ async fn payments(store: &FakeStore) -> Vec<BillingPaymentCaptured> {
         .collect()
 }
 
+fn outcomes(payments: &[BillingPaymentCaptured]) -> Vec<PaymentOutcome> {
+    payments
+        .iter()
+        .map(|payment| payment.outcome.known())
+        .collect()
+}
+
 fn bill_state(edge: &Edge<FakeStore>, bill_id: BillId) -> BillState {
     edge.lock_projection().bill(bill_id).expect("known").state
 }
@@ -116,11 +127,13 @@ fn a_captured_card_settles_the_bill_under_the_id_the_terminal_was_given() {
         assert_eq!(terminal.authorisation_count(), 1);
 
         let recorded = payments(&store).await;
-        assert_eq!(recorded.len(), 1);
-        assert_eq!(recorded[0].payment_id, payment_id);
-        assert_eq!(recorded[0].outcome.known(), PaymentOutcome::Captured);
         assert_eq!(
-            recorded[0]
+            outcomes(&recorded),
+            [PaymentOutcome::Requested, PaymentOutcome::Captured]
+        );
+        assert!(recorded.iter().all(|event| event.payment_id == payment_id));
+        assert_eq!(
+            recorded[1]
                 .terminal_reference
                 .as_ref()
                 .map(|r| r.as_str().to_owned()),
@@ -130,7 +143,7 @@ fn a_captured_card_settles_the_bill_under_the_id_the_terminal_was_given() {
 }
 
 #[test]
-fn a_declined_card_records_nothing_and_the_bill_stays_open() {
+fn a_declined_card_ends_its_attempt_and_the_bill_stays_open() {
     pos_fakes::executor::run_ready(async {
         let store = FakeStore::default();
         let terminal = FakePaymentTerminal::new();
@@ -143,7 +156,10 @@ fn a_declined_card_records_nothing_and_the_bill_stays_open() {
             .await
             .expect("asks the terminal");
         assert!(matches!(outcome, CardOutcome::Declined { .. }));
-        assert!(payments(&store).await.is_empty());
+        assert_eq!(
+            outcomes(&payments(&store).await),
+            [PaymentOutcome::Requested, PaymentOutcome::Declined]
+        );
         assert_eq!(bill_state(&edge, bill_id), BillState::Open);
         // Another tender is taken as before.
         edge.settle_bill(actor(), bill_id, vec![cash(owed.amount_minor)], None)
@@ -169,8 +185,10 @@ fn an_unknown_result_parks_the_bill_and_it_takes_nothing_else_even_after_a_resta
             panic!("an unknown result is never guessed: {outcome:?}");
         };
         let recorded = payments(&store).await;
-        assert_eq!(recorded.len(), 1);
-        assert_eq!(recorded[0].outcome.known(), PaymentOutcome::Unknown);
+        assert_eq!(
+            outcomes(&recorded),
+            [PaymentOutcome::Requested, PaymentOutcome::Unknown]
+        );
         let order_id = edge
             .lock_projection()
             .bill(bill_id)
@@ -215,7 +233,7 @@ fn an_unknown_result_parks_the_bill_and_it_takes_nothing_else_even_after_a_resta
         restarted.rebuild().await.expect("rebuilds");
         let parked = restarted.parked_card(bill_id).expect("still parked");
         assert_eq!(parked.payment_id, payment_id);
-        assert_eq!(parked.reference, format!("fake-{payment_id}"));
+        assert_eq!(parked.reference, Some(format!("fake-{payment_id}")));
     });
 }
 
@@ -368,14 +386,10 @@ fn a_cancel_voids_the_attempt_and_the_bill_is_paid_another_way() {
             .await
             .expect("settles in cash");
 
-        let outcomes: Vec<PaymentOutcome> = payments(&store)
-            .await
-            .iter()
-            .map(|payment| payment.outcome.known())
-            .collect();
         assert_eq!(
-            outcomes,
-            vec![
+            outcomes(&payments(&store).await),
+            [
+                PaymentOutcome::Requested,
                 PaymentOutcome::Unknown,
                 PaymentOutcome::Declined,
                 PaymentOutcome::Captured
@@ -504,7 +518,7 @@ fn an_edge_with_no_terminal_says_so_and_a_card_is_recorded_by_hand() {
             .resolve_card_at(
                 actor(),
                 TillScope::default(),
-                (bill_id, pos_proto::ids::PaymentId::new(Ulid::from_u128(9))),
+                (bill_id, PaymentId::new(Ulid::from_u128(9))),
                 CardResolution::LookUp,
             )
             .await;
@@ -564,4 +578,334 @@ fn a_store_that_asks_no_manager_confirms_a_card_alone() {
             .expect("confirms alone");
         assert!(matches!(confirmed, CardOutcome::Captured { .. }));
     });
+}
+
+// --- while the terminal is being asked (ADR-0353) ---------------------------------------------------
+
+/// A terminal that lets something else happen in the store before it answers, as a guest at the keypad
+/// does.
+#[derive(Clone, Default)]
+struct SlowTerminal {
+    inner: FakePaymentTerminal,
+    meanwhile: Arc<Mutex<Option<BoxFuture<'static, ()>>>>,
+    /// It is never reached.
+    unreachable: bool,
+    /// It reverses a capture, as one that has not sent its day's batch does.
+    voids_captures: bool,
+}
+
+impl SlowTerminal {
+    fn meanwhile(&self, act: impl Future<Output = ()> + Send + 'static) {
+        *self.meanwhile.lock().expect("lock") = Some(Box::pin(act));
+    }
+}
+
+impl PaymentTerminal for SlowTerminal {
+    async fn authorize(&self, request: &PaymentRequest) -> Result<PaymentAttempt, PortError> {
+        let act = self.meanwhile.lock().expect("lock").take();
+        if let Some(act) = act {
+            act.await;
+        }
+        if self.unreachable {
+            return Err(PortError::unavailable(
+                PortName::PaymentTerminal,
+                "the cable is out",
+            ));
+        }
+        self.inner.authorize(request).await
+    }
+
+    async fn look_up(
+        &self,
+        payment_id: PaymentId,
+        reference: Option<&PaymentReference>,
+    ) -> Result<PaymentAttempt, PortError> {
+        self.inner.look_up(payment_id, reference).await
+    }
+
+    async fn void(
+        &self,
+        payment_id: PaymentId,
+        reference: Option<&PaymentReference>,
+    ) -> Result<PaymentAttempt, PortError> {
+        if self.voids_captures {
+            self.inner.conclude(payment_id, PaymentOutcome::Unknown);
+        }
+        self.inner.void(payment_id, reference).await
+    }
+}
+
+/// A store over `terminal` with a bill open, shared so that something can happen in it while it asks.
+async fn a_slow_store(
+    store: &FakeStore,
+    terminal: &SlowTerminal,
+) -> (Arc<Edge<FakeStore>>, BillId, Money) {
+    let edge = Edge::new(
+        store.clone(),
+        identity(),
+        with_a_manager(),
+        Arc::new(InMemoryReceipts::new()),
+    )
+    .expect("seeds")
+    .with_card_terminal(terminal.clone());
+    let edge = Arc::new(edge);
+    let (bill_id, owed) = an_open_bill(&edge, 40).await;
+    (edge, bill_id, owed)
+}
+
+/// A second till is refused while the first asks, before any terminal is asked, and so is every other
+/// tender.
+#[test]
+fn a_second_till_is_refused_while_the_first_one_asks() {
+    pos_fakes::executor::run_ready(async {
+        let (store, terminal) = (FakeStore::default(), SlowTerminal::default());
+        let (edge, bill_id, owed) = a_slow_store(&store, &terminal).await;
+        let (second, log) = (Arc::clone(&edge), store.clone());
+        terminal.meanwhile(async move {
+            assert_eq!(
+                outcomes(&payments(&log).await),
+                [PaymentOutcome::Requested],
+                "the attempt is in the log before the terminal is asked"
+            );
+            let card = second
+                .take_card_at(actor(), TillScope::default(), bill_id, ask(owed))
+                .await
+                .err();
+            let cash = second
+                .settle_bill(actor(), bill_id, vec![cash(owed.amount_minor)], None)
+                .await
+                .err();
+            for refused in [card, cash] {
+                assert!(
+                    matches!(refused, Some(AppError::Card(CardRefusal::InProgress))),
+                    "{refused:?}"
+                );
+            }
+        });
+        let outcome = edge
+            .take_card_at(actor(), TillScope::default(), bill_id, ask(owed))
+            .await
+            .expect("takes the card");
+        assert!(matches!(outcome, CardOutcome::Captured { .. }));
+        assert_eq!(terminal.inner.authorisation_count(), 1);
+        assert_eq!(bill_state(&edge, bill_id), BillState::Settled);
+    });
+}
+
+/// A store that stops while the terminal is being asked finds the attempt when it starts again, holds the
+/// bill, and learns what became of it by its own id.
+#[test]
+fn a_store_that_stops_while_asking_holds_the_bill_and_finds_the_attempt() {
+    for taken in [true, false] {
+        pos_fakes::executor::run_ready(async {
+            let (store, terminal) = (FakeStore::default(), SlowTerminal::default());
+            let (edge, bill_id, owed) = a_slow_store(&store, &terminal).await;
+            let copy = FakeStore::default();
+            let (from, to) = (store.clone(), copy.clone());
+            // The log as it is when the store stops: the terminal is asked, and nothing is answered.
+            terminal.meanwhile(async move { copy_log(&from, &to).await });
+            edge.take_card_at(actor(), TillScope::default(), bill_id, ask(owed))
+                .await
+                .expect("takes the card");
+
+            let at_the_acquirer = if taken {
+                terminal.inner.clone()
+            } else {
+                FakePaymentTerminal::new()
+            };
+            let restarted = edge_over(copy.clone(), &at_the_acquirer);
+            restarted.rebuild().await.expect("rebuilds");
+            let held = restarted.parked_card(bill_id).expect("the bill is held");
+            assert_eq!(held.reference, None);
+            let refused = restarted
+                .settle_bill(actor(), bill_id, vec![cash(owed.amount_minor)], None)
+                .await;
+            assert!(
+                matches!(refused, Err(AppError::Card(CardRefusal::ResultUnknown))),
+                "nobody is asking any more: {refused:?}"
+            );
+
+            let found = restarted
+                .resolve_card_at(
+                    actor(),
+                    TillScope::default(),
+                    (bill_id, held.payment_id),
+                    CardResolution::LookUp,
+                )
+                .await
+                .expect("looks up");
+            if taken {
+                assert!(matches!(found, CardOutcome::Captured { .. }));
+                assert_eq!(bill_state(&restarted, bill_id), BillState::Settled);
+            } else {
+                assert!(matches!(found, CardOutcome::Declined { .. }));
+                restarted
+                    .settle_bill(actor(), bill_id, vec![cash(owed.amount_minor)], None)
+                    .await
+                    .expect("settles in cash");
+            }
+        });
+    }
+}
+
+async fn copy_log(from: &FakeStore, to: &FakeStore) {
+    use pos_ports::{Transactional as _, TxContext as _};
+
+    let all = EventQuery::first(identity().store_id, NonZeroU32::MAX);
+    let events = from.read(&all).await.expect("reads");
+    let mut tx = to.begin().await.expect("begins");
+    to.append(&mut tx, &events).await.expect("appends");
+    tx.commit().await.expect("commits");
+}
+
+/// ADR-0353 decision 8: a card cancelled while it was asked, and then taken, is recorded and voided once;
+/// one the terminal will not void holds the bill for a person.
+#[test]
+fn a_capture_after_a_cancel_is_voided_or_holds_the_bill() {
+    for voids_captures in [true, false] {
+        pos_fakes::executor::run_ready(async {
+            let store = FakeStore::default();
+            let terminal = SlowTerminal {
+                voids_captures,
+                ..SlowTerminal::default()
+            };
+            let (edge, bill_id, owed) = a_slow_store(&store, &terminal).await;
+            let other = Arc::clone(&edge);
+            terminal.meanwhile(async move {
+                let held = other.parked_card(bill_id).expect("held").payment_id;
+                other
+                    .resolve_card_at(
+                        actor(),
+                        TillScope::default(),
+                        (bill_id, held),
+                        CardResolution::Cancel,
+                    )
+                    .await
+                    .expect("cancels: the terminal knows nothing of it yet");
+            });
+            let outcome = edge
+                .take_card_at(actor(), TillScope::default(), bill_id, ask(owed))
+                .await
+                .expect("answers");
+            let recorded = outcomes(&payments(&store).await);
+            let before = [
+                PaymentOutcome::Requested,
+                PaymentOutcome::Declined,
+                PaymentOutcome::Unknown,
+            ];
+            assert_eq!(recorded[..3], before);
+            if voids_captures {
+                assert!(matches!(outcome, CardOutcome::Declined { .. }));
+                assert_eq!(recorded[3..], [PaymentOutcome::Declined]);
+                assert!(edge.parked_card(bill_id).is_none());
+            } else {
+                assert!(matches!(outcome, CardOutcome::Unknown { .. }));
+                assert_eq!(recorded.len(), 3);
+                let refused = edge
+                    .settle_bill(actor(), bill_id, vec![cash(owed.amount_minor)], None)
+                    .await;
+                assert!(
+                    matches!(refused, Err(AppError::Card(CardRefusal::ResultUnknown))),
+                    "{refused:?}"
+                );
+            }
+        });
+    }
+}
+
+/// A card a manager confirmed from the slip while it was asked is taken once, whatever the terminal then
+/// answers.
+#[test]
+fn a_card_confirmed_while_it_was_asked_is_recorded_once() {
+    pos_fakes::executor::run_ready(async {
+        let (store, terminal) = (FakeStore::default(), SlowTerminal::default());
+        let (edge, bill_id, owed) = a_slow_store(&store, &terminal).await;
+        let other = Arc::clone(&edge);
+        terminal.meanwhile(async move {
+            let held = other.parked_card(bill_id).expect("held").payment_id;
+            other
+                .resolve_card_with(
+                    actor(),
+                    TillScope::default(),
+                    (bill_id, held),
+                    CardResolution::Confirm,
+                    Some(&crate::app::Approval {
+                        code: "MGR-1".to_owned(),
+                        pin: "4417".to_owned(),
+                    }),
+                )
+                .await
+                .expect("confirms");
+        });
+        let refused = edge
+            .take_card_at(actor(), TillScope::default(), bill_id, ask(owed))
+            .await;
+        assert!(
+            matches!(refused, Err(AppError::Card(CardRefusal::NotParked))),
+            "{refused:?}"
+        );
+        assert_eq!(
+            outcomes(&payments(&store).await),
+            [PaymentOutcome::Requested, PaymentOutcome::Captured]
+        );
+        assert_eq!(bill_state(&edge, bill_id), BillState::Settled);
+    });
+}
+
+#[test]
+fn a_terminal_never_reached_ends_the_attempt() {
+    pos_fakes::executor::run_ready(async {
+        let store = FakeStore::default();
+        let terminal = SlowTerminal {
+            unreachable: true,
+            ..SlowTerminal::default()
+        };
+        let (edge, bill_id, owed) = a_slow_store(&store, &terminal).await;
+        let refused = edge
+            .take_card_at(actor(), TillScope::default(), bill_id, ask(owed))
+            .await;
+        assert!(
+            matches!(
+                refused,
+                Err(AppError::Card(CardRefusal::TerminalUnavailable))
+            ),
+            "{refused:?}"
+        );
+        assert_eq!(
+            outcomes(&payments(&store).await),
+            [PaymentOutcome::Requested, PaymentOutcome::Declined]
+        );
+        edge.settle_bill(actor(), bill_id, vec![cash(owed.amount_minor)], None)
+            .await
+            .expect("settles in cash");
+    });
+}
+
+/// A terminal that never answers leaves the bill held and not known once the wait is over, with no
+/// reference to ask by (ADR-0353 decision 4).
+#[tokio::test(start_paused = true)]
+async fn a_terminal_that_never_answers_holds_the_bill_after_the_wait() {
+    let (store, terminal) = (FakeStore::default(), SlowTerminal::default());
+    let (edge, bill_id, owed) = a_slow_store(&store, &terminal).await;
+    let mut session = with_a_manager();
+    session.billing.card_answer_wait_seconds = Some(45);
+    edge.apply_session(session);
+    terminal.meanwhile(core::future::pending());
+
+    let began = tokio::time::Instant::now();
+    let outcome = edge
+        .take_card_at(actor(), TillScope::default(), bill_id, ask(owed))
+        .await
+        .expect("gives up waiting");
+    assert_eq!(began.elapsed().as_secs(), 45);
+    let CardOutcome::Unknown { payment_id } = outcome else {
+        panic!("no answer is never a decline: {outcome:?}");
+    };
+    let held = edge.parked_card(bill_id).expect("held");
+    assert_eq!((held.payment_id, held.reference), (payment_id, None));
+    assert!(!edge.card_is_asked(payment_id));
+    assert_eq!(
+        outcomes(&payments(&store).await),
+        [PaymentOutcome::Requested, PaymentOutcome::Unknown]
+    );
 }
