@@ -647,10 +647,7 @@ fn read_back(node: &str, field: &str, value: Option<&Value>) -> Option<Value> {
         }
         PublishedPermissions::NODE => {
             let permissions: PublishedPermissions = serde_json::from_value(document).ok()?;
-            match field {
-                "enforced" => Some(json!(permissions.enforced)),
-                _ => None,
-            }
+            (field == "enforced").then(|| json!(permissions.enforced))
         }
         PublishedPrinting::NODE => {
             let printing: PublishedPrinting = serde_json::from_value(document).ok()?;
