@@ -8,7 +8,7 @@ import { For, type JSX, Show } from "solid-js";
 
 import { api } from "../../api/client";
 import type { ConfigDraft } from "../../api/schemas";
-import { StatusBadge } from "../../components/ui";
+import { Banner, Button, Skeleton, StatusBadge } from "../../components/ui";
 import { type MessageKey, t } from "../../i18n";
 import { draftCount, draftOf, GROUP_LABEL, NODE_GROUPS, type NodeGroup, nodeGroupHref } from "../../lib/node-groups";
 import { createAdminResource } from "../../lib/resource";
@@ -33,14 +33,21 @@ function openNodeGroup(id: string) {
   requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-node-detail="${id}"] h2`)?.focus());
 }
 
+/** Why the store's drafts could not be read (again), and how to try once more. */
+export type DraftsUnread = { readonly reason: string; readonly retry: () => void };
+
 /** The node groups as links, each saying how many of its nodes hold a draft. */
 export function NodeGroupList(props: {
   current: string | undefined;
   drafts: readonly ConfigDraft[] | null;
+  unread?: DraftsUnread | null;
   hrefOf: (id: string) => string;
 }) {
   return (
     <nav aria-label={t("settings.nodes.groups")}>
+      <Show when={props.unread}>
+        <p class="mb-2 text-sm text-danger" data-drafts-unread="list">{t("settings.nodes.draftsUnreadList")}</p>
+      </Show>
       <ul class="flex flex-col divide-y divide-line rounded-token border border-line bg-surface" data-node-groups>
         <For each={NODE_GROUPS}>
           {(group) => (
@@ -105,15 +112,22 @@ function editorOf(group: NodeGroup, drafts: () => readonly ConfigDraft[], onSave
   }
 }
 
-/** A node group's page: each node's draft, then the editor. */
+/**
+ * A node group's page: each node's draft, then the editor.
+ *
+ * The editor is shut while the drafts are not read, first or again: it would be open on what the store
+ * runs, and a save would replace a draft nobody was shown. Shut, it keeps what was typed.
+ */
 export function NodeGroupDetail(props: {
   group: NodeGroup;
   drafts: readonly ConfigDraft[] | null;
+  unread?: DraftsUnread | null;
   onChanged: () => void;
   backHref: string | undefined;
 }) {
   // Who saved a draft is a courtesy: a list that cannot be read costs the names, not the review.
   const admins = createAdminResource(() => api.listAdmins().catch(() => null), { scope: "tenant" });
+  const shut = () => props.drafts === null || Boolean(props.unread);
   return (
     <section aria-labelledby="settings-node-group" class="flex flex-col gap-4" data-node-detail={props.group.id}>
       <Show when={props.backHref}>
@@ -130,19 +144,33 @@ export function NodeGroupDetail(props: {
         {(store) => (
           <>
             <p class="max-w-measure text-sm text-ink-muted">{t("settings.nodes.howItWorks")}</p>
-            <For each={props.group.nodes}>
-              {(node) => (
-                <DraftReview
-                  tenant={tenantId()}
-                  store={store()}
-                  node={node}
-                  draft={draftOf(props.drafts, node)}
-                  admins={admins.value() ?? null}
-                  onChanged={props.onChanged}
-                />
+            <Show when={props.unread} fallback={<Show when={props.drafts === null}><Skeleton label={t("common.loading")} rows={3} /></Show>}>
+              {(unread) => (
+                <div class="flex flex-col items-start gap-2" data-drafts-unread="group">
+                  <Banner tone="danger" message={t("settings.nodes.draftsUnread", { reason: unread().reason })} />
+                  <Button variant="secondary" size="sm" onClick={() => unread().retry()}>
+                    {t("app.tryAgain")}
+                  </Button>
+                </div>
               )}
-            </For>
-            {editorOf(props.group, () => props.drafts ?? [], props.onChanged)}
+            </Show>
+            <Show when={!shut()}>
+              <For each={props.group.nodes}>
+                {(node) => (
+                  <DraftReview
+                    tenant={tenantId()}
+                    store={store()}
+                    node={node}
+                    draft={draftOf(props.drafts, node)}
+                    admins={admins.value() ?? null}
+                    onChanged={props.onChanged}
+                  />
+                )}
+              </For>
+            </Show>
+            <fieldset disabled={shut()} class="contents">
+              {editorOf(props.group, () => props.drafts ?? [], props.onChanged)}
+            </fieldset>
           </>
         )}
       </Show>

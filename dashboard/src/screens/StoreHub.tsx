@@ -335,7 +335,7 @@ export function StoreHub() {
                   support: day
                     ? t("hub.money.onDate", {
                         date: day.business_date,
-                        bills: formatCount(day.bills),
+                        bills: day.bills,
                       })
                     : t("hub.money.noneSupport"),
                 };

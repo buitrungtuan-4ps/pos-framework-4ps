@@ -140,7 +140,7 @@ export function Subjects() {
       <RequireContext need="tenant">
         <div class="flex flex-col gap-6">
           <div class="rounded-token border border-danger p-3 text-sm text-ink">
-            <Icon name="triangle-alert" class="mr-1 inline h-4 w-4 shrink-0 align-text-bottom" />
+            <Icon name="triangle-alert" class="me-1 inline h-4 w-4 shrink-0 align-text-bottom" />
             {t("subjects.guardrail")}
           </div>
 
