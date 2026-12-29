@@ -64,6 +64,8 @@ None added. `[nats]`, `POS_EDGE_NATS_URL` and `NATS_PUBLIC` are removed.
 - **A buffer in the cloud while PostgreSQL is down.** Each store's outbox already holds what was not
   taken, and selling never waits for it.
 - **Fan-out to other readers of the stream.** There are none.
+- **A wake that crosses nodes.** A cell of several nodes has no wake between nodes for orders or
+  configuration until the record ADR-0376 leaves for later.
 - **Coming back** is one adapter behind `MessageLink` that passes its contract suite, the consumer, the
   two start-ups, the deploy files and a dependency review: about 1,100 lines and 600 of tests today, and
   still in the history. No event, schema or published route changes in either direction. The sign that it
