@@ -5,7 +5,6 @@
 //! ([ADR-0187](../../../../../docs/adr/0187-a-shift-is-handed-over-at-the-till-and-read-there.md)
 //! decision 3).
 
-use pos_core::business_date::local_time;
 use pos_core::cash_count::CountBreakdown;
 use pos_proto::ids::ShiftId;
 
@@ -32,12 +31,9 @@ impl<S: EdgeStore> Edge<S> {
             (projection.shift(outgoing)?, projection.shift(incoming)?)
         };
         let outgoing_count = out.counted?;
-        let zone = self.session().timezone.clone();
         Some(HandoverSlip {
             till_name: self.till_name(into.till),
-            handed_over_at: local_time(into.opened_time, &zone)
-                .ok()
-                .map(|time| time.to_string()),
+            handed_over_at: self.session().written_time(into.opened_time),
             outgoing_shift_id: outgoing,
             outgoing_count,
             outgoing_breakdown: out.count_breakdown,

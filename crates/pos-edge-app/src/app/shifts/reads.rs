@@ -4,7 +4,7 @@
 //! The shift a device reads: its view, whether its business day has ended, what the drawer should
 //! hold where the count is not blind, and the till's name.
 
-use pos_core::business_date::{derive_business_date, local_time};
+use pos_core::business_date::derive_business_date;
 use pos_proto::ids::{DeviceId, ShiftId};
 use pos_proto::money::Money;
 use pos_proto::shift::DrawerDayEnd;
@@ -135,8 +135,8 @@ impl<S: EdgeStore> Edge<S> {
     /// opened and closed in the store's time, its bills, its tender mix in method order, and no
     /// reason yet, which the close adds where it gave one.
     pub(in crate::app) fn shift_header(&self, record: &ShiftRecord) -> ShiftHeader {
-        let zone = self.session().timezone.clone();
-        let at = |instant| local_time(instant, &zone).ok().map(|time| time.to_string());
+        let session = self.session();
+        let at = |instant| session.written_time(instant);
         let mut tenders: Vec<_> = record
             .tenders
             .iter()

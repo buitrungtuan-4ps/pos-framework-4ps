@@ -650,6 +650,8 @@ where
 }
 
 #[cfg(test)]
+mod paper_dates_tests;
+#[cfg(test)]
 mod tests {
     /// A fixed 16-byte salt, so a hashed fixture is deterministic. Tests only.
     const SALT: &[u8] = b"a-fixed-test-slt";
