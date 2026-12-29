@@ -14,7 +14,7 @@ import { For, createSignal } from "solid-js";
 import { t } from "../i18n";
 import { money } from "../lib/money";
 import type { CounterValue } from "../state/cash-count";
-import { currencyExponent, formatAmount, storeCurrency } from "../state/store";
+import { formatAmount, storeCurrency, wholeUnit } from "../state/store";
 import { Keypad } from "./Keypad";
 
 /** More of one note than any drawer holds: a quantity typed past it stops there. */
@@ -49,7 +49,8 @@ export function DenominationCounter(props: {
   const largestFirst = () => [...props.denominations].sort((a, b) => b - a);
   const [target, setTarget] = createSignal<Target | null>(null);
   const typing = (): Target => target() ?? largestFirst()[0] ?? "uncounted";
-  const unit = () => 10 ** currencyExponent();
+  // Nothing loose is counted while the currency's decimals are not known: the notes still are.
+  const unit = () => wholeUnit() ?? 0;
   const amount = (minor: number) => formatAmount(money(storeCurrency(), minor));
 
   const quantityOf = (note: number) =>

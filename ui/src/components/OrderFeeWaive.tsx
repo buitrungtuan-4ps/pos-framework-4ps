@@ -3,7 +3,7 @@
 // `../state/reduction-acts`), so a waive the edge did not answer is asked about here too rather than
 // called failed (ADR-0204). Mounted for its bill, panel open or not, so it outlives the panel.
 
-import { createEffect, on, onCleanup, onMount } from "solid-js";
+import { createEffect, on, onCleanup } from "solid-js";
 
 import type { FeeLine } from "../api/schemas";
 import { asksApprover } from "../state/permissions";
@@ -25,8 +25,7 @@ export function OrderFeeWaive(props: {
   // An answer that lands once the screen is on another bill changes nothing there.
   let here = true;
   onCleanup(() => (here = false));
-  const act = useWaiveAct(() => here && props.onWaived(name));
-  onMount(() => act.resume(props.billId));
+  const act = useWaiveAct(() => props.billId, () => here && props.onWaived(name));
   // A badge and PIN never outlive the panel they were typed on.
   createEffect(on(() => props.fee, (fee) => fee === null && approver.clear()));
   const asks = () => asksApprover("billing.fee.waive");

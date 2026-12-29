@@ -8,6 +8,7 @@ import { t } from "../i18n";
 import { TicketNote } from "../components/TicketNote";
 import { parseChoices } from "../state/line-choices";
 import { choiceRowsOf, formatAmount, tableLabel } from "../state/store";
+import { ReasonList, reasonChoices } from "../kit/ReasonList";
 import { errorMessage } from "../lib/errors";
 import { isRefusal } from "../state/money-act";
 import { can } from "../state/permissions";
@@ -137,10 +138,10 @@ export function Confirm() {
   };
   const confirm = (order: WaitingOrder) => answer(confirmGuestOrder(list, order.order_id, refresh));
   const askRefuse = (order: WaitingOrder) => setRefusing(order);
-  const reject = (order: WaitingOrder, reason: RejectReason) => {
+  const reject = (order: WaitingOrder, reasonCodeId: string) => {
     setRefusing(null);
     const refused = () => setRefusing(order);
-    answer(rejectGuestOrder(list, order.order_id, reason.reason_code_id, refresh), refused);
+    answer(rejectGuestOrder(list, order.order_id, reasonCodeId, refresh), refused);
   };
 
   // The regions the default package's `guests` screen arranges (`../package/regions.tsx`).
@@ -201,21 +202,14 @@ export function Confirm() {
       {(order) => (
         <div class="mt-4 rounded-token border border-line bg-surface p-4">
           <h3 class="font-semibold">{t("confirm.reason_title")}</h3>
-          <div class="mt-2 flex flex-col gap-2">
-            <For each={reasons()}>
-              {(reason) => (
-                <button
-                  type="button"
-                  class="min-h-touch rounded-token border border-line bg-surface px-3 text-start disabled:opacity-50"
-                  disabled={busy()}
-                  data-step="reject"
-                  onClick={() => reject(order(), reason)}
-                >
-                  {reason.display_name}
-                </button>
-              )}
-            </For>
-          </div>
+          <ReasonList
+            class="mt-2"
+            label={t("confirm.reason_title")}
+            reasons={reasonChoices(reasons())}
+            disabled={busy()}
+            data-step="reject"
+            onChange={(reason) => reject(order(), reason)}
+          />
           <Button class="mt-2 w-full" onClick={() => setRefusing(null)}>
             {t("common.cancel")}
           </Button>

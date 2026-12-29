@@ -28,7 +28,7 @@
 import { t } from "../i18n";
 import { Keypad as Pad, type NoteKey } from "../kit/Keypad";
 import { money } from "../lib/money";
-import { cashDenominations, currencyExponent, formatAmount, storeCurrency } from "../state/store";
+import { cashDenominations, currencyExponent, formatAmount, storeCurrency, wholeUnit } from "../state/store";
 
 /** How many of the store's notes the `notes` row offers: its largest, so one row fits a phone. */
 const NOTE_KEYS = 4;
@@ -51,15 +51,16 @@ export function Keypad(props: {
   const thousands = () => currencyExponent() === 0 && props.mode !== "percent";
   // The store's notes in whole units, which is what the field holds; a coin smaller than one unit
   // is not a figure the field can type, so it is left off.
-  const unit = () => 10 ** currencyExponent();
-  const notes = (): NoteKey[] =>
-    props.notes === true
+  const notes = (): NoteKey[] => {
+    const unit = wholeUnit();
+    return props.notes === true && unit !== null
       ? [...cashDenominations()]
-          .filter((note) => note > 0 && note % unit() === 0)
+          .filter((note) => note > 0 && note % unit === 0)
           .sort((a, b) => a - b)
           .slice(-NOTE_KEYS)
-          .map((note) => ({ label: t("keypad.add_note", { amount: formatAmount(money(storeCurrency(), note)) }), units: note / unit() }))
+          .map((note) => ({ label: t("keypad.add_note", { amount: formatAmount(money(storeCurrency(), note)) }), units: note / unit }))
       : [];
+  };
   return (
     <Pad
       value={props.value}

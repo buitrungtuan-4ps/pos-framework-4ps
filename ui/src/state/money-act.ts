@@ -11,12 +11,19 @@
 //   sent again with the same key, every 2 s for 30 s, then every 10 s with a sentence saying the store
 //   server cannot be reached. The edge carries it out once and gives the act's own answer; where it
 //   did not keep one, the act's subject is read instead. Meanwhile the subject is marked unconfirmed,
-//   so the act is not offered on it again and gets no second key.
+//   so the act is not offered on it again and gets no second key. The mark holds the request and what
+//   it was sent with, so a screen opened again on the subject settles it as the first would have.
+// - **Another act on the subject says what it waits for**, and asks after that act itself, since no
+//   screen may be open that would.
+// - **A sign-in that lapsed is waited for.** The edge turns the request away at its door, which says
+//   nothing of the act, so it is asked again once a PIN has opened the till.
 
-import { createSignal, onCleanup } from "solid-js";
+import { type Accessor, createEffect, createSignal, onCleanup, untrack } from "solid-js";
 
 import { ApiError, newRequestKey, withRequestKey } from "../api/client";
+import { t } from "../i18n";
 import { errorMessage } from "../lib/errors";
+import { locked } from "./session";
 
 export type MoneyPhase = "idle" | "sending" | "checking" | "unreachable";
 
@@ -27,16 +34,22 @@ export const RECHECK_EVERY_MS = 2_000;
 export const RECHECK_FAST_FOR_MS = 30_000;
 export const RECHECK_SLOW_MS = 10_000;
 
-/** An act with no answer yet: which it is, and the same request again. */
+/** The acts that share a subject with another, by the name `pay.waits_for` gives each. */
+export type MoneyActName =
+  | "settle" | "take" | "void" | "split" | "merge" | "waive" | "discount" | "comp" | "retax" | "reprice" | "void_settled"
+  | "open" | "count" | "close" | "movement" | "no_sale" | "drawer_list" | "handover_out" | "handover_in";
+
+/** An act with no answer yet: which it is, the same request again, and what it was sent with. */
 interface Unanswered {
-  readonly act: string;
+  readonly act: MoneyActName;
   readonly again: () => Promise<unknown>;
+  readonly sent: unknown;
 }
 
-// Each unconfirmed subject, with the act that left it so: only that act picks it up again.
+// Each subject with an act out, from its first send until the edge has answered it.
 const [unconfirmed, setUnconfirmed] = createSignal<ReadonlyMap<string, Unanswered>>(new Map<string, Unanswered>());
 
-/** Whether an act on this subject went unanswered and the edge has not yet said what came of it. */
+/** Whether an act on this subject is out and the edge has not yet said what came of it. */
 export function isUnconfirmed(subject: string | null): boolean {
   return subject !== null && unconfirmed().has(subject);
 }
@@ -51,6 +64,13 @@ function mark(subject: string, act: Unanswered | null): void {
     }
     return next;
   });
+}
+
+/** Clears the mark `left` made, and no later act's. */
+function unmark(subject: string, left: Unanswered): void {
+  if (untrack(unconfirmed).get(subject) === left) {
+    mark(subject, null);
+  }
 }
 
 /**
@@ -69,8 +89,23 @@ export function isRefusal(caught: unknown): caught is ApiError {
 /** Refusals of a request sent again that say nothing of whether the act was done: its subject does. */
 const ASK_THE_SUBJECT: readonly (string | null)[] = ["REQUEST_DONE_ANSWER_NOT_KEPT", "IDEMPOTENCY_KEY_REUSED"];
 
-/** Whether a refusal is of this device or its person, not of the act. */
-const atTheGate = (caught: ApiError) => caught.status === 401 || (caught.status === 403 && caught.reason === null);
+/** Whether the edge turned the request away before reading it: no device, or nobody signed in. */
+const atTheGate = (caught: ApiError) => caught.isUnauthorized || caught.needsSignIn;
+
+/** Whether a request sent again still says nothing of the act. */
+const noWordYet = (caught: unknown) => !isRefusal(caught) || caught.reason === "REQUEST_IN_PROGRESS" || atTheGate(caught);
+
+/** Asks once after an act left on `subject`, for another act that waits for it. */
+async function askAfter(subject: string, left: Unanswered): Promise<void> {
+  try {
+    await left.again();
+  } catch (caught) {
+    if (noWordYet(caught)) {
+      return;
+    }
+  }
+  unmark(subject, left);
+}
 
 /** Makes one request of an act under its key. For a `send` that waits for something first, or makes two. */
 export type Keyed = <R>(request: () => Promise<R>) => Promise<R>;
@@ -90,22 +125,30 @@ function underOneKey<T>(send: Send<T>): () => Promise<T> {
   };
 }
 
-export interface MoneyAct<T> {
-  /** Sends the act, unless `precheck` names a refusal. */
-  readonly run: (subject: string, precheck: () => string | null, send: Send<T>) => Promise<void>;
+/** What an act was sent with, where it says what that is. */
+type SentWith<F> = undefined extends F ? [sent?: F] : [sent: F];
+
+export interface MoneyAct<T, F = undefined> {
+  /** Sends the act, unless `precheck` names a refusal. `sent` is what `recheck` and `committed` need of it. */
+  readonly run: (subject: string, precheck: () => string | null, send: Send<T>, ...sent: SentWith<F>) => Promise<void>;
   /** Picks up an act left unconfirmed on this subject, as a screen opened on it again does. */
   readonly resume: (subject: string) => void;
   readonly phase: () => MoneyPhase;
+  /** What the act out was sent with, here or on the screen that left it. */
+  readonly sent: () => F | undefined;
   readonly refusal: () => string | null;
   readonly dismiss: () => void;
 }
 
-interface Options<T> {
+interface Options<T, F> {
   /** Which act this is, so a screen opened again resumes only the act left unconfirmed. */
-  readonly act?: string;
+  readonly act: MoneyActName;
+  /** The subject on screen: an act left on it is picked up as it comes on, and `resumed` told. */
+  readonly on?: Accessor<string | null | undefined>;
+  readonly resumed?: () => void;
   /** What the subject says of the act, where the edge no longer has its answer. */
-  readonly recheck: (subject: string) => Promise<Recheck<T>>;
-  readonly committed: (value: T) => void;
+  readonly recheck: (subject: string, sent: F) => Promise<Recheck<T>>;
+  readonly committed: (value: T, sent: F) => void;
   /** The sentence for an edge refusal, where the act says it better than `errorMessage`. */
   readonly refusalMessage?: (caught: ApiError) => string;
   readonly timers?: { set: (run: () => void, ms: number) => number; clear: (id: number) => void };
@@ -113,8 +156,8 @@ interface Options<T> {
 }
 
 /** The sends of ADR-0204's schedule: fast, then slow and "unreachable", until the edge answers. */
-function createResender<T>(
-  options: Options<T>,
+function createResender<T, F>(
+  options: Options<T, F>,
   setPhase: (phase: MoneyPhase) => void,
   setRefusal: (message: string | null) => void,
 ) {
@@ -124,33 +167,39 @@ function createResender<T>(
   };
   const now = options.now ?? (() => performance.now());
   let timer: number | null = null;
+  // A screen that has closed asks no more: the mark is there for the next one.
+  let closed = false;
   onCleanup(() => {
+    closed = true;
     if (timer !== null) {
       timers.clear(timer);
     }
   });
-  const answered = (subject: string, answer: NonNullable<Recheck<T>>) => {
-    mark(subject, null);
+  const answered = (subject: string, left: Unanswered, answer: NonNullable<Recheck<T>>) => {
+    unmark(subject, left);
     setPhase("idle");
     if ("committed" in answer) {
-      options.committed(answer.committed);
+      options.committed(answer.committed, left.sent as F);
     } else {
       setRefusal(answer.refused);
     }
   };
-  const ask = async (subject: string, again: Unanswered["again"]): Promise<Recheck<T>> => {
+  const ask = async (subject: string, left: Unanswered): Promise<Recheck<T>> => {
     try {
-      return { committed: (await again()) as T };
+      return { committed: (await left.again()) as T };
     } catch (caught) {
-      if (!isRefusal(caught) || caught.reason === "REQUEST_IN_PROGRESS") {
+      if (!isRefusal(caught) || noWordYet(caught)) {
         return null;
       }
-      return ASK_THE_SUBJECT.includes(caught.reason) || atTheGate(caught)
-        ? options.recheck(subject)
+      return ASK_THE_SUBJECT.includes(caught.reason)
+        ? options.recheck(subject, left.sent as F)
         : { refused: options.refusalMessage?.(caught) ?? errorMessage(caught) };
     }
   };
-  const check = (subject: string, again: Unanswered["again"], since: number) => {
+  const check = (subject: string, left: Unanswered, since: number) => {
+    if (closed) {
+      return;
+    }
     const slow = now() - since >= RECHECK_FAST_FOR_MS;
     if (slow) {
       setPhase("unreachable");
@@ -158,35 +207,64 @@ function createResender<T>(
     timer = timers.set(
       () => {
         timer = null;
-        ask(subject, again)
-          .then((answer) => (answer === null ? check(subject, again, since) : answered(subject, answer)))
-          .catch(() => check(subject, again, since));
+        if (locked()) {
+          // Nobody is signed in: the wait starts over, so it asks soon after the PIN.
+          check(subject, left, now());
+          return;
+        }
+        ask(subject, left)
+          .then((answer) => (answer === null ? check(subject, left, since) : answered(subject, left, answer)))
+          .catch(() => check(subject, left, since));
       },
       slow ? RECHECK_SLOW_MS : RECHECK_EVERY_MS,
     );
   };
-  /** Sends `subject`'s act again until the edge answers; the subject is marked unconfirmed until then. */
-  return (subject: string, again: Unanswered["again"]) => {
-    mark(subject, { act: options.act ?? "", again });
+  /** Sends `subject`'s act again until the edge answers. */
+  return (subject: string, left: Unanswered) => {
     setPhase("checking");
-    check(subject, again, now());
+    check(subject, left, now());
   };
 }
 
-export function useMoneyAct<T>(options: Options<T>): MoneyAct<T> {
+export function useMoneyAct<T, F = undefined>(options: Options<T, F>): MoneyAct<T, F> {
   const [phase, setPhase] = createSignal<MoneyPhase>("idle");
   const [refusal, setRefusal] = createSignal<string | null>(null);
   const sendAgain = createResender(options, setPhase, setRefusal);
 
+  let out: F | undefined;
+
   const resume = (subject: string) => {
-    const left = unconfirmed().get(subject);
-    if (left !== undefined && left.act === (options.act ?? "") && phase() === "idle") {
-      sendAgain(subject, left.again);
+    const left = untrack(unconfirmed).get(subject);
+    if (left !== undefined && left.act === options.act && phase() === "idle") {
+      out = left.sent as F;
+      sendAgain(subject, left);
+      options.resumed?.();
     }
   };
+  createEffect(() => {
+    const subject = options.on?.();
+    if (subject !== null && subject !== undefined && phase() === "idle") {
+      untrack(() => resume(subject));
+    }
+  });
 
-  const run = async (subject: string, precheck: () => string | null, send: Send<T>) => {
-    if (phase() !== "idle" || refusal() !== null || isUnconfirmed(subject)) {
+  /** Whether an act already out on `subject` holds this one back, which is then said. */
+  const heldBack = (subject: string): boolean => {
+    const left = unconfirmed().get(subject);
+    if (left === undefined) {
+      return false;
+    }
+    if (left.act === options.act) {
+      resume(subject);
+    } else {
+      setRefusal(t("pay.waits_for", { act: left.act }));
+      void askAfter(subject, left);
+    }
+    return true;
+  };
+
+  const run = async (subject: string, precheck: () => string | null, send: Send<T>, ...[sent]: SentWith<F>) => {
+    if (phase() !== "idle" || refusal() !== null || heldBack(subject)) {
       return;
     }
     const predicted = precheck();
@@ -196,19 +274,24 @@ export function useMoneyAct<T>(options: Options<T>): MoneyAct<T> {
     }
     setPhase("sending");
     const request = underOneKey(send);
+    const left: Unanswered = { act: options.act, again: request, sent };
+    out = sent;
+    mark(subject, left);
     try {
       const value = await request();
+      unmark(subject, left);
       setPhase("idle");
-      options.committed(value);
+      options.committed(value, sent as F);
     } catch (caught) {
       if (isRefusal(caught)) {
+        unmark(subject, left);
         setPhase("idle");
         setRefusal(options.refusalMessage?.(caught) ?? errorMessage(caught));
         return;
       }
-      sendAgain(subject, request);
+      sendAgain(subject, left);
     }
   };
 
-  return { run, resume, phase, refusal, dismiss: () => setRefusal(null) };
+  return { run, resume, phase, sent: () => out, refusal, dismiss: () => setRefusal(null) };
 }

@@ -208,6 +208,10 @@ export function errorMessage(
     const step = /step (\S+) of flow/.exec(caught.message)?.[1] ?? "";
     return t("error.flow_prerequisite_unmet", { step: stepInWords(step) });
   }
+  // The store server failed and named no reason: its sentence, if any, is for a log.
+  if (caught.reason === null && caught.status >= 500) {
+    return t("error.internal");
+  }
   const key = caught.reason === null ? undefined : (own[caught.reason] ?? REASONS[caught.reason]);
   return key === undefined ? caught.message : t(key);
 }

@@ -151,9 +151,15 @@ export function cashRoundingIncrement(): number | null {
 
 // How many decimal places this store's currency has (ADR-0134): the published answer once
 // `applyLocale` applies, and the compiled-in one for that currency until it does — the same
-// never-blank contract `cashDenominations` keeps.
-export function currencyExponent(): number {
+// never-blank contract `cashDenominations` keeps. `null` for a currency neither names.
+export function currencyExponent(): number | null {
   return state.currencyExponent ?? fallbackExponent(storeCurrency());
+}
+
+// One whole unit of the store's currency in minor units, or `null` while its decimals are not known.
+export function wholeUnit(): number | null {
+  const exponent = currencyExponent();
+  return exponent === null ? null : 10 ** exponent;
 }
 
 // How this store's country writes a number (ADR-0136): the published answer once `applyLocale`

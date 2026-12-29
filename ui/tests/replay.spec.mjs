@@ -11032,6 +11032,249 @@ async function expectSentAgain(keys) {
   expect(keys[1]).toBe(keys[0]);
 }
 
+/**
+ * Every answer to `pattern`'s POSTs is lost until `answer()`: each request reaches the edge, or with
+ * `reaches: false` none does until then. `keys` are the keys sent.
+ */
+async function loseEveryAnswer(page, pattern, { reaches = true } = {}) {
+  const keys = [];
+  let answering = false;
+  await page.route(pattern, async (route) => {
+    if (route.request().method() !== "POST") return route.fallback();
+    keys.push(route.request().headers()["idempotency-key"]);
+    if (answering) return route.continue();
+    if (reaches) await route.fetch().catch(() => undefined);
+    return route.abort("connectionreset");
+  });
+  return { keys, answer: () => (answering = true) };
+}
+
+/** Leaves for Today by the bar and comes back, in the same page: the screen left is closed and opened again. */
+async function leaveAndComeBack(page) {
+  const where = new URL(page.url()).pathname;
+  await navigateTo(page, "/today");
+  await page.goBack();
+  await expect.poll(() => new URL(page.url()).pathname).toBe(where);
+}
+
+/** A table with one dish sent, on its pay screen. */
+async function onThePayScreen(page, edge) {
+  await pair(page, edge);
+  await signIn(page, edge);
+  await seatTable(page);
+  await addItem(page);
+  await sendThenTakePayment(page);
+  await expect(page.locator('[data-step="payExact"]')).toBeEnabled();
+}
+
+// A store server that fails is not a wrong PIN, and a sign-out it did not make leaves the till signed in:
+// each is said, and the next try goes through.
+test("a failure at sign-in is not a wrong PIN, and a sign-out that failed says so", async ({ page }) => {
+  const edge = await startEdge();
+  try {
+    await pair(page, edge);
+    let failing = true;
+    const fail = (route) => (failing ? route.fulfill({ status: 503, body: "could not record the sign-in" }) : route.continue());
+    await page.route("**/api/session/sign-in", fail);
+    await page.route("**/api/session/sign-out", fail);
+    await page.locator("#signin-code").fill(edge.staffCode);
+    await page.locator("#signin-pin").fill(edge.staffPin);
+    await page.locator('[data-step="submit"]').click();
+    await expect(page.getByRole("alert")).toContainText("Something went wrong on the POS Store Server");
+    failing = false;
+    await signIn(page, edge);
+
+    failing = true;
+    await page.getByRole("button", { name: "Sign out" }).click();
+    await expect(page.locator('[data-outcome="sign-out-failed"]')).toContainText("may still be signed in");
+    await expect(page.locator('[data-outcome="floor"]')).toBeVisible();
+    failing = false;
+    await page.getByRole("button", { name: "Sign out" }).click();
+    await expect(page).toHaveURL(/\/signin$/);
+  } finally {
+    await edge.stop();
+  }
+});
+
+// ADR-0204: a screen left with a settle unanswered and opened again settles it, and the change is what
+// the cashier's own tender is owed, though the screen that took it is gone.
+test("a settle picked up after leaving the screen says the change the guest is owed", async ({ page }) => {
+  const edge = await startEdge();
+  try {
+    await page.route("**/api/locale", async (route) => {
+      const response = await fetchWhole(route);
+      const body = await response.json();
+      await route.fulfill({ response, json: { ...body, cash_denominations: [500_000] } });
+    });
+    await onThePayScreen(page, edge);
+    const lost = await loseEveryAnswer(page, "**/api/bills/*/settle", { reaches: false });
+    await page.locator('[data-step="setTender"]').first().click();
+    await page.locator('[data-step="payCash"]').click();
+    await expect(page.locator('[data-outcome="settle-pending"]')).toContainText("Checking with the store server");
+    await leaveAndComeBack(page);
+    await expect(page.locator('[data-outcome="settle-pending"]')).toBeVisible();
+    lost.answer();
+    await expect(page.locator('[data-outcome="change-due"]')).toBeVisible();
+    await expect(page.locator('[data-outcome="change-due"]')).toContainText(/[1-9]/);
+    expect(new Set(lost.keys).size).toBe(1);
+    await page.unrouteAll({ behavior: "wait" });
+  } finally {
+    await edge.stop();
+  }
+});
+
+// ADR-0204: a discount or a comp with no answer holds the bill's payment, so payment says what it waits
+// for, and the pay screen opened again picks the act up and settles it.
+for (const act of [
+  {
+    name: "discount",
+    route: "**/api/bills/*/discount",
+    ask: async (page, edge) => {
+      await page.locator('[data-step="askDiscount"]').click();
+      await page.locator("#discount-amount").fill("10000");
+      await approveIn(page, edge, "discount");
+      await page.locator('[data-step="discountReason"]').first().click();
+    },
+    said: "the discount",
+  },
+  {
+    name: "comp",
+    route: "**/api/bills/*/comp",
+    ask: async (page, edge) => {
+      await page.locator('[data-step="askComp"]').click();
+      await page.locator('[data-step="compLine"]').first().click();
+      await approveIn(page, edge, "comp");
+      await page.locator('[data-step="compReason"]').first().click();
+    },
+    said: "the item given away",
+  },
+]) {
+  test(`a ${act.name} with no answer says it holds payment, and is picked up when the screen opens again`, async ({ page }) => {
+    const edge = await startEdge();
+    try {
+      await onThePayScreen(page, edge);
+      const settles = [];
+      page.on("request", (request) => request.url().endsWith("/settle") && settles.push(request.url()));
+      const lost = await loseEveryAnswer(page, act.route);
+      await act.ask(page, edge);
+      const pending = page.locator(`[data-outcome="${act.name}-pending"]`);
+      await expect(pending).toContainText("Checking with the store server");
+      await page.keyboard.press("Escape");
+      await expect(pending).toHaveCount(0);
+
+      await page.locator('[data-step="payExact"]').click();
+      const refusal = page.locator('[data-outcome="money-refused"]');
+      await expect(refusal).toContainText(`has not answered yet about ${act.said}`);
+      expect(settles).toEqual([]);
+
+      await leaveAndComeBack(page);
+      await expect(pending).toBeVisible();
+      lost.answer();
+      await expect(pending).toHaveCount(0);
+      await expect(page.locator(`[data-outcome="${act.name}-panel"]`)).toHaveCount(0);
+      await expect(refusal).toHaveCount(0);
+      if (act.name === "comp") await expect(page.locator('[data-outcome="line-comped"]')).toBeVisible();
+      expect(new Set(lost.keys).size).toBe(1);
+      await page.unrouteAll({ behavior: "wait" });
+    } finally {
+      await edge.stop();
+    }
+  });
+}
+
+// ADR-0204 for a price: the order screen left and opened again picks up a price with no answer.
+test("a new price with no answer is picked up when the order opens again", async ({ page }) => {
+  const edge = await startEdge();
+  try {
+    await pair(page, edge);
+    await signIn(page, edge);
+    await seatTable(page);
+    await addItem(page);
+    const lost = await loseEveryAnswer(page, "**/api/lines/*/price", { reaches: false });
+    await page.getByRole("button", { name: /^More for / }).first().click();
+    await page.locator('[data-step="askReprice"]').first().click();
+    const keypad = page.locator('[data-step="repriceKeypad"]');
+    for (const digit of "50000") await keypad.getByRole("button", { name: digit, exact: true }).click();
+    await approveIn(page, edge, "reprice");
+    await page.locator('[data-step="repriceReason"]').first().click();
+    const pending = page.locator('[data-outcome="reprice-pending"]');
+    await expect(pending).toContainText("Checking with the store server");
+    await leaveAndComeBack(page);
+    await expect(pending).toBeVisible();
+    lost.answer();
+    await expect(page.locator('[data-outcome="reprice-panel"]')).toHaveCount(0);
+    await expect(page.locator('[data-outcome="line-added"]').first()).toContainText("VND 50,000");
+    expect(new Set(lost.keys).size).toBe(1);
+    await page.unrouteAll({ behavior: "wait" });
+  } finally {
+    await edge.stop();
+  }
+});
+
+// ADR-0204 for a paid bill's void: Today left and opened again finds it, and says the edge's figures.
+test("a paid bill's void with no answer is picked up when the bill is chosen again", async ({ page }) => {
+  const edge = await startEdge();
+  try {
+    await pair(page, edge);
+    await signIn(page, edge);
+    await aSettledTable(page);
+    await navigateTo(page, "/today");
+    const lost = await loseEveryAnswer(page, "**/api/bills/*/void_settled", { reaches: false });
+    await page.locator('[data-step="chooseBill"]').click();
+    await page.locator('[data-step="askVoidPaidBill"]').click();
+    await approveIn(page, edge, "void-paid-bill");
+    await page.locator('[data-step="voidPaidBillReason"]').first().click();
+    const pending = page.locator('[data-outcome="void-pending"]');
+    await expect(pending).toContainText("Checking with the store server");
+    await navigateTo(page, "/");
+    await navigateTo(page, "/today");
+    await page.locator('[data-step="chooseBill"]').click();
+    await expect(pending).toBeVisible();
+    lost.answer();
+    await expect(page.locator('[data-outcome="paid-bill-voided"]')).toBeVisible();
+    expect(new Set(lost.keys).size).toBe(1);
+    await page.unrouteAll({ behavior: "wait" });
+  } finally {
+    await edge.stop();
+  }
+});
+
+// The sign-in lapses while the drawer's opening is unanswered: the edge turns the request away at its
+// door, which says nothing of the drawer. The till waits for the PIN and then asks again under the key.
+test("an act sent again after the sign-in lapsed waits for the PIN, and then has its answer", async ({ page }) => {
+  const edge = await startEdge();
+  try {
+    await pair(page, edge);
+    await signIn(page, edge);
+    await openShift(page);
+    const keys = [];
+    let lapsed = false;
+    await page.route("**/api/drawer/open", async (route) => {
+      keys.push(route.request().headers()["idempotency-key"]);
+      if (keys.length > 1) return route.continue();
+      await route.fetch();
+      // Signed out on the store server, as its idle window does (ADR-0091).
+      const { authorization } = route.request().headers();
+      await page.request.post(`${edge.baseURL}/api/session/sign-out`, { headers: { authorization } });
+      lapsed = true;
+      return route.abort("connectionreset");
+    });
+    await page.locator('[data-step="askOpenDrawer"]').click();
+    await approveIn(page, edge, "no-sale");
+    await page.locator('[data-step="drawerReason"]').first().click();
+    await expect(page.locator('[data-outcome="locked"]')).toBeVisible();
+    expect(lapsed).toBe(true);
+    await expect(page.locator('[data-outcome="money-refused"]')).toHaveCount(0);
+    await page.locator("#lock-pin").fill(edge.staffPin);
+    await page.locator("#lock-submit").click();
+    await expect(page.locator('[data-outcome="drawer-opened"]')).toBeVisible();
+    await expect(page.locator('[data-outcome="money-refused"]')).toHaveCount(0);
+    expect(new Set(keys).size).toBe(1);
+  } finally {
+    await edge.stop();
+  }
+});
+
 /** Opens the pay screen's void panel with the manager's badge and PIN typed. */
 async function openVoidPanel(page, edge) {
   await page.locator('[data-step="askVoidBill"]').click();

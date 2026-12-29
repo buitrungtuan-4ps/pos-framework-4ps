@@ -10,7 +10,6 @@ import { IdleLock } from "./components/IdleLock";
 import { ReloadOffer, quietAt } from "./components/ReloadOffer";
 import { AppFrame } from "./kit/AppFrame";
 import { ScrollRegion } from "./kit/ScrollRegion";
-import { KioskApp } from "./components/KioskApp";
 import { lazyScreen } from "./components/LazyScreen";
 import { ScreenReactions } from "./components/ScreenReactions";
 import { StatusBar } from "./components/StatusBar";
@@ -35,10 +34,11 @@ import { fold, setLink } from "./state/store";
 
 // The screens a till opens rarely, each its own chunk loaded when first opened (migration plan step
 // 6.2, `./components/LazyScreen.tsx`): what the boot measurement
-// (`docs/metrics/till-boot-2026-12-phase-6.md`) showed was worth taking out of the entry.
+// (`docs/metrics/till-boot-2026-12-phase-6.md`) showed was worth taking out of the entry. The kiosk is one device's whole app, and no till draws it.
 const Claim = lazyScreen(() => import("./screens/Claim").then((module) => module.Claim));
 const Devices = lazyScreen(() => import("./screens/Devices").then((module) => module.Devices));
 const Expo = lazyScreen(() => import("./screens/Expo").then((module) => module.Expo));
+const KioskApp = lazyScreen(() => import("./components/KioskApp").then((module) => module.KioskApp));
 const Kds = lazyScreen(() => import("./screens/Kds").then((module) => module.Kds));
 const Pairing = lazyScreen(() => import("./screens/Pairing").then((module) => module.Pairing));
 const Records = lazyScreen(() => import("./screens/Records").then((module) => module.Records));
