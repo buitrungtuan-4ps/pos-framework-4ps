@@ -99,7 +99,7 @@ fn an_old_store_is_rebuilt_at_8_kib_and_keeps_every_event() {
     // A store from before the change: its first page was written at 4 KiB.
     rusqlite::Connection::open(&path)
         .expect("create")
-        .execute_batch("PRAGMA page_size = 4096; CREATE TABLE predates_the_schema (x);")
+        .execute_batch("PRAGMA page_size = 4096; CREATE TABLE first (x); DROP TABLE first;")
         .expect("seed a 4 KiB file");
     {
         let store = SqliteStore::open(&path).expect("open the old store");
