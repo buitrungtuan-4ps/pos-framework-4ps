@@ -254,7 +254,8 @@ fn an_endpoint_registered_at_the_end_of_the_log_reads_only_what_follows() {
             .await
             .expect("register at the end");
         let loaded = hooks.fetch_enabled().await.expect("load");
-        assert_eq!(loaded[0].cursor, Some(end));
+        let cursor = loaded.first().expect("the endpoint").cursor;
+        assert_eq!(cursor, Some(end));
 
         let next = fixtures::activation(here, 1);
         let mut tx = store.begin().await.expect("begin");
@@ -264,11 +265,7 @@ fn an_endpoint_registered_at_the_end_of_the_log_reads_only_what_follows() {
             .expect("append the next");
         tx.commit().await.expect("commit");
         let page = store
-            .read_committed(
-                here,
-                loaded[0].cursor,
-                core::num::NonZeroU32::new(10).expect("ten"),
-            )
+            .read_committed(here, cursor, core::num::NonZeroU32::new(10).expect("ten"))
             .await
             .expect("read on");
         let sent: Vec<_> = page.iter().map(|event| event.envelope.event_id).collect();
