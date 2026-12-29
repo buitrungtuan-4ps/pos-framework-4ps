@@ -26,10 +26,12 @@ use pos_proto::ids::{BillId, EventId, OrderId, StoreId};
 use pos_proto::time::{BusinessDate, Timestamp};
 
 use chain_walk::verify_chain_chunk;
+pub(crate) use committed::ReadCommitted;
 pub(crate) use retention::PruneChunk;
 use retention::prune_events;
 
 mod chain_walk;
+mod committed;
 mod invoice_counters;
 mod retention;
 
@@ -237,6 +239,8 @@ pub(crate) enum Command {
         limit: NonZeroU32,
         reply: oneshot::Sender<Result<Vec<EventEnvelope<RawPayload>>, PortError>>,
     },
+    /// Read a store's events in commit order, after an optional position.
+    ReadCommitted(ReadCommitted),
     /// Whether a store already holds an event.
     Contains {
         store_id: StoreId,
@@ -556,6 +560,7 @@ pub(crate) fn run(mut conn: Connection, mut rx: mpsc::Receiver<Command>) {
             } => {
                 let _ = reply.send(read(&conn, store_id, after, limit));
             }
+            Command::ReadCommitted(asked) => asked.answer(&conn),
             Command::Contains {
                 store_id,
                 event_id,
