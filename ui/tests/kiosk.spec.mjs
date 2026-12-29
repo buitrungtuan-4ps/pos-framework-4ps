@@ -68,11 +68,19 @@ test("a kiosk signs in as itself, sends a guest's order to the counter, and a ma
 
     // A wrong PIN keeps the kiosk; the manager's own leaves it for the till.
     await page.locator('[data-step="kioskExit"]').click();
-    await page.locator("#kiosk-exit-code").fill(edge.staffCode);
-    await page.locator("#kiosk-exit-pin").fill("0000");
+    // Typed on the screen's own keys, since a kiosk seldom has a keyboard.
+    const type = async (field, text) => {
+      await page.locator(`#kiosk-exit-${field}`).click();
+      for (const key of text) {
+        await page.locator("#kiosk-exit-pad").getByRole("button", { name: key, exact: true }).click();
+      }
+      await expect(page.locator(`#kiosk-exit-${field}`)).toHaveValue(text);
+    };
+    await type("code", edge.staffCode);
+    await type("pin", "0000");
     await page.locator('[data-step="kioskExitSubmit"]').click();
     await expect(page.getByRole("alert")).toHaveText("That code or PIN is not right.");
-    await page.locator("#kiosk-exit-pin").fill(edge.staffPin);
+    await type("pin", edge.staffPin);
     await page.locator('[data-step="kioskExitSubmit"]').click();
     await expect(page.locator('[data-outcome="floor"]')).toBeVisible();
   } finally {

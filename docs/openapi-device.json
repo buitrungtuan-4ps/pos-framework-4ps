@@ -3201,6 +3201,10 @@
           "order"
         ],
         "properties": {
+          "late": {
+            "type": "boolean",
+            "description": "The store was handed this order before and its time has passed since. The store reports the order\nit holds under the reference, or a refusal of class `expired`, and makes nothing (ADR-0348). Left\nout when it is not so."
+          },
           "order": {
             "$ref": "#/components/schemas/QueuedOrderPayload"
           },

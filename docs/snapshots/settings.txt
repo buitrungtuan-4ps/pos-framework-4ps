@@ -613,6 +613,18 @@ qr.offline_after_secs	scope=SETTING_SCOPE_STORE_GROUP
 qr.offline_after_secs	scope=SETTING_SCOPE_TENANT
 qr.offline_after_secs	since=0.0.0
 qr.offline_after_secs	unit=SETTING_UNIT_SECONDS
+qr.queued_order_expiry_secs
+qr.queued_order_expiry_secs	default=60
+qr.queued_order_expiry_secs	kind=SETTING_KIND_INT
+qr.queued_order_expiry_secs	max=3600
+qr.queued_order_expiry_secs	min=0
+qr.queued_order_expiry_secs	scope=SETTING_SCOPE_BRAND
+qr.queued_order_expiry_secs	scope=SETTING_SCOPE_COUNTRY
+qr.queued_order_expiry_secs	scope=SETTING_SCOPE_STORE
+qr.queued_order_expiry_secs	scope=SETTING_SCOPE_STORE_GROUP
+qr.queued_order_expiry_secs	scope=SETTING_SCOPE_TENANT
+qr.queued_order_expiry_secs	since=0.0.0
+qr.queued_order_expiry_secs	unit=SETTING_UNIT_SECONDS
 qr.sold_out_display
 qr.sold_out_display	default=SOLD_OUT_DISPLAY_SHOW
 qr.sold_out_display	kind=SETTING_KIND_CHOICE
