@@ -88,7 +88,10 @@ async fn a_bumped_counter_line(edge: &Edge<FakeStore>) -> (OrderId, OrderLineId,
 }
 
 /// The line with this id, as the kitchen reads it.
-fn in_the_kitchen_read(edge: &Edge<FakeStore>, line: OrderLineId) -> Option<pos_edge::app::LiveOrderLine> {
+fn in_the_kitchen_read(
+    edge: &Edge<FakeStore>,
+    line: OrderLineId,
+) -> Option<pos_edge::app::LiveOrderLine> {
     edge.kitchen_orders()
         .into_iter()
         .flat_map(|order| order.lines)
@@ -380,23 +383,24 @@ fn a_paid_orders_ticket_comes_back_with_its_note() {
 
 /// Once its time has passed the order leaves the kitchen read, a recall is refused, and the note is
 /// dropped by the store's own clock, with no act (ADR-0364 decisions 4, 7 and 8).
-#[test]
-fn a_bump_past_its_time_is_final_and_its_note_is_dropped_without_an_act() {
-    run_ready(async {
-        let edge = edge_over(FakeStore::default());
-        edge.apply_session(recalling_for(1));
-        let (order_id, line, at) = a_bumped_counter_line(&edge).await;
+#[tokio::test]
+async fn a_bump_past_its_time_is_final_and_its_note_is_dropped_without_an_act() {
+    let edge = edge_over(FakeStore::default());
+    edge.apply_session(recalling_for(1));
+    let (order_id, line, at) = a_bumped_counter_line(&edge).await;
 
-        std::thread::sleep(std::time::Duration::from_millis(1_100));
-        assert_eq!(edge.held_note_count(), 1, "nothing has happened since");
-        edge.forget_notes_off_screen();
-        assert_eq!(edge.held_note_count(), 0);
-        assert!(!on_the_board(&edge, line));
-        let refused = edge
-            .recall_ticket(server(), order_id, station(), vec![line], at)
-            .await;
-        assert!(matches!(refused, Err(pos_edge::app::AppError::RecallTooLate)));
-    });
+    tokio::time::sleep(std::time::Duration::from_millis(1_100)).await;
+    assert_eq!(edge.held_note_count(), 1, "nothing has happened since");
+    edge.forget_notes_off_screen();
+    assert_eq!(edge.held_note_count(), 0);
+    assert!(!on_the_board(&edge, line));
+    let refused = edge
+        .recall_ticket(server(), order_id, station(), vec![line], at)
+        .await;
+    assert!(matches!(
+        refused,
+        Err(pos_edge::app::AppError::RecallTooLate)
+    ));
 }
 
 /// A restart keeps the time of the bump, so it can still be recalled; the note's text is gone, and

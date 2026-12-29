@@ -77,8 +77,7 @@ impl<S: EdgeStore> Edge<S> {
                 messages.push(message);
             }
             self.append_and_publish(envelopes, messages).await?;
-            self.lock_projection()
-                .mark_bumped(&order_line_ids, ctx.now);
+            self.lock_projection().mark_bumped(&order_line_ids, ctx.now);
         }
         // A paid order's note is kept only until its line is made and past recalling (ADR-0161,
         // ADR-0364).

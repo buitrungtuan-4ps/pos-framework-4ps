@@ -109,11 +109,14 @@ pub(crate) async fn bump_ticket<S>(
 where
     S: EdgeStore + Send + Sync + 'static,
 {
-    let (order_id, station_id, order_line_ids) =
-        match ticket_ids(&request.order_id, &request.station_id, &request.order_line_ids) {
-            Ok(ids) => ids,
-            Err(what) => return bad_request(what),
-        };
+    let (order_id, station_id, order_line_ids) = match ticket_ids(
+        &request.order_id,
+        &request.station_id,
+        &request.order_line_ids,
+    ) {
+        Ok(ids) => ids,
+        Err(what) => return bad_request(what),
+    };
     // A delivery order is ready for its vendor's rider once this bump makes its last line
     // (ADR-0215 decision 4): told once, when the order turns made, not on every later bump nor when
     // a recalled ticket is made again (ADR-0364 decision 10).
@@ -204,11 +207,14 @@ pub(crate) async fn recall_ticket<S>(
 where
     S: EdgeStore + Send + Sync + 'static,
 {
-    let (order_id, station_id, order_line_ids) =
-        match ticket_ids(&request.order_id, &request.station_id, &request.order_line_ids) {
-            Ok(ids) => ids,
-            Err(what) => return bad_request(what),
-        };
+    let (order_id, station_id, order_line_ids) = match ticket_ids(
+        &request.order_id,
+        &request.station_id,
+        &request.order_line_ids,
+    ) {
+        Ok(ids) => ids,
+        Err(what) => return bad_request(what),
+    };
     let Ok(bumped_time) = serde_json::from_value::<Timestamp>(request.bumped_time.into()) else {
         return bad_request("a bump's time is an RFC 3339 instant");
     };

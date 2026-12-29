@@ -43,6 +43,7 @@ From [`docs/openapi-edge.json`](../openapi-edge.json).
 | POST | `/api/gateway/calls` | `gateway_call` | `till_session` | `integrations.lookup.run` | [`crates/pos-edge/src/http/gateway.rs`](../../crates/pos-edge/src/http/gateway.rs) |
 | GET | `/api/integrations` | `list_integrations` | `till_session` | — | [`crates/pos-edge/src/http/integrations.rs`](../../crates/pos-edge/src/http/integrations.rs) |
 | POST | `/api/kds/bump` | `bump_ticket` | `till_session` | `sales.ticket.bump` | [`crates/pos-edge/src/http/kds.rs`](../../crates/pos-edge/src/http/kds.rs) |
+| POST | `/api/kds/recall` | `recall_ticket` | `till_session` | `sales.ticket.bump` | [`crates/pos-edge/src/http/kds.rs`](../../crates/pos-edge/src/http/kds.rs) |
 | GET | `/api/layout` | `layout_plan` | `till_session` | — | [`crates/pos-edge/src/http/layout.rs`](../../crates/pos-edge/src/http/layout.rs) |
 | POST | `/api/lines/{id}/components/void` | `void_combo_component` | `till_session` | `sales.line.add`, `sales.line.void_fired` | [`crates/pos-edge/src/http/lines.rs`](../../crates/pos-edge/src/http/lines.rs) |
 | POST | `/api/lines/{id}/fire` | `fire_line` | `till_session` | `sales.line.fire` | [`crates/pos-edge/src/http/lines.rs`](../../crates/pos-edge/src/http/lines.rs) |

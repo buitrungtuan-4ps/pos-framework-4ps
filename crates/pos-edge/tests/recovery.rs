@@ -319,7 +319,11 @@ fn a_bump_survives_a_restart() {
             "the bump was folded back from the log, so the ticket stays made across a restart"
         );
         assert!(times.iter().any(Option::is_some));
-        assert_eq!(bumped_times(&edge), times, "with the time it was made (ADR-0364)");
+        assert_eq!(
+            bumped_times(&edge),
+            times,
+            "with the time it was made (ADR-0364)"
+        );
     });
 }
 

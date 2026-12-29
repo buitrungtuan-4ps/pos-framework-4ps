@@ -51,8 +51,12 @@ impl<S: EdgeStore> Edge<S> {
         let _turn = self.turn().await?;
         let ctx = self.decision_ctx(actor)?;
         ctx.require(Permission::BumpTicket)?;
-        let by_station =
-            self.still_under(&order_line_ids, bumped_time, station_id, self.recall_window())?;
+        let by_station = self.still_under(
+            &order_line_ids,
+            bumped_time,
+            station_id,
+            self.recall_window(),
+        )?;
         if !by_station.is_empty() {
             let told_ready = self.lock_projection().vendor_heard_ready(order_id);
             let mut envelopes = Vec::with_capacity(by_station.len());

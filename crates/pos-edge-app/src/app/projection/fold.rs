@@ -16,11 +16,12 @@ use pos_proto::events::{
     CashDrawerPaidIn, CashDrawerPaidOut, CashShiftClosed, CashShiftCounted, CashShiftOpened,
     DataCustomFieldSet, DataCustomRecordChanged, DataSubjectErasureRefused, DataSubjectMasked,
     EventType, FiscalInvoiceIssued, FiscalInvoiceScheduled, InventoryItemRestored,
-    InventoryItemSoldOut, KitchenTicketBumped, KitchenTicketRecalled, SalesOrderClosed, SalesOrderConfirmedByStaff,
-    SalesOrderGuestsCounted, SalesOrderLineAdded, SalesOrderLineComponentVoided,
-    SalesOrderLineFired, SalesOrderLineRemoved, SalesOrderLineRepriced, SalesOrderLineUpdated,
-    SalesOrderLineVoided, SalesOrderOpened, SalesOrderRejectedByStaff, SalesTableClosed,
-    SalesTableMerged, SalesTableOpened, SalesTableTransferred,
+    InventoryItemSoldOut, KitchenTicketBumped, KitchenTicketRecalled, SalesOrderClosed,
+    SalesOrderConfirmedByStaff, SalesOrderGuestsCounted, SalesOrderLineAdded,
+    SalesOrderLineComponentVoided, SalesOrderLineFired, SalesOrderLineRemoved,
+    SalesOrderLineRepriced, SalesOrderLineUpdated, SalesOrderLineVoided, SalesOrderOpened,
+    SalesOrderRejectedByStaff, SalesTableClosed, SalesTableMerged, SalesTableOpened,
+    SalesTableTransferred,
 };
 use pos_proto::ids::EventId;
 use pos_proto::time::Timestamp;

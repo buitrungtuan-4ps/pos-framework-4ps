@@ -13,9 +13,9 @@ pub use bills::{
     ReceiptCopy, ReceiptLine, SettledBillView, SettledVoidView, Takings,
 };
 pub use orders::{
-    BumpView, RecallView, CounterOrderLine, CounterOrderOpened, CounterOrderView, FiredLine, LineDraft,
-    LineView, LiveOrderLine, LiveOrderView, OrderLineChoice, OrderRecording, TabView, TableView,
-    TransferView, WaitingLine,
+    BumpView, CounterOrderLine, CounterOrderOpened, CounterOrderView, FiredLine, LineDraft,
+    LineView, LiveOrderLine, LiveOrderView, OrderLineChoice, OrderRecording, RecallView, TabView,
+    TableView, TransferView, WaitingLine,
 };
 pub use shifts::{
     CashMovement, ClosedDrawers, CombinedReport, DrawerFigures, DrawerView, DrawersView,
