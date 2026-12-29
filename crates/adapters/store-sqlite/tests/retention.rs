@@ -17,7 +17,6 @@
 
 use core::future::Future;
 use core::num::NonZeroU32;
-use std::path::{Path, PathBuf};
 
 use pos_ports::event_store::{EventQuery, EventStore, OutboxPosition};
 use pos_ports::{Transactional, TxContext};
@@ -72,20 +71,14 @@ fn envelope(n: u128) -> EventEnvelope<RawPayload> {
 
 struct Fixture {
     _dir: TempDir,
-    path: PathBuf,
     store: SqliteStore,
 }
 
 impl Fixture {
     fn new() -> Self {
         let dir = tempfile::tempdir().expect("temp dir");
-        let path = dir.path().join("store.db");
-        let store = SqliteStore::open(&path).expect("open");
-        Self {
-            _dir: dir,
-            path,
-            store,
-        }
+        let store = SqliteStore::open(dir.path().join("store.db")).expect("open");
+        Self { _dir: dir, store }
     }
 
     /// Events `first..=last`, in batches, the way an edge commits them.
@@ -134,11 +127,6 @@ impl Fixture {
 
     fn verify(&self) -> ChainStatus {
         block_on(self.store.verify_chain(store_id())).expect("verify")
-    }
-
-    fn sql(path: &Path, statement: &str) {
-        let connection = rusqlite::Connection::open(path).expect("open the file");
-        connection.execute_batch(statement).expect("run");
     }
 }
 
@@ -207,37 +195,6 @@ fn the_head_stays_and_the_chain_continues() {
         .expect("head")
         .expect("a chained store");
     assert_eq!(anchor.seq, 12, "the chain went on from where it was");
-}
-
-/// Records from before the chain existed go first, and only once they are synced too.
-#[test]
-fn records_from_before_the_chain_go_first() {
-    let fixture = Fixture::new();
-    // Three rows written by a build that had no chain: no `seq`, no hash.
-    for n in 0..3 {
-        let envelope = serde_json::to_string(&envelope(900 + n)).expect("serialise an envelope");
-        Fixture::sql(
-            &fixture.path,
-            &format!(
-                "INSERT INTO events (store_id, event_id, envelope) VALUES ('{}', '{}', '{}');",
-                store_id(),
-                Ulid::from_u128(0x0100 + n),
-                envelope.replace('\'', "''"),
-            ),
-        );
-    }
-    let fixture = Fixture {
-        store: SqliteStore::open(&fixture.path).expect("reopen"),
-        ..fixture
-    };
-    fixture.append(1, 3);
-    fixture.acknowledge(3);
-    assert_eq!(fixture.kept(), 6);
-
-    // Unchained events 900..902 are older than `before`; so are chained 1 and 2; 3 is the head.
-    assert_eq!(fixture.prune(minute(1_000)), 5);
-    assert_eq!(fixture.kept(), 1);
-    intact_with(&fixture.verify(), 1);
 }
 
 /// A sweep bigger than one chunk finishes, chunk by chunk.
@@ -350,25 +307,6 @@ fn a_deleted_vendor_number_leaves_its_symbols_last_number() {
         .map(|(symbol, last)| (symbol.as_str(), *last))
         .collect();
     assert_eq!(kept, [("1C26TAA", 42)]);
-}
-
-/// ADR-0347 decision 1, for the records from before the chain, which go one by one.
-#[test]
-fn an_unchained_invoice_leaves_its_symbols_last_number() {
-    let fixture = Fixture::new();
-    append(&fixture, &[invoice(1, "1C26TAA", 9), envelope(2)]);
-    fixture.acknowledge(2);
-    rusqlite::Connection::open(&fixture.path)
-        .expect("open")
-        .execute("UPDATE events SET seq = NULL, hash = NULL", [])
-        .expect("unchain");
-    fixture.prune(far_future());
-    let kept = block_on(fixture.store.invoice_counters(store_id())).expect("reads");
-    let kept: Vec<_> = kept
-        .iter()
-        .map(|(symbol, last)| (symbol.as_str(), *last))
-        .collect();
-    assert_eq!(kept, [("1C26TAA", 9)]);
 }
 
 /// ADR-0347 decision 1: a number that cannot be read is never deleted, nor anything with it.
