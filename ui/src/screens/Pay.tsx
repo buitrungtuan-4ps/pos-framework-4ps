@@ -694,7 +694,7 @@ export function Pay() {
           </Show>
           <PrintedCheck printed={check()?.check_printed} class="mt-1" />
           <ObjectFields object="DATA_OBJECT_BILL" objectId={billId() ?? undefined} />
-          <BillRefusal billId={billId()} message={voiding.open() ? null : acts.refusal()} onDismiss={acts.dismiss} onRetaxed={() => void showBill(billId() ?? "")} />
+          <BillRefusal billId={billId()} message={voiding.open() ? null : acts.refusal()} onDismiss={acts.dismiss} onRetaxed={() => void showBill()} />
           <Show when={shape.pending()}>
             {(out) => <PendingSettle act={out().act} phase={out().phase} amount="" onLeave={() => navigate("/")} />}
           </Show>
