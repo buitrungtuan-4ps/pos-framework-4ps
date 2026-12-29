@@ -22,7 +22,7 @@ pub mod vendors;
 pub mod voids;
 
 pub use projection::{
-    ProjectReport, RollupError, RollupStore, StoredRollups, admitted_devices, dashboard, project,
-    revenue, vendor_days, xz_report,
+    ProjectReport, RollupError, RollupStore, StoredRollups, WholeRollup, admitted_devices,
+    dashboard, project, revenue, vendor_days, xz_report,
 };
 pub use rollup::RollupWindow;

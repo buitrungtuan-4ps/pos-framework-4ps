@@ -135,8 +135,10 @@ impl PostgresStore {
     ///
     /// A cheap handle sharing the same pool; `pos-cloud` implements its `RollupStore` seam over it.
     #[must_use]
-    pub fn rollups(&self) -> crate::rollups::PostgresRollups {
-        crate::rollups::PostgresRollups::new(self.pool.clone())
+    pub fn rollups(&self) -> crate::PostgresRollups {
+        crate::PostgresRollups {
+            pool: self.pool.clone(),
+        }
     }
 
     /// The custom-value projection over this pool (ADR-0194); `pos-cloud-reports` implements its

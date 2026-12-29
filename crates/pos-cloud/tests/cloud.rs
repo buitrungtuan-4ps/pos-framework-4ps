@@ -246,7 +246,7 @@ use pos_cloud::config_tree::{
     CapabilityValidator, ConfigLevel, ConfigStoreError, ConfigTree, ConfigTreeState,
     ConfigTreeStore, PublishedVersion, TreeHead,
 };
-use pos_cloud::dashboard::{RollupError, RollupStore, StoredRollups, project};
+use pos_cloud::dashboard::{RollupError, StoredRollups, WholeRollup, project};
 use pos_cloud::data_migrations::{DataMigrations, InMemoryDataMigrations};
 use pos_cloud::devices::{
     DeviceKind, DeviceProposalError, DeviceProposalId, DeviceProposalStatus, DeviceProposalStore,
@@ -376,7 +376,7 @@ struct FakeRollups {
     rows: Arc<Mutex<HashMap<(TenantId, StoreId), StoredRollups>>>,
 }
 
-impl RollupStore for FakeRollups {
+impl WholeRollup for FakeRollups {
     async fn load(&self, tenant: TenantId, store: StoreId) -> Result<StoredRollups, RollupError> {
         Ok(self
             .rows

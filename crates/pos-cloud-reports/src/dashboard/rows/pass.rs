@@ -19,7 +19,7 @@ use pos_proto::envelope::{EventEnvelope, RawPayload};
 use pos_proto::ids::{EventId, StoreId, TenantId};
 
 use super::keys::{day_keys, kept_ids};
-use super::store::{HeadCursor, RollupStore, RowChanges, Select};
+use super::store::{RollupStore, RowChanges, Select};
 use super::{Changes, RollupRows};
 use crate::dashboard::projection::{ProjectReport, RollupError, fold_all};
 
@@ -33,7 +33,7 @@ pub struct PassSettings {
     pub kept_days: Option<u32>,
 }
 
-/// The page when nothing says otherwise: what the one-blob projector read.
+/// The page when nothing says otherwise.
 pub const DEFAULT_PAGE: NonZeroU32 = NonZeroU32::MIN.saturating_add(511);
 
 impl Default for PassSettings {
@@ -61,10 +61,7 @@ where
     E: EventStore,
     R: RollupStore,
 {
-    let mut cursor = match rollups.head_cursor(tenant, store_id).await? {
-        HeadCursor::At(cursor) => cursor,
-        HeadCursor::NoRows => migrate(rollups, tenant, store_id).await?,
-    };
+    let mut cursor = rollups.head_cursor(tenant, store_id).await?;
     let page_len = usize::try_from(settings.page.get()).unwrap_or(usize::MAX);
     let mut folded: u64 = 0;
     loop {
@@ -96,28 +93,6 @@ where
         rollups.prune_kept(tenant, store_id, days).await?;
     }
     Ok(ProjectReport { folded })
-}
-
-/// Splits a store's old blob into rows, once, and returns its cursor.
-async fn migrate<R: RollupStore>(
-    rollups: &R,
-    tenant: TenantId,
-    store_id: StoreId,
-) -> Result<Option<EventId>, RollupError> {
-    let stored = rollups.load(tenant, store_id).await?;
-    let cursor = stored.cursor;
-    let rows = RollupRows::from_stored(stored);
-    let changes = RowChanges {
-        loaded_cursor: HeadCursor::NoRows,
-        cursor,
-        newest_date: rows.days.keys().next_back().cloned().unwrap_or_default(),
-        head: rows.head,
-        days: Changes::between(&BTreeMap::new(), &rows.days),
-        bills: Changes::between(&BTreeMap::new(), &rows.bills),
-        orders: Changes::between(&BTreeMap::new(), &rows.orders),
-    };
-    rollups.write_rows(tenant, store_id, &changes).await?;
-    Ok(cursor)
 }
 
 /// Loads what `batch` can touch (or every row), folds it, and writes what changed.
@@ -158,8 +133,8 @@ async fn fold_page<R: RollupStore>(
     }
     let after = RollupRows::from_stored(state);
     let changes = RowChanges {
-        loaded_cursor: HeadCursor::At(loaded_cursor),
-        cursor: Some(cursor),
+        loaded_cursor,
+        cursor,
         newest_date: batch
             .iter()
             .map(|event| event.business_date.to_string())
