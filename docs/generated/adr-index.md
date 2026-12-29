@@ -29,7 +29,7 @@ A citation is `ADR-NNNN`, or a link to `adr/NNNN-…`, in a tracked file under `
 - [ADR-0311](../adr/0311-a-staff-phone-keeps-a-short-lived-token-in-the-os-key-store-and-is-issued-through-mdm.md) A staff phone keeps a short-lived token in the OS key store, and is issued through MDM
 - [ADR-0338](../adr/0338-making-one-setting-live-takes-five-clicks-the-fifth-is-the-review.md) Making one setting live takes five clicks, and the fifth is the review
 - [ADR-0352](../adr/0352-what-is-published-starts-at-launch-and-code-for-earlier-data-is-removed.md) What is published starts at launch, and code for earlier data is removed
-- [ADR-0364](../adr/0364-a-bumped-ticket-comes-back-for-a-minute.md) A bumped ticket can be brought back for sixty seconds, on any board, with one tap
+- [ADR-0364](../adr/0364-a-bumped-ticket-comes-back-for-a-minute.md) A bumped ticket can be brought back for a minute by default, on any board, with one tap
 
 ## Citations of ADRs that do not exist
 
