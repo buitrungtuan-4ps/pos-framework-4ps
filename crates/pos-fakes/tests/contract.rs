@@ -42,6 +42,11 @@ mod intake_ledger {
     pos_contract_tests::intake_ledger_suite!(StoreHarness, run_ready);
 }
 
+mod request_ledger {
+    use super::{StoreHarness, run_ready};
+    pos_contract_tests::request_ledger_suite!(StoreHarness, run_ready);
+}
+
 mod subject_store {
     use super::{StoreHarness, run_ready};
     pos_contract_tests::subject_store_suite!(StoreHarness, run_ready);
@@ -173,6 +178,7 @@ fn every_suite_is_invoked_here() {
         "store_wake",
         "key_keeper",
         "scale",
+        "request_ledger",
     ];
     assert_eq!(invoked.len(), pos_contract_tests::SUITES.len());
     for (port, _) in pos_contract_tests::SUITES {
