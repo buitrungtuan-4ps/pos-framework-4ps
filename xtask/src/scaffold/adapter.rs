@@ -111,8 +111,9 @@ const FISCAL: Kind = Kind {
     contract: include_str!("../../templates/adapter/fiscal/contract.rs.tmpl"),
     adrs: &[26, 153, 176],
     notes: &[
-        "`einvoice.sandbox` belongs to a cloud-side family, but how the cloud submits e-invoices waits \
-         for ADR-0156, and the generator edits no other crate, so it registers `PROVIDER` nowhere",
+        "the cloud already lists an `einvoice.sandbox` of its own (ADR-0225), and the generator edits \
+         no other crate, so it registers `PROVIDER` nowhere: give it your vendor's id, then register it \
+         in `crates/pos-cloud/src/providers.rs`",
         "the console names a provider by its `name_key`: add `provider.einvoice.sandbox` to \
          `dashboard/src/i18n/en.json` and `vi.json` when it is registered",
     ],
@@ -412,7 +413,7 @@ mod tests {
         let planned = plan("fiscal", CODEOWNERS, &adrs()).expect("planned");
         assert!(planned.edits.is_empty());
         let said = planned.next.join("\n");
-        assert!(said.contains("ADR-0156"), "{said}");
+        assert!(said.contains("ADR-0225"), "{said}");
         assert!(said.contains("provider.einvoice.sandbox"), "{said}");
     }
 

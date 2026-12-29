@@ -69,20 +69,24 @@ export function createScreenRead<T>(
   const [failure, setFailure] = createSignal<unknown>(null);
   const retry = createRetry();
   let open = true;
+  // Only the latest read counts: an earlier one that lands late would put back what it replaced.
+  let latest = 0;
   onCleanup(() => {
     open = false;
     retry.stop();
   });
   const run = async (): Promise<void> => {
+    latest += 1;
+    const mine = latest;
     try {
       const value = await read();
-      if (open) {
+      if (open && mine === latest) {
         retry.reset();
         setFailure(null);
         apply(value);
       }
     } catch (error) {
-      if (!open) {
+      if (!open || mine !== latest) {
         return;
       }
       if (options.handled?.(error) === true) {

@@ -10,8 +10,10 @@ use pos_ports::PortError;
 use pos_ports::event_store::{EventStore, LogPosition};
 use pos_ports::tx::{Transactional, TxContext};
 use pos_proto::envelope::{EventEnvelope, EventTypeRef, RawPayload};
+use pos_proto::erasures::{SubjectErasure, SubjectErasureRefused};
 use pos_proto::events::{
-    CustomFieldValue, DataCustomFieldSet, DataCustomRecordChanged, DataSubjectMasked, EventType,
+    CustomFieldValue, DataCustomFieldSet, DataCustomRecordChanged, DataSubjectErasureRefused,
+    DataSubjectMasked, EventType,
 };
 use pos_proto::ids::{
     CustomFieldId, CustomRecordId, ListEntryId, ObjectTypeId, PackageVersionId, StoreId, SubjectId,
@@ -150,6 +152,7 @@ fn masked(seed: u32) -> EventEnvelope<RawPayload> {
         &DataSubjectMasked {
             subject_id: SubjectId::new(Ulid::from_u128(30)),
             masked_time: Timestamp::from_milliseconds_since_epoch(1_000).expect("a time"),
+            outcome: None,
         },
     )
 }
@@ -158,11 +161,53 @@ fn masked(seed: u32) -> EventEnvelope<RawPayload> {
 fn a_confirmed_erasure_marks_its_subject_masked() {
     assert_eq!(
         fold_custom_data(&masked(1)),
-        vec![CustomValueChange::SubjectMasked {
+        vec![CustomValueChange::SubjectAnswered {
             subject_id: SubjectId::new(Ulid::from_u128(30)),
-            masked_time: Timestamp::from_milliseconds_since_epoch(1_000).expect("a time"),
-        }]
+            answer: None,
+            masked: true,
+            time: Timestamp::from_milliseconds_since_epoch(1_000).expect("a time"),
+        }],
+        "a store that does not say what it did holds nothing readable"
     );
+}
+
+/// ADR-0359 decision 3: only a masked record is masked. Nothing held and a refusal are answers.
+#[test]
+fn an_answer_that_masked_nothing_does_not_mark_its_subject_masked() {
+    let subject_id = SubjectId::new(Ulid::from_u128(30));
+    let time = Timestamp::from_milliseconds_since_epoch(1_000).expect("a time");
+    let nothing_held = event(
+        1,
+        EventType::DataSubjectMasked,
+        &DataSubjectMasked {
+            subject_id,
+            masked_time: time,
+            outcome: Some(Open::from_known(SubjectErasure::NothingHeld)),
+        },
+    );
+    let refused = event(
+        2,
+        EventType::DataSubjectErasureRefused,
+        &DataSubjectErasureRefused {
+            subject_id,
+            reason: Open::from_known(SubjectErasureRefused::InvoiceBuyer),
+            refused_time: time,
+        },
+    );
+    for (event, token) in [
+        (nothing_held, "SUBJECT_ERASURE_NOTHING_HELD"),
+        (refused, "SUBJECT_ERASURE_REFUSED_INVOICE_BUYER"),
+    ] {
+        assert_eq!(
+            fold_custom_data(&event),
+            vec![CustomValueChange::SubjectAnswered {
+                subject_id,
+                answer: Some(token.to_owned()),
+                masked: false,
+                time,
+            }]
+        );
+    }
 }
 
 #[test]
@@ -214,7 +259,7 @@ impl CustomValueStore for FakeValues {
                 } => {
                     rows.remove(&(*object_id, *custom_field_id));
                 }
-                CustomValueChange::Subject { .. } | CustomValueChange::SubjectMasked { .. } => {}
+                CustomValueChange::Subject { .. } | CustomValueChange::SubjectAnswered { .. } => {}
             }
         }
         *self.cursor.lock().expect("lock") = Some(cursor);
@@ -249,7 +294,7 @@ async fn a_store_is_projected_once_per_event_and_the_latest_value_wins() {
             .expect("project"),
         CustomPass {
             read: 3,
-            masked: false
+            answered: false
         }
     );
     append(&log, &[reservation(4, 6), masked(5)]).await;
@@ -259,7 +304,7 @@ async fn a_store_is_projected_once_per_event_and_the_latest_value_wins() {
             .expect("project"),
         CustomPass {
             read: 2,
-            masked: true
+            answered: true
         },
         "a confirmed erasure is reported, so its id can come off the node"
     );

@@ -6,6 +6,7 @@
 import { Show } from "solid-js";
 
 import { t } from "../i18n";
+import { takeFocus } from "../lib/take-focus";
 import { Button } from "../../../packages/ui-kit/src/Button";
 
 export function RefusalPanel(props: { readonly message: string | null; readonly onDismiss: () => void }) {
@@ -13,6 +14,7 @@ export function RefusalPanel(props: { readonly message: string | null; readonly 
     <Show when={props.message}>
       {(message) => (
         <div
+          ref={takeFocus}
           class="mt-3 rounded-token border border-danger bg-surface p-3"
           role="alertdialog"
           aria-labelledby="refusal-message"

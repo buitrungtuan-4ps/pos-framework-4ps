@@ -88,6 +88,8 @@ const KIOSK_ROUTES: &[(&str, &str, Reach)] = &[
     // A card at the kiosk, through the terminal, for the whole of its own bill (ADR-0230
     // decision 7): the route admits a kiosk on exactly those terms.
     ("POST", "/api/bills/{id}/card", Reach::Bill),
+    // And its rates taken again where they changed since the bill opened (ADR-0355 decision 6).
+    ("POST", "/api/bills/{id}/retax", Reach::Bill),
 ];
 
 /// The route `method path` is, if it is a kiosk's, and the id its `{id}` names.
