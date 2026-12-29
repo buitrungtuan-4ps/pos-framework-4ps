@@ -6,6 +6,7 @@ import { reload } from "../engine";
 import { recordGuests } from "../flows";
 import { foldDishVoided, parseShares } from "../combo";
 import { parseChoices } from "../line-choices";
+import { noteOrdersMoved } from "../orders-moved";
 import { closeBill, forgetLine, forgetLines, settleBill, voidBillClosed } from "../closing";
 import type { ServerEvent } from "../../api/live";
 import type { Money } from "../../lib/money";
@@ -423,6 +424,7 @@ export function fold(event: ServerEvent): void {
     return;
   }
   FOLDS.get(event.eventType)?.(payload, event.eventType);
+  noteOrdersMoved(event.eventType);
 }
 
 function readLine(payload: Record<string, unknown>): OrderLine | null {
