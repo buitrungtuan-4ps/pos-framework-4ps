@@ -24,7 +24,7 @@
     "max-lines-per-function": 885
   },
   "src/screens/Takeaway.tsx": {
-    "max-lines-per-function": 364
+    "max-lines-per-function": 361
   },
   "src/screens/Today.tsx": {
     "max-lines-per-function": 133

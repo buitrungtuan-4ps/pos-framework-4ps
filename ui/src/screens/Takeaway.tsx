@@ -119,7 +119,7 @@ export function Takeaway() {
   // loads, and that order's pad opens as if its card had been tapped.
   const [search, setSearch] = useSearchParams<{ charge?: string }>();
 
-  const explain = (caught: unknown) => setError(errorMessage(caught));
+  const explain = (caught: unknown) => setError(ratesChanged(chosen()?.bill_id ?? null) ? null : errorMessage(caught));
 
   // The counter list, retried with the engine's backoff and shown in place when it fails.
   const listRead = createScreenRead(
@@ -250,11 +250,7 @@ export function Takeaway() {
     }
     setError(null);
     setPaying(true);
-    try {
-      setDone(await notingRates(order.bill_id, settle(order.bill_id, payments)));
-    } catch (caught) {
-      if (!ratesChanged(order.bill_id)) explain(caught);
-    }
+    await notingRates(order.bill_id, settle(order.bill_id, payments)).then((bill) => void setDone(bill), explain);
     setPaying(false);
   };
 
