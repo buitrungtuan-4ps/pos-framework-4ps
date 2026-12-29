@@ -16,8 +16,9 @@ integrator API, the `/admin` console API and the `/sync` surface stores call. Se
   `src/openapi_admin.rs` or named in its `UNDOCUMENTED` list, which only shrinks.
 - `docs/openapi.json` and `docs/openapi-admin.json` are generated:
   `POS_UPDATE_SNAPSHOTS=1 cargo test -p pos-cloud openapi`. Never edit them by hand.
-- A stored table change is a new migration in `crates/adapters/store-postgres/migrations/`, and a
-  shipped migration is never edited ([ADR-0017](../../docs/adr/0017-migrations.md)).
+- A stored table change is made in `crates/adapters/store-postgres/migrations/0001_baseline.sql` until
+  launch, and is a new numbered file after it from then
+  ([ADR-0350](../../docs/adr/0350-each-database-is-built-from-one-baseline-and-a-ledger-says-what-was-applied.md)).
 - Two crates sit beside this one. [`pos-cloud-api`](../pos-cloud-api/README.md) holds what every
   route stands on: authentication, `ConsolePermission`, the audit trail, paging and the error
   envelope; it has no routes. [`pos-cloud-reports`](../pos-cloud-reports/README.md) holds the

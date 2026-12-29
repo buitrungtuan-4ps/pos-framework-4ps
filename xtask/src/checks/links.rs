@@ -43,7 +43,7 @@ pub fn run(_args: &[String]) -> Result<Vec<Finding>, Error> {
                     continue;
                 }
                 let resolved = dir.join(file_part);
-                if !resolved.exists() {
+                if !resolved.exists() && !replaced_by_the_baseline(&rel, file_part) {
                     findings.push(
                         Finding::new(&rel, "links", format!("`{target}` does not exist"))
                             .at_line(line_number),
@@ -53,6 +53,15 @@ pub fn run(_args: &[String]) -> Result<Vec<Finding>, Error> {
         }
     }
     Ok(findings)
+}
+
+/// Whether a decision record names one of the numbered schema files the baselines replaced. A merged record
+/// is not edited, and names the file at the tag `schema-replay-final` (ADR-0350 decision 10).
+fn replaced_by_the_baseline(document: &str, target: &str) -> bool {
+    document.starts_with("docs/adr/")
+        && ["store-postgres/migrations/0", "store-sqlite/migrations/0"]
+            .iter()
+            .any(|files| target.contains(files))
 }
 
 /// Extracts every `](target)` from a line of markdown.
