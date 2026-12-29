@@ -252,13 +252,13 @@ export function Translations() {
             </div>
             <div class="mb-4 overflow-x-auto">
               <Show when={keys().length > 0} fallback={<EmptyState title={t("translations.empty")} />}>
-                <table class="w-full text-left text-sm">
+                <table class="w-full text-start text-sm">
                   <thead>
                     <tr class="border-b border-line text-ink-muted">
-                      <th class="py-2 pr-4 font-medium">{t("translations.key")}</th>
+                      <th class="py-2 pe-4 font-medium">{t("translations.key")}</th>
                       <For each={locales()}>
                         {(code) => (
-                          <th class="py-2 pr-4 font-medium">
+                          <th class="py-2 pe-4 font-medium">
                             {`${code.toUpperCase()} · ${completion(code)}%`}
                           </th>
                         )}
@@ -269,10 +269,10 @@ export function Translations() {
                     <For each={shownKeys()}>
                       {(key) => (
                         <tr class="border-b border-line">
-                          <td class="py-2 pr-4 align-top font-mono text-xs text-ink">{key}</td>
+                          <td class="py-2 pe-4 align-top font-mono text-xs text-ink">{key}</td>
                           <For each={locales()}>
                             {(code) => (
-                              <td class="py-2 pr-4">
+                              <td class="py-2 pe-4">
                                 <GridCell
                                   label={`${key} ${code}`}
                                   value={cell(key, code)}

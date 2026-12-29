@@ -210,7 +210,7 @@ export function CapabilityCard(props: CapabilityCardProps) {
         />
         <Show when={violated().length > 0}>
           <Banner tone="danger" message={t("config.capabilities.conflicts")} />
-          <ul class="ml-4 list-disc text-sm text-danger">
+          <ul class="ms-4 list-disc text-sm text-danger">
             <For each={violated()}>{(rule) => <li>{capabilityRule(rule)}</li>}</For>
           </ul>
         </Show>

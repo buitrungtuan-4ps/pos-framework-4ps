@@ -214,7 +214,7 @@ function Chip(props: {
             })
           : props.button.label
       }
-      class="w-full cursor-grab rounded-token px-1 text-left text-sm text-ink hover:underline"
+      class="w-full cursor-grab rounded-token px-1 text-start text-sm text-ink hover:underline"
       onDragStart={(event) => {
         event.dataTransfer?.setData("text/plain", props.button.menu_item_id);
         props.onDragStart();
