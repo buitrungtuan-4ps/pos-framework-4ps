@@ -863,6 +863,7 @@ CREATE TABLE einvoice_submissions (
 CREATE INDEX einvoice_submissions_by_bill ON einvoice_submissions USING btree (tenant_id, store_id, bill_id);
 CREATE INDEX einvoice_submissions_by_store ON einvoice_submissions USING btree (tenant_id, store_id, recorded_at_ms);
 CREATE INDEX einvoice_submissions_due ON einvoice_submissions USING btree (next_attempt_ms) WHERE (state = ANY (ARRAY['PENDING'::text, 'RETRYING'::text]));
+CREATE INDEX einvoice_submissions_unsubmitted ON einvoice_submissions USING btree (tenant_id, issued_on) WHERE (state <> 'SUBMITTED'::text);
 CREATE UNIQUE INDEX einvoice_submissions_number ON einvoice_submissions USING btree (tenant_id, invoice_number);
 ALTER TABLE einvoice_submissions ENABLE ROW LEVEL SECURITY;
 CREATE POLICY einvoice_submissions_tenant_isolation ON einvoice_submissions USING ((tenant_id = current_setting('app.tenant_id'::text, true)));

@@ -5,7 +5,7 @@ use pos_proto::CountryCode;
 use pos_proto::einvoice::EInvoiceKind;
 use pos_proto::time::Timestamp;
 use pos_proto::ulid::Ulid;
-use store_postgres::SubmissionRow;
+use store_postgres::{RecordOutcome, SubmissionRow};
 
 use super::{Correction, record_correction, utc_date, void_correction};
 use crate::einvoice::feed::{InMemorySubmissions, SubmissionStore as _};
@@ -45,7 +45,10 @@ async fn a_correction_recorded_twice_at_once_is_one_row() {
     let countries = crate::countries::registry();
     let vietnam = countries.get(CountryCode::parse("VN").expect("a country"));
     let original = an_invoice();
-    assert!(submissions.record(original.clone()).await.expect("records"));
+    assert_eq!(
+        submissions.record(original.clone()).await,
+        Ok(RecordOutcome::New)
+    );
     let to_nothing = Correction {
         kind: EInvoiceKind::Adjustment,
         total_minor: -165_000,

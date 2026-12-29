@@ -31,8 +31,9 @@ use pos_proto::determinism::ClockSource;
 use super::cache::{Built, MenuKey, PageKey};
 use super::menu::document::{document, region};
 use super::menu::{guest_menu, well_formed};
-use super::{QrState, page, qr_config_from, store_published};
+use super::{QrState, page, qr_config_from};
 use crate::config_tree::ConfigTreeStore;
+use crate::published_nodes::document as whole_document;
 
 /// The address's query: the language only, which is no secret.
 #[derive(Debug, Deserialize)]
@@ -102,12 +103,12 @@ where
     let Some((tenant, store)) = state.verify_store(&store_ref) else {
         return page::shell(&headers);
     };
-    let (version, effective) = store_published(&state.config_trees, tenant, store).await;
-    let Some(effective) = effective else {
+    let read = state.published.read(&state.config_trees, tenant, store);
+    let Some(published) = read.await else {
         return page::shell(&headers);
     };
     let now = state.clock.now();
-    let config = qr_config_from(&effective);
+    let config = qr_config_from(&published.nodes);
     if !config.enabled
         || !state
             .services
@@ -129,12 +130,13 @@ where
         });
     let tag = asked(query.lang.as_deref(), &headers);
     let words = words_for(tag.as_deref());
-    let store_language = effective
+    let store_language = published
+        .nodes
         .get("locale")
         .and_then(|locale| locale.get("display_language"))
         .and_then(serde_json::Value::as_str);
     let language = reduced(tag.as_deref(), store_language);
-    let key = MenuKey {
+    let key = |version| MenuKey {
         tenant,
         store,
         version,
@@ -142,6 +144,19 @@ where
         sold_out: sold_out.iter().copied().collect(),
         minute: now.as_milliseconds_since_epoch().div_euclid(60_000),
     };
+    let held = PageKey {
+        menu: key(published.version),
+        words,
+    };
+    if let Some(drawn) = state.page_cache.get(&held) {
+        return answered(&headers, &drawn);
+    }
+    // The whole document is read only to draw, and what is drawn is held under the version it is.
+    let read = whole_document(&state.config_trees, tenant, store).await;
+    let Some((version, effective)) = read else {
+        return page::shell(&headers);
+    };
+    let key = key(version);
     let build = || guest_menu(&effective, language.as_deref(), now, &sold_out);
     let mut made = None;
     let json = state.menu_cache.get_or_build(key.clone(), || {
@@ -165,10 +180,15 @@ where
                 },
             )
         });
+    answered(&headers, &drawn)
+}
+
+/// The drawn page, or the shell for a menu the cloud does not draw.
+fn answered(headers: &HeaderMap, drawn: &Built) -> Response {
     if drawn.body.is_empty() {
-        return page::shell(&headers);
+        return page::shell(headers);
     }
-    page::drawn(&headers, &drawn)
+    page::drawn(headers, drawn)
 }
 
 #[cfg(test)]
