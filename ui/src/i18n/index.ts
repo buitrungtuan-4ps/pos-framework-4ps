@@ -243,8 +243,36 @@ export function setLocale(next: Locale): Promise<boolean> {
  * notice. Never rejects: a language is not worth failing a boot over.
  */
 export function ready(): Promise<void> {
-  const start = chosen() ?? remembered() ?? "en";
-  return show(start).then(() => undefined);
+  return keepAsking(chosen() ?? remembered() ?? "en");
+}
+
+/** How long until a language nobody picked by hand, which could not be loaded, is asked for again. */
+const ASK_AGAIN_MS = 15_000;
+
+/**
+ * Shows the language this device should be in, and goes on asking for one that cannot be loaded until
+ * it is shown or another is. After a bad start a kiosk stayed in English until it was restarted, and
+ * a guest can act on no notice. A switch made by hand is not repeated: its notice says to try again.
+ */
+async function keepAsking(next: Locale): Promise<void> {
+  if (await show(next)) {
+    return;
+  }
+  const asked = latest;
+  const again = async (): Promise<void> => {
+    const loaded = await loadLanguage(next);
+    if (asked !== latest) {
+      return;
+    }
+    if (loaded) {
+      await show(next);
+    } else {
+      setTimeout(() => void again(), ASK_AGAIN_MS);
+    }
+  };
+  if (languageUnavailable() === next) {
+    setTimeout(() => void again(), ASK_AGAIN_MS);
+  }
 }
 
 /** How long the till waits for an idle moment before it fetches the other catalogues anyway. */
@@ -287,7 +315,7 @@ export function adoptStoreLanguage(tag: string | undefined): void {
     // Applied for this session; the screens before the next sign-in start in English.
   }
   if (chosen() === null && match !== locale()) {
-    void show(match);
+    void keepAsking(match);
   }
 }
 

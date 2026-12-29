@@ -1,7 +1,7 @@
 import { Show, createMemo, createSignal, onCleanup, onMount } from "solid-js";
 import { useNavigate, useParams } from "@solidjs/router";
 
-import { ApiError, api } from "../api/client";
+import { api } from "../api/client";
 import { createApprover } from "../components/ApproverFields";
 import { DISCOUNT, DiscountPanel, useDiscount } from "../components/DiscountPanel";
 import { VOID_BILL, VoidBillPanel, useVoidBill } from "../components/VoidBillPanel";
@@ -9,6 +9,7 @@ import { BillEnded } from "../components/BillEnded";
 import { useCardTerminal } from "../components/CardTerminal";
 import { CompPanel } from "../components/CompPanel";
 import { PendingSettle } from "../components/PendingSettle";
+import { BillRefusal } from "../components/BillRefusal";
 import { RefusalPanel } from "../components/RefusalPanel";
 import { ObjectFields } from "../components/ObjectFields";
 import { PrintedCheck } from "../components/PrintedCheck";
@@ -38,7 +39,7 @@ import type {
   ReprintResponse,
 } from "../api/schemas";
 import { t } from "../i18n";
-import { WhyNoReason } from "../components/StoreData";
+import { ReadFailed, WhyNoReason } from "../components/StoreData";
 import {
   formatQuantity,
   money,
@@ -51,8 +52,6 @@ import {
   cashRoundingIncrement,
   currencyExponent,
   linesForTable,
-  loadBillCheck,
-  loadCheck,
   openBillFor,
   openBillsFor,
   reasonsFor,
@@ -61,9 +60,8 @@ import {
   tipPercents,
   formatAmount,
 } from "../state/store";
-import { errorMessage } from "../lib/errors";
 import { endedElsewhere } from "../state/closing";
-import { openForPay } from "../state/open-for-pay";
+import { createBillRead } from "../state/bill-read";
 import { PartPayments } from "../components/PartPayments";
 import { useSplitActs } from "../state/split-acts";
 import { printOutcomeKey } from "../lib/print";
@@ -188,61 +186,29 @@ export function Pay() {
     await print.run("billing.check.print", () => api.printBillCheck(id), (printed) => {
       setPreBill(printed.prints[0] ?? null);
       // The check read now carries it, fresh (ADR-0218), and the pay pad reads it before it pays.
-      void showBill(id);
+      void showBill();
     });
   };
 
-  // What the bill on screen owes, read by its own id. Once a table is split, the table's check is
-  // every open part together, and the guest at the till is asking about theirs (ADR-0128).
-  //
-  // An edge older than that read answers its address with the app's own page rather than a figure
-  // (ADR-0111), and its table's check is the same figure for the one bill such an edge lets a till
-  // show. Any other failure is shown rather than covered with the table's figure, which on a split
-  // table is every part at once — a figure that would settle nobody's bill.
-  const showBill = async (id: string) => {
-    try {
-      const bill = await loadBillCheck(id);
-      if (billId() === id) {
-        setCheck(bill);
+  // The bill on screen: opened where the table has none, then read (`../state/bill-read`).
+  const billRead = createBillRead({
+    tableId: () => params.id,
+    billId,
+    onOpened: (id, figure) => {
+      setBillId(id);
+      setCheck(figure);
+    },
+    onCheck: (figure, bill) => {
+      setCheck(figure);
+      if (bill !== null) {
         setCovered(bill.order_line_ids);
         // A split begun on another till, or before a reload, carries on where it got to.
         setWays(bill.payments?.at(-1)?.split_ways ?? ways());
       }
-    } catch (caught) {
-      const olderEdge =
-        caught instanceof SyntaxError || (caught instanceof ApiError && caught.status === 404);
-      if (!olderEdge) {
-        setError(errorMessage(caught));
-        return;
-      }
-      try {
-        const totals = await loadCheck(params.id);
-        if (billId() === id) {
-          setCheck(totals);
-        }
-      } catch (caught) {
-        setError(errorMessage(caught));
-      }
-    }
-  };
-
-  onMount(() => {
-    const existing = billId();
-    if (existing !== null) {
-      void showBill(existing);
-      return;
-    }
-    // No bill open for this table yet: Take payment moves here at once and the bill is opened here,
-    // beside a read of the table's figure (`../state/open-for-pay`). The same path serves a screen
-    // reloaded, or reached by its address, before this device read what is open.
-    openForPay(params.id)
-      .then((opened) => {
-        setBillId(opened.billId);
-        setCheck(opened.check);
-        return showBill(opened.billId);
-      })
-      .catch((caught: unknown) => setError(errorMessage(caught)));
+    },
   });
+  const showBill = () => billRead.run();
+  onMount(() => void showBill());
 
   // The edge's figure, in minor units, for the tender pad's arithmetic. Zero until the check lands,
   // which disables nothing the operator can get wrong: paying is refused without an amount owed.
@@ -375,10 +341,7 @@ export function Pay() {
       setTender(null);
       setTyping(false);
       setTypedText("");
-      const id = billId();
-      if (id !== null) {
-        void showBill(id);
-      }
+      void showBill();
     },
   });
   const paying = { busy: acts.busy };
@@ -438,7 +401,7 @@ export function Pay() {
 
   // The card terminal, and the card recorded by hand where the edge has none (ADR-0230).
   const card = useCardTerminal({ billId: () => billId() ?? "", currency, amount: due, tip, ways,
-    onChanged: (bill) => (bill.settled ? settled(bill.settled) : void showBill(bill.bill_id)),
+    onChanged: (bill) => (bill.settled ? settled(bill.settled) : void showBill()),
     onByHand: () => cardByHand() });
   const payCard = () => void card.take();
   const cardByHand = () =>
@@ -487,7 +450,7 @@ export function Pay() {
     discount.closeDiscount();
     voiding.closeVoid();
     setBillId(id);
-    void showBill(id);
+    void showBill();
   };
 
   // Optimization: Memoize coveredLines and isPart using createMemo to avoid redundant O(N log N) re-filtering
@@ -547,10 +510,7 @@ export function Pay() {
       setTender(null);
       setTyping(false);
       setTypedText("");
-      const id = billId();
-      if (id !== null) {
-        void showBill(id);
-      }
+      void showBill();
     },
   });
   // One tap: a bill per seat, from the seat each line already carries, and the first on screen.
@@ -734,11 +694,12 @@ export function Pay() {
           </Show>
           <PrintedCheck printed={check()?.check_printed} class="mt-1" />
           <ObjectFields object="DATA_OBJECT_BILL" objectId={billId() ?? undefined} />
-          <RefusalPanel message={voiding.open() ? null : acts.refusal()} onDismiss={acts.dismiss} />
+          <BillRefusal billId={billId()} message={voiding.open() ? null : acts.refusal()} onDismiss={acts.dismiss} onRetaxed={() => void showBill()} />
           <Show when={shape.pending()}>
             {(out) => <PendingSettle act={out().act} phase={out().phase} amount="" onLeave={() => navigate("/")} />}
           </Show>
           <RefusalPanel message={shape.refusal()} onDismiss={shape.dismiss} />
+          <ReadFailed read={billRead} />
           <Show when={error()}>
             {(message) => (
               <p class="mt-3 rounded-token border border-danger px-3 py-2 text-danger" role="alert">

@@ -38,6 +38,7 @@ import {
   FormPanel,
   Modal,
 } from "../components/kit";
+import { createEditForm, formField } from "../lib/edit-form";
 import { useEntityCrud } from "../lib/entity-crud";
 import { toast } from "../components/Toast";
 import type { Device } from "../api/schemas";
@@ -92,19 +93,17 @@ export function ActivationPanel() {
 
   // Every edit here is conditional on the version the row was read at (ADR-0094), so a refusal owes
   // the reader a reload and a sentence of its own; `withStaleReload` carries both.
+  const form = createEditForm(editor, [
+    formField<Device, string>("activation.deviceName", name, setName, (row) => row.name),
+    formField<Device, string>("activation.deviceKind", kind, setKind, (row) => row.kind, kindLabel),
+  ]);
   const conditional = <T,>(write: () => Promise<T>) =>
-    withStaleReload(write, () => roster.refetch(), t("activation.stale"));
+    withStaleReload(write, form.reload(roster.refetch, devices, (row) => row.device_id), t("activation.stale"));
 
   const openCreate = () => {
     setName("");
     setKind("pos");
     editor.create();
-  };
-
-  const openEdit = (device: Device) => {
-    setName(device.name);
-    setKind(device.kind);
-    editor.edit(device);
   };
 
   const save = () => {
@@ -318,7 +317,7 @@ export function ActivationPanel() {
                 actionsHeader={t("common.actions")}
                 actions={(row) => (
                   <div class="flex flex-wrap gap-2">
-                    <Button variant="secondary" onClick={() => openEdit(row)}>
+                    <Button variant="secondary" onClick={() => form.open(row)}>
                       {t("action.edit")}
                     </Button>
                     <Show

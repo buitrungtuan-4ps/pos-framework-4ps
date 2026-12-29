@@ -25,6 +25,14 @@ pub struct WaitingLine {
     pub quantity: Quantity,
     /// The extended total, as captured.
     pub line_total: Money,
+    /// The options chosen, as ids: a line sent with the flat list only.
+    pub modifier_menu_item_ids: Vec<MenuItemId>,
+    /// The options as a tree (ADR-0291).
+    pub modifier_choices: Vec<ModifierChoice>,
+    /// Whether a note was written for the line; `true` with no `note` is one the edge has lost.
+    pub note_present: bool,
+    /// The note while the edge holds it (ADR-0157).
+    pub note: Option<NoteText>,
 }
 
 /// What a table looks like to a caller after a command.

@@ -6,7 +6,8 @@
 //! `nodes.rs`, which is at its size limit.
 
 use crate::einvoice::{
-    self, EInvoiceIssueMoment, EInvoiceNumberSource, EInvoiceSymbolAllocation, PublishedEInvoice,
+    self, BuyerErasure, EInvoiceIssueMoment, EInvoiceNumberSource, EInvoiceSymbolAllocation,
+    PublishedEInvoice,
 };
 use crate::wire_enum::WireEnum;
 
@@ -91,7 +92,34 @@ pub(super) fn einvoice_settings() -> Vec<Setting> {
                       with each lease bump. The cloud reads it; the edge does not.",
         },
         number_source_setting(),
+        buyer_erasure_setting(),
     ]
+}
+
+/// `einvoice.buyer_erasure`: whether an invoice's buyer is erased on request
+/// ([ADR-0359](../../../../docs/adr/0359-an-erasure-may-name-its-store-and-the-store-says-what-it-did.md)
+/// decision 4). `ALLOWED` is written only with a recorded confirmation that legal allows it.
+fn buyer_erasure_setting() -> Setting {
+    Setting {
+        node: PublishedEInvoice::NODE,
+        field: "buyer_erasure",
+        shape: SettingShape::Choice {
+            values: choices::<BuyerErasure>(),
+            default: PublishedEInvoice::default().buyer_erasure().as_wire(),
+            preset: None,
+        },
+        scopes: STORE_WIDE,
+        since: NEXT_RELEASE,
+        confirm: Some(Confirm {
+            value: "BUYER_ERASURE_ALLOWED",
+            notice: "settings.item.einvoice.buyer_erasure.confirm",
+        }),
+        summary: "Whether the store masks an issued invoice's buyer when the Data Protection contact \
+                  asks for it. `BUYER_ERASURE_REFUSED`, the default, refuses and says so, since \
+                  masking cannot be undone; `_ALLOWED` is written only with a recorded confirmation \
+                  that legal allows it before the tax retention period ends. The buyer is masked at \
+                  the store's retention period either way.",
+    }
 }
 
 /// `einvoice.number_source`: who numbers the store's invoices
@@ -175,5 +203,24 @@ pub(super) fn card_confirm_settings() -> Vec<Setting> {
                   person to look the card up, confirm it or cancel it. `120`, the default, is to \
                   be confirmed with the terminal's vendor.",
     };
-    vec![confirm, wait]
+    let by_hand = Setting {
+        node: crate::billing::PublishedBilling::NODE,
+        field: "card_by_hand",
+        shape: SettingShape::Choice {
+            values: choices::<crate::billing::CardByHand>(),
+            default: crate::billing::PublishedBilling::default()
+                .card_by_hand()
+                .as_wire(),
+            // Money integrity, as `card_confirm_approval`: no pack and no template changes it.
+            preset: None,
+        },
+        scopes: STORE_WIDE,
+        since: NEXT_RELEASE,
+        confirm: None,
+        summary: "Whether a card may be recorded by hand at a store that has a card terminal, as when \
+                  the terminal is broken. `CARD_BY_HAND_MANAGER`, the default, needs a manager's badge \
+                  and PIN; `_ALLOWED` lets the person who takes payment do it alone; `_REFUSED` sends \
+                  every card through the terminal. A store with no terminal always records it by hand.",
+    };
+    vec![confirm, wait, by_hand]
 }

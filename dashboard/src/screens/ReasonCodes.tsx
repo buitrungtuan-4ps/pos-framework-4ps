@@ -41,6 +41,7 @@ import {
   PublishBar,
   RowActions,
 } from "../components/kit";
+import { createEditForm, formField } from "../lib/edit-form";
 import { useEntityCrud } from "../lib/entity-crud";
 import { toast } from "../components/Toast";
 import { technicalColumn } from "../components/technical-column";
@@ -99,8 +100,15 @@ export function ReasonCodes() {
   // edit here sends an `etag`, so the screen invites that refusal and owes the reader a sentence
   // naming what changed plus a reload; `withStaleReload` does both and hands the refusal back for
   // `run` to keep beside the form.
+  const form = createEditForm(editor, [
+    formField<ReasonCode, string>("reasonCodes.code", code, setCode, (row) => row.code),
+    formField<ReasonCode, string>("reasonCodes.name", name, setName, (row) => row.display_name),
+    formField<ReasonCode, string>("reasonCodes.nameVi", nameVi, setNameVi, (row) => row.display_name_translations?.vi ?? ""),
+    formField<ReasonCode, string[]>("reasonCodes.appliesTo", actions, setActions, (row) => [...(row.applies_to ?? [])]),
+    formField<ReasonCode, boolean>("reasonCodes.activeLabel", active, setActive, (row) => row.active ?? true),
+  ]);
   const conditional = <T,>(write: () => Promise<T>) =>
-    withStaleReload(write, () => codes.refetch(), t("reasonCodes.stale"));
+    withStaleReload(write, form.reload(codes.refetch, rows, (row) => row.id), t("reasonCodes.stale"));
 
   const openCreate = () => {
     setCode("");
@@ -109,15 +117,6 @@ export function ReasonCodes() {
     setActions([]);
     setActive(true);
     editor.create();
-  };
-
-  const openEdit = (row: ReasonCode) => {
-    setCode(row.code);
-    setName(row.display_name);
-    setNameVi(row.display_name_translations?.vi ?? "");
-    setActions([...(row.applies_to ?? [])]);
-    setActive(row.active ?? true);
-    editor.edit(row);
   };
 
   const toggleAction = (action: string, on: boolean) => {
@@ -297,7 +296,7 @@ export function ReasonCodes() {
                     <Button
                       size="sm"
                       class="justify-start"
-                      variant="ghost" onClick={() => openEdit(row)}
+                      variant="ghost" onClick={() => form.open(row)}
                     >
                       {t("action.edit")}
                     </Button>
