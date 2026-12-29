@@ -59,6 +59,7 @@ use crate::wake::RelayWake;
 
 mod outcome;
 
+pub(crate) use outcome::OrderRefused;
 use outcome::outcome_to_result;
 
 /// How often a waiter re-reads the queue **when no wake arrives**
@@ -646,9 +647,16 @@ where
             Some(OrderStatus::Reported(StoreOutcome::Accepted(record))) => {
                 Ok(record.to_acceptance())
             }
-            // Pending, rejected, or unknown all read as "no acceptance to hand back" — a rejected
-            // order was never accepted, and the caller learns that from the original submit's error.
-            _ => Ok(None),
+            // A refusal is an answer, and the only one the sender of an order its store refused after the
+            // request had ended can read (ADR-0377 decision 7).
+            Some(OrderStatus::Reported(StoreOutcome::Rejected { status, message })) => {
+                let refused = OrderRefused::of(&status);
+                Err(
+                    PortError::failed_precondition(pos_ports::PortName::OrderIn, message)
+                        .with_source(refused),
+                )
+            }
+            Some(OrderStatus::Pending) | None => Ok(None),
         }
     }
 }

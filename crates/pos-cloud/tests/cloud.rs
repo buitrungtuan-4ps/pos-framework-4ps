@@ -145,6 +145,8 @@ mod package_compile;
 mod package_pin;
 #[path = "cloud/packages.rs"]
 mod packages;
+#[path = "cloud/partner_refusals.rs"]
+mod partner_refusals;
 #[path = "cloud/people.rs"]
 mod people;
 #[path = "cloud/people_ceilings.rs"]
