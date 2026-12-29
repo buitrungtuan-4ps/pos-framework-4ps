@@ -93,6 +93,231 @@ function OrderCard(props: { readonly order: CounterOrder; readonly charge: () =>
   );
 }
 
+// What the settle came to: the receipt's number, the change to hand back, and a copy on request.
+function CounterSettled(props: {
+  readonly bill: BillResponse;
+  readonly change: number;
+  readonly currency: string;
+  readonly next: () => void;
+}) {
+  // A copy of the receipt just settled, as on the table pay screen (ADR-0164): what came of the last
+  // press, or null before the first.
+  const [copy, setCopy] = createSignal<ReprintResponse | null>(null);
+  const [error, setError] = createSignal<string | null>(null);
+  const print = createPrint(setError);
+  const printAgain = (billId: string) =>
+    print.run("billing.receipt.reprint", () => api.reprintReceipt(billId), setCopy);
+
+  return (
+    <>
+      <p ref={takeFocus} class="mt-4 text-lg font-semibold" data-outcome="settled">
+        {t("pay.settled")}
+      </p>
+      <Show when={props.bill.receipt_number}>
+        {(number) => (
+          <p class="tabular-nums">{t("pay.receipt", { number: number() })}</p>
+        )}
+      </Show>
+      {/* The e-invoice issued with it, as the table's paid panel shows it (ADR-0242). */}
+      <Show when={invoiceLine(props.bill)}>
+        {(line) => <p class="mt-1 text-sm tabular-nums text-ink-muted" data-outcome="einvoice">{line()}</p>}
+      </Show>
+      {/* The change is what the cashier acts on next, so it is the largest figure (UX-15). */}
+      <Show when={props.change > 0}>
+        <p class="mt-3 text-sm text-ink-muted">{t("pay.change")}<span class="block text-2xl font-semibold text-ink tabular-nums" data-outcome="change-due">{formatAmount(money(props.currency, props.change))}</span></p>
+      </Show>
+      <Show when={props.bill.drawer_open === "DRAWER_UNAVAILABLE"}>
+        <p class="mt-1 text-sm text-danger" role="status" data-outcome="drawer-unavailable">
+          {t("pay.drawer_unavailable")}
+        </p>
+      </Show>
+      <Show when={can("billing.receipt.reprint")}>
+      <Button
+        class="mt-3 w-full"
+        data-step="printAgain"
+        disabled={print.printing()}
+        onClick={() => void printAgain(props.bill.bill_id)}
+      >
+        {t(print.printing() ? "common.sending" : "pay.print_again")}
+      </Button>
+      </Show>
+      <Show when={copy()}>
+        {(printed) => (
+          <p
+            class="mt-1 text-sm text-ink-muted"
+            role="status"
+            data-outcome="receipt-reprinted"
+          >
+            {t(printOutcomeKey(printed().receipt_print, "pay.copy_printed"), {
+              number: printed().copy_number,
+            })}
+          </p>
+        )}
+      </Show>
+      <Show when={error()}>
+        {(message) => (
+          <p
+            class="mt-3 rounded-token border border-danger px-3 py-2 text-danger"
+            role="alert"
+          >
+            {message()}
+          </p>
+        )}
+      </Show>
+      <Button class="mt-4 w-full" onClick={() => props.next()}>
+        {t("counter.next")}
+      </Button>
+    </>
+  );
+}
+
+// One order's pay pad: its tip, tenders and money off, and then what its settle came to. Mounted for
+// its order, so nothing chosen for one guest reaches the next.
+function CounterPad(props: {
+  readonly order: CounterOrder;
+  /** What the order comes to once money is taken off its bill. */
+  readonly setTotal: (total: CounterOrder["total_due"]) => void;
+  /** Back to the list, saying so where the bill was voided. */
+  readonly back: (voided?: boolean) => void;
+}) {
+  const [done, setDone] = createSignal<BillResponse | null>(null);
+  // A settle is out: every tender waits for its answer, so a second tap sends nothing.
+  const [paying, setPaying] = createSignal(false);
+  const [error, setError] = createSignal<string | null>(null);
+
+  // The amount owed, from the edge's own figure — the same `billing::assemble` the settle proves
+  // against, so the number read to the customer and the number charged are one calculation.
+  const total = () => props.order.total_due.amount_minor;
+  const currency = () => props.order.total_due.currency_code;
+  // The tip and what the guest hands over: the table pay screen's own pad (`../state/pay-pad`), over
+  // the whole order, since a walk-in's bill is not split.
+  const pad = usePayPad({ total, due: total, currency });
+  const { tender, typing, typedText, tip } = pad;
+
+  const pay = async (payments: PaymentRequest[]) => {
+    const billId = props.order.bill_id;
+    if (billId === undefined || paying()) {
+      return;
+    }
+    setError(null);
+    setPaying(true);
+    try {
+      setDone(await settle(billId, payments));
+    } catch (caught) {
+      setError(errorMessage(caught));
+    }
+    setPaying(false);
+  };
+
+  const payCash = () => void pay([pad.cash()]);
+
+  // Exact cash in one tap, as on the table pay screen (ADR-0321 decision 8, ADR-0336): the key for
+  // exactly what is owed, the sale plus any tip, is the cash tender itself, not a choice that Take
+  // cash then confirms.
+  const payExactCash = (amount: number) => {
+    pad.choose(amount);
+    payCash();
+  };
+
+  // A card, or a transfer to the store's QR recorded once the cashier has seen it arrive (see
+  // `Pay.tsx`): the exact amount either way.
+  const payCard = () => void pay([pad.exactly("PAYMENT_METHOD_CARD")]);
+  const payQr = () => void pay([pad.exactly("PAYMENT_METHOD_QR")]);
+
+  return (
+    <>
+      {/* Held while a settle is out: its answer belongs to this order, not to the next one opened. */}
+      <Button disabled={paying()} onClick={() => props.back()}>{t("counter.back")}</Button>
+
+      <Show
+        when={done()}
+        fallback={
+          <>
+            <p class="mt-4 text-sm text-ink-muted">
+              <OrderHeading order={props.order} />
+            </p>
+            <p class="text-2xl font-semibold tabular-nums">{formatAmount(props.order.total_due)}</p>
+
+            <Show when={error()}>
+              {(message) => (
+                <p
+                  class="mt-3 rounded-token border border-danger px-3 py-2 text-danger"
+                  role="alert"
+                >
+                  {message()}
+                </p>
+              )}
+            </Show>
+
+            {/* The tip and the tenders are taking payment (ADR-0158). */}
+            <Show when={can("billing.payment.take")}>
+            {/* The table pay screen's own tip row: the store's percentage on each key and the
+                amount it adds as its second line. With no key left to offer the row is not
+                drawn, since a lone "No tip" would offer nothing. */}
+            <TipKeys ways={null} tip={tip()} keys={pad.tipKeys()} currency={currency()} setTip={pad.setTip} />
+
+            <Show when={tenderAccepted("PAYMENT_METHOD_CASH")}>
+            <h2 class="mt-6 mb-2 text-sm font-semibold text-ink-muted">{t("pay.cash")}</h2>
+            {/* The table pay screen's own cash keys: Exact takes the sale plus any tip in one
+                tap (ADR-0336), a note key chooses for Take cash, and every key waits for the
+                order's bill to be open on the edge. */}
+            <CashKeys amounts={pad.quickCash()} due={total() + tip()} currency={currency()} tender={tender()} typing={typing()}
+              waiting={props.order.bill_id === undefined} busy={paying()} setTender={pad.choose} payExact={payExactCash} typeTender={pad.typeTender} />
+            <Show when={typing()}>
+              <p class="mt-3 text-sm text-ink-muted">{t("pay.tendered")}</p>
+              <p class="text-2xl font-semibold tabular-nums" data-outcome="typed-tender">
+                {pad.typedTender() === null
+                  ? "—"
+                  : formatAmount(money(currency(), pad.typedTender() ?? 0))}
+              </p>
+              <Keypad value={typedText()} onChange={pad.setTypedText} data-step="tenderKeypad" />
+              <Show when={pad.shortBy()}>
+                {(gap) => (
+                  <p class="mt-2 text-sm text-danger" role="status">
+                    {t("pay.short_by", { amount: formatAmount(money(currency(), gap())) })}
+                  </p>
+                )}
+              </Show>
+            </Show>
+            <p class="mt-2 text-sm text-ink-muted">
+              {t("pay.change")}:{" "}
+              <span class="tabular-nums">{formatAmount(money(currency(), pad.change()))}</span>
+            </p>
+            </Show>
+
+            <div class="mt-4 flex flex-col gap-2">
+              <Show when={tenderAccepted("PAYMENT_METHOD_CASH")}>
+                <Button kind="primary" height="money" disabled={pad.invalid()} busy={paying()} data-step="payCash" onClick={() => payCash()}>
+                  {t("pay.take_cash")}
+                </Button>
+              </Show>
+              <Show when={tenderAccepted("PAYMENT_METHOD_CARD")}>
+                <Button busy={paying()} data-step="payCard" onClick={() => payCard()}>
+                  {t("pay.card")}
+                </Button>
+              </Show>
+              <Show when={tenderAccepted("PAYMENT_METHOD_QR")}>
+                <Button busy={paying()} data-step="payQr" onClick={() => payQr()}>
+                  {t("pay.qr")}
+                </Button>
+                <p class="text-sm text-ink-muted">{t("pay.qr_hint")}</p>
+              </Show>
+            </div>
+            </Show>
+            {/* Money off and the void, as on the table's pay screen (UX-10). A voided bill
+                leaves the order open to charge again, so the pad goes back to the list. */}
+            <BillReductions billId={() => props.order.bill_id ?? null} currency={currency} report={setError} onApplied={(totals) => props.setTotal(totals.total_due)} onVoided={() => props.back(true)} />
+          </>
+        }
+      >
+        {(settled) => (
+          <CounterSettled bill={settled()} change={pad.change()} currency={currency()} next={() => props.back()} />
+        )}
+      </Show>
+    </>
+  );
+}
+
 // The counter screen: the takeaway orders waiting to be paid for, and the pad that charges one
 // (ADR-0093).
 //
@@ -106,13 +331,7 @@ function OrderCard(props: { readonly order: CounterOrder; readonly charge: () =>
 // the list is what turns the id into something tappable.
 export function Takeaway() {
   const [chosen, setChosen] = createSignal<CounterOrder | null>(null);
-  const [done, setDone] = createSignal<BillResponse | null>(null);
-  // A settle is out: every tender waits for its answer, so a second tap sends nothing.
-  const [paying, setPaying] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
-  // A copy of the receipt just settled, as on the table pay screen (ADR-0164): what came of the last
-  // press, or null before the first.
-  const [copy, setCopy] = createSignal<ReprintResponse | null>(null);
   const navigate = useNavigate();
   const sendFirst = createSendFirst();
   // `?charge=<order>` is how the order screen hands a walk-in over to be paid (ADR-0146): the list
@@ -154,30 +373,14 @@ export function Takeaway() {
   // An order on the pad, being charged or just paid, is a sale held: no reload offer over it.
   holdPadWhile(() => chosen() !== null);
 
-  // The amount owed, from the edge's own figure — the same `billing::assemble` the settle proves
-  // against, so the number read to the customer and the number charged are one calculation.
-  const total = () => chosen()?.total_due.amount_minor ?? 0;
-  const currency = () => chosen()?.total_due.currency_code ?? "";
-  // The tip and what the guest hands over: the table pay screen's own pad (`../state/pay-pad`), over
-  // the whole order, since a walk-in's bill is not split.
-  const pad = usePayPad({ total, due: total, currency });
-  const { tender, typing, typedText, tip } = pad;
-
   // Back to the list. After a void it says what came of it, since the order is there to charge again.
   const [voidedNote, setVoidedNote] = createSignal(false);
   const back = (voided = false) => {
     setVoidedNote(voided);
     setChosen(null);
-    pad.clear();
-    setDone(null);
-    setCopy(null);
     setError(null);
     void refresh();
   };
-
-  const print = createPrint(setError);
-  const printAgain = (billId: string) =>
-    print.run("billing.receipt.reprint", () => api.reprintReceipt(billId), setCopy);
 
   // Open a bill on the order — or resume the one already open on it. Resuming matters: a screen that
   // reloaded mid-sale would otherwise ask for a second bill, which the edge refuses (409), and the
@@ -189,7 +392,6 @@ export function Takeaway() {
       return;
     }
     setChosen(order);
-    pad.clear();
     if (order.bill_id !== undefined) {
       return;
     }
@@ -201,36 +403,6 @@ export function Takeaway() {
       setChosen(null);
     }
   };
-
-  const pay = async (payments: PaymentRequest[]) => {
-    const order = chosen();
-    if (order?.bill_id === undefined || paying()) {
-      return;
-    }
-    setError(null);
-    setPaying(true);
-    try {
-      setDone(await settle(order.bill_id, payments));
-    } catch (caught) {
-      explain(caught);
-    }
-    setPaying(false);
-  };
-
-  const payCash = () => void pay([pad.cash()]);
-
-  // Exact cash in one tap, as on the table pay screen (ADR-0321 decision 8, ADR-0336): the key for
-  // exactly what is owed, the sale plus any tip, is the cash tender itself, not a choice that Take
-  // cash then confirms.
-  const payExactCash = (amount: number) => {
-    pad.choose(amount);
-    payCash();
-  };
-
-  // A card, or a transfer to the store's QR recorded once the cashier has seen it arrive (see
-  // `Pay.tsx`): the exact amount either way.
-  const payCard = () => void pay([pad.exactly("PAYMENT_METHOD_CARD")]);
-  const payQr = () => void pay([pad.exactly("PAYMENT_METHOD_QR")]);
 
   // The regions the default package's `counter` screen arranges (`../package/regions.tsx`).
   const regions: Regions = {
@@ -307,156 +479,7 @@ export function Takeaway() {
         </>
       }
     >
-      {(order) => (
-        <>
-          {/* Held while a settle is out: its answer belongs to this order, not to the next one opened. */}
-          <Button disabled={paying()} onClick={() => back()}>{t("counter.back")}</Button>
-
-          <Show
-            when={done()}
-            fallback={
-              <>
-                <p class="mt-4 text-sm text-ink-muted">
-                  <OrderHeading order={order()} />
-                </p>
-                <p class="text-2xl font-semibold tabular-nums">{formatAmount(order().total_due)}</p>
-
-                <Show when={error()}>
-                  {(message) => (
-                    <p
-                      class="mt-3 rounded-token border border-danger px-3 py-2 text-danger"
-                      role="alert"
-                    >
-                      {message()}
-                    </p>
-                  )}
-                </Show>
-
-                {/* The tip and the tenders are taking payment (ADR-0158). */}
-                <Show when={can("billing.payment.take")}>
-                {/* The table pay screen's own tip row: the store's percentage on each key and the
-                    amount it adds as its second line. With no key left to offer the row is not
-                    drawn, since a lone "No tip" would offer nothing. */}
-                <TipKeys ways={null} tip={tip()} keys={pad.tipKeys()} currency={currency()} setTip={pad.setTip} />
-
-                <Show when={tenderAccepted("PAYMENT_METHOD_CASH")}>
-                <h2 class="mt-6 mb-2 text-sm font-semibold text-ink-muted">{t("pay.cash")}</h2>
-                {/* The table pay screen's own cash keys: Exact takes the sale plus any tip in one
-                    tap (ADR-0336), a note key chooses for Take cash, and every key waits for the
-                    order's bill to be open on the edge. */}
-                <CashKeys amounts={pad.quickCash()} due={total() + tip()} currency={currency()} tender={tender()} typing={typing()}
-                  waiting={order().bill_id === undefined} busy={paying()} setTender={pad.choose} payExact={payExactCash} typeTender={pad.typeTender} />
-                <Show when={typing()}>
-                  <p class="mt-3 text-sm text-ink-muted">{t("pay.tendered")}</p>
-                  <p class="text-2xl font-semibold tabular-nums" data-outcome="typed-tender">
-                    {pad.typedTender() === null
-                      ? "—"
-                      : formatAmount(money(currency(), pad.typedTender() ?? 0))}
-                  </p>
-                  <Keypad value={typedText()} onChange={pad.setTypedText} data-step="tenderKeypad" />
-                  <Show when={pad.shortBy()}>
-                    {(gap) => (
-                      <p class="mt-2 text-sm text-danger" role="status">
-                        {t("pay.short_by", { amount: formatAmount(money(currency(), gap())) })}
-                      </p>
-                    )}
-                  </Show>
-                </Show>
-                <p class="mt-2 text-sm text-ink-muted">
-                  {t("pay.change")}:{" "}
-                  <span class="tabular-nums">{formatAmount(money(currency(), pad.change()))}</span>
-                </p>
-                </Show>
-
-                <div class="mt-4 flex flex-col gap-2">
-                  <Show when={tenderAccepted("PAYMENT_METHOD_CASH")}>
-                    <Button kind="primary" height="money" disabled={pad.invalid()} busy={paying()} data-step="payCash" onClick={() => payCash()}>
-                      {t("pay.take_cash")}
-                    </Button>
-                  </Show>
-                  <Show when={tenderAccepted("PAYMENT_METHOD_CARD")}>
-                    <Button busy={paying()} data-step="payCard" onClick={() => payCard()}>
-                      {t("pay.card")}
-                    </Button>
-                  </Show>
-                  <Show when={tenderAccepted("PAYMENT_METHOD_QR")}>
-                    <Button busy={paying()} data-step="payQr" onClick={() => payQr()}>
-                      {t("pay.qr")}
-                    </Button>
-                    <p class="text-sm text-ink-muted">{t("pay.qr_hint")}</p>
-                  </Show>
-                </div>
-                </Show>
-                {/* Money off and the void, as on the table's pay screen (UX-10). A voided bill
-                    leaves the order open to charge again, so the pad goes back to the list. */}
-                <BillReductions billId={() => order().bill_id ?? null} currency={currency} report={setError} onApplied={(totals) => setChosen({ ...order(), total_due: totals.total_due })} onVoided={() => back(true)} />
-              </>
-            }
-          >
-            {(settled) => (
-              <>
-                <p ref={takeFocus} class="mt-4 text-lg font-semibold" data-outcome="settled">
-                  {t("pay.settled")}
-                </p>
-                <Show when={settled().receipt_number}>
-                  {(number) => (
-                    <p class="tabular-nums">{t("pay.receipt", { number: number() })}</p>
-                  )}
-                </Show>
-                {/* The e-invoice issued with it, as the table's paid panel shows it (ADR-0242). */}
-                <Show when={invoiceLine(settled())}>
-                  {(line) => <p class="mt-1 text-sm tabular-nums text-ink-muted" data-outcome="einvoice">{line()}</p>}
-                </Show>
-                {/* The change is what the cashier acts on next, so it is the largest figure (UX-15). */}
-                <Show when={pad.change() > 0}>
-                  <p class="mt-3 text-sm text-ink-muted">{t("pay.change")}<span class="block text-2xl font-semibold text-ink tabular-nums" data-outcome="change-due">{formatAmount(money(currency(), pad.change()))}</span></p>
-                </Show>
-                <Show when={settled().drawer_open === "DRAWER_UNAVAILABLE"}>
-                  <p class="mt-1 text-sm text-danger" role="status" data-outcome="drawer-unavailable">
-                    {t("pay.drawer_unavailable")}
-                  </p>
-                </Show>
-                <Show when={can("billing.receipt.reprint")}>
-                <Button
-                  class="mt-3 w-full"
-                  data-step="printAgain"
-                  disabled={print.printing()}
-                  onClick={() => void printAgain(settled().bill_id)}
-                >
-                  {t(print.printing() ? "common.sending" : "pay.print_again")}
-                </Button>
-                </Show>
-                <Show when={copy()}>
-                  {(printed) => (
-                    <p
-                      class="mt-1 text-sm text-ink-muted"
-                      role="status"
-                      data-outcome="receipt-reprinted"
-                    >
-                      {t(printOutcomeKey(printed().receipt_print, "pay.copy_printed"), {
-                        number: printed().copy_number,
-                      })}
-                    </p>
-                  )}
-                </Show>
-                <Show when={error()}>
-                  {(message) => (
-                    <p
-                      class="mt-3 rounded-token border border-danger px-3 py-2 text-danger"
-                      role="alert"
-                    >
-                      {message()}
-                    </p>
-                  )}
-                </Show>
-                <Button class="mt-4 w-full" onClick={() => back()}>
-                  {t("counter.next")}
-                </Button>
-              </>
-            )}
-          </Show>
-        </>
-      )}
+      {(order) => <CounterPad order={order()} setTotal={(total_due) => setChosen({ ...order(), total_due })} back={back} />}
     </Show>,
   };
   return <RegionsContext.Provider value={regions}><PackageScreen screenId="counter" host={NO_ACTS} /></RegionsContext.Provider>;
