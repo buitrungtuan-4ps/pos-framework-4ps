@@ -46,9 +46,16 @@ function mark(subject: string, act: string | null): void {
   });
 }
 
-/** A refusal the edge gave, as opposed to an answer that never came: a 5xx or no response at all. */
+/**
+ * A refusal the edge gave, as opposed to an answer that never came: no response at all, a 5xx, or the
+ * `408` of the edge's own request limit, after which the command still runs to its end (ADR-0346).
+ * `STORE_BUSY` is the one 5xx that says the act was not started.
+ */
 export function isRefusal(caught: unknown): caught is ApiError {
-  return caught instanceof ApiError && caught.status < 500;
+  return (
+    caught instanceof ApiError &&
+    (caught.reason === "STORE_BUSY" || (caught.status < 500 && caught.status !== 408))
+  );
 }
 
 export interface MoneyAct<T> {
