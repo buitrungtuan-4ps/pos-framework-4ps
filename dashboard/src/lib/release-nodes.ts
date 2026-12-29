@@ -133,7 +133,6 @@ export async function copyArguments(
       staff_confirmation_required: read.staff_confirmation_required,
       per_table_limit: read.per_table_limit,
       rate_window_secs: read.rate_window_secs,
-      ...(read.business_hours ? { business_hours: read.business_hours } : {}),
     } as unknown as Json;
   }
   // `capabilities`: the flags live as top-level booleans on the store's effective document, so the

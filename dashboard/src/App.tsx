@@ -39,6 +39,7 @@ import { api } from "./api/client";
 import { Shell } from "./components/Shell";
 import { Skeleton } from "./components/ui";
 import { locale, t } from "./i18n";
+import { useDocumentTitle } from "./lib/page-place";
 import {
   authed,
   setAuthed,
@@ -327,8 +328,8 @@ export function App() {
 
   // Keep the document title and `<html lang>` in step with the active locale — set on first render
   // (not only on a later switch) so a deep-linked, freshly loaded tab is already correct (F1).
+  useDocumentTitle();
   createEffect(() => {
-    document.title = t("app.title");
     document.documentElement.lang = locale();
   });
 

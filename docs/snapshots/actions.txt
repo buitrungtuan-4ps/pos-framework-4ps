@@ -676,6 +676,17 @@ sales.ticket.bump	param=station_id:ACTION_PARAM_KIND_ID:required
 sales.ticket.bump	permission=sales.ticket.bump
 sales.ticket.bump	route=POST /api/kds/bump
 sales.ticket.bump	since=0.14.1
+sales.ticket.recall
+sales.ticket.recall	effect=ACTION_EFFECT_EDGE_WRITE
+sales.ticket.recall	frequency=ACTION_FREQUENCY_COMMON
+sales.ticket.recall	param=bumped_time:ACTION_PARAM_KIND_TEXT:required
+sales.ticket.recall	param=order_id:ACTION_PARAM_KIND_ID:required
+sales.ticket.recall	param=order_line_ids:ACTION_PARAM_KIND_ID_LIST:required
+sales.ticket.recall	param=station_id:ACTION_PARAM_KIND_ID:required
+sales.ticket.recall	permission=sales.ticket.bump
+sales.ticket.recall	refusal=RECALL_TOO_LATE
+sales.ticket.recall	route=POST /api/kds/recall
+sales.ticket.recall	since=0.14.1
 ui.list.filter
 ui.list.filter	effect=ACTION_EFFECT_UI
 ui.list.filter	frequency=ACTION_FREQUENCY_COMMON

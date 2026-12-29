@@ -175,6 +175,13 @@ pub(super) fn add_country_pack_facts(
     {
         map.insert("number_format".to_owned(), format);
     }
+    // How the country writes a date (ADR-0370), for the reason its numbers are here.
+    if let Some(format) = facts.date_formats.get(&country)
+        && let Ok(format) = serde_json::to_value(format)
+        && let serde_json::Value::Object(map) = locale_value
+    {
+        map.insert("date_format".to_owned(), format);
+    }
     // The language of the store's country (ADR-0160), which a receipt set to
     // `RECEIPT_LANGUAGE_COUNTRY` prints in. The cloud's to say for the reason the rest of these are:
     // the edge a store runs carries no country pack of its own.

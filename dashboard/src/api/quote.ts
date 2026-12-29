@@ -6,15 +6,6 @@ import type { components } from "./generated/admin";
 import { t, type MessageKey } from "../i18n";
 import { reasonWords } from "../lib/api-words";
 
-/** The quote request: the menu, the store whose tax table applies, the channel and the line. */
-export type QuoteLineRequest = components["schemas"]["QuoteLineRequest"];
-/** The priced line. */
-export type LineQuoteView = components["schemas"]["LineQuoteView"];
-
-/** `POST /admin/catalog/quote`. */
-export const quoteLine = (body: QuoteLineRequest) =>
-  requestJson<LineQuoteView>("POST", "/admin/catalog/quote", body);
-
 /** Why the store would refuse the line, by the reason the cloud names in its `422`. */
 const REFUSAL: Readonly<Record<string, MessageKey>> = {
   NOT_PUBLISHED: "quote.refused.NOT_PUBLISHED",

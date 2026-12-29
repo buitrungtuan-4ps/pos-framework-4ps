@@ -221,7 +221,7 @@ not live. For anything that must be immediate, use webhooks (Part 3).
 
 Guest-facing endpoints for a table QR code, authenticated by a signed table token rather than an
 API key, and subject to the store's own guardrails (whether QR ordering is on, the store online,
-its business hours, a per-table rate limit, whether staff confirm). Documented in
+its ordering hours, a per-table rate limit, whether staff confirm). Documented in
 [ADR-0057](../adr/0057-qr-ordering.md) and [ADR-0224](../adr/0224-self-order-is-a-guest-page-and-a-kiosk.md);
 they are not a general integration path.
 

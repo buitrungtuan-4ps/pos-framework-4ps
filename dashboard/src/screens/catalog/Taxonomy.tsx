@@ -10,11 +10,14 @@ import { createMemo, createSignal, Show } from "solid-js";
 import { api } from "../../api/client";
 import type { ItemCategory, ItemSubcategory } from "../../api/schemas";
 import { t } from "../../i18n";
+import { ArchiveButton } from "../../components/archive-button";
+import { toggleArchived } from "../../lib/archive";
 import { createAdminResource, failureOf } from "../../lib/resource";
 import { tenantId } from "../../state/session";
 import { Banner, Button, Card, SelectField, TextField } from "../../components/ui";
 import { type Column, DataTable, Drawer, EmptyState } from "../../components/kit";
 import { toast } from "../../components/Toast";
+import { Waiting } from "../../components/Region";
 import { errorMessage, isStale, StatusCell } from "./shared";
 
 export function CatalogTaxonomy() {
@@ -90,27 +93,27 @@ export function CatalogTaxonomy() {
   const applyCategory = async (
     row: ItemCategory,
     fields: { name?: string; status?: "active" | "archived" },
-  ): Promise<boolean> => {
+  ): Promise<ItemCategory | null> => {
     const name = (fields.name ?? row.name).trim();
     if (!name) {
       toast.error(t("catalog.nameRequired"));
-      return false;
+      return null;
     }
     setBusy(true);
     try {
-      await api.updateItemCategory(row.item_category_id, tenantId(), {
+      const saved = await api.updateItemCategory(row.item_category_id, tenantId(), {
         name,
         status: fields.status ?? row.status,
       }, row.etag);
       await taxonomy.refetch();
-      return true;
+      return saved;
     } catch (caught) {
       toast.error(errorMessage(caught));
       // A stale copy is recovered by reloading, so the reader sees what actually changed.
       if (isStale(caught)) {
         await taxonomy.refetch();
       }
-      return false;
+      return null;
     } finally {
       setBusy(false);
     }
@@ -133,13 +136,11 @@ export function CatalogTaxonomy() {
     }
   };
 
-  const toggleCategory = async (row: ItemCategory) => {
-    const archiving = row.status !== "archived";
-    const ok = await applyCategory(row, { status: archiving ? "archived" : "active" });
-    if (ok) {
-      toast.ok(archiving ? t("catalog.categoryArchived") : t("catalog.categoryRestored"));
-    }
-  };
+  const toggleCategory = (row: ItemCategory) =>
+    toggleArchived(row, (at, status) => applyCategory(at, { status }), {
+      archived: t("catalog.categoryArchived"),
+      restored: t("catalog.categoryRestored"),
+    });
 
   // --- sub-categories ---
 
@@ -175,28 +176,28 @@ export function CatalogTaxonomy() {
   const applySubcategory = async (
     row: ItemSubcategory,
     fields: { name?: string; status?: "active" | "archived" },
-  ): Promise<boolean> => {
+  ): Promise<ItemSubcategory | null> => {
     const name = (fields.name ?? row.name).trim();
     if (!name) {
       toast.error(t("catalog.nameRequired"));
-      return false;
+      return null;
     }
     setBusy(true);
     try {
-      await api.updateItemSubcategory(row.item_subcategory_id, tenantId(), {
+      const saved = await api.updateItemSubcategory(row.item_subcategory_id, tenantId(), {
         itemCategoryId: row.item_category_id,
         name,
         status: fields.status ?? row.status,
       }, row.etag);
       await taxonomy.refetch();
-      return true;
+      return saved;
     } catch (caught) {
       toast.error(errorMessage(caught));
       // A stale copy is recovered by reloading, so the reader sees what actually changed.
       if (isStale(caught)) {
         await taxonomy.refetch();
       }
-      return false;
+      return null;
     } finally {
       setBusy(false);
     }
@@ -219,13 +220,11 @@ export function CatalogTaxonomy() {
     }
   };
 
-  const toggleSubcategory = async (row: ItemSubcategory) => {
-    const archiving = row.status !== "archived";
-    const ok = await applySubcategory(row, { status: archiving ? "archived" : "active" });
-    if (ok) {
-      toast.ok(archiving ? t("catalog.subcategoryArchived") : t("catalog.subcategoryRestored"));
-    }
-  };
+  const toggleSubcategory = (row: ItemSubcategory) =>
+    toggleArchived(row, (at, status) => applySubcategory(at, { status }), {
+      archived: t("catalog.subcategoryArchived"),
+      restored: t("catalog.subcategoryRestored"),
+    });
 
   const categoryColumns = (): Column<ItemCategory>[] => [
     {
@@ -282,7 +281,7 @@ export function CatalogTaxonomy() {
       >
         <Show
           when={categories()}
-          fallback={<p class="text-sm text-ink-muted">{t("catalog.loadHint")}</p>}
+          fallback={<Waiting of={taxonomy} />}
         >
           {(loaded) => (
             <DataTable
@@ -297,13 +296,7 @@ export function CatalogTaxonomy() {
                   <Button variant="secondary" disabled={busy()} onClick={() => openEditCategory(row)}>
                     {t("action.edit")}
                   </Button>
-                  <Button
-                    variant={row.status === "archived" ? "secondary" : "danger"}
-                    disabled={busy()}
-                    onClick={() => void toggleCategory(row)}
-                  >
-                    {row.status === "archived" ? t("catalog.restore") : t("catalog.archive")}
-                  </Button>
+                  <ArchiveButton row={row} busy={busy()} onToggle={() => void toggleCategory(row)} />
                 </div>
               )}
             />
@@ -321,7 +314,7 @@ export function CatalogTaxonomy() {
       >
         <Show
           when={subcategories()}
-          fallback={<p class="text-sm text-ink-muted">{t("catalog.loadHint")}</p>}
+          fallback={<Waiting of={taxonomy} />}
         >
           {(loaded) => (
             <DataTable
@@ -340,13 +333,7 @@ export function CatalogTaxonomy() {
                   >
                     {t("action.edit")}
                   </Button>
-                  <Button
-                    variant={row.status === "archived" ? "secondary" : "danger"}
-                    disabled={busy()}
-                    onClick={() => void toggleSubcategory(row)}
-                  >
-                    {row.status === "archived" ? t("catalog.restore") : t("catalog.archive")}
-                  </Button>
+                  <ArchiveButton row={row} busy={busy()} onToggle={() => void toggleSubcategory(row)} />
                 </div>
               )}
             />

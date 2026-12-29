@@ -396,6 +396,30 @@ export const TASKS = [
       "the example store publishes no fee to waive, and the manager's badge and PIN are typed between the second and third taps, which the harness cannot do",
   },
   {
+    task: "Give a dish away on an open bill",
+    budget: 4,
+    note: "Four today, one past §6's ceiling for a rare action: open the bill, ask to comp, pick the dish, cite a reason. The pick is the tap a comp from the dish's own row would save. The manager's badge and PIN are typed where the person needs an approver (ADR-0115).",
+    steps: [
+      { route: "/table/:id", action: "takePayment" },
+      { route: "/table/:id/pay", part: "components/CompPanel.tsx", action: "askComp" },
+      { route: "/table/:id/pay", part: "components/CompPanel.tsx", action: "compLine" },
+      { route: "/table/:id/pay", part: "components/CompPanel.tsx", action: "compReason" },
+    ],
+    outcome: { route: "/table/:id/pay", part: "components/CompPanel.tsx", mark: "line-comped" },
+  },
+  {
+    task: "Change the price of one line",
+    budget: 3,
+    note: "Three, at the ceiling for a rare action: the line's own **⋯**, **Price**, and a reason (ADR-0219). The price, and the manager's badge and PIN where the person needs an approver, are typed before the reason. Before a bill opens only: a billed line is frozen.",
+    steps: [
+      { route: "/table/:id", part: "components/RepriceLine.tsx", action: "openMenu" },
+      { route: "/table/:id", part: "components/RepriceLine.tsx", action: "askReprice" },
+      { route: "/table/:id", part: "components/RepriceLine.tsx", action: "repriceReason" },
+    ],
+    // The line, which the walk then reads its new price off.
+    outcome: { route: "/table/:id", mark: "line-added" },
+  },
+  {
     task: "Bump a ticket on the kitchen display",
     budget: 1,
     note: "A tap anywhere on the card. One, not two: the kitchen has both hands full.",
@@ -403,6 +427,13 @@ export const TASKS = [
     // The board's empty state, which is the honest outcome for the one-ticket fixture the harness
     // fires: bumping the only ticket clears the board. A busier kitchen would still show the rest.
     outcome: { route: "/kds", mark: "board-clear" },
+  },
+  {
+    task: "Bring back a ticket bumped by mistake",
+    budget: 1,
+    note: "One tap on the strip over the board, for the store's `kitchen.recall_seconds` after the bump (ADR-0364). It is why the bump asks nothing: the rare mistake costs a tap, and the common act none.",
+    steps: [{ route: "/kds", part: "components/BumpedStrip.tsx", action: "recall" }],
+    outcome: { route: "/kds", part: "components/BumpedStrip.tsx", mark: "bumped-strip" },
   },
   {
     task: "Run away a course from the expo screen",
@@ -441,6 +472,29 @@ export const TASKS = [
     outcome: { route: "/counter", mark: "settled" },
   },
   {
+    task: "Take money off a counter order",
+    budget: 3,
+    note: "The counter's twin of the table's discount, and the same three taps: charge, ask, cite a reason. The amount and the manager's badge are typed between the last two.",
+    steps: [
+      { route: "/counter", action: "charge" },
+      { route: "/counter", part: "components/BillReductions.tsx", action: "askDiscount" },
+      { route: "/counter", part: "components/BillReductions.tsx", action: "discountReason" },
+    ],
+    // The bill's total, which the walk then reads the discount off.
+    outcome: { route: "/counter", mark: "counter-total" },
+  },
+  {
+    task: "Void a counter order's bill before it settles",
+    budget: 3,
+    note: "The counter's twin of the table's bill void, and the same three taps, with a manager's badge and PIN typed before the reason. The order goes back on the list, to be charged again.",
+    steps: [
+      { route: "/counter", action: "charge" },
+      { route: "/counter", part: "components/BillReductions.tsx", action: "askVoid" },
+      { route: "/counter", part: "components/BillReductions.tsx", action: "voidBillReason" },
+    ],
+    outcome: { route: "/counter", mark: "bill-voided" },
+  },
+  {
     task: "Start a counter order for a walk-in guest",
     budget: 2,
     note: "One tap on the counter screen opens a tableless order with the day's next queue number and lands on it (ADR-0146, F12). Before it, a store with no tables could charge an order somebody else started and could not start one. A store that asks each guest whether they eat in or take away takes a second tap, on the answer (ADR-0160 decision 2), which the budget allows.",
@@ -453,6 +507,71 @@ export const TASKS = [
     note: "The same grid and the same one tap as a table's order; the edge prices the line at the order's own channel, so the till sends only what the guest chose.",
     steps: [{ route: "/order/:id", action: "onItem" }],
     outcome: { route: "/order/:id", mark: "line-added" },
+  },
+  {
+    task: "Sell an item by its weight",
+    budget: 2,
+    note: "Two: the item, then **Add at this weight** once the scale has settled (ADR-0223). The second tap is the one that says the item is on the scale. A typed weight, where the store allows one, is typed between the same two taps.",
+    steps: [
+      { route: "/order/:id", action: "onItem" },
+      { route: "/order/:id", part: "components/WeightDisplay.tsx", action: "sellWeighed" },
+    ],
+    outcome: { route: "/order/:id", mark: "line-added" },
+  },
+  {
+    task: "Sell an item at a price typed for it",
+    budget: 2,
+    note: "Two: the item, then **Add at this price**, with the price typed between them, inside the bounds the item publishes (ADR-0222 decision 4), so no manager.",
+    steps: [
+      { route: "/order/:id", action: "onItem" },
+      { route: "/order/:id", part: "components/OpenPricePrompt.tsx", action: "sellAtPrice" },
+    ],
+    outcome: { route: "/order/:id", mark: "line-added" },
+  },
+  {
+    task: "Open a bar tab",
+    budget: 2,
+    note: "One tap on the Tabs screen opens a tab with the day's next number and lands on its order (ADR-0221). A store that asks each walk-in whether they eat in or take away takes a second tap, on the answer.",
+    steps: [{ route: "/tabs", action: "newTab" }],
+    outcome: { route: "/order/:id", mark: "order-open" },
+  },
+  {
+    task: "Pay a bar tab in exact cash",
+    budget: 3,
+    note: "Three, one past the counter's own cash charge: the tab, **Take payment**, then **Exact** on the counter's pad. From the counter list a tab is two taps, as any order is.",
+    steps: [
+      { route: "/tabs", action: "onOpen" },
+      { route: "/order/:id", action: "takePayment" },
+      { route: "/counter", part: "components/CashKeys.tsx", action: "payExact" },
+    ],
+    outcome: { route: "/counter", mark: "settled" },
+  },
+  {
+    task: "Accept a guest's QR order",
+    budget: 2,
+    note: "One tap on the waiting order's own card (ADR-0116). It is off the queue on the tap.",
+    steps: [{ route: "/guests", action: "confirm" }],
+    outcome: { route: "/guests", mark: "guests-clear" },
+  },
+  {
+    task: "Refuse a guest's QR order",
+    budget: 2,
+    note: "Two: **Refuse**, then a reason from the store's list, which a refusal must cite (ADR-0115).",
+    steps: [
+      { route: "/guests", action: "askRefuse" },
+      { route: "/guests", action: "reject" },
+    ],
+    outcome: { route: "/guests", mark: "guests-clear" },
+  },
+  {
+    task: "Order one dish at the kiosk, to pay at the counter",
+    budget: 2,
+    note: "The guest's own two taps, a dish and **Send** (ADR-0224). A dish that asks a size takes a choice and **Add** more, as at the till, and a card paid at the kiosk is one more after the number.",
+    steps: [
+      { route: "/kiosk", part: "components/Kiosk.tsx", action: "kioskItem" },
+      { route: "/kiosk", part: "components/Kiosk.tsx", action: "kioskSend" },
+    ],
+    outcome: { route: "/kiosk", part: "components/Kiosk.tsx", mark: "kiosk-done" },
   },
   {
     task: "Open the cash shift with a float",
@@ -480,6 +599,29 @@ export const TASKS = [
       { route: "/shift", action: "movementReason" },
     ],
     outcome: { route: "/shift", mark: "cash-moved" },
+  },
+  {
+    task: "Drop cash from the drawer to the safe",
+    budget: 3,
+    note: "Two taps, **Drop to safe** and the reason, with the pile typed between them (ADR-0186). A reason is not required, so the plain button beside the reasons is the same second tap.",
+    steps: [
+      { route: "/shift", part: "components/SafeDrop.tsx", action: "openDrop" },
+      { route: "/shift", part: "components/SafeDrop.tsx", action: "dropReason" },
+    ],
+    outcome: { route: "/shift", part: "components/ShiftCashLines.tsx", mark: "cash-dropped" },
+  },
+  {
+    task: "Hand the drawer over to the next cashier",
+    budget: 5,
+    note: "Five today, two past §6's ceiling for a rare action, and two people's work: the outgoing cashier picks the card, begins and closes on a count (three), and the incoming one signs in and opens on their own count (two). Both counts, the badge and the PIN are typed (ADR-0187). A close over the store's limit adds a reason, and a drawer counted differently adds a recount and a confirmation.",
+    steps: [
+      { route: "/shift", action: "showHandover" },
+      { route: "/shift", part: "components/Handover.tsx", action: "beginHandover" },
+      { route: "/shift", part: "components/Handover.tsx", action: "handOut" },
+      { route: "/shift", part: "components/Handover.tsx", action: "handoverSignIn" },
+      { route: "/shift", part: "components/Handover.tsx", action: "handIn" },
+    ],
+    outcome: { route: "/shift", part: "components/Handover.tsx", mark: "handover-done" },
   },
   {
     task: "Open the cash drawer without a sale",

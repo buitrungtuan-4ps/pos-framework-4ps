@@ -269,7 +269,13 @@ export function SelectField(props: {
           {(placeholder) => <option value="">{placeholder()}</option>}
         </Show>
         <For each={props.options}>
-          {(option) => <option value={option.value}>{option.label}</option>}
+          {(option) => (
+            // Said on the option too: choices that arrive after the field is drawn replace these, and
+            // the browser would fall back to the first.
+            <option value={option.value} selected={option.value === props.value}>
+              {option.label}
+            </option>
+          )}
         </For>
       </select>
       <Show when={props.hint}>
@@ -1202,6 +1208,8 @@ export function CellField(props: {
   /** A Tailwind width class, because a grid's columns are sized by the grid, not by the cell. */
   class?: string;
   disabled?: boolean;
+  /** The id of a note about the cell. */
+  describedBy?: string;
 }) {
   return (
     <input
@@ -1209,6 +1217,7 @@ export function CellField(props: {
         props.class ?? "w-full"
       }`}
       aria-label={props.label}
+      aria-describedby={props.describedBy}
       placeholder={props.placeholder}
       disabled={props.disabled}
       value={props.value}

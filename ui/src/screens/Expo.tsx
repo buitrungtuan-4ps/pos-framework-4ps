@@ -1,9 +1,11 @@
 import { Show, createEffect, createMemo } from "solid-js";
 
 import { t } from "../i18n";
+import { ticketName } from "../lib/ticket-name";
 import { useDarkTakeover } from "../lib/screen";
 import { can } from "../state/permissions";
 import { createBumper } from "../state/kitchen-writes";
+import { BumpedStrip } from "../components/BumpedStrip";
 import { WriteRefused } from "../components/WriteRefused";
 import {
   firedLines,
@@ -14,7 +16,7 @@ import { RegionsContext, type Regions } from "../../../packages/package-renderer
 import { NO_ACTS, PackageScreen } from "../package/screen";
 import { KitFrame } from "../package/screen-frame";
 import { KeyedFor } from "../components/KeyedFor";
-import { TicketNote } from "../components/TicketNote";
+import { TicketNote, ToldReady } from "../components/TicketNote";
 import { formatQuantity } from "../lib/money";
 import { Board } from "../kit/Board";
 import { Ticket } from "../kit/Ticket";
@@ -26,24 +28,13 @@ interface TableGroup {
   lines: KitchenLine[];
 }
 
-// A counter ticket's heading: the guest's number, or the order's last four characters until the
-// counter list has numbered it.
-function counterLabel(orderId: string): string {
-  const number = queueNumberFor(orderId);
-  return number === undefined
-    ? t("kds.counter_order", { ref: orderId.slice(-4) })
-    : t("counter.queue_number", { number });
-}
-
 // One table's food on the pass, with "All away" for a person who may bump it.
 function PassTicket(props: { group: TableGroup; runAway: (lines: KitchenLine[]) => void }) {
   return (
     <Ticket
       heading={
         <span class="text-lg font-semibold">
-          {props.group.label === ""
-            ? counterLabel(props.group.orderId)
-            : t("common.table", { label: props.group.label })}
+          {ticketName(props.group.orderId, props.group.label)}
         </span>
       }
       foot={
@@ -59,6 +50,7 @@ function PassTicket(props: { group: TableGroup; runAway: (lines: KitchenLine[]) 
         </Show>
       }
     >
+      <ToldReady orderId={props.group.orderId} />
       <ul class="mt-1 flex w-full flex-col gap-1">
         <KeyedFor each={props.group.lines} by={(line) => line.orderLineId}>
           {(line) => (
@@ -140,6 +132,7 @@ export function Expo() {
   const regions: Regions = {
     expo_tickets: () => <>
     <WriteRefused message={bumper.refused()} outcome="pass-bump-refused" />
+    <BumpedStrip station="" recall={bumper.recall} />
     <Board columns={3}>
       <KeyedFor
         each={groups()}

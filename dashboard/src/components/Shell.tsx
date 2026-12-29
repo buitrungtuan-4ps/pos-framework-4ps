@@ -29,6 +29,7 @@ import {
   rememberOpened,
   rememberTechnical,
 } from "../lib/nav-groups";
+import { focusPage, useFocusOnPageChange, usePageName } from "../lib/page-place";
 import { contextReady, type Scope } from "../lib/scoped";
 import { APP_VERSION } from "../lib/version";
 import { rememberCurrencies } from "../state/money";
@@ -93,6 +94,7 @@ function navItemVisible(id: ScreenId): boolean {
 // inversion: a label nobody needs on twenty entries.
 // The pending-changes bar (ADR-0262) uses the kit's drawer, so it loads on demand: a static import
 // here would pull the whole kit into the first paint (`tests/shell-bundle.test.ts`).
+const LeaveGuard = lazy(() => import("./LeaveGuard").then((module) => ({ default: module.LeaveGuard })));
 const PendingBar = lazy(() => import("./PendingBar").then((module) => ({ default: module.PendingBar })));
 
 type NavGroup = (typeof NAV_GROUPS)[number];
@@ -277,6 +279,57 @@ function OpenedFromStrip(props: {
   );
 }
 
+/** The search button's face: named for what it does, with its shortcut for the eye only. */
+function PaletteLabel() {
+  return (
+    <>
+      <Icon name="search" class="h-5 w-5 shrink-0" />
+      <span class="sr-only">{t("palette.open")}</span>
+      <kbd aria-hidden="true" class="hidden rounded border border-line px-1 text-xs text-ink-muted sm:inline-block">
+        {t("palette.shortcut")}
+      </kbd>
+    </>
+  );
+}
+
+/** What the tab calls a screen: its name, then the store a store's screen is about, else the chain. */
+function pageParts(id: ScreenId | undefined): string[] {
+  const spec = id && specOf(id);
+  if (!spec) {
+    return [];
+  }
+  const place = !spec.tenantScoped ? "" : (spec.scope === "store" && storeName()) || tenantName();
+  return [t(spec.key), place];
+}
+
+/** The first stop of the Tab key: past the header and the sidebar, to the page. Seen only while it has the focus. */
+function SkipLink(props: { page: () => HTMLElement | undefined }) {
+  return (
+    <a
+      href="#console-page"
+      onClick={(event) => {
+        event.preventDefault();
+        const page = props.page();
+        if (page) focusPage(page);
+      }}
+      class="sr-only focus:not-sr-only focus:absolute focus:start-4 focus:top-3 focus:z-(--z-bar) focus:rounded-token focus:bg-surface-raised focus:px-4 focus:py-3 focus:text-sm focus:font-medium focus:text-ink focus:shadow-overlay"
+    >
+      {t("shell.skipToPage")}
+    </a>
+  );
+}
+
+/** Which build of the console this is, for a bug report. */
+function VersionFooter() {
+  return (
+    <footer class="shrink-0 border-t border-line px-4 py-2 text-xs text-ink-muted md:px-6">
+      <span>{t("app.title")}</span>
+      <span aria-hidden="true"> · </span>
+      <span>{t("shell.version", { version: APP_VERSION })}</span>
+    </footer>
+  );
+}
+
 export function Shell(props: ParentProps) {
   const navigate = useNavigate();
   const location = useLocation();
@@ -300,6 +353,9 @@ export function Shell(props: ParentProps) {
   // The screen whose nav entry stands for the open one: a screen opened from another (the wizard
   // from Stores, the till layout from the menu) is not listed, so its parent is where the operator is.
   const navScreen = () => navScreenOf(openScreen());
+  let page: HTMLElement | undefined;
+  usePageName(() => pageParts(openScreen()));
+  useFocusOnPageChange(openScreen, () => page);
 
   // Whether the Kỹ thuật heading is open: the operator's answer when they gave one, else whether it
   // holds the screen they are on, by the same containment rule the groups follow.
@@ -378,6 +434,7 @@ export function Shell(props: ParentProps) {
         }
       }}
     >
+      <SkipLink page={() => page} />
       <header class="flex shrink-0 flex-wrap items-center gap-3 border-b border-line bg-surface px-4 py-3">
         <button
           type="button"
@@ -396,15 +453,12 @@ export function Shell(props: ParentProps) {
         </div>
         <button
           type="button"
-          aria-label={t("palette.open")}
           title={t("palette.open")}
+          aria-keyshortcuts="Control+K Meta+K"
           onClick={openPalette}
           class="flex min-h-touch items-center gap-2 rounded-token border border-line bg-surface-raised px-3 text-sm text-ink transition-colors hover:bg-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
         >
-          <Icon name="search" class="h-5 w-5 shrink-0" />
-          <kbd class="hidden rounded border border-line px-1 text-xs text-ink-muted sm:inline-block">
-            {t("palette.shortcut")}
-          </kbd>
+          <PaletteLabel />
         </button>
         <NotificationBell />
         <AccountMenu onSignOut={() => void logout()} />
@@ -491,18 +545,14 @@ export function Shell(props: ParentProps) {
               a label sat at the far left of the screen and its input at the far right (V2). The
               side padding is on this element and nothing inside it re-adds a gutter, so the
               measure is decided once. */}
-          <main class="flex-1 overflow-y-auto p-4 md:p-6">
+          <main id="console-page" ref={page} tabindex={-1} class="flex-1 overflow-y-auto p-4 md:p-6">
             <div class="mx-auto w-full max-w-(--size-page)"><RouteBoundary>{props.children}</RouteBoundary></div>
           </main>
-          <footer class="shrink-0 border-t border-line px-4 py-2 text-xs text-ink-muted md:px-6">
-            <span>{t("app.title")}</span>
-            <span aria-hidden="true"> · </span>
-            <span>{t("shell.version", { version: APP_VERSION })}</span>
-          </footer>
+          <VersionFooter />
         </div>
       </div>
       <ToastHost />
-      <CommandPalette />
+      <CommandPalette /><LeaveGuard />
     </div>
   );
 }
