@@ -195,8 +195,8 @@ async fn a_country_lists_the_starter_its_pack_gives_a_new_store() {
     let starter = |code: &str| {
         list.iter()
             .find(|country| country["code"] == code)
-            .map(|country| country["starter"].clone())
-            .unwrap_or_else(|| panic!("{code} is compiled in"))
+            .unwrap_or_else(|| panic!("{code} is compiled in"))["starter"]
+            .clone()
     };
     let vietnam = starter("VN");
     assert_eq!(
