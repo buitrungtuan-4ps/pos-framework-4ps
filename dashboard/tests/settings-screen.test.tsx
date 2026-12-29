@@ -511,7 +511,7 @@ describe("shared settings", () => {
     expect(screen.getByText("Failed")).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "Publish again to the stores that failed" }));
-    await waitFor(() => expect(publishSettings).toHaveBeenCalledWith(TENANT.id, BEHIND.store_id));
+    await waitFor(() => expect(publishSettings).toHaveBeenCalledWith(TENANT.id, [BEHIND.store_id]));
     expect(await screen.findByText("2 published, 0 unchanged, 0 failed.")).toBeTruthy();
     expect(publishSettings).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole("button", { name: "Publish again to the stores that failed" })).toBeNull();

@@ -588,7 +588,7 @@ export function Settings() {
     );
   };
 
-  /** Publishes again to each store the last write failed at, one at a time, and folds the answers in. */
+  /** Publishes again to each store the last write failed at, in one request, and folds the answers in. */
   const publishAgain = () => {
     const shown = report();
     if (!shown) {
@@ -604,10 +604,7 @@ export function Settings() {
       shown.key,
       false,
       async () => {
-        const again: SettingPublishResult[] = [];
-        for (const store of failed) {
-          again.push(...(await api.publishSettings(tenantId(), store)).stores);
-        }
+        const again = (await api.publishSettings(tenantId(), failed)).stores;
         return {
           stores: shown.stores.map(
             (row) => again.find((answer) => sameId(answer.store_id, row.store_id)) ?? row,

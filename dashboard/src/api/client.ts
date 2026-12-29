@@ -496,6 +496,12 @@ const subjectUrl = (
 ): `/admin/subjects/${string}?${string}` =>
   `/admin/subjects/${encodeURIComponent(subjectId)}${tail}?${tenantQuery(tenantId)}`;
 
+/** The stores a publish names: one, several in one request, or without either, every store. */
+const publishTo = (tenantId: string, stores?: string | readonly string[]) => ({
+  tenant_id: tenantId,
+  ...(typeof stores === "object" ? { store_ids: [...stores] } : stores ? { store_id: stores } : {}),
+});
+
 /**
  * `tenant_id` plus the paging bounds, when a caller wants a page (ADR-0098).
  *
@@ -1793,11 +1799,8 @@ export const api = {
       store_id: storeId,
     }),
   // Republishes one store's resolved settings, or every store of the tenant without `storeId`.
-  publishSettings: (tenantId: string, storeId?: string) =>
-    requestJson<SettingPublishReport>("POST", "/admin/settings/publish", {
-      tenant_id: tenantId,
-      ...(storeId ? { store_id: storeId } : {}),
-    }),
+  publishSettings: (tenantId: string, stores?: string | readonly string[]) =>
+    requestJson<SettingPublishReport>("POST", "/admin/settings/publish", publishTo(tenantId, stores)),
   // Fees (ADR-0159): a rule written once, at the tenant, a brand or one store, and every store it
   // reaches republished in the same request — each answering how its publish went, so a `200` is
   // not "every store charges it". A rule's rate and amount are prices, so the reads and the sample
@@ -1840,11 +1843,8 @@ export const api = {
       `/admin/fees/effective?${tenantQuery(tenantId)}&store_id=${encodeURIComponent(storeId)}`,
     ),
   // Republishes one store's fees, or every store of the tenant without `storeId`.
-  publishFees: (tenantId: string, storeId?: string) =>
-    requestJson<FeePublishReport>("POST", "/admin/fees/publish", {
-      tenant_id: tenantId,
-      ...(storeId ? { store_id: storeId } : {}),
-    }),
+  publishFees: (tenantId: string, stores?: string | readonly string[]) =>
+    requestJson<FeePublishReport>("POST", "/admin/fees/publish", publishTo(tenantId, stores)),
   // A sample bill at one store with `rules` in place: writes and publishes nothing.
   previewFees: (
     tenantId: string,
