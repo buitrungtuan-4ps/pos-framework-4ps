@@ -122,3 +122,70 @@ fn a_bump_is_durable_fanned_out_and_read_back_by_a_late_kds() {
         );
     });
 }
+
+/// The pass sends a table's food away with one tap and one station, the store's default. Each line
+/// is still recorded under the station it was fired to.
+#[test]
+fn a_bump_of_a_whole_table_names_each_lines_own_station() {
+    pos_fakes::executor::run_ready(async {
+        let edge = Edge::new(
+            FakeStore::default(),
+            StoreIdentity::for_store(StoreId::new(Ulid::from_u128(1))),
+            EdgeSession::bootstrap(),
+            Arc::new(InMemoryReceipts::new()),
+        )
+        .expect("seed");
+        let [grill, bar, default_station] =
+            [9_u128, 10, 11].map(|id| StationId::new(Ulid::from_u128(id)));
+        let table = TableId::new(Ulid::from_u128(900));
+        edge.seat_table(device(), table, None).await.expect("seats");
+        let mut lines = Vec::new();
+        for (item, station) in [(500, grill), (501, bar), (502, grill)] {
+            let line = edge
+                .add_line(device(), table, a_pizza(item))
+                .await
+                .expect("adds a line");
+            edge.fire_line(device(), line.order_line_id, Some(station))
+                .await
+                .expect("fires it");
+            lines.push(line);
+        }
+        let [first, drink, second] = lines.as_slice() else {
+            unreachable!("three lines were added");
+        };
+        let mut boards = edge.fanout().subscribe();
+
+        edge.bump_ticket(
+            device(),
+            first.order_id,
+            default_station,
+            lines.iter().map(|line| line.order_line_id).collect(),
+        )
+        .await
+        .expect("sends the table away");
+
+        let mut heard = Vec::new();
+        while let Ok(frame) = boards.try_recv() {
+            let frame: serde_json::Value = serde_json::from_str(&frame).expect("a frame is JSON");
+            assert_eq!(frame["event_type"], "kitchen.ticket.bumped");
+            heard.push((
+                frame["payload"]["station_id"].clone(),
+                frame["payload"]["order_line_ids"].clone(),
+            ));
+        }
+        assert_eq!(
+            heard,
+            vec![
+                (
+                    serde_json::json!(grill),
+                    serde_json::json!([first.order_line_id, second.order_line_id]),
+                ),
+                (
+                    serde_json::json!(bar),
+                    serde_json::json!([drink.order_line_id]),
+                ),
+            ]
+        );
+        assert_eq!(edge.bumped_line_ids().len(), 3, "the whole table is made");
+    });
+}

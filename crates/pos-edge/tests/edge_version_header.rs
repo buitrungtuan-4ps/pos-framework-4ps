@@ -246,6 +246,10 @@ async fn a_cross_origin_response_exposes_the_header_to_the_page() {
         exposed.contains(LEASE_STANDING),
         "and to read {LEASE_STANDING}, or a hosted till never learns it has been replaced; got {exposed:?}",
     );
+    assert!(
+        exposed.split(',').any(|name| name.trim() == "date"),
+        "and to read the time, or a hosted till ages its tickets on the tablet's clock; got {exposed:?}",
+    );
 }
 
 /// Every `/api/*` answer also says whether a replacement has taken this store (ADR-0123).
