@@ -178,10 +178,10 @@ export function Reports() {
                           fallback={<p class="text-sm text-ink-muted">{t("reports.revenueEmpty")}</p>}
                         >
                           <div class="overflow-x-auto">
-                            <table class="w-full text-left text-sm">
+                            <table class="w-full text-start text-sm">
                               <thead>
                                 <tr class="border-b border-line text-ink-muted">
-                                  <th class="py-2 pr-4 font-medium">{t("reports.crossStoreStore")}</th>
+                                  <th class="py-2 pe-4 font-medium">{t("reports.crossStoreStore")}</th>
                                   <th class="py-2 font-medium">{t("reports.crossStoreNet")}</th>
                                 </tr>
                               </thead>
@@ -189,7 +189,7 @@ export function Reports() {
                                 <For each={stores()}>
                                   {(store) => (
                                     <tr class="border-b border-line text-ink">
-                                      <td class="py-2 pr-4">{store.name}</td>
+                                      <td class="py-2 pe-4">{store.name}</td>
                                       <td class="py-2 font-medium">{money(store.net, store.currency)}</td>
                                     </tr>
                                   )}

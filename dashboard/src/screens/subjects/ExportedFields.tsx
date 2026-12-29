@@ -20,10 +20,10 @@ export function ExportedFields(props: { data: SubjectExport; busy: boolean }) {
         </Button>
       </div>
       <div class="overflow-x-auto">
-        <table class="w-full text-left text-sm">
+        <table class="w-full text-start text-sm">
           <thead>
             <tr class="border-b border-line text-ink-muted">
-              <th class="py-2 pr-4 font-medium">{t("subjects.field")}</th>
+              <th class="py-2 pe-4 font-medium">{t("subjects.field")}</th>
               <th class="py-2 font-medium">{t("subjects.value")}</th>
             </tr>
           </thead>
@@ -31,7 +31,7 @@ export function ExportedFields(props: { data: SubjectExport; busy: boolean }) {
             <For each={Object.entries(props.data.fields)}>
               {([key, value]) => (
                 <tr class="border-b border-line align-top text-ink">
-                  <td class="py-2 pr-4 font-mono text-xs">{key}</td>
+                  <td class="py-2 pe-4 font-mono text-xs">{key}</td>
                   <td class="py-2 break-all">{value}</td>
                 </tr>
               )}

@@ -76,22 +76,22 @@ function DrawerHead(props: { detail: boolean; handover: boolean }) {
   return (
     <thead>
       <tr class="border-b border-line text-ink-muted">
-        <th class="py-2 pr-4 font-medium">{t("reports.drawerTill")}</th>
-        <th class="py-2 pr-4 font-medium">
+        <th class="py-2 pe-4 font-medium">{t("reports.drawerTill")}</th>
+        <th class="py-2 pe-4 font-medium">
           {props.detail ? t("reports.drawerFloat") : t("reports.drawerStart")}
         </th>
         <Show when={props.detail}>
-          <th class="py-2 pr-4 font-medium">{t("reports.drawerPaidIn")}</th>
-          <th class="py-2 pr-4 font-medium">{t("reports.drawerPaidOut")}</th>
-          <th class="py-2 pr-4 font-medium">{t("reports.drawerDropped")}</th>
-          <th class="py-2 pr-4 font-medium">{t("reports.drawerClosedFloat")}</th>
+          <th class="py-2 pe-4 font-medium">{t("reports.drawerPaidIn")}</th>
+          <th class="py-2 pe-4 font-medium">{t("reports.drawerPaidOut")}</th>
+          <th class="py-2 pe-4 font-medium">{t("reports.drawerDropped")}</th>
+          <th class="py-2 pe-4 font-medium">{t("reports.drawerClosedFloat")}</th>
         </Show>
-        <th class="py-2 pr-4 font-medium">{t("reports.drawerExpected")}</th>
-        <th class="py-2 pr-4 font-medium">{t("reports.drawerCounted")}</th>
+        <th class="py-2 pe-4 font-medium">{t("reports.drawerExpected")}</th>
+        <th class="py-2 pe-4 font-medium">{t("reports.drawerCounted")}</th>
         <Show when={props.detail}>
-          <th class="py-2 pr-4 font-medium">{t("reports.drawerVoided")}</th>
+          <th class="py-2 pe-4 font-medium">{t("reports.drawerVoided")}</th>
           <Show when={props.handover}>
-            <th class="py-2 pr-4 font-medium">{t("reports.drawerHandover")}</th>
+            <th class="py-2 pe-4 font-medium">{t("reports.drawerHandover")}</th>
           </Show>
         </Show>
         <th class="py-2 font-medium">
@@ -123,8 +123,8 @@ export function DrawerTable(props: { report: XzReport }) {
         </button>
       </div>
       <div class="mt-2 overflow-x-auto">
-        <table class="w-full text-left text-sm">
-          <caption class="mb-2 text-left font-medium text-ink">{t("reports.drawersTitle")}</caption>
+        <table class="w-full text-start text-sm">
+          <caption class="mb-2 text-start font-medium text-ink">{t("reports.drawersTitle")}</caption>
           <DrawerHead detail={detail()} handover={handedOver(props.report)} />
           <tbody>
             <For each={rows()}>
@@ -137,7 +137,7 @@ export function DrawerTable(props: { report: XzReport }) {
                   drawer.figures.shifts_closed > 0 && drawer.figures.variance !== 0;
                 return (
                   <tr class="border-b border-line text-ink">
-                    <td class="py-2 pr-4">
+                    <td class="py-2 pe-4">
                       <Show when={drawer.key !== STORE_DRAWER} fallback={t("reports.drawerStore")}>
                         {drawer.name ?? t("reports.drawerUnlisted")}
                         <Show when={drawer.name === null}>
@@ -152,21 +152,21 @@ export function DrawerTable(props: { report: XzReport }) {
                         )}
                       </Show>
                     </td>
-                    <td class="py-2 pr-4">{cash(drawer.figures.opening_float)}</td>
+                    <td class="py-2 pe-4">{cash(drawer.figures.opening_float)}</td>
                     <Show when={detail()}>
-                      <td class="py-2 pr-4">{cash(drawer.figures.paid_in)}</td>
-                      <td class="py-2 pr-4">{cash(drawer.figures.paid_out)}</td>
-                      <td class="py-2 pr-4">{cash(drawer.figures.dropped ?? 0)}</td>
-                      <td class="py-2 pr-4">{closed(drawer.figures.closed_float ?? 0)}</td>
+                      <td class="py-2 pe-4">{cash(drawer.figures.paid_in)}</td>
+                      <td class="py-2 pe-4">{cash(drawer.figures.paid_out)}</td>
+                      <td class="py-2 pe-4">{cash(drawer.figures.dropped ?? 0)}</td>
+                      <td class="py-2 pe-4">{closed(drawer.figures.closed_float ?? 0)}</td>
                     </Show>
-                    <td class="py-2 pr-4">{closed(drawer.figures.expected)}</td>
-                    <td class="py-2 pr-4">{closed(drawer.figures.counted)}</td>
+                    <td class="py-2 pe-4">{closed(drawer.figures.expected)}</td>
+                    <td class="py-2 pe-4">{closed(drawer.figures.counted)}</td>
                     <Show when={detail()}>
-                      <td class="py-2 pr-4">
+                      <td class="py-2 pe-4">
                         {drawer.shift === undefined ? cash(drawer.figures.voided_cash ?? 0) : "—"}
                       </td>
                       <Show when={handedOver(props.report)}>
-                        <td class="py-2 pr-4">{cash(drawer.figures.handover_difference ?? 0)}</td>
+                        <td class="py-2 pe-4">{cash(drawer.figures.handover_difference ?? 0)}</td>
                       </Show>
                     </Show>
                     {/* Red when a closed drawer's count differs from what it should hold. */}

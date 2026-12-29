@@ -693,7 +693,7 @@ export function Stores() {
                   <ul class="flex flex-col gap-3">
                     <For each={RECOVERY}>
                       {(fact) => (
-                        <li class="flex flex-col gap-1 border-l-2 border-line pl-3">
+                        <li class="flex flex-col gap-1 border-s-2 border-line ps-3">
                           <div class="flex flex-wrap items-center gap-2">
                             <span class="text-sm font-medium text-ink">{t(fact.labelKey)}</span>
                             <StatusBadge
@@ -779,7 +779,7 @@ export function Stores() {
 
                   <section class="flex flex-col gap-2">
                     <h3 class="text-sm font-semibold text-ink">{t("handoff.stepsTitle")}</h3>
-                    <ol class="flex list-decimal flex-col gap-2 pl-5 text-sm text-ink-muted">
+                    <ol class="flex list-decimal flex-col gap-2 ps-5 text-sm text-ink-muted">
                       <li>{t("handoff.step1")}</li>
                       <li>{t("handoff.step2")}</li>
                       <li>{t("handoff.step3")}</li>
