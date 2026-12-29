@@ -24,7 +24,7 @@ use pos_proto::ids::{BillId, ConfigVersionId, DeviceId, EventId, OrderId, StoreI
 use pos_proto::time::{BusinessDate, Timestamp};
 use pos_proto::ulid::Ulid;
 
-use crate::migrations;
+use crate::schema::{self, SchemaError};
 use crate::tx::SqliteTx;
 use crate::writer::{
     self, ClaimedPrintJob, Command, DeviceSessionRow, IntakeWrite, PairedDeviceRow,
@@ -52,7 +52,7 @@ struct Handle {
 }
 
 impl SqliteStore {
-    /// Opens (creating if absent) the database at `path`, applies migrations, and starts the writer
+    /// Opens (creating if absent) the database at `path`, brings its schema up, and starts the writer
     /// thread.
     ///
     /// # Errors
@@ -593,7 +593,12 @@ fn open_connection(path: &Path) -> Result<Connection, PortError> {
              PRAGMA busy_timeout = 5000;",
         )
         .map_err(open_error)?;
-    migrations::run(&mut connection).map_err(open_error)?;
+    schema::run(&mut connection).map_err(|error| match error {
+        SchemaError::BeforeTheBaseline => {
+            PortError::failed_precondition(PortName::EventStore, schema::BEFORE_THE_BASELINE)
+        }
+        SchemaError::Sql(error) => open_error(error),
+    })?;
     Ok(connection)
 }
 
