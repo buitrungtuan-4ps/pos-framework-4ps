@@ -15,7 +15,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use pos_fakes::FakePaymentTerminal;
 use pos_ports::PortError;
 use pos_ports::payment::{PaymentAttempt, PaymentReference, PaymentRequest, PaymentTerminal};
-use pos_proto::PaymentOutcome;
+use pos_proto::{PaymentId, PaymentOutcome};
 
 /// The most outcomes a script may hold.
 const SCRIPT_MAX: usize = 16;
@@ -61,17 +61,25 @@ impl PaymentTerminal for DemoTerminal {
         self.fake.authorize(request).await
     }
 
-    async fn look_up(&self, reference: &PaymentReference) -> Result<PaymentAttempt, PortError> {
-        let attempt = self.fake.look_up(reference).await?;
+    async fn look_up(
+        &self,
+        payment_id: PaymentId,
+        reference: Option<&PaymentReference>,
+    ) -> Result<PaymentAttempt, PortError> {
+        let attempt = self.fake.look_up(payment_id, reference).await?;
         if attempt.outcome.known() == PaymentOutcome::Unknown {
             self.fake
                 .conclude(attempt.payment_id, PaymentOutcome::Captured);
-            return self.fake.look_up(reference).await;
+            return self.fake.look_up(payment_id, reference).await;
         }
         Ok(attempt)
     }
 
-    async fn void(&self, reference: &PaymentReference) -> Result<PaymentAttempt, PortError> {
-        self.fake.void(reference).await
+    async fn void(
+        &self,
+        payment_id: PaymentId,
+        reference: Option<&PaymentReference>,
+    ) -> Result<PaymentAttempt, PortError> {
+        self.fake.void(payment_id, reference).await
     }
 }
