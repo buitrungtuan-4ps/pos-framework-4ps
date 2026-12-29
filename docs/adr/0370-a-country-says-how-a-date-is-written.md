@@ -32,6 +32,8 @@ field that takes 2026.
    or a value a release does not know, reads as today's `YYYY-MM-DD`.
 3. **What a store shows uses it**: paper, the till and the guest page. One shared formatter in
    `packages/shared/format/` and one in Rust are held together by shared test vectors, as money is.
+   Paper uses it now, through the Rust formatter. The one in `packages/shared/format/` is built when a till or
+   guest screen first shows a date, and is then held to the same vectors.
 4. **The console follows its reader's language, not a store**, and always the Gregorian calendar, in what it
    shows and in what it takes.
 5. **Nothing stored changes.** Events, the API, exports and file names keep ISO 8601 and the Gregorian year. A
@@ -50,4 +52,4 @@ field that takes 2026.
   be confirmed by the accountant for each country**.
 - A reprint after a pack changes shows the new form on an old receipt.
 - Another calendar, Japanese era years and month names are not covered. Each needs a later record.
-- The till's entry grows by a few hundred bytes, inside its ceiling (ADR-0333).
+- The day a till was paired, the one date it shows, stays in the reader's language until then.

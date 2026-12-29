@@ -36,7 +36,9 @@ register, the API documents and a list the console keeps by hand.
    serves. It keeps no list of its own.
 4. **The cloud refuses a language that is not on the list.** A language is not offered to a store whose
    release has no label table for it (ADR-0160 decision 5). If one arrives anyway, the store reads it as the
-   default.
+   default. Today every release prints every language on the list, so nothing is hidden. The first language added
+   after launch comes with a way to hide one choice from a store whose release lacks it. Until that exists, a
+   test fails if the list grows past the three it launches with.
 
 ## Configuration
 
