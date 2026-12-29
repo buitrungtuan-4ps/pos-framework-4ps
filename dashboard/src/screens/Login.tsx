@@ -14,10 +14,12 @@ import { A, useNavigate } from "@solidjs/router";
 
 import { api, ApiError } from "../api/client";
 import { t } from "../i18n";
+import { usePageName } from "../lib/page-place";
 import { setAuthed } from "../state/session";
 import { Banner, Button, Card, TextField } from "../components/ui";
 
 export function Login() {
+  usePageName(() => [t("auth.login.title")]);
   const navigate = useNavigate();
   const [email, setEmail] = createSignal("");
   const [password, setPassword] = createSignal("");

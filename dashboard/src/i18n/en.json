@@ -2749,6 +2749,7 @@
   "setupFile.title": "Windows setup file (.exe)",
   "setupFile.unsigned": "If the release is not code-signed, the browser or Windows may warn about the file. When the browser asks, keep the file. When Windows shows “Windows protected your PC”, choose More info, then Run anyway. It happens once per PC; later updates install without asking.",
   "shell.breadcrumb": "Breadcrumb",
+  "shell.skipToPage": "Skip to the page",
   "shell.version": "Version {version}",
   "stations.addRule": "Add rule",
   "stations.addStation": "Add a station",

@@ -2749,6 +2749,7 @@
   "setupFile.title": "Windows セットアップファイル（.exe）",
   "setupFile.unsigned": "リリースがコード署名されていない場合、ブラウザーやWindowsがファイルについて警告することがあります。ブラウザーに聞かれたらファイルを保持してください。「WindowsによってPCが保護されました」と表示されたら、「詳細情報」→「実行」を選んでください。PCごとに1回だけで、以後の更新は確認なしでインストールされます。",
   "shell.breadcrumb": "パンくずリスト",
+  "shell.skipToPage": "ページの内容へ移動",
   "shell.version": "バージョン {version}",
   "stations.addRule": "ルールを追加",
   "stations.addStation": "ステーションを追加",

@@ -2749,6 +2749,7 @@
   "setupFile.title": "Tệp cài đặt Windows (.exe)",
   "setupFile.unsigned": "Nếu bản phát hành chưa được ký số, trình duyệt hoặc Windows có thể cảnh báo tệp này. Trình duyệt hỏi thì chọn Giữ lại (Keep). Windows hiện máy “Windows đã bảo vệ PC của bạn” (Windows protected your PC) thì bấm “Thông tin thêm” (More info), rồi “Vẫn chạy” (Run anyway). Mỗi máy chỉ gặp một lần; các bản cập nhật sau tự cài, không hỏi lại.",
   "shell.breadcrumb": "Đường dẫn",
+  "shell.skipToPage": "Bỏ qua, tới nội dung trang",
   "shell.version": "Phiên bản {version}",
   "stations.addRule": "Thêm quy tắc",
   "stations.addStation": "Thêm trạm",
