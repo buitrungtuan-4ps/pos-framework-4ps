@@ -16,16 +16,16 @@ use pos_cloud::auth::rate_limit::SlidingRateLimiter;
 use pos_cloud::cell::signed::CellDirectory;
 use pos_cloud::clock::SystemClock;
 use pos_cloud::http::SyncThrottle;
-use pos_cloud::relay::OrderRelay;
 use pos_cloud::release_source::GithubReleases;
 use pos_cloud::starting_roles::RoleSeeder;
 use pos_cloud::store_lan_ca::authority::StoreLanCa;
 use pos_cloud::wake::SharedWake;
-use pos_cloud::{CloudConfig, assets, countries, http, orders, relay};
+use pos_cloud::{CloudConfig, assets, countries, http};
 use pos_providers::Registry;
 use store_postgres::PostgresStore;
 
 use super::App;
+use super::order_routes::order_routes;
 
 /// What the sub-routers are built from: the store's views, the configuration, the audit recorder,
 /// and the handles several of them share — one anchor ledger, one vendor catalogue, one orders
@@ -913,46 +913,6 @@ fn locale_routes(deps: &RouteDeps<'_>) -> Router {
             SystemClock,
             Arc::clone(audit),
             Arc::new(store.einvoice_symbols()),
-        ))
-}
-
-/// The order intake and the relay's store-facing order routes.
-fn order_routes(deps: &RouteDeps<'_>) -> Router {
-    let RouteDeps {
-        store,
-        orders_limiter,
-        relay_wake,
-        ..
-    } = *deps;
-    Router::new()
-        // Public order intake + the cloud→store relay (ADR-0056, ADR-0061). The served `POST/GET
-        // /v1/orders` calls the relay (an `OrderIn` over the durable per-store queue); the store
-        // pulls and acks its queue over the store-facing `/sync/.../orders` routes. The relay
-        // resolves the owning tenant and the per-store `order_relay` config from the config tree,
-        // and the handler binds the request's store to the caller's tenant through the same
-        // directory.
-        .merge(orders::orders_router(
-            OrderRelay::new(
-                store.store_directory(),
-                store.config_trees(),
-                store.order_queue(),
-                SystemClock,
-                relay_wake.clone(),
-            ),
-            store.api_keys(),
-            SystemClock,
-            store.store_directory(),
-            orders_limiter.clone(),
-        ))
-        .merge(relay::orders_sync_router(
-            store.order_queue(),
-            store.api_keys(),
-            SystemClock,
-            relay_wake.clone(),
-            // The held request also tells a store that its configuration changed (ADR-0376).
-            relay::config_news::ConfigNews::new(Arc::new(relay::config_news::TreeHeads(
-                store.config_trees(),
-            ))),
         ))
 }
 
