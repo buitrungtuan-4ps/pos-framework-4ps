@@ -66,6 +66,7 @@ export type PermissionInfo = Schemas["PermissionInfo"];
 export type MissingPermission = Schemas["MissingPermission"];
 export type RoleReadiness = Schemas["RoleReadiness"];
 export type PermissionsReadiness = Schemas["PermissionsReadiness"];
+export type SettingLowering = Schemas["SettingLowering"];
 export type LeaversToMask = Schemas["LeaversToMask"];
 export type TenantPermissionsReadiness = Schemas["TenantPermissionsReadiness"];
 export type CreatedId = Schemas["CreatedId"];

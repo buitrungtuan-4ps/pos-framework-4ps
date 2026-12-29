@@ -285,12 +285,12 @@ describe("the breadcrumb", () => {
   });
 
   it("marks the last item in the breadcrumb with aria-current='page'", async () => {
-    mountShell("/t/" + TENANT + "/store-settings");
+    mountShell("/t/" + TENANT + "/config");
     await waitFor(() => expect(whoami).toHaveBeenCalled());
     const nav = screen.getByLabelText("Breadcrumb");
     const currentPageItem = nav.querySelector("[aria-current='page']");
     expect(currentPageItem).not.toBeNull();
-    expect(currentPageItem?.textContent).toBe("Event retention");
+    expect(currentPageItem?.textContent).toBe("Configuration");
   });
 
   it("names the screen a page is opened from before the page", async () => {
@@ -302,9 +302,9 @@ describe("the breadcrumb", () => {
   });
 
   it("names the Settings area before a settings screen it lists (step 4.9)", async () => {
-    mountShell("/t/" + TENANT + "/store-settings");
+    mountShell("/t/" + TENANT + "/config");
     await waitFor(() => expect(whoami).toHaveBeenCalled());
-    expect(crumbs()).toEqual(["Bốn Phương Foods", "Bến Thành", "Settings", "Event retention"]);
+    expect(crumbs()).toEqual(["Bốn Phương Foods", "Bến Thành", "Settings", "Configuration"]);
   });
 });
 

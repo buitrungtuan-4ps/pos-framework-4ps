@@ -226,8 +226,8 @@ function copiableSettings(values: readonly WrittenSetting[], catalogue: readonly
     .filter((row) => !NEVER_COPIED_SETTINGS.includes(row.setting_key))
     .filter((row) => {
       const definition = catalogue.find((entry) => entry.setting_key === row.setting_key);
-      // Unknown here (the package pin) or a value that needs a person's recorded confirmation.
-      return definition !== undefined && definition.confirm?.value !== row.value;
+      // Unknown here (the package pin) or a value, or a lowering, that needs a person's recorded confirmation.
+      return definition !== undefined && !definition.confirm?.lowered && definition.confirm?.value !== row.value;
     });
 }
 
