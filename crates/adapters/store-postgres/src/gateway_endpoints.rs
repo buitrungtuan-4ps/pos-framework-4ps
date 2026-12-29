@@ -5,7 +5,7 @@
 //! ([ADR-0198](../../../../docs/adr/0198-a-store-reaches-the-internet-only-through-the-cloud.md)).
 //!
 //! One row per `(tenant, entity_id)`; the `doc` column is the whole endpoint record as `jsonb`
-//! (`gateway_endpoints`, migration 0098), its secret headers already sealed by `pos-cloud`. The same
+//! (`gateway_endpoints`), its secret headers already sealed by `pos-cloud`. The same
 //! SQL as [`crate::connections`] over its own table: the adapter hands back raw JSON text, and
 //! `pos-cloud` does the (de)serialisation and the sealing.
 

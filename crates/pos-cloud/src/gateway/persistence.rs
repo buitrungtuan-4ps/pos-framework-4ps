@@ -1,9 +1,9 @@
 // Copyright (c) 2026 Pizza 4P's. All rights reserved.
 // Proprietary and confidential. Internal use only. See LICENSE.
 
-//! The gateway's seams over their `store-postgres` tables: the endpoints (migration 0098), whose
+//! The gateway's seams over their `store-postgres` tables: the endpoints, whose
 //! records are (de)serialised here with their secret headers already sealed, so no key reaches the
-//! adapter, and the idempotency record (migration 0099).
+//! adapter, and the idempotency record.
 
 use pos_cloud_config::persistence::{create_outcome, update_outcome};
 use pos_proto::ids::{StoreId, TenantId};

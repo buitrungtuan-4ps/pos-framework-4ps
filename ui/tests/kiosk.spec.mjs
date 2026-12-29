@@ -4,10 +4,19 @@
 // a guest orders and sends the order to be paid at the counter, and the manager leaves the kiosk
 // with their code and PIN. Demo data only.
 
-import { expect, test } from "@playwright/test";
+import { expect, test as base } from "@playwright/test";
 
 import { startEdge } from "./edge.mjs";
 import { becomeAKiosk } from "./kiosk-device.mjs";
+import { watchPolicy } from "./policy.mjs";
+
+const test = base.extend({
+  page: async ({ page }, use) => {
+    const nothingRefused = watchPolicy(page);
+    await use(page);
+    nothingRefused();
+  },
+});
 
 async function signIn(page, edge) {
   await page.locator("#signin-code").fill(edge.staffCode);
@@ -89,7 +98,19 @@ test("a kiosk order nobody touches is given up with the store's own reason, and 
     await page.getByRole("heading", { name: "Your order" }).click();
     await page.clock.runFor(100_000);
     await expect(page.locator('[data-outcome="kiosk-line"]')).toHaveCount(1);
+    // Asked first, and kept by a tap; asked again and not answered, it goes.
+    const asked = page.locator('[data-outcome="kiosk-still-there"]');
+    await expect(asked).toHaveCount(0);
     await page.clock.runFor(21_000);
+    await expect(asked).toContainText("Are you still there?");
+    await expect(page.locator('[data-outcome="kiosk-line"]')).toHaveCount(1);
+    await page.locator('[data-step="kioskKeep"]').click();
+    await expect(asked).toHaveCount(0);
+    await page.clock.runFor(121_000);
+    await expect(asked).toBeVisible();
+    await expect(page.locator('[data-outcome="kiosk-line"]')).toHaveCount(1);
+    await page.clock.runFor(21_000);
+    await expect(asked).toHaveCount(0);
     await expect(page.locator('[data-outcome="kiosk-line"]')).toHaveCount(0);
     await expect(page.getByText("Tap a dish to start your order.")).toBeVisible();
   } finally {
@@ -361,6 +382,10 @@ test("a dish left half chosen gives way to the next guest, and a closed kiosk tr
     await items.filter({ hasText: "Margherita" }).click();
     await expect(page.locator('[data-sheet="sheet"]')).toBeVisible();
     await page.clock.runFor(121_000);
+    // Asked over the half-chosen dish, which is not given up before the guest has had time to answer.
+    await expect(page.locator('[data-outcome="kiosk-still-there"]')).toBeVisible();
+    await expect(page.locator('[data-sheet="sheet"]')).toHaveCount(1);
+    await page.clock.runFor(21_000);
     await expect(page.locator('[data-sheet="sheet"]')).toHaveCount(0);
     await items.first().click();
     await expect(page.locator('[data-outcome="kiosk-closed"]')).toBeVisible();

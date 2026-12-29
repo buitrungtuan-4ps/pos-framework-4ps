@@ -3,7 +3,7 @@
 
 //! The gateway's idempotency record over PostgreSQL
 //! ([ADR-0198](../../../../docs/adr/0198-a-store-reaches-the-internet-only-through-the-cloud.md)
-//! decision 6, migration 0099). The adapter keeps only the SQL and hands back raw JSON text;
+//! decision 6). The adapter keeps only the SQL and hands back raw JSON text;
 //! `pos-cloud` owns the answer's shape. Every instant comes from the caller's clock.
 
 use deadpool_postgres::Pool;
@@ -111,7 +111,7 @@ impl PostgresGatewayCalls {
 }
 
 impl crate::PostgresStore {
-    /// The gateway's idempotency record over this pool (ADR-0198 decision 6, migration 0099). Here
+    /// The gateway's idempotency record over this pool (ADR-0198 decision 6). Here
     /// rather than in `store.rs`, which is at its size baseline.
     #[must_use]
     pub fn gateway_calls(&self) -> PostgresGatewayCalls {

@@ -24,19 +24,19 @@ import type { Country, Money } from "../api/schemas";
 // đồng and the yen and silently wrong for the rupee — ₹261.45 drawn as `26,145` — which is the whole
 // of what ADR-0134 and ADR-0135 exist to close.
 //
-// A currency in neither the fetched map nor this table gets `0`: the arithmetic-neutral answer
-// rather than a claim. That window is the app's first read, and a store always belongs to a country
-// the platform ships a pack for.
+// A currency in neither the fetched map nor this table has no answer, `null`: any number would be a
+// guess, and a price typed on it out by a hundred. Its figures are drawn `—` and its fields take no
+// typing until the country list has loaded, which names every currency a store can have.
 const FALLBACK_EXPONENT: Record<string, number> = { VND: 0, JPY: 0, INR: 2, USD: 2 };
 
 const [exponents, setExponents] = createSignal<Record<string, number>>({});
 
 /**
  * How many decimal places `currencyCode` has: the platform's answer once the country list has
- * loaded, the compiled-in fallback before that.
+ * loaded, the compiled-in fallback before that, and `null` where neither names it.
  */
-export function exponentFor(currencyCode: string): number {
-  return exponents()[currencyCode] ?? FALLBACK_EXPONENT[currencyCode] ?? 0;
+export function exponentFor(currencyCode: string): number | null {
+  return exponents()[currencyCode] ?? FALLBACK_EXPONENT[currencyCode] ?? null;
 }
 
 /**

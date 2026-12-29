@@ -415,7 +415,7 @@ mod devices_compile_tests {
 
     #[test]
     fn a_node_whose_tills_set_no_float_is_the_bytes_it_was_before_the_column() {
-        // Migration 0085 leaves every row's float null, so a store nobody has set a float for
+        // A row's float is null until someone sets it, so a store nobody has set a float for
         // publishes the devices node it published before, byte for byte.
         let rows = [
             row(1, "printer", Some("network"), None),

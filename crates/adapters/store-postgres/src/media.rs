@@ -3,7 +3,7 @@
 
 //! Media renditions in Postgres `bytea` (Track M5, [ADR-0075](../../../../docs/adr/0075-media-and-file-rail.md)).
 //!
-//! One row per uploaded image (`media_assets`, migration 0030): a minted `MediaId`, the content type,
+//! One row per uploaded image (`media_assets`): a minted `MediaId`, the content type,
 //! and the two JPEG renditions the ADR-0042 pipeline produced (`thumbnail`, `detail`) as `bytea`. This
 //! adapter keeps only the SQL and returns plain rows/bytes; `pos-cloud` implements its `MediaStore`
 //! seam over this type. Tenant scoping is an explicit `WHERE tenant_id = $1` (the cloud connects as the
@@ -106,7 +106,7 @@ impl PostgresMedia {
     /// The `ORDER BY` is total — `created_at DESC, media_id DESC` — because `created_at` alone is
     /// not. It defaults to `now()`, which is transaction time, so a batch of uploads shares one
     /// value exactly and a window over the tie could repeat or skip a row across pages (ADR-0098
-    /// decision 9). `media_assets_by_tenant_newest` (migration 0041) carries that whole order, so
+    /// decision 9). `media_assets_by_tenant_newest` carries that whole order, so
     /// the index walk *is* the sort and `LIMIT` stops the scan.
     ///
     /// # Errors

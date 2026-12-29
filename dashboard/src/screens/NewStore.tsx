@@ -16,7 +16,7 @@ import { createSignal, For, Show } from "solid-js";
 import { useNavigate } from "@solidjs/router";
 
 import { api } from "../api/client";
-import { type MessageKey, t, tFromServer } from "../i18n";
+import { locale, type MessageKey, t, tFromServer } from "../i18n";
 import { tenantId } from "../state/session";
 import { nodeGroupHref } from "../lib/node-groups";
 import { screenHref, STORE_PARAM } from "../state/screens";
@@ -27,9 +27,9 @@ import {
   PageHeader,
 } from "../components/ui";
 import { apiMessage } from "../lib/errors";
-import { applyVnPreset, copyFromStore, copySetup, type TemplateReport } from "../lib/store-template";
+import { applyStarter, copyFromStore, copySetup, type TemplateReport } from "../lib/store-template";
 import { pendingNodeName } from "../components/PendingBar";
-import { PRESET_VN, StepOne } from "./new-store/StepOne";
+import { STARTER, StepOne } from "./new-store/StepOne";
 import { saveNodeDraft } from "../api/config-drafts";
 import { saveSetting } from "../api/settings-save";
 import { notePendingChange } from "../lib/apply-scope";
@@ -224,16 +224,16 @@ type Templated =
   | { readonly state: "filled"; readonly report: TemplateReport }
   | { readonly state: "failed"; readonly message: string };
 
-/** Fills the new store from the preset or a store; never thrown, the store exists either way. */
-async function fillFromTemplate(choice: string, store: string, done: (state: Templated) => void) {
+/** Fills the new store from its country's starter or a store; never thrown, the store exists either way. */
+async function fillFromTemplate(choice: string, country: Country | undefined, store: string, done: (state: Templated) => void) {
   if (!choice) {
     return;
   }
   done({ state: "filling" });
   try {
     const report =
-      choice === PRESET_VN
-        ? await applyVnPreset(api, tenantId(), store)
+      choice === STARTER && country
+        ? await applyStarter(api, tenantId(), store, country.starter, locale())
         : {
             ...(await copyFromStore(api, tenantId(), choice, store)),
             // What a publish would apply at once is saved for Áp dụng instead (ADR-0262 decision 6).
@@ -250,7 +250,7 @@ async function fillFromTemplate(choice: string, store: string, done: (state: Tem
 /**
  * What the template filled in, then what it saved for the bar, named kind by kind, so the count
  * and the kinds always agree (UX Phase 4: it said "3 mục" beside four kinds whenever the source
- * named no menu). A preset saves nothing for it and says nothing about the bar.
+ * named no menu). A starter saves nothing for it and says nothing about the bar.
  */
 function templateMessage(report: TemplateReport): string {
   const { staged, ...filled } = report;
@@ -291,7 +291,7 @@ export function NewStore() {
   const [brandId, setBrandId] = createSignal("");
   const [country, setCountry] = createSignal("");
   const [stores, setStores] = createSignal<Store[]>([]);
-  // "" for none, `PRESET_VN` for the Vietnam starter preset, or the id of a store to copy from.
+  // "" for none, `STARTER` for the country's starter, or the id of a store to copy from.
   const [template, setTemplate] = createSignal("");
   const [templated, setTemplated] = createSignal<Templated | null>(null);
   const [created, setCreated] = createSignal<Store | null>(null);
@@ -356,7 +356,7 @@ export function NewStore() {
       } else {
         void applyPresets(store.store_id);
       }
-      void fillFromTemplate(template(), store.store_id, setTemplated);
+      void fillFromTemplate(template(), countries().find((row) => row.code === country()), store.store_id, setTemplated);
     } catch (caught) {
       fail(caught);
     } finally {

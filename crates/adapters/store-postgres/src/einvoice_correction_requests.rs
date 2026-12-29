@@ -3,7 +3,7 @@
 
 //! The queue of correction requests a store manager sent from the till, over PostgreSQL
 //! ([ADR-0250](../../../../docs/adr/0250-a-store-learns-a-correction-decision-on-its-einvoice-node.md)
-//! decision 3, migration 0109). The adapter keeps only the SQL; `pos-cloud` owns the rule.
+//! decision 3). The adapter keeps only the SQL; `pos-cloud` owns the rule.
 
 use deadpool_postgres::Pool;
 use tokio_postgres::Row;
@@ -222,7 +222,7 @@ impl PostgresCorrectionRequests {
 }
 
 impl crate::PostgresStore {
-    /// The correction request queue over this pool (ADR-0250, migration 0109).
+    /// The correction request queue over this pool (ADR-0250).
     #[must_use]
     pub fn einvoice_correction_requests(&self) -> PostgresCorrectionRequests {
         PostgresCorrectionRequests {

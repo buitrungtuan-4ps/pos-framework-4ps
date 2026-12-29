@@ -10,11 +10,13 @@ use axum::http::StatusCode;
 use http_body_util::BodyExt;
 use pos_cloud::Cloud;
 use pos_cloud::guest_progress::{MemoryProgress, ProgressObserver};
+use pos_cloud::qr::{TableTokenSecret, mint_table_token};
 use pos_cloud::qr_http::status::RelayLookup;
 use pos_cloud::qr_http::{GuestServices, qr_router_serving};
-use pos_cloud::relay::{AcceptanceRecord, MoneyPayload, OrderStatus, StoreOutcome};
+use pos_cloud::relay::{AcceptanceRecord, MoneyPayload, OrderRelay, OrderStatus, StoreOutcome};
+use pos_cloud::wake::SharedWake;
 use pos_contract_tests::fixtures;
-use pos_fakes::FakeStore;
+use pos_fakes::{FakeIntake, FakeStore};
 use pos_ports::dynamic::BoxFuture;
 use pos_proto::SalesChannel;
 use pos_proto::events::{SalesOrderOpened, SalesOrderRejectedByStaff};
@@ -23,9 +25,8 @@ use pos_proto::wire_enum::Open;
 use tower::ServiceExt;
 
 use crate::{
-    FakeConfigTrees, FakeDirectory, FakeIntake, FakeOrderQueue, NOW_MS, OrderRelay, SharedWake,
-    TableTokenSecret, clock, get, json_body, mint_table_token, order_store, qr_table,
-    seed_versions, tenant,
+    FakeConfigTrees, FakeDirectory, FakeOrderQueue, NOW_MS, clock, get, json_body, order_store,
+    qr_table, seed_versions, tenant,
 };
 
 const ORDER: &str = "01J00000000000000000000RD1";

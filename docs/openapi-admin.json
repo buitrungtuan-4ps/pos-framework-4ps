@@ -11877,7 +11877,7 @@
         "operationId": "admin_list_countries",
         "responses": {
           "200": {
-            "description": "Every country module this build carries, as an array: `code`, `display_name`, `currency_code` and `currency_exponent`, `default_language`, the number format (`decimal_separator`, `group_separator`, `digits_per_group`), `default_retention_days`, and the till facts a store's settings start from: `prices_include_tax`, `cash_rounding_increment` and `cash_denominations`, in the currency's minor units (ADR-0105), `cash_count_denominations`, the notes and coins a drawer is counted by (ADR-0186), and `setting_defaults`, the settings a new store in the country starts with (ADR-0183). Fixed when the server starts; the same for every tenant",
+            "description": "Every country module this build carries, as an array: `code`, `display_name`, `currency_code` and `currency_exponent`, `default_language`, the number format (`decimal_separator`, `group_separator`, `digits_per_group`), `default_retention_days`, and the till facts a store's settings start from: `prices_include_tax`, `cash_rounding_increment` and `cash_denominations`, in the currency's minor units (ADR-0105), `cash_count_denominations`, the notes and coins a drawer is counted by (ADR-0186), `setting_defaults`, the settings a new store in the country starts with (ADR-0183), and `starter`, the tax classes, reason codes and stations it may start from (ADR-0375). Fixed when the server starts; the same for every tenant",
             "content": {
               "application/json": {
                 "schema": {
@@ -29174,7 +29174,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The record for an access or portability request: `subject_id`, `collected_at_ms`, `masked` and `fields`, the personal field values by name. The only route on this surface that returns them. An erased record returns its redacted values. Audited with the field count, never the values. Moving the payload across a border is the operator's to clear first",
+            "description": "The record for an access or portability request: `subject_id`, `collected_at_ms`, `masked` and `fields`, the personal field values by name. The only route on this surface that returns them. An erased record returns its redacted values. `store_ids` names the stores that hold more, which is read there. Audited with the field count, never the values. Moving the payload across a border is the operator's to clear first",
             "content": {
               "application/json": {
                 "schema": {
@@ -29214,7 +29214,17 @@
             }
           },
           "404": {
-            "description": "The tenant has no subject with that id",
+            "description": "Neither the cloud nor a store holds a subject with that id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Only stores hold the subject (`subject_id`, `HELD_AT_STORES`): the message names them, and the data is read there",
             "content": {
               "application/json": {
                 "schema": {
@@ -30132,7 +30142,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The tenant's endpoints, as an array: each with `id`, `store_id`, `url`, `cursor` (the last event delivered, absent before the first) and `disabled`. Never the signing secret",
+            "description": "The tenant's endpoints, as an array: each with `id`, `store_id`, `url`, `cursor` (the last event passed: delivered, or already in the log when the endpoint was registered; absent when there is none) and `disabled`. Never the signing secret",
             "content": {
               "application/json": {
                 "schema": {
@@ -30200,7 +30210,7 @@
         "description": "Behind the session guard. The destination is SSRF-vetted before anything is stored: `https` only,\nno credentials, and every resolved address must be public unicast — so a webhook URL can never\nbecome a probe into the cloud's own network ([ADR-0032](../../../docs/adr/0032-webhooks.md)). The\nid and signing secret are minted at the edge; the secret in the `201` body is the only time it is\nvisible, because the cloud stores it to *sign* with rather than to verify a hash of.",
         "operationId": "admin_register_webhook",
         "requestBody": {
-          "description": "`tenant_id`, `store_id`, the store whose events the endpoint is sent, and `url`: `https`, carrying no credentials, and resolving only to public addresses (ADR-0032). The URL is checked before anything is stored",
+          "description": "`tenant_id`, `store_id`, the store whose events the endpoint is sent, and `url`: `https`, carrying no credentials, and resolving only to public addresses (ADR-0032). The URL is checked before anything is stored. The endpoint is sent what arrives from now on; `include_past_events` sends it every event of the store the cloud still holds first",
           "content": {
             "application/json": {
               "schema": {
@@ -30212,7 +30222,7 @@
         },
         "responses": {
           "201": {
-            "description": "Registered. The body carries the endpoint's `id`, the normalised `url` that was stored, and the `signing_secret` every delivery is signed with. The secret is returned exactly once",
+            "description": "Registered, and audited. The body carries the endpoint's `id`, the normalised `url` that was stored, and the `signing_secret` every delivery is signed with. The secret is returned exactly once",
             "content": {
               "application/json": {
                 "schema": {
@@ -32911,6 +32921,104 @@
           }
         }
       },
+      "CountryStarter": {
+        "type": "object",
+        "description": "A country's starter content, which the new-store wizard offers and HQ reviews.",
+        "required": [
+          "tax_classes",
+          "reason_codes",
+          "stations",
+          "has_dated_rate"
+        ],
+        "properties": {
+          "has_dated_rate": {
+            "type": "boolean",
+            "description": "Whether the country's law also grants a rate for a time, which the starter leaves out and\nHQ adds where it applies."
+          },
+          "reason_codes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CountryStarterReasonCode"
+            }
+          },
+          "stations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CountryStarterName"
+            },
+            "description": "Kitchen stations, the first being the default one."
+          },
+          "tax_classes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CountryStarterTaxClass"
+            }
+          }
+        }
+      },
+      "CountryStarterName": {
+        "type": "object",
+        "description": "A name in English and in the other languages its pack writes, by language tag.",
+        "required": [
+          "en",
+          "translations"
+        ],
+        "properties": {
+          "en": {
+            "type": "string"
+          },
+          "translations": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "CountryStarterReasonCode": {
+        "type": "object",
+        "description": "A reason code and the acts it may be given for, as `REASON_ACTION_*` tokens.",
+        "required": [
+          "code",
+          "name",
+          "applies_to"
+        ],
+        "properties": {
+          "applies_to": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "code": {
+            "type": "string"
+          },
+          "name": {
+            "$ref": "#/components/schemas/CountryStarterName"
+          }
+        }
+      },
+      "CountryStarterTaxClass": {
+        "type": "object",
+        "description": "A tax class at its standing rate, the same on every sales channel.",
+        "required": [
+          "name",
+          "rate_bps"
+        ],
+        "properties": {
+          "name": {
+            "$ref": "#/components/schemas/CountryStarterName"
+          },
+          "rate_bps": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          }
+        }
+      },
       "CountryView": {
         "type": "object",
         "description": "One compiled country module as the console reads it: the code, human name, currency, preferred\nlanguage, number format, the default retention period, and the till facts its coinage and its\nquoting habit fix. What the platform can serve — not a per-store setting, and not fiscalization.\n\nThe last three are what make a country **choosable** rather than merely listed\n([ADR-0105](../../../docs/adr/0105-a-country-pack-is-values.md)): a store-settings form reads them\nto fill its own fields in, so provisioning a Japanese shop does not depend on somebody remembering\nthat Japanese prices are tax-inclusive.",
@@ -32930,7 +33038,8 @@
           "cash_count_denominations",
           "setting_defaults",
           "receipt_required_sections",
-          "einvoice_symbols"
+          "einvoice_symbols",
+          "starter"
         ],
         "properties": {
           "cash_count_denominations": {
@@ -33009,6 +33118,10 @@
               "$ref": "#/components/schemas/CountrySettingDefault"
             },
             "description": "The settings a new store in the country starts with, in its units\n([ADR-0183](../../../docs/adr/0183-a-country-pack-seeds-a-new-stores-settings.md)), which\nStore settings writes where no scope sets them when it publishes a locale naming the country.\nEmpty for a pack that gives none."
+          },
+          "starter": {
+            "$ref": "#/components/schemas/CountryStarter",
+            "description": "What a new store in the country may start its authoring from\n([ADR-0375](../../../docs/adr/0375-a-new-stores-starter-content-comes-from-its-country-pack.md)).\nIts lists are empty for a pack that states none."
           },
           "tax_registration_label": {
             "type": "string",
@@ -35914,7 +36027,7 @@
               "string",
               "null"
             ],
-            "description": "Where in the world that machine is — its ISO 3166-1 alpha-2 country — or `null`\n([ADR-0114](../../../docs/adr/0114-region-is-required-recorded-visible.md)).\n\n`null` for a store nobody has bumped, for one whose edge placement is in-store (the machine\nis in the shop and has no region), and for a row written before migration `0058`. All three\nmean the same thing to a reader — there is nothing to show — which is why this is a plain\n`Option` and the placement beside it is not."
+            "description": "Where in the world that machine is — its ISO 3166-1 alpha-2 country — or `null`\n([ADR-0114](../../../docs/adr/0114-region-is-required-recorded-visible.md)).\n\n`null` for a store nobody has bumped, for one whose edge placement is in-store (the machine\nis in the shop and has no region), and for a row no bump has given a region. All three\nmean the same thing to a reader — there is nothing to show — which is why this is a plain\n`Option` and the placement beside it is not."
           },
           "region_label": {
             "type": [
@@ -37738,7 +37851,7 @@
       },
       "LoginRequest": {
         "type": "object",
-        "description": "An admin sign-in request: who is signing in, their password, and the current TOTP code.\n\n`email` is **optional**, and that is the one load-bearing choice in\n[ADR-0119](../../../../docs/adr/0119-each-admin-signs-in-as-themselves.md). Migration 0018 gave the\nonly admin every existing installation has a synthetic, non-routable address\n([`IMPLICIT_OWNER_EMAIL`]) that nobody has seen and no route can change, so requiring the field\nwould lock out every installation on the day this deployed. Absent, it resolves to the single\nadmin when there is exactly one — which is every installation today — and is refused once there\nare two, which is exactly when guessing would start being wrong.\n\n[`fmt::Debug`] redacts the password and any recovery code, so a logged request cannot leak either.\nThe email is not redacted: it is the identity, and it is what the log needs to attribute a failed\nattempt.",
+        "description": "An admin sign-in request: who is signing in, their password, and the current TOTP code.\n\n`email` is **optional**, and that is the one load-bearing choice in\n[ADR-0119](../../../../docs/adr/0119-each-admin-signs-in-as-themselves.md). The upgrade to `admin_users` gave the\nonly admin every existing installation has a synthetic, non-routable address\n([`IMPLICIT_OWNER_EMAIL`]) that nobody has seen and no route can change, so requiring the field\nwould lock out every installation on the day this deployed. Absent, it resolves to the single\nadmin when there is exactly one — which is every installation today — and is refused once there\nare two, which is exactly when guessing would start being wrong.\n\n[`fmt::Debug`] redacts the password and any recovery code, so a logged request cannot leak either.\nThe email is not redacted: it is the identity, and it is what the log needs to attribute a failed\nattempt.",
         "required": [
           "password"
         ],
@@ -41177,6 +41290,10 @@
             },
             "description": "The event types the endpoint is sent, as `domain.resource.action` tokens from the event\ncatalogue (roadmap-v3 B6.2). Absent or empty: every event, as before the field existed."
           },
+          "include_past_events": {
+            "type": "boolean",
+            "description": "Whether the endpoint is first sent every event of the store the cloud still holds. Absent or\n`false`: it is sent only what arrives after it is registered."
+          },
           "store_id": {
             "type": "string",
             "description": "The store whose event log the endpoint follows (a 26-character ULID)."
@@ -43452,6 +43569,13 @@
           },
           "masked": {
             "type": "boolean"
+          },
+          "store_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The stores that hold more of this person's data, which is read at the store and is not in this\nexport (ADR-0206). Absent when there are none."
           },
           "subject_id": {
             "type": "string"
@@ -47063,7 +47187,7 @@
               "string",
               "null"
             ],
-            "description": "The id of the last event delivered (a ULID string), or `null` if nothing has been delivered."
+            "description": "The id of the last event passed (a ULID string): the last delivered, or the last the log held\nwhen the endpoint was registered. `null` starts from the first event."
           },
           "disabled": {
             "type": "boolean",

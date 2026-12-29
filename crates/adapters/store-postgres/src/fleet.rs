@@ -75,7 +75,7 @@ pub struct FleetStoreRow {
     /// Where the machine holding the authoritative generation runs, as the raw
     /// `EDGE_PLACEMENT_*` token ([ADR-0110](../../../../docs/adr/0110-edge-placement-is-a-deployment-axis.md)).
     ///
-    /// `Option`, not `String`, even though migration 0052 makes the column `NOT NULL`: that default
+    /// `Option`, not `String`, even though the column is `NOT NULL`: that default
     /// protects rows that *exist*, and `store_lease` is `LEFT JOIN`ed. A store nobody has ever
     /// bumped has no lease row at all, so the joined value is SQL `NULL` — which today is most of
     /// the fleet. Typing it `String` would panic in `row.get` on the commonest store there is.
@@ -88,8 +88,7 @@ pub struct FleetStoreRow {
     /// only question this column answers.
     pub superseded_generation: Option<i64>,
     /// Unix ms of the decision that this handover's outgoing machine is no longer needed, or `None`
-    /// ([ADR-0110](../../../../docs/adr/0110-edge-placement-is-a-deployment-axis.md), migration
-    /// `0054`).
+    /// ([ADR-0110](../../../../docs/adr/0110-edge-placement-is-a-deployment-axis.md)).
     ///
     /// Describes the *current* handover only: a bump clears it in the same statement that records
     /// the new `superseded_generation`, so it can never describe a machine still in the shop.
@@ -103,7 +102,7 @@ pub struct FleetStoreRow {
     ///
     /// `None` for three different stores, and all three are honest: one nobody has bumped (no lease
     /// row to join), one whose edge placement is in-store (the machine is in the shop and has no
-    /// region), and one bumped by a build that predates migration `0058`.
+    /// region), and one whose bump named no region.
     pub region_country: Option<String>,
     /// The place a person recognises, or `None`. Always present exactly when `region_country` is:
     /// the bump sets and clears the pair together and no statement touches one alone.
@@ -118,7 +117,7 @@ pub struct FleetStoreRow {
     /// Unix ms of the heartbeat that reported them, or `None`. Carried so a stale list reads as
     /// stale rather than as current, exactly as `outbox_reported_at_ms` is.
     pub print_agents_reported_at_ms: Option<i64>,
-    /// What the store's heartbeat last said about its package (migration 0090, ADR-0189): the
+    /// What the store's heartbeat last said about its package (ADR-0189): the
     /// version it runs, the configuration it refused, the package version that carried and why,
     /// and when it said so. All `None` until a heartbeat reports one.
     pub package_version_id: Option<String>,
@@ -130,7 +129,7 @@ pub struct FleetStoreRow {
     pub package_refusal_reason: Option<String>,
     /// Unix ms of the heartbeat that reported the package.
     pub package_reported_at_ms: Option<i64>,
-    /// What the store's heartbeat last said about config delivery (migration 0091, ADR-0195):
+    /// What the store's heartbeat last said about config delivery (ADR-0195):
     /// `CONFIG_DELIVERY_WAKE` or `CONFIG_DELIVERY_POLL`. All five `None` until a heartbeat reports.
     pub config_delivery: Option<String>,
     /// How many wake-to-apply times the two figures below are drawn from.
@@ -141,12 +140,12 @@ pub struct FleetStoreRow {
     pub config_wake_max_ms: Option<i64>,
     /// Unix ms of the heartbeat that reported them.
     pub config_wake_reported_at_ms: Option<i64>,
-    /// Which package version each paired till last read (migration 0094, B7.3), as the JSON array
+    /// Which package version each paired till last read (B7.3), as the JSON array
     /// the heartbeat sent, or `None` until a heartbeat reports.
     pub device_reads_json: Option<String>,
     /// Unix ms of the heartbeat that reported them.
     pub device_reads_reported_at_ms: Option<i64>,
-    /// Bytes free on the store's database volume (migration 0111, ADR-0284); all three `None`
+    /// Bytes free on the store's database volume (ADR-0284); all three `None`
     /// until a heartbeat reports.
     pub disk_free_bytes: Option<i64>,
     /// The volume's size, in bytes.

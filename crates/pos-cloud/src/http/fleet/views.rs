@@ -135,7 +135,7 @@ pub(super) struct FleetStoreView {
     /// ([ADR-0114](../../../docs/adr/0114-region-is-required-recorded-visible.md)).
     ///
     /// `null` for a store nobody has bumped, for one whose edge placement is in-store (the machine
-    /// is in the shop and has no region), and for a row written before migration `0058`. All three
+    /// is in the shop and has no region), and for a row no bump has given a region. All three
     /// mean the same thing to a reader — there is nothing to show — which is why this is a plain
     /// `Option` and the placement beside it is not.
     #[schema(required = true)]

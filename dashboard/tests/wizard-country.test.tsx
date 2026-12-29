@@ -1,5 +1,5 @@
 // HQ's new-store wizard (UX Phase 2) asks for the name, the brand and the country, and shows the
-// choice of a preset for that country (the Vietnam starter preset for Vietnam) or another store to start from (ADR-0262 decision 6). The country rides to the Store profile group in Settings, which chooses
+// choice of a preset for that country (a starter where the country's pack states one) or another store to start from (ADR-0262 decision 6). The country rides to the Store profile group in Settings, which chooses
 // it on a store that names none.
 
 import { createSignal } from "solid-js";
@@ -25,6 +25,12 @@ vi.mock("../src/api/client", () => ({
           prices_include_tax: code === "JP",
           receipt_required_sections: [],
           einvoice_symbols: code === "VN",
+          starter: {
+            tax_classes: [],
+            reason_codes: [],
+            stations: code === "VN" ? [{ en: "Kitchen", translations: {} }] : [],
+            has_dated_rate: false,
+          },
         })),
       ),
   },
@@ -52,8 +58,8 @@ describe("the wizard's first step", () => {
     const copy = screen.getByLabelText(new RegExp(`^${t("wizard.copyFrom")}`)) as HTMLSelectElement;
     expect(copy.disabled).toBe(false);
     await waitFor(() => expect(copy.textContent).toContain("Copy the setup of Bến Thành (demo)"));
-    // The VN preset names its country (ADR-0269): offered once Vietnam is chosen, not before.
-    expect(copy.textContent).not.toContain("Vietnam starter");
+    // The starter is the country's pack's (ADR-0375): offered once Vietnam is chosen, not before.
+    expect(copy.textContent).not.toContain("starter");
     fireEvent.change(country, { target: { value: "VN" } });
     await waitFor(() => expect(copy.textContent).toContain("Vietnam starter"));
     expect(screen.queryByText(t("wizard.issueKey"))).toBeNull();

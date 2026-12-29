@@ -65,6 +65,7 @@ pub(super) fn activation_and_claim_routes(deps: &RouteDeps<'_>) -> Router {
             ),
             store.admin(),
             SystemClock,
+            Arc::clone(audit),
             Arc::clone(cell) as Arc<dyn pos_cloud_devices::routes::ActivationCell>,
             store_lan_issuer(store_lan),
         ))

@@ -640,8 +640,7 @@ impl PostgresConfigTrees {
         Ok(row.map(|row| row.get(0)))
     }
 
-    /// Records what a heartbeat said about the store's package (migration 0090,
-    /// [ADR-0189](../../../../docs/adr/0189-a-store-runs-a-package-version-hq-pins.md) decision 6):
+    /// Records what a heartbeat said about the store's package ([ADR-0189](../../../../docs/adr/0189-a-store-runs-a-package-version-hq-pins.md) decision 6):
     /// the version it runs and the configuration it last refused, all four replaced, so a refusal
     /// that has cleared is cleared. Keyed like the heartbeat, which has already written the row.
     ///

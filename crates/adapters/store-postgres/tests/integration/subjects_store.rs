@@ -127,7 +127,7 @@ fn fetch_one_is_tenant_scoped_and_reports_masked_at() {
     });
 }
 
-/// A store's subject (migration 0101, ADR-0215 decision 3): kept once by id, read only by its own
+/// A store's subject (ADR-0215 decision 3): kept once by id, read only by its own
 /// tenant and store while unmasked, and swept on its own `retain_until` rather than the cloud's
 /// cutoff.
 #[test]

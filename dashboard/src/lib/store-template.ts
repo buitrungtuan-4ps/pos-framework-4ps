@@ -1,5 +1,5 @@
-// A new store's setup from a template (ADR-0262 decision 6): the "Vietnam starter" preset, or what
-// another store of the chain runs. Both fill **authoring** — tax classes and rates, reason codes,
+// A new store's setup from a template (ADR-0262 decision 6): its country's starter, which
+// the country's pack states (ADR-0375), or what another store of the chain runs. Both fill **authoring** — tax classes and rates, reason codes,
 // kitchen stations, the floor's areas and tables — and apply nothing: what they wrote shows in the
 // pending-changes bar for HQ to review and apply.
 //
@@ -18,6 +18,7 @@
 
 import type {
   Area,
+  Country,
   FloorTable,
   SettingDefinition,
   Station,
@@ -70,39 +71,35 @@ export type TemplateReport = {
 
 const EMPTY: TemplateReport = { taxClasses: 0, taxRates: 0, reasonCodes: 0, stations: 0, areas: 0, tables: 0, staged: [] };
 
-/**
- * The preset's values: Vietnam's two VAT rates on every channel, the reason codes a void, a
- * discount and a drawer need, and two stations. Public, generic values, not any store's own.
- */
-export const VN_PRESET = {
-  /** The country the preset is for (ADR-0269 decision 3): the wizard offers it only there. */
-  country: "VN",
-  taxClasses: [
-    { name: "Thuế GTGT 8%", rateBps: 800 },
-    { name: "Thuế GTGT 10%", rateBps: 1000 },
-  ],
-  reasonCodes: [
-    { code: "WRONG_ORDER", display_name: "Gọi nhầm món", applies_to: ["REASON_ACTION_VOID_LINE", "REASON_ACTION_VOID_BILL"] },
-    { code: "GUEST_CHANGED", display_name: "Khách đổi ý", applies_to: ["REASON_ACTION_VOID_LINE"] },
-    { code: "STAFF_MEAL", display_name: "Bữa ăn nhân viên", applies_to: ["REASON_ACTION_DISCOUNT", "REASON_ACTION_COMP"] },
-    { code: "COMPLAINT", display_name: "Khách phàn nàn", applies_to: ["REASON_ACTION_DISCOUNT", "REASON_ACTION_COMP"] },
-    { code: "CHANGE_GIVEN", display_name: "Đổi tiền lẻ", applies_to: ["REASON_ACTION_DRAWER_OPEN"] },
-  ],
-  stations: ["Bếp pizza", "Quầy bar"],
-} as const;
+/** What a country's pack states a new store may start from (ADR-0375). */
+export type Starter = Country["starter"];
 
-/** Applies the "Vietnam starter" preset to `store`, adding only what is not there by name or code. */
-export async function applyVnPreset(api: TemplateApi, tenant: string, store: string): Promise<TemplateReport> {
+/** One name of a starter, in each language its pack writes. */
+type StarterName = Starter["stations"][number];
+
+/** Whether a starter holds anything to add: the wizard offers one that does. */
+export const hasStarter = (starter: Starter | undefined): starter is Starter =>
+  starter !== undefined && starter.tax_classes.length + starter.reason_codes.length + starter.stations.length > 0;
+
+/** Whether `existing` is this name in any of its languages, so a second person does not add it again in theirs. */
+const isNamed = (name: StarterName, existing: string) => existing === name.en || Object.values(name.translations).includes(existing);
+
+/**
+ * Applies a country's starter to `store`, adding only what is not there by name or code. Names are
+ * written in `language`, or in English where the pack has none.
+ */
+export async function applyStarter(api: TemplateApi, tenant: string, store: string, starter: Starter, language: string): Promise<TemplateReport> {
   const report = { ...EMPTY };
+  const text = (name: StarterName) => name.translations[language] ?? name.en;
   const classes = await api.listTaxClasses(tenant);
   const ids = new Map<string, number>();
-  for (const wanted of VN_PRESET.taxClasses) {
-    let found = classes.find((row) => row.name === wanted.name && row.status === "active");
+  for (const wanted of starter.tax_classes) {
+    let found = classes.find((row) => isNamed(wanted.name, row.name) && row.status === "active");
     if (!found) {
-      found = await api.createTaxClass(tenant, wanted.name);
+      found = await api.createTaxClass(tenant, text(wanted.name));
       report.taxClasses += 1;
     }
-    ids.set(found.tax_class_id, wanted.rateBps);
+    ids.set(found.tax_class_id, wanted.rate_bps);
   }
   const rates = await api.listTaxRates(tenant);
   const added: TaxRate[] = [];
@@ -118,17 +115,17 @@ export async function applyVnPreset(api: TemplateApi, tenant: string, store: str
     report.taxRates = added.length;
   }
   const codes = await api.listReasonCodes(tenant);
-  for (const wanted of VN_PRESET.reasonCodes) {
-    if (!codes.some((row) => row.code === wanted.code)) {
-      await api.createReasonCode(tenant, { ...wanted, applies_to: [...wanted.applies_to], active: true });
+  for (const { code, name, applies_to } of starter.reason_codes) {
+    if (!codes.some((row) => row.code === code)) {
+      await api.createReasonCode(tenant, { code, display_name: text(name), applies_to: [...applies_to], active: true });
       report.reasonCodes += 1;
     }
   }
   const stations = await api.listStations(tenant, store);
-  for (const [index, name] of VN_PRESET.stations.entries()) {
-    if (!stations.some((row) => row.name === name)) {
+  for (const [index, name] of starter.stations.entries()) {
+    if (!stations.some((row) => isNamed(name, row.name))) {
       await api.createStation(tenant, store, {
-        name,
+        name: text(name),
         backupStationId: null,
         isDefault: index === 0 && !stations.some((row) => row.is_default),
         lateAfterSeconds: null,

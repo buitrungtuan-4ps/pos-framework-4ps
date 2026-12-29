@@ -2,8 +2,8 @@
 // Proprietary and confidential. Internal use only. See LICENSE.
 
 //! The cloud's e-invoice submissions and the feed's cursors, over PostgreSQL
-//! ([ADR-0241](../../../../docs/adr/0241-the-cloud-submits-each-issued-invoice-from-the-log-and-keeps-its-state.md),
-//! migration 0106). The adapter keeps only the SQL; `pos-cloud` owns the retry rule and the states.
+//! ([ADR-0241](../../../../docs/adr/0241-the-cloud-submits-each-issued-invoice-from-the-log-and-keeps-its-state.md)).
+//! The adapter keeps only the SQL; `pos-cloud` owns the retry rule and the states.
 
 use deadpool_postgres::Pool;
 use tokio_postgres::Row;
@@ -390,7 +390,7 @@ impl PostgresEInvoiceSubmissions {
 }
 
 impl PostgresEInvoiceSubmissions {
-    /// The original invoice the store issued for `bill_id`, if any (ADR-0245, migration 0108).
+    /// The original invoice the store issued for `bill_id`, if any (ADR-0245).
     ///
     /// # Errors
     ///
@@ -455,7 +455,7 @@ impl PostgresEInvoiceSubmissions {
 }
 
 impl crate::PostgresStore {
-    /// The e-invoice submissions over this pool (ADR-0241, migration 0106). Here rather than in
+    /// The e-invoice submissions over this pool (ADR-0241). Here rather than in
     /// `store.rs`, which is at its size baseline.
     #[must_use]
     pub fn einvoice_submissions(&self) -> PostgresEInvoiceSubmissions {

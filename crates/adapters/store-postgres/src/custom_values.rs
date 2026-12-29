@@ -3,7 +3,7 @@
 
 //! The cloud's custom-value table over PostgreSQL
 //! ([ADR-0194](../../../../docs/adr/0194-custom-data-is-declared-and-personal-fields-are-kept-apart.md)
-//! decision 3, migration 0092).
+//! decision 3).
 //!
 //! The adapter keeps only the SQL. `pos-cloud-reports` folds the events and implements its
 //! `CustomValueStore` seam over this type, handing it rows as plain text and JSON, so no
@@ -48,7 +48,7 @@ pub enum CustomValueWrite {
         /// The field's id.
         custom_field_id: String,
     },
-    /// The store's events name this subject (migration 0093): a row if it has none yet.
+    /// The store's events name this subject: a row if it has none yet.
     Subject {
         /// The subject's id.
         subject_id: String,
@@ -362,7 +362,7 @@ impl PostgresCustomValues {
     }
 }
 
-/// One write to `custom_subjects` (migration 0093), inside the page's transaction.
+/// One write to `custom_subjects`, inside the page's transaction.
 async fn write_subject(
     transaction: &deadpool_postgres::Transaction<'_>,
     tenant: &String,

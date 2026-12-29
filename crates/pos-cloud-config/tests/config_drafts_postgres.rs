@@ -1,8 +1,7 @@
 // Copyright (c) 2026 Pizza 4P's. All rights reserved.
 // Proprietary and confidential. Internal use only. See LICENSE.
 
-//! `PostgresConfigDrafts` holds the `ConfigDrafts` contract against a real PostgreSQL (ADR-0331,
-//! migration 0132).
+//! `PostgresConfigDrafts` holds the `ConfigDrafts` contract against a real PostgreSQL (ADR-0331).
 //!
 //! Gated behind the `integration` feature, off by default, with the database the `store-postgres`
 //! suite uses:

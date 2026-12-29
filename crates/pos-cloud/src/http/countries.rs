@@ -4,7 +4,7 @@
 //! Countries and locales (`/admin/countries`, `/admin/locales`): the read-only master data a
 //! console picks a store's country and locale from (ADR-0074).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use axum::Json;
@@ -14,7 +14,7 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use pos_cloud_api::console::require_permission;
-use pos_country::CountryRegistry;
+use pos_country::{CountryRegistry, StarterContent, StarterName};
 use pos_proto::determinism::ClockSource;
 use pos_proto::wire_enum::WireEnum;
 
@@ -80,6 +80,87 @@ struct CountryView {
     /// Whether the pack allocates e-invoice symbols to a store's issuing points (ADR-0240): the
     /// console shows a store's symbol only where this is true (ADR-0269 decision 3).
     einvoice_symbols: bool,
+    /// What a new store in the country may start its authoring from
+    /// ([ADR-0375](../../../docs/adr/0375-a-new-stores-starter-content-comes-from-its-country-pack.md)).
+    /// Its lists are empty for a pack that states none.
+    starter: CountryStarter,
+}
+
+/// A country's starter content, which the new-store wizard offers and HQ reviews.
+#[derive(Debug, Clone, serde::Serialize, utoipa::ToSchema)]
+struct CountryStarter {
+    tax_classes: Vec<CountryStarterTaxClass>,
+    reason_codes: Vec<CountryStarterReasonCode>,
+    /// Kitchen stations, the first being the default one.
+    stations: Vec<CountryStarterName>,
+    /// Whether the country's law also grants a rate for a time, which the starter leaves out and
+    /// HQ adds where it applies.
+    has_dated_rate: bool,
+}
+
+/// A tax class at its standing rate, the same on every sales channel.
+#[derive(Debug, Clone, serde::Serialize, utoipa::ToSchema)]
+struct CountryStarterTaxClass {
+    name: CountryStarterName,
+    rate_bps: u32,
+}
+
+/// A reason code and the acts it may be given for, as `REASON_ACTION_*` tokens.
+#[derive(Debug, Clone, serde::Serialize, utoipa::ToSchema)]
+struct CountryStarterReasonCode {
+    code: String,
+    name: CountryStarterName,
+    applies_to: Vec<String>,
+}
+
+/// A name in English and in the other languages its pack writes, by language tag.
+#[derive(Debug, Clone, serde::Serialize, utoipa::ToSchema)]
+struct CountryStarterName {
+    en: String,
+    translations: BTreeMap<String, String>,
+}
+
+impl From<StarterName> for CountryStarterName {
+    fn from(name: StarterName) -> Self {
+        Self {
+            en: name.en.to_owned(),
+            translations: name
+                .translations
+                .iter()
+                .map(|(language, text)| ((*language).to_owned(), (*text).to_owned()))
+                .collect(),
+        }
+    }
+}
+
+impl From<StarterContent> for CountryStarter {
+    fn from(starter: StarterContent) -> Self {
+        Self {
+            tax_classes: starter
+                .tax_classes
+                .into_iter()
+                .map(|class| CountryStarterTaxClass {
+                    name: class.name.into(),
+                    rate_bps: class.rate.basis_points(),
+                })
+                .collect(),
+            reason_codes: starter
+                .reason_codes
+                .into_iter()
+                .map(|reason| CountryStarterReasonCode {
+                    code: reason.code.to_owned(),
+                    name: reason.name.into(),
+                    applies_to: reason
+                        .applies_to
+                        .iter()
+                        .map(|action| action.as_wire().to_owned())
+                        .collect(),
+                })
+                .collect(),
+            stations: starter.stations.into_iter().map(Into::into).collect(),
+            has_dated_rate: starter.has_dated_rate,
+        }
+    }
 }
 
 /// One setting a country pack seeds: the register's key and the value, as the setting's node
@@ -150,6 +231,7 @@ where
             tax_registration_label: module.tax_registration_label().map(str::to_owned),
             timezone: module.civil_timezone().map(str::to_owned),
             einvoice_symbols: module.allocate_invoice_symbol(2026, 1).is_some(),
+            starter: module.starter().into(),
         });
     }
     Router::new()
@@ -178,9 +260,10 @@ where
                                       `cash_rounding_increment` and `cash_denominations`, in the \
                                       currency's minor units (ADR-0105), \
                                       `cash_count_denominations`, the notes and coins a drawer is \
-                                      counted by (ADR-0186), and `setting_defaults`, \
+                                      counted by (ADR-0186), `setting_defaults`, \
                                       the settings a new store in the country starts with \
-                                      (ADR-0183). Fixed when the server \
+                                      (ADR-0183), and `starter`, the tax classes, reason codes \
+                                      and stations it may start from (ADR-0375). Fixed when the server \
                                       starts; the same for every tenant"),
         (status = 401, description = "No session", body = crate::openapi_admin::ErrorResponse),
         (status = 403, description = "The role lacks console.data.read", body = crate::openapi_admin::ErrorResponse),

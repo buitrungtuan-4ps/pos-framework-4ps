@@ -5,7 +5,7 @@
 //! ([ADR-0264](../../../../docs/adr/0264-the-outbox-counts-the-bills-waiting-to-be-sent.md)).
 //!
 //! The count of one type is what the till's "N hóa đơn chờ gửi" reads. It is a range of the
-//! `outbox_event_type` index that migration 0017 adds and fills, never a parse of the envelopes,
+//! `outbox_event_type` index, never a parse of the envelopes,
 //! so it stays cheap at any depth (ADR-0137).
 
 use rusqlite::{Connection, params};

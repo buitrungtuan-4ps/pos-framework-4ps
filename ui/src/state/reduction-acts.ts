@@ -3,12 +3,14 @@
 // checked by reading the bill again: a discount by whether the bill's discount grew past what it
 // was just before the request, a waive by whether the fee has left the bill.
 
+import type { Accessor } from "solid-js";
+
 import { type ApiError, api } from "../api/client";
 import type { ApproverRequest, CheckResponse } from "../api/schemas";
 import { t } from "../i18n";
 import { reasonMessage } from "../lib/errors";
 import { PRECHECKED, WRITES_PENDING } from "../package/prechecks";
-import { isUnconfirmed, type MoneyAct, type Recheck, useMoneyAct } from "./money-act";
+import { type MoneyAct, type Recheck, useMoneyAct } from "./money-act";
 import { writesPending } from "./edge-write";
 import { applyDiscount, type DiscountAsk, waiveFee } from "./store";
 
@@ -56,7 +58,15 @@ export function waiveRefusal(options: {
   );
 }
 
-export interface DiscountAct extends MoneyAct<CheckResponse> {
+/**
+ * The bill's discount or comp just before the request; null when that read never came back, which means
+ * the request was never sent.
+ */
+export interface Before {
+  before: number | null;
+}
+
+export interface DiscountAct extends MoneyAct<CheckResponse, Before> {
   readonly send: (
     billId: string,
     ask: DiscountAsk,
@@ -66,15 +76,17 @@ export interface DiscountAct extends MoneyAct<CheckResponse> {
   ) => void;
 }
 
-/** A screen's discount as a money act; `onApplied` takes the bill as the edge re-priced it. */
-export function useDiscountAct(
-  onApplied: (totals: CheckResponse) => void,
-  refusalMessage?: (caught: ApiError) => string,
-): DiscountAct {
-  // The bill's discount just before the request; null when that read never came back, which means
-  // the request was never sent.
-  let before: number | null = null;
-  const recheck = async (billId: string): Promise<Recheck<CheckResponse>> => {
+/**
+ * A screen's discount as a money act; `onApplied` takes the bill as the edge re-priced it. `resumed` is
+ * told when one left on the bill on screen is picked up.
+ */
+export function useDiscountAct(options: {
+  readonly on: Accessor<string | null>;
+  readonly resumed: () => void;
+  readonly onApplied: (totals: CheckResponse) => void;
+  readonly refusalMessage?: (caught: ApiError) => string;
+}): DiscountAct {
+  const recheck = async (billId: string, { before }: Before): Promise<Recheck<CheckResponse>> => {
     const bill = await api.billCheck(billId);
     if (bill.state !== "BILL_STATE_OPEN") {
       return { refused: t("pay.ended_unconfirmed") };
@@ -83,18 +95,19 @@ export function useDiscountAct(
       ? { committed: bill }
       : { refused: t("pay.discount_not_made") };
   };
-  const act = useMoneyAct<CheckResponse>({ recheck, committed: onApplied, refusalMessage });
+  const act = useMoneyAct<CheckResponse, Before>({ act: "discount", recheck, committed: options.onApplied, ...options });
   const send: DiscountAct["send"] = (billId, ask, reasonCodeId, approval, precheck) => {
-    before = null;
+    const sent: Before = { before: null };
     void act.run(billId, precheck, async (keyed) => {
-      before ??= (await api.billCheck(billId)).discount_total.amount_minor;
+      sent.before ??= (await api.billCheck(billId)).discount_total.amount_minor;
       return keyed(() => applyDiscount(billId, ask, reasonCodeId, approval));
-    });
+    }, sent);
   };
   return { ...act, send };
 }
 
-export interface WaiveAct extends MoneyAct<CheckResponse> {
+/** A waive's `sent` is the fee's id. */
+export interface WaiveAct extends MoneyAct<CheckResponse, string> {
   readonly send: (
     billId: string,
     feeId: string,
@@ -104,30 +117,20 @@ export interface WaiveAct extends MoneyAct<CheckResponse> {
   ) => void;
 }
 
-// The fee each waive still out is for, by its bill: a screen opened on the bill again, the order's or
-// the pay screen's, picks the act up and has to know what to look for.
-const waivesOut = new Map<string, string>();
-
 /** A screen's fee waive as a money act; `onWaived` takes the bill as the edge now has it. */
-export function useWaiveAct(onWaived: (totals: CheckResponse) => void): WaiveAct {
-  const recheck = async (billId: string): Promise<Recheck<CheckResponse>> => {
+export function useWaiveAct(billOnScreen: Accessor<string | null>, onWaived: (totals: CheckResponse) => void): WaiveAct {
+  const recheck = async (billId: string, feeId: string): Promise<Recheck<CheckResponse>> => {
     const bill = await api.billCheck(billId);
-    const feeId = waivesOut.get(billId);
-    if (bill.state !== "BILL_STATE_OPEN" || feeId === undefined) {
+    if (bill.state !== "BILL_STATE_OPEN") {
       return { refused: t("pay.ended_unconfirmed") };
     }
     return bill.fee_lines.some((line) => line.fee_id === feeId)
       ? { refused: t("pay.waive_not_made") }
       : { committed: bill };
   };
-  const act = useMoneyAct<CheckResponse>({ act: "waive", recheck, committed: onWaived });
+  const act = useMoneyAct<CheckResponse, string>({ act: "waive", on: billOnScreen, recheck, committed: onWaived });
   const send: WaiveAct["send"] = (billId, fee, reasonCodeId, approval, precheck) => {
-    void act.run(billId, precheck, () => {
-      // Only a waive still out needs its fee: the answered ones go.
-      [...waivesOut.keys()].filter((bill) => !isUnconfirmed(bill)).forEach((bill) => waivesOut.delete(bill));
-      waivesOut.set(billId, fee);
-      return waiveFee(billId, fee, reasonCodeId, approval);
-    });
+    void act.run(billId, precheck, () => waiveFee(billId, fee, reasonCodeId, approval), fee);
   };
   return { ...act, send };
 }

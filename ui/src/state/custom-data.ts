@@ -30,8 +30,3 @@ export const customData = data;
 export function fieldsOn(fields: readonly CustomField[], object: string): CustomField[] {
   return fields.filter((field) => field.object === object && field.deprecated !== true);
 }
-
-/** The object types a new record may be entered for: those not deprecated. */
-export function enterableTypes() {
-  return (data().object_types ?? []).filter((kind) => kind.deprecated !== true);
-}

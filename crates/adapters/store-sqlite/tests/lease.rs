@@ -1,8 +1,7 @@
 // Copyright (c) 2026 Pizza 4P's. All rights reserved.
 // Proprietary and confidential. Internal use only. See LICENSE.
 
-//! The lease generation this box holds, taken once and kept across a restart (migration 0008,
-//! [ADR-0108](../../../../docs/adr/0108-the-lease-generation-is-authority.md)).
+//! The lease generation this box holds, taken once and kept across a restart ([ADR-0108](../../../../docs/adr/0108-the-lease-generation-is-authority.md)).
 //!
 //! Edge-local durable state rather than a port, like the receipt and queue counters and the OTA
 //! self-test, so it is proven here directly instead of in the shared contract suite. **Two**

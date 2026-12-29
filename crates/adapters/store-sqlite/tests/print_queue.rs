@@ -1,8 +1,7 @@
 // Copyright (c) 2026 Pizza 4P's. All rights reserved.
 // Proprietary and confidential. Internal use only. See LICENSE.
 
-//! The print queue an agent claims from (migration 0009,
-//! [ADR-0112](../../../../docs/adr/0112-print-agents.md)).
+//! The print queue an agent claims from ([ADR-0112](../../../../docs/adr/0112-print-agents.md)).
 //!
 //! Edge-local durable state rather than a port, like the receipt and queue counters and the lease, so
 //! it is proven here directly rather than in the shared contract suite. Four properties are the
@@ -345,7 +344,7 @@ fn the_queue_survives_a_restart() {
 }
 
 // ---------------------------------------------------------------------------
-// The agent binding (migration 0010, ADR-0112): which paired device answers for
+// The agent binding (ADR-0112): which paired device answers for
 // which terminal, and what stops two boxes answering for one.
 // ---------------------------------------------------------------------------
 

@@ -18,6 +18,7 @@ import { useCompAct } from "../state/line-money-acts";
 import { asksApprover, can } from "../state/permissions";
 import { formatAmount, reasonsFor, state } from "../state/store";
 import { ApproverFields, createApprover } from "./ApproverFields";
+import { PendingSettle } from "./PendingSettle";
 import { RefusalPanel } from "./RefusalPanel";
 
 // The action a comp cites (ADR-0115): its own, so a store can hold reasons for giving food away
@@ -71,10 +72,14 @@ export function CompPanel(props: {
     setComped(null);
     setOpen(true);
   };
-  const act = useCompAct((totals) => {
-    setComped(state.lines[picked() ?? ""]?.name ?? null);
-    props.onComped(totals);
-    close();
+  const act = useCompAct({
+    on: () => props.billId,
+    resumed: askComp,
+    onComped: (totals, orderLineId) => {
+      setComped(state.lines[orderLineId]?.name ?? null);
+      props.onComped(totals);
+      close();
+    },
   });
   const lines = () => props.lineIds.filter((id) => state.lines[id] !== undefined && state.lines[id]?.state !== "ORDER_LINE_STATE_VOIDED");
   const compReason = (reasonCodeId: string) => {
@@ -115,6 +120,7 @@ export function CompPanel(props: {
                 data-step="compReason"
                 onChange={(reason) => compReason(reason)}
               />
+              <Show when={act.phase() !== "idle"}><PendingSettle act="comp" phase={act.phase()} amount="" onLeave={close} /></Show>
               <RefusalPanel message={act.refusal()} onDismiss={act.dismiss} />
               <Button class="mt-3 w-full" onClick={close}>
                 {t("common.cancel")}

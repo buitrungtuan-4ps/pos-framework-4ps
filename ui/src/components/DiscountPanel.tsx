@@ -25,7 +25,7 @@ import { money, parsePercent } from "../lib/money";
 import { useBillHeadroom } from "../state/bill-headroom";
 import { asksApprover, discountCeiling, permissionsEnforced } from "../state/permissions";
 import { useDiscountAct, discountRefusal } from "../state/reduction-acts";
-import { type DiscountAsk, formatAmount, reasonsFor, state as store } from "../state/store";
+import { type DiscountAsk, formatAmount, parseAmount, reasonsFor, state as store } from "../state/store";
 import { Button } from "../../../packages/ui-kit/src/Button";
 import { ReasonList, reasonChoices } from "../kit/ReasonList";
 import { SegmentedControl } from "../kit/SegmentedControl";
@@ -69,18 +69,14 @@ export function useDiscount(options: {
   // than becoming a figure the screen then reformats under the operator's fingers.
   const [text, setText] = createSignal("");
 
-  // Minor units, or null while what has been typed is not a number the till can send. Integer the
-  // whole way (ADR-0028): the field takes digits and nothing else, so there is no decimal to lose.
+  // Minor units, or null while what has been typed is not a number the till can send. Typed in whole
+  // units of the store's currency, as every amount on the till is, and integer the whole way (ADR-0028).
   const amount = () => {
     if (rateEntry()) {
       return null;
     }
-    const typed = text().trim();
-    if (typed === "" || !/^[0-9]+$/.test(typed)) {
-      return null;
-    }
-    const value = Number(typed);
-    return value > 0 ? value : null;
+    const value = parseAmount(text());
+    return value !== null && value > 0 ? value : null;
   };
 
   // What is sent: the amount, or the rate the edge turns into one. Null while neither is typed.
@@ -138,17 +134,19 @@ export function useDiscount(options: {
   // override, sent without a manager, keeps its reason, so "apply what is left instead" can send
   // the smaller amount with it (ADR-0325 decision 3).
   let sentWithout = false;
-  const act = useDiscountAct(
-    (totals) => {
+  const act = useDiscountAct({
+    on: options.billId,
+    resumed: askDiscount,
+    onApplied: (totals) => {
       options.onApplied(totals);
       closeDiscount();
     },
-    (caught) => {
+    refusalMessage: (caught) => {
       const forManager = caught.reason === "PERMISSION_DENIED" && sentWithout;
       bill.refused(forManager);
       return forManager && optional() ? t("error.approval_required") : errorMessage(caught);
     },
-  );
+  });
   const discountReason = (reasonCodeId: string) => {
     const id = options.billId();
     const asked = ask();
@@ -179,7 +177,7 @@ export function useDiscount(options: {
   const takeHeadroom = () =>
     bill.take(amount(), (left) => { act.dismiss(); chooseRate(false); setText(String(left)); }, discountReason);
 
-  return { open, text, setText, currency: options.currency, rateEntry, choosable, pickRate, asks, optional, overLimit, ready, closeDiscount, askDiscount, discountReason, act, headroom: bill.headroom, offersInstead: () => bill.offers(amount()), takeHeadroom };
+  return { open, text, setText, currency: options.currency, rateEntry, choosable, pickRate, asks, optional, overLimit, ready, closeDiscount, askDiscount, discountReason, act, headroom: bill.headroom, offered: bill.offered, offersInstead: () => bill.offers(amount()), takeHeadroom };
 }
 
 /**
@@ -328,12 +326,12 @@ function DiscountRule(props: { state: ReturnType<typeof useDiscount> }) {
 }
 
 /**
- * "Apply 5,000₫ instead": exactly what is left on the bill, where the typed amount is more than that
+ * "Apply 5,000₫ instead": what is left on the bill, in whole units, where the typed amount is more than that
  * or the edge refused it for want of a manager (ADR-0325 decision 3). Not drawn with nothing left.
  */
 function HeadroomOffer(props: { state: ReturnType<typeof useDiscount> }) {
   return (
-    <Show when={props.state.offersInstead() ? props.state.headroom() : null}>
+    <Show when={props.state.offersInstead() ? props.state.offered() : null}>
       {(left) => (
         <button
           type="button"

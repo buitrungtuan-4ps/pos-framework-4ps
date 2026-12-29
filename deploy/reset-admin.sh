@@ -41,7 +41,7 @@ BEGIN
   IF to_regclass('public.admin_sessions') IS NOT NULL THEN DELETE FROM admin_sessions; END IF;
   -- Order matters: `admin_invites.invited_by` references `admin_users (id)` with no cascade, so a
   -- pending invitation would block the delete below. Recovery codes and sessions do cascade, but
-  -- sessions are cleared above anyway so a reset before the 0018 migration still wipes them.
+  -- sessions are cleared above anyway so none outlives the reset.
   IF to_regclass('public.admin_invites')  IS NOT NULL THEN DELETE FROM admin_invites;  END IF;
   IF to_regclass('public.admin_users')    IS NOT NULL THEN DELETE FROM admin_users;    END IF;
 END $$;

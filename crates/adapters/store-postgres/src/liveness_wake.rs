@@ -2,7 +2,7 @@
 // Proprietary and confidential. Internal use only. See LICENSE.
 
 //! What a store's heartbeat says about config delivery, on its liveness row
-//! ([ADR-0195](../../../../docs/adr/0195-the-cloud-wakes-a-store-to-pull-its-config.md), migration 0091).
+//! ([ADR-0195](../../../../docs/adr/0195-the-cloud-wakes-a-store-to-pull-its-config.md)).
 
 use pos_ports::PortError;
 use pos_proto::ids::{StoreId, TenantId};

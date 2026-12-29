@@ -306,10 +306,16 @@ async fn the_code_exchange_is_refused_once_a_client_is_over_its_budget() {
         FakeKeys::default(),
     );
     let throttle = state.sync_throttle();
-    let router =
-        http::activation_router(FakeActivations::default(), FakeAdmin::default(), clock()).layer(
-            axum::middleware::from_fn_with_state(throttle, http::throttle_sync),
-        );
+    let router = http::activation_router(
+        FakeActivations::default(),
+        FakeAdmin::default(),
+        clock(),
+        Arc::new(NoopAuditRecorder),
+    )
+    .layer(axum::middleware::from_fn_with_state(
+        throttle,
+        http::throttle_sync,
+    ));
     let guess = |n: u8| {
         let router = router.clone();
         async move {

@@ -142,8 +142,8 @@ where
     Cfg: ConfigTreeStore,
     C: ClockSource,
 {
-    // A membership row can outlive the store it names — there is no foreign key, deliberately
-    // (migration 0061). Both of these are the cohort being one store short of what the operator
+    // A membership row can outlive the store it names — there is no foreign key, deliberately.
+    // Both of these are the cohort being one store short of what the operator
     // believes it is, which is worth saying every time rather than passing over in silence.
     match store_status {
         None => {

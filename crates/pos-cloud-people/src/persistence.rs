@@ -340,7 +340,7 @@ fn parse_assignment_ulid(text: &str, what: &str) -> Result<Ulid, AssignmentStore
 }
 
 /// The scope a stored row names: `STORE` with its store, `STORE_GROUP` with its group, or `TENANT`
-/// with neither (`employee_scope_assignments`, migration 0077).
+/// with neither (`employee_scope_assignments`).
 fn stored_scope(row: &AssignmentRow) -> Result<AssignmentScope, AssignmentStoreError> {
     match (
         row.scope_kind.as_str(),
@@ -393,7 +393,7 @@ impl AssignmentStore for PostgresPeople {
         let employee_id = assignment.employee_id.to_string();
         let role_template_id = assignment.role_template_id.to_string();
         // A one-store grant is a row of the table it always was, so a release without the wider
-        // scopes still reads it; a wider one is a row of its own table (migration 0077).
+        // scopes still reads it; a wider one is a row of its own table.
         let written = match assignment.scope {
             AssignmentScope::Store(store_id) => {
                 self.insert_assignment(

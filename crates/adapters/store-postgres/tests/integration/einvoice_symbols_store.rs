@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Pizza 4P's. All rights reserved.
 // Proprietary and confidential. Internal use only. See LICENSE.
 
-//! The e-invoice symbol ledger (ADR-0240 decision 1, migration 0105).
+//! The e-invoice symbol ledger (ADR-0240 decision 1).
 
 use super::{TENANT_A, TENANT_B, block_on, prepared};
 

@@ -883,7 +883,7 @@ export function MultiComboboxField(props: {
  *
  * The exponent is resolved from the currency rather than passed in, so no call site can pair a
  * field with the wrong one; a currency the country list has not named falls back to the compiled-in
- * table in `state/money.ts`.
+ * table in `state/money.ts`, and one that names neither takes no typing.
  */
 export function MoneyField(props: {
   label: string;
@@ -921,10 +921,12 @@ export function MoneyField(props: {
       <div class="flex items-center gap-2">
         <input
           data-step={props["data-step"]}
-          class="min-h-touch w-full rounded-token border border-line bg-surface-raised px-3 text-base text-ink"
+          class="min-h-touch w-full rounded-token border border-line bg-surface-raised px-3 text-base text-ink disabled:cursor-not-allowed disabled:opacity-50"
           // A phone keypad with no decimal key cannot type a decimal price, and one with a decimal
           // key is a wasted column in a country that has no minor unit.
-          inputmode={exponent() > 0 ? "decimal" : "numeric"}
+          // No figure can be typed until the currency's decimals are known.
+          disabled={exponent() === null}
+          inputmode={(exponent() ?? 0) > 0 ? "decimal" : "numeric"}
           placeholder={props.placeholder}
           value={shown()}
           onInput={(event) => {

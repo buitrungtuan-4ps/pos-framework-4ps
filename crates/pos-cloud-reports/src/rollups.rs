@@ -318,7 +318,7 @@ where
     A: AdminStore + Clone + Send + Sync + 'static,
     T: Clone + Send + Sync + 'static,
 {
-    if let Err(denied) = require_permission(
+    let context = match require_permission(
         &app.admin,
         &app.clock,
         &headers,
@@ -326,15 +326,30 @@ where
     )
     .await
     {
-        return denied;
-    }
+        Ok(context) => context,
+        Err(denied) => return denied,
+    };
     let (tenant_id, store_id) =
         match parse_ulid_fields([("tenant_id", &query.tenant_id), ("store_id", &store_id)]) {
             Ok([tenant_id, store_id]) => (TenantId::new(tenant_id), StoreId::new(store_id)),
             Err(refusal) => return refusal,
         };
     match app.rollups.reset(tenant_id, store_id).await {
-        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Ok(()) => {
+            audit_action(
+                &app.audit,
+                &app.clock,
+                &context,
+                Some(tenant_id),
+                "reports.reset_rollups",
+                "store",
+                &store_id.to_string(),
+                None,
+                None,
+            )
+            .await;
+            StatusCode::NO_CONTENT.into_response()
+        }
         Err(RollupError::MonthOutOfLog) => api_error(
             ErrorStatus::FailedPrecondition,
             "a month of this store's events is archived out of the log: restore it and hold it, then \

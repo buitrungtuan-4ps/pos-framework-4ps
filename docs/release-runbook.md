@@ -81,6 +81,8 @@ person decides which key the fleet trusts. Do the one-time setup below before th
 1. Fold the pending change files into `CHANGELOG.md` with `cargo xtask changelog`, merge that
    through a pull request, and make sure `main` is green and the `[Unreleased]` section describes
    what ships (`changes/README.md`).
+   Run `cargo xtask reviewed` too: it lists the documents nobody has reviewed for two releases. Review
+   each against the code and move its date, or open an issue that names its owner. Never move a date alone.
 2. Tag and push:
 
    ```
