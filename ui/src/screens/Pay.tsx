@@ -11,7 +11,7 @@ import { CompPanel } from "../components/CompPanel";
 import { PendingSettle } from "../components/PendingSettle";
 import { BillRefusal } from "../components/BillRefusal";
 import { RefusalPanel } from "../components/RefusalPanel";
-import { ObjectFields } from "../components/ObjectFields";
+import { lazyScreen } from "../components/LazyScreen";
 import { PreBill } from "../components/PreBill";
 import { tenderOut, usePayActs } from "../state/pay-acts";
 import { useBuyer } from "../state/buyer";
@@ -58,6 +58,7 @@ import { useSplitActs } from "../state/split-acts";
 import { RegionsContext, type Regions } from "../../../packages/package-renderer/src/regions";
 import { NO_ACTS, PackageScreen } from "../package/screen";
 import { KitFrame } from "../package/screen-frame";
+import { customData, fieldsOn } from "../state/custom-data";
 import { asksApprover, can } from "../state/permissions";
 import { createPrint } from "../state/print-writes";
 import {
@@ -66,6 +67,11 @@ import {
   seatPartition,
   shareOf,
 } from "../state/pay-figures";
+
+// The bill's Details, for a package that adds fields to a bill: few do, so its form is a chunk of its
+// own, asked for only there, and not weight every till loads at boot.
+const BILL = "DATA_OBJECT_BILL";
+const BillDetails = lazyScreen<{ object: string; objectId: string | undefined }>(() => import("../components/ObjectFields").then((module) => module.ObjectFields));
 
 // The pay screen: the amount owed large, a cash pad with this currency's quick-cash denominations
 // and its change, an optional tip, or card for the exact amount. On settlement it shows the gapless
@@ -512,7 +518,7 @@ export function Pay() {
             </button>
           </Show>
           <PreBill billId={billId()} check={check()} report={setError} onPrinted={() => void showBill()} />
-          <ObjectFields object="DATA_OBJECT_BILL" objectId={billId() ?? undefined} />
+          <Show when={fieldsOn(customData().custom_fields ?? [], BILL).length > 0}><BillDetails object={BILL} objectId={billId() ?? undefined} /></Show>
           <BillRefusal billId={billId()} message={voiding.open() ? null : acts.refusal()} onDismiss={acts.dismiss} onRetaxed={() => void showBill()} />
           <Show when={shape.pending()}>
             {(out) => <PendingSettle act={out().act} phase={out().phase} amount="" onLeave={() => navigate("/")} />}
