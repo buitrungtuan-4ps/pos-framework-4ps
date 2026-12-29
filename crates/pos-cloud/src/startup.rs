@@ -11,6 +11,7 @@ pub(super) mod key_bundle;
 pub(super) mod key_rotate;
 pub(super) mod keys;
 pub(super) mod loops;
+mod order_routes;
 pub(super) mod packages;
 pub(super) mod routes;
 mod store_lan;
