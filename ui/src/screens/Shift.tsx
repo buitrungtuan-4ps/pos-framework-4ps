@@ -30,7 +30,7 @@ import { t, type MessageKey } from "../i18n";
 import { WhyNoReason } from "../components/StoreData";
 import { money, type Money } from "../lib/money";
 import {
-  currencyExponent,
+  wholeUnit,
   drawerPerTill,
   formatAmount,
   loadDrawers,
@@ -237,8 +237,8 @@ export function Shift() {
   // types. Nothing fills in for no float, as before the setting, nor for one that is not a whole
   // number of units, rather than open the shift on a different amount.
   const wholeUnits = (minor: number) => {
-    const unit = 10 ** currencyExponent();
-    return minor > 0 && minor % unit === 0 ? String(minor / unit) : "";
+    const unit = wholeUnit();
+    return unit !== null && minor > 0 && minor % unit === 0 ? String(minor / unit) : "";
   };
   // The store's float, or where the store keeps a drawer per till this till's own (decision 4).
   const floatMinor = () => ownDrawer()?.default_float.amount_minor ?? openingFloatMinor();

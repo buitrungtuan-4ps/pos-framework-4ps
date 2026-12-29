@@ -378,8 +378,8 @@ export function Shell(props: ParentProps) {
     // need it and none of them owns it.
     //
     // A failure is swallowed for the reason whoami's is: the compiled-in fallbacks in
-    // `state/money.ts` cover every currency this build ships a pack for, so a console that could
-    // not make this read still draws money correctly. Blocking the frame on it would be worse.
+    // `state/money.ts` cover the currencies it names, and any other is drawn `—` and takes no typing
+    // rather than a guess. Blocking the frame on it would be worse.
     void api
       .listCountries()
       .then(rememberCurrencies)

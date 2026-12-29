@@ -32,14 +32,14 @@ export interface Quantity {
 // is `DEFAULT_CURRENCY`, and a store that *has* synced published the exponent in the same node as
 // the currency — so the two are never out of step after boot.
 //
-// A currency in neither the published node nor this table gets `0`. That is the arithmetic-neutral
-// answer rather than a claim, and it is unreachable from a synced store: the node that names an
-// unknown currency names its exponent too.
+// A currency in neither the published node nor this table has no answer here, `null`: any number would
+// be a guess, and one out by a hundred on a typed amount. Its figures are drawn `—` and a typed one is
+// refused until the store's own answer lands, which the node that names the currency always carries.
 const FALLBACK_EXPONENT: Record<string, number> = { VND: 0, JPY: 0, INR: 2, USD: 2 };
 
 // The compiled-in exponent for a currency, for the window before the store's own has synced.
-export function fallbackExponent(currencyCode: string): number {
-  return FALLBACK_EXPONENT[currencyCode] ?? 0;
+export function fallbackExponent(currencyCode: string): number | null {
+  return FALLBACK_EXPONENT[currencyCode] ?? null;
 }
 
 export function money(currencyCode: string, amountMinor: number): Money {
@@ -202,10 +202,11 @@ export function quickCashFor(
 }
 
 // Parse a whole-đồng figure a cashier typed into minor units. Digits only; anything else is `null`
-// so the caller can refuse it rather than settle a wrong amount.
-export function parseWhole(text: string, exponent: number): number | null {
+// so the caller can refuse it rather than settle a wrong amount; so is any figure in a currency whose
+// decimals are not known (`exponent` null).
+export function parseWhole(text: string, exponent: number | null): number | null {
   const cleaned = text.replace(/[\s,._]/g, "");
-  if (cleaned === "" || !/^\d+$/.test(cleaned)) {
+  if (exponent === null || cleaned === "" || !/^\d+$/.test(cleaned)) {
     return null;
   }
   return Number(cleaned) * 10 ** exponent;
