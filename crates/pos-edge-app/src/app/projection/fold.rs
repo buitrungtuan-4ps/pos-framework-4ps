@@ -68,6 +68,9 @@ impl<S: EventStore> Edge<S> {
     /// restart, and only an *uncommitted* transaction is lost. Idempotent: replaying committed facts
     /// lands on the same state each time.
     ///
+    /// An e-invoice sequence also continues after the last number retention kept when it deleted the
+    /// event that recorded it (ADR-0347).
+    ///
     /// # Errors
     ///
     /// [`AppError::Port`] if the log cannot be read, or [`AppError::Encode`] if a stored event cannot
@@ -89,6 +92,14 @@ impl<S: EventStore> Edge<S> {
             for envelope in &batch {
                 Self::fold(&mut projection, envelope)?;
             }
+        }
+        let counters = self
+            .receipts
+            .invoice_counters(self.identity.store_id)
+            .await?;
+        let mut projection = self.lock_projection();
+        for (symbol, last) in counters {
+            projection.invoices.raise(symbol, last);
         }
         Ok(())
     }

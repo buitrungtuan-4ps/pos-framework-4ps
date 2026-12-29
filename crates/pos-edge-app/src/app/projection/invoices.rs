@@ -84,11 +84,10 @@ impl Invoices {
             }
             IssuedInvoiceRef::pending(&invoice_id.to_string())
         } else {
-            let last = self
-                .last
-                .entry(issued.invoice.invoice_symbol.clone())
-                .or_insert(0);
-            *last = (*last).max(issued.invoice.invoice_sequence);
+            self.raise(
+                issued.invoice.invoice_symbol.clone(),
+                issued.invoice.invoice_sequence,
+            );
             IssuedInvoiceRef::new(
                 issued.invoice.invoice_symbol.as_str(),
                 issued.invoice.invoice_sequence,
@@ -167,18 +166,16 @@ impl Invoices {
         if let Some((reference, _)) = self.invoiced.get_mut(&numbered.bill_id) {
             reference.number = Some(numbered.invoice_number.as_str().to_owned());
         }
-        let parsed =
-            numbered
-                .invoice_number
-                .as_str()
-                .rsplit_once('/')
-                .and_then(|(symbol, sequence)| {
-                    Some((InvoiceSymbol::parse(symbol)?, sequence.parse::<u32>().ok()?))
-                });
-        if let Some((symbol, sequence)) = parsed {
-            let last = self.last.entry(symbol).or_insert(0);
-            *last = (*last).max(sequence);
+        if let Some((symbol, sequence)) = numbered.symbol_and_sequence() {
+            self.raise(symbol, sequence);
         }
+    }
+
+    /// Continues `symbol` after `sequence`, unless it is already further on: a number retention kept
+    /// when it deleted the event that recorded it (ADR-0347).
+    pub(in crate::app) fn raise(&mut self, symbol: InvoiceSymbol, sequence: u32) {
+        let last = self.last.entry(symbol).or_insert(0);
+        *last = (*last).max(sequence);
     }
 
     /// The published numbers for bills still waiting for one, newest per bill.

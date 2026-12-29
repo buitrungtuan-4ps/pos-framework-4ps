@@ -489,3 +489,57 @@ fn a_receipt_copy_of_a_deferred_invoice_has_no_number_yet() {
         assert_eq!(copy.invoice, None);
     });
 }
+
+/// Receipts whose store deleted the invoice events of a symbol that had reached 41 (ADR-0347).
+#[derive(Debug)]
+struct PrunedReceipts(InMemoryReceipts);
+
+type Answer<'a, T> =
+    std::pin::Pin<Box<dyn Future<Output = Result<T, pos_ports::PortError>> + Send + 'a>>;
+
+impl crate::receipt::ReceiptAuthority for PrunedReceipts {
+    fn allocate_receipt(
+        &self,
+        store_id: pos_proto::ids::StoreId,
+        bill_id: BillId,
+    ) -> Answer<'_, u64> {
+        self.0.allocate_receipt(store_id, bill_id)
+    }
+
+    fn raise_floor(&self, store_id: pos_proto::ids::StoreId, floor: u64) -> Answer<'_, ()> {
+        self.0.raise_floor(store_id, floor)
+    }
+
+    fn invoice_counters(
+        &self,
+        _store_id: pos_proto::ids::StoreId,
+    ) -> Answer<'_, Vec<crate::receipt::InvoiceCounter>> {
+        let symbol = pos_proto::einvoice::InvoiceSymbol::parse("1C26MAA").expect("a symbol");
+        Box::pin(core::future::ready(Ok(vec![(symbol, 41)])))
+    }
+}
+
+#[test]
+fn a_restart_numbers_after_an_invoice_the_log_no_longer_holds() {
+    pos_fakes::executor::run_ready(async {
+        let store = FakeStore::default();
+        let session = EdgeSession {
+            einvoice: PublishedEInvoice {
+                issue_moment: Open::from_known(EInvoiceIssueMoment::Immediate),
+                symbol: Some("1C26MAA".to_owned()),
+                ..PublishedEInvoice::default()
+            },
+            ..EdgeSession::bootstrap()
+        };
+        let receipts = Arc::new(PrunedReceipts(InMemoryReceipts::new()));
+        let edge = Edge::new(store.clone(), identity(), session, receipts).expect("seeds");
+        edge.rebuild().await.expect("starts");
+        settle_one(&edge, 1, None).await.expect("settles");
+        let issued = invoices(&store).await;
+        let numbers: Vec<u32> = issued
+            .iter()
+            .map(|event| event.invoice.invoice_sequence)
+            .collect();
+        assert_eq!(numbers, [42]);
+    });
+}
