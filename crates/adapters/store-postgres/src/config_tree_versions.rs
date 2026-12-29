@@ -480,21 +480,11 @@ impl PostgresConfigTrees {
                 .await
                 .map_err(unavailable)?;
         }
+        let tree = (tenant_text.as_str(), store_text.as_str());
         if let Some(kept) = versions_kept {
-            delete_unkept(
-                &transaction,
-                (&tenant_text, &store_text),
-                new_head_seq,
-                kept,
-            )
-            .await?;
+            delete_unkept(&transaction, tree, new_head_seq, kept).await?;
         }
-        strip_superseded_staff(
-            &transaction,
-            (&tenant_text, &store_text),
-            (head_seq, new_head_seq),
-        )
-        .await?;
+        strip_superseded_staff(&transaction, tree, (head_seq, new_head_seq)).await?;
         let dated = Value::Object(dated).to_string();
         let updated = transaction
             .query_one(
