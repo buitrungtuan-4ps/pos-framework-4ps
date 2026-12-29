@@ -16,6 +16,7 @@ import { api } from "../../api/client";
 import type { AuditEntry, Brand, EffectiveSetting, SettingDefinition, StoreGroup } from "../../api/schemas";
 import { t } from "../../i18n";
 import { apiMessage } from "../../lib/errors";
+import { ageSeconds } from "../../lib/clock";
 import { formatInstant, formatRelativeAge } from "../../lib/format";
 import { bounded, type PendingPair, PREVIEW_CONCURRENCY } from "../../lib/pending";
 import {
@@ -128,7 +129,7 @@ export function PendingSettings(props: {
   );
 }
 
-const ageOf = (atMs: number) => formatRelativeAge(Math.max(0, (Date.now() - atMs) / 1000));
+const ageOf = (atMs: number) => formatRelativeAge(ageSeconds(atMs));
 
 export function SettingsReview(props: {
   tenant: string;

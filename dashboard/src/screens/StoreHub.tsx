@@ -34,6 +34,7 @@ import { createSignal, Show } from "solid-js";
 
 import { api } from "../api/client";
 import { t } from "../i18n";
+import { ageSeconds } from "../lib/clock";
 import { formatCount, formatRelativeAge } from "../lib/format";
 import { LOADING, type Panel, panelOf } from "../lib/panel";
 import { apiMessage } from "../lib/errors";
@@ -58,11 +59,6 @@ import type { Alert, DailyRevenue, DailyRollup, FleetStore } from "../api/schema
 function canReadRevenue(): boolean {
   const role = actingAdmin()?.role;
   return role === "owner" || role === "admin";
-}
-
-/** The age, in whole seconds, of a Unix-ms instant against the browser clock (clamped at zero). */
-function ageSeconds(atMs: number): number {
-  return Math.max(0, (Date.now() - atMs) / 1000);
 }
 
 /**

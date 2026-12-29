@@ -13,3 +13,9 @@ export const tick = () => void setNowMs(Date.now());
 
 /** How long ago, in seconds, `atMs` was, never negative: a store's clock may run ahead. */
 export const ageAt = (atMs: number): number => Math.max(0, (nowMs() - atMs) / 1000);
+
+/**
+ * How long ago, in seconds, `atMs` was when this ran, never negative. For what is drawn once from its
+ * own read; a row of a list read again in place takes {@link ageAt}, whose age keeps growing.
+ */
+export const ageSeconds = (atMs: number): number => Math.max(0, (Date.now() - atMs) / 1000);
