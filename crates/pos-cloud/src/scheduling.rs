@@ -18,7 +18,6 @@
 use core::future::Future;
 use core::time::Duration;
 
-use pos_cloud_config::node_register::is_withdrawn;
 use pos_proto::ids::{ConfigVersionId, StoreId, TenantId};
 use pos_proto::ulid::Ulid;
 
@@ -33,6 +32,7 @@ use crate::releases::{PairTally, ReleaseStatus, ReleaseStore, status_from_tally}
 use crate::version::UpdateOutcome;
 
 mod confirm;
+mod withdrawn;
 
 pub use confirm::check_confirmations;
 
@@ -456,18 +456,6 @@ where
     pass_against(scheduled, config_trees, releases, &register, now_ms).await
 }
 
-/// Ends a pending publish of a node no store applies (ADR-0366): its reason is recorded, and it is
-/// cancelled so no later pass tries it.
-async fn refuse_for_good<S: ScheduledPublishStore>(scheduled: &S, publish: &ScheduledPublish) {
-    let reason = format!("the stores do not apply `{}` yet", publish.node_key);
-    tracing::warn!(id = %publish.id, node = %publish.node_key, "a scheduled publish was refused: {reason}");
-    let recorded = scheduled.mark_failed(&publish.id, &reason).await;
-    let ended = scheduled.cancel(publish.tenant_id, &publish.id).await;
-    if let Err(error) = recorded.and(ended.map(|_| ())) {
-        tracing::error!(%error, id = %publish.id, "a refused publish could not be ended; the next pass tries");
-    }
-}
-
 /// [`pass`] against `register`, which a test passes its own of.
 async fn pass_against<S, Cfg, R>(
     scheduled: &S,
@@ -486,11 +474,7 @@ where
         .await
         .map_err(|error| error.to_string())?;
     let mut applied = 0_usize;
-    for publish in in_dependency_order(due) {
-        if is_withdrawn(&publish.node_key) {
-            refuse_for_good(scheduled, &publish).await;
-            continue;
-        }
+    for publish in in_dependency_order(withdrawn::set_aside(scheduled, due).await) {
         match apply_one(config_trees, register, &publish, now_ms).await {
             Ok(version_id) => {
                 if let Err(error) = scheduled
@@ -990,28 +974,6 @@ mod tests {
         ) -> Result<(), crate::config_tree::ConfigStoreError> {
             Ok(())
         }
-    }
-
-    #[tokio::test]
-    async fn a_scheduled_publish_of_campaigns_is_refused_once_and_not_tried_again() {
-        let scheduled = FakeScheduled::default();
-        let config_trees = FakeConfigTrees::default();
-        let mut publish = new_publish("due-1", 1_000);
-        publish.node_key = "campaigns".to_owned();
-        scheduled.schedule(&publish).await.expect("schedule");
-
-        let applied = super::pass(&scheduled, &config_trees, &FakeReleases::default(), 5_000)
-            .await
-            .expect("pass");
-        assert_eq!(applied, 0);
-        let tree = config_trees.load(tenant(), store()).await.expect("load");
-        assert!(tree.is_none(), "nothing reached the store");
-        assert!(scheduled.due(5_000).await.expect("due").is_empty());
-        let rows = scheduled
-            .list_for_store(tenant(), store())
-            .await
-            .expect("list");
-        assert!(rows.is_empty(), "it is no longer pending");
     }
 
     #[tokio::test]
