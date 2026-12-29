@@ -880,3 +880,32 @@ fn a_terminal_never_reached_ends_the_attempt() {
             .expect("settles in cash");
     });
 }
+
+/// A terminal that never answers leaves the bill held and not known once the wait is over, with no
+/// reference to ask by (ADR-0353 decision 4).
+#[tokio::test(start_paused = true)]
+async fn a_terminal_that_never_answers_holds_the_bill_after_the_wait() {
+    let (store, terminal) = (FakeStore::default(), SlowTerminal::default());
+    let (edge, bill_id, owed) = a_slow_store(&store, &terminal).await;
+    let mut session = with_a_manager();
+    session.billing.card_answer_wait_seconds = Some(45);
+    edge.apply_session(session);
+    terminal.meanwhile(core::future::pending());
+
+    let began = tokio::time::Instant::now();
+    let outcome = edge
+        .take_card_at(actor(), TillScope::default(), bill_id, ask(owed))
+        .await
+        .expect("gives up waiting");
+    assert_eq!(began.elapsed().as_secs(), 45);
+    let CardOutcome::Unknown { payment_id } = outcome else {
+        panic!("no answer is never a decline: {outcome:?}");
+    };
+    let held = edge.parked_card(bill_id).expect("held");
+    assert_eq!((held.payment_id, held.reference), (payment_id, None));
+    assert!(!edge.card_is_asked(payment_id));
+    assert_eq!(
+        outcomes(&payments(&store).await),
+        [PaymentOutcome::Requested, PaymentOutcome::Unknown]
+    );
+}
