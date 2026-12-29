@@ -17,6 +17,7 @@ use pos_ports::event_store::{AppendOutcome, EventQuery, EventStore, OutboxPositi
 use pos_ports::intake_ledger::{IntakeLedger, IntakeRecord};
 use pos_ports::subject_store::{SubjectRecord, SubjectStore};
 use pos_ports::{PortError, PortName, Transactional};
+use pos_proto::einvoice::InvoiceSymbol;
 use pos_proto::envelope::{EventEnvelope, RawPayload};
 use pos_proto::events::EventType;
 use pos_proto::ids::{BillId, ConfigVersionId, DeviceId, EventId, OrderId, StoreId, SubjectId};
@@ -130,6 +131,22 @@ impl SqliteStore {
                 floor,
                 reply,
             }
+        })
+        .await
+    }
+
+    /// The last e-invoice number under each symbol whose events retention has deleted (ADR-0347). A
+    /// symbol whose events are all still in the log is not listed, so the caller takes the higher.
+    ///
+    /// # Errors
+    ///
+    /// [`PortError`] if the store cannot be reached or read.
+    pub async fn invoice_counters(
+        &self,
+        store_id: StoreId,
+    ) -> Result<Vec<(InvoiceSymbol, u32)>, PortError> {
+        self.ask(PortName::EventStore, move |reply| {
+            Command::InvoiceCounters { store_id, reply }
         })
         .await
     }
@@ -564,10 +581,14 @@ fn open_connection(path: &Path) -> Result<Connection, PortError> {
         // page of its own (~4.7 KB on disk for ~0.9 KB of data, measured). At 8 KiB a row keeps
         // about 2,000 bytes locally and the same log is a quarter of the size (finding F5). An
         // existing store keeps the page size its file was created with; SQLite ignores the pragma.
+        //
+        // `synchronous = FULL`: a commit returns once it is on the disk, so a power cut takes nothing the
+        // store has answered, printed, sent to the cloud or asked a card terminal for
+        // ([ADR-0356](../../../../docs/adr/0356-what-the-store-has-answered-is-on-its-disk.md)).
         .execute_batch(
             "PRAGMA page_size = 8192;
              PRAGMA journal_mode = WAL;
-             PRAGMA synchronous = NORMAL;
+             PRAGMA synchronous = FULL;
              PRAGMA foreign_keys = ON;
              PRAGMA busy_timeout = 5000;",
         )
@@ -1139,5 +1160,25 @@ impl IntakeLedger for SqliteStore {
             })?)),
             None => Ok(None),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::open_connection;
+
+    /// ADR-0356: a commit is on the disk when it returns, and the log is WAL still.
+    #[test]
+    fn the_writer_flushes_every_commit() {
+        let dir = tempfile::tempdir().expect("a directory");
+        let connection = open_connection(&dir.path().join("store.db")).expect("opens");
+        let synchronous: i64 = connection
+            .query_row("PRAGMA synchronous", [], |row| row.get(0))
+            .expect("reads");
+        assert_eq!(synchronous, 2, "FULL");
+        let journal: String = connection
+            .query_row("PRAGMA journal_mode", [], |row| row.get(0))
+            .expect("reads");
+        assert_eq!(journal, "wal");
     }
 }

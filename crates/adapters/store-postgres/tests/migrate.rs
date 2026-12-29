@@ -194,9 +194,19 @@ mod live {
     /// migration has ever served.
     async fn fingerprint(client: &Client) -> Vec<String> {
         const QUERIES: &[&str] = &[
-            "SELECT 'column ' || table_name || '.' || column_name || ' ' || data_type || \
-             ' null=' || is_nullable || ' default=' || coalesce(column_default, '-') \
-             FROM information_schema.columns WHERE table_schema = 'public'",
+            // In order and with the full type, so a length, an identity or a generated column shows.
+            "SELECT 'column ' || c.relname || '.' || \
+             row_number() OVER (PARTITION BY c.oid ORDER BY a.attnum) || ' ' || a.attname || ' ' || \
+             format_type(a.atttypid, a.atttypmod) || ' null=' || (NOT a.attnotnull) || \
+             ' identity=' || a.attidentity::text || ' generated=' || a.attgenerated::text || \
+             ' collation=' || coalesce(l.collname, '-') || \
+             ' default=' || coalesce(pg_get_expr(d.adbin, d.adrelid), '-') \
+             FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid \
+             JOIN pg_namespace n ON n.oid = c.relnamespace \
+             LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum \
+             LEFT JOIN pg_collation l ON l.oid = a.attcollation \
+             WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p', 'v', 'm') \
+             AND a.attnum > 0 AND NOT a.attisdropped",
             "SELECT 'relation ' || c.relname || ' kind=' || c.relkind::text || ' rls=' || \
              c.relrowsecurity || ' forced=' || c.relforcerowsecurity \
              FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace \
@@ -206,6 +216,13 @@ mod live {
              FROM pg_inherits i JOIN pg_class c ON c.oid = i.inhrelid \
              JOIN pg_class p ON p.oid = i.inhparent \
              JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public'",
+            "SELECT 'partition key ' || c.relname || ' ' || pg_get_partkeydef(c.oid) \
+             FROM pg_partitioned_table k JOIN pg_class c ON c.oid = k.partrelid \
+             JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public'",
+            "SELECT 'sequence ' || sequencename || ' ' || data_type::text || ' start=' || start_value || \
+             ' min=' || min_value || ' max=' || max_value || ' by=' || increment_by || \
+             ' cache=' || cache_size || ' cycle=' || cycle || ' last=' || coalesce(last_value::text, '-') \
+             FROM pg_sequences WHERE schemaname = 'public'",
             "SELECT 'constraint ' || cl.relname || '.' || co.conname || ' ' || \
              pg_get_constraintdef(co.oid) \
              FROM pg_constraint co JOIN pg_class cl ON cl.oid = co.conrelid \
@@ -222,8 +239,29 @@ mod live {
             "SELECT 'function ' || pg_get_functiondef(p.oid) \
              FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace \
              WHERE n.nspname = 'public'",
-            "SELECT 'grant ' || grantee || ' ' || privilege_type || ' on ' || table_name \
-             FROM information_schema.role_table_grants WHERE table_schema = 'public'",
+            // Every grant on a table, a view, a sequence, a function and the schema, the owner's left out:
+            // an object nobody was granted anything on and one with only its owner's rights are the same.
+            "SELECT 'grant ' || o.kind || ' ' || o.name || ' ' || \
+             coalesce(nullif(pg_get_userbyid(g.grantee), 'unknown (OID=0)'), 'public') || ' ' || \
+             g.privilege_type || ' grantable=' || g.is_grantable \
+             FROM ( \
+                 SELECT 'relation' AS kind, relname::text AS name, relacl AS acl, relowner AS owner \
+                 FROM pg_class WHERE relnamespace = 'public'::regnamespace \
+                 UNION ALL \
+                 SELECT 'function', oid::regprocedure::text, proacl, proowner \
+                 FROM pg_proc WHERE pronamespace = 'public'::regnamespace \
+                 UNION ALL \
+                 SELECT 'schema', nspname::text, nspacl, nspowner \
+                 FROM pg_namespace WHERE nspname = 'public' \
+             ) AS o CROSS JOIN LATERAL aclexplode(o.acl) AS g WHERE g.grantee <> o.owner",
+            "SELECT 'default grant ' || defaclobjtype::text || ' ' || defaclacl::text \
+             FROM pg_default_acl",
+            "SELECT 'extension ' || extname || ' ' || extversion FROM pg_extension",
+            // A role is the server's rather than the database's, so this says only that it is there and
+            // may do no more than it should.
+            "SELECT 'role ' || rolname || ' super=' || rolsuper || ' bypassrls=' || rolbypassrls || \
+             ' login=' || rolcanlogin || ' createdb=' || rolcreatedb || ' createrole=' || \
+             rolcreaterole || ' inherit=' || rolinherit FROM pg_roles WHERE rolname = 'app_tenant'",
         ];
         let mut lines = Vec::new();
         for query in QUERIES {
@@ -300,6 +338,42 @@ mod live {
                 row_counts(&applied).await,
                 "the rows the migrations seed are the same either way"
             );
+        });
+    }
+
+    /// The baseline of ADR-0350 builds what the migration files build, fact for fact. The only rows the
+    /// files leave in an empty database are the marks of one-time changes to rows that existed before
+    /// them, which a database built from the baseline has none of.
+    #[test]
+    fn the_baseline_builds_what_the_replay_builds() {
+        let replayed = Scratch::new();
+        let built = Scratch::new();
+        block_on(async {
+            let by_files = client(&replayed.url()).await;
+            for (name, sql) in &migration_files() {
+                by_files
+                    .batch_execute(sql)
+                    .await
+                    .unwrap_or_else(|error| panic!("apply {name} by hand: {error}"));
+            }
+            let by_baseline = client(&built.url()).await;
+            by_baseline
+                .batch_execute(include_str!("../baseline/0001_baseline.sql"))
+                .await
+                .expect("apply the baseline");
+            assert_eq!(
+                fingerprint(&by_baseline).await,
+                fingerprint(&by_files).await
+            );
+
+            let without_marks = |rows: Vec<String>| -> Vec<String> {
+                rows.into_iter()
+                    .filter(|row| !row.starts_with("data_migrations "))
+                    .collect()
+            };
+            let rows = without_marks(row_counts(&by_baseline).await);
+            assert!(rows.iter().all(|row| row.ends_with(" 0")), "{rows:?}");
+            assert_eq!(rows, without_marks(row_counts(&by_files).await));
         });
     }
 
