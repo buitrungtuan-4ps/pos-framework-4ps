@@ -152,7 +152,9 @@ impl PaymentAttempt {
 /// 3. **`look_up` is the resolution path and must be safe to call repeatedly**, including
 ///    hours later, including after a process restart. It is what the nightly reconciliation
 ///    in `docs/architecture.md` §8 runs.
-/// 4. **No card data crosses this boundary**, in either direction, ever.
+/// 4. **An attempt is found by its `payment_id`.** An adapter passes it to the terminal as the
+///    merchant's reference, so a store that never saw the terminal's own reference can still ask.
+/// 5. **No card data crosses this boundary**, in either direction, ever.
 pub trait PaymentTerminal: Send + Sync {
     /// Asks the terminal to take a payment.
     ///
@@ -167,17 +169,21 @@ pub trait PaymentTerminal: Send + Sync {
         request: &PaymentRequest,
     ) -> impl Future<Output = Result<PaymentAttempt, PortError>> + Send;
 
-    /// Asks what became of an attempt.
+    /// Asks what became of an attempt, by the store's own id and, where the store holds it, the
+    /// terminal's reference. A store that stopped while it was asking holds none.
+    ///
+    /// An adapter that has no reference and cannot search by `payment_id` answers
+    /// [`PaymentOutcome::Unknown`]: a person then resolves the attempt (ADR-0353 decision 6).
     ///
     /// # Errors
     ///
     /// [`PortError::unavailable`] if the terminal or acquirer cannot be reached, or
-    /// [`PortError::not_found`] if the reference is unknown to them — which, for a reference
-    /// the framework holds, means the attempt never reached the acquirer and the money did
-    /// not move.
+    /// [`PortError::not_found`] if they were searched and hold nothing under it — which means the
+    /// attempt never reached the acquirer and the money did not move.
     fn look_up(
         &self,
-        reference: &PaymentReference,
+        payment_id: PaymentId,
+        reference: Option<&PaymentReference>,
     ) -> impl Future<Output = Result<PaymentAttempt, PortError>> + Send;
 
     /// Reverses an attempt that has not yet settled.
@@ -185,14 +191,18 @@ pub trait PaymentTerminal: Send + Sync {
     /// Distinct from a refund, which is a new movement of money against a settled payment and
     /// belongs to the domain rather than to the terminal.
     ///
+    /// Named as [`Self::look_up`] names an attempt. An adapter that cannot find it to reverse it
+    /// answers [`PaymentOutcome::Unknown`], never that it was reversed.
+    ///
     /// # Errors
     ///
     /// [`PortError::failed_precondition`] if the attempt has already settled,
-    /// [`PortError::not_found`] if the reference is unknown, or
-    /// [`PortError::unavailable`] if the terminal cannot be reached.
+    /// [`PortError::not_found`] as for [`Self::look_up`], or [`PortError::unavailable`] if the
+    /// terminal cannot be reached.
     fn void(
         &self,
-        reference: &PaymentReference,
+        payment_id: PaymentId,
+        reference: Option<&PaymentReference>,
     ) -> impl Future<Output = Result<PaymentAttempt, PortError>> + Send;
 }
 
