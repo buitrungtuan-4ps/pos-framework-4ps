@@ -3515,7 +3515,7 @@
   "webhooks.eventTypesLabel": "送信するイベント",
   "webhooks.eventTypesHint": "sales.order.opened などのイベント種類を、カンマまたは改行で区切って入力してください。空欄の場合はすべてのイベントを送ります。",
   "webhooks.includePast": "この店舗の過去のイベントも送る",
-  "webhooks.includePastHint": "クラウドに残っているこの店舗のイベントを、新しいものより先に、最も古いものからすべて送ります。過去の注文、会計、支払いがすべて含まれます。オフの場合は、これから起きるものだけを送ります。",
+  "webhooks.includePastHint": "POS Cloudに残っているこの店舗のイベントを、新しいものより先に、最も古いものからすべて送ります。過去の注文、会計、支払いがすべて含まれます。オフの場合は、これから起きるものだけを送ります。",
   "webhooks.events": "イベント",
   "webhooks.eventsAll": "すべてのイベント",
   "scope.call_gateway": "POS Cloud経由で外部を呼び出す",
