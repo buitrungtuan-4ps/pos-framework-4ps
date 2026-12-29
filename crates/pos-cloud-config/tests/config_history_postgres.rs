@@ -183,7 +183,7 @@ fn staff() -> serde_json::Value {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[expect(
     clippy::result_large_err,
-    reason = "a node publish's composing closure answers an axum Response by design"
+    reason = "the composing closure's Err is an axum Response, the shape publish_automatically takes"
 )]
 async fn a_superseded_version_keeps_ids_alone_and_a_store_behind_gets_the_whole_staff_list() {
     let url = std::env::var("DATABASE_URL").expect("DATABASE_URL names the test database");
