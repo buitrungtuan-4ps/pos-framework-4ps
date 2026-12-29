@@ -51,6 +51,9 @@ const NODE_NAME: Record<PendingNode, MessageKey> = {
   menu: "pending.node.menu",
   channels: "pending.node.channels",
   tender: "pending.node.tender",
+  qr: "settings.nodes.node.qr",
+  vendors: "settings.nodes.node.vendors",
+  origins: "settings.nodes.node.origins",
   settings: "pending.node.settings",
   reason_codes: "pending.node.reason_codes",
   inventory: "pending.node.inventory",
@@ -169,7 +172,8 @@ function createCheck(targets: () => readonly string[]) {
       return;
     }
     const total = targets().length;
-    const checked = await findPending(targets(), (node, at) => previewPair(calls, tenant, node, at), wanted);
+    const draftedAt = async (at: string) => (await listConfigDrafts(tenant, at)).map((draft) => draft.node);
+    const checked = await findPending(targets(), draftedAt, (node, at) => previewPair(calls, tenant, node, at), wanted);
     const unknown = await bounded(checked.stores, PREVIEW_CONCURRENCY, (at) => menuUnknown(calls, tenant, at), wanted);
     // A newer check, of this scope or another, has the answer; an older one stops asking.
     if (wanted()) {

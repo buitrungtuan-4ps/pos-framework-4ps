@@ -18,7 +18,7 @@ import type { SettingPublishReport } from "../api/schemas";
 import { t } from "../i18n";
 import { copiedMenu } from "./copied-menu";
 import { applyLocale, type PackFillApi, type PackOutcome } from "./country-pack";
-import type { PendingNode } from "./pending";
+import { type CompiledNode, isDraftNode, type PendingNode } from "./pending";
 
 /** The calls the bar makes, handed in so the rules are tested without a cloud. */
 export type PendingApi = PackFillApi & {
@@ -36,9 +36,6 @@ export type PendingApi = PackFillApi & {
   publishCampaigns: (tenant: string, store: string) => Promise<unknown>;
   publishSettings: (tenant: string, store: string) => Promise<SettingPublishReport>;
 };
-
-/** The nodes the cloud keeps a saved draft of (ADR-0331). */
-const DRAFTED: readonly PendingNode[] = ["locale", "store_profile", "capabilities", "channels", "tender"];
 
 /** The menu to preview and apply at `store`: the one its node names, else the one a copy chose. */
 export async function menuOf(api: PendingApi, tenant: string, store: string): Promise<string | null> {
@@ -67,7 +64,7 @@ export async function previewPair(
     const menuId = await menuOf(api, tenant, store);
     return menuId === null ? NOTHING : api.previewNode(tenant, store, node, { menu_id: menuId });
   }
-  return DRAFTED.includes(node) ? api.previewDraft(tenant, store, node) : api.previewNode(tenant, store, node);
+  return isDraftNode(node) ? api.previewDraft(tenant, store, node) : api.previewNode(tenant, store, node);
 }
 
 /**
@@ -88,11 +85,11 @@ export async function publishPair(
     }
     return;
   }
-  if (DRAFTED.includes(node)) {
+  if (isDraftNode(node)) {
     await api.publishConfigDraft(tenant, store, node);
     return;
   }
-  const calls: Partial<Record<PendingNode, () => Promise<unknown>>> = {
+  const calls: Record<CompiledNode, () => Promise<unknown>> = {
     tax: () => api.publishTax(tenant, store),
     menu: async () => {
       const menuId = await menuOf(api, tenant, store);
@@ -107,7 +104,7 @@ export async function publishPair(
     permissions: () => api.publishPermissions(tenant, store),
     campaigns: () => api.publishCampaigns(tenant, store),
   };
-  await calls[node]?.();
+  await calls[node]();
 }
 
 /** Whether `store`'s menu node names no menu, so the bar cannot carry its menu (ADR-0267 decision 4). */

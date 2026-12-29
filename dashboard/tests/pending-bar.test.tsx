@@ -6,6 +6,7 @@ import { createMemoryHistory, MemoryRouter, Route } from "@solidjs/router";
 import { cleanup, fireEvent, render, screen, waitFor } from "@solidjs/testing-library";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { DRAFT_ROUTES } from "../src/api/config-drafts";
 import { PendingBar } from "../src/components/PendingBar";
 import { setLocale } from "../src/i18n";
 import { applyPending, bounded, findPending, MAX_STORES, PENDING_NODES } from "../src/lib/pending";
@@ -18,6 +19,7 @@ const previewNode = vi.fn();
 const publishTax = vi.fn();
 const publishFloor = vi.fn();
 const previewDraft = vi.fn();
+const listConfigDrafts = vi.fn();
 const publishConfigDraft = vi.fn();
 const configNodes = vi.fn();
 const publishMenu = vi.fn();
@@ -43,15 +45,35 @@ vi.mock("../src/api/client", () => ({
   ApiError: class ApiError extends Error {},
 }));
 
-vi.mock("../src/api/config-drafts", () => ({
+vi.mock("../src/api/config-drafts", async (original) => ({
+  DRAFT_ROUTES: (await original<typeof import("../src/api/config-drafts")>()).DRAFT_ROUTES,
   previewDraft: (...args: unknown[]) => previewDraft(...args),
   publishConfigDraft: (...args: unknown[]) => publishConfigDraft(...args),
-  listConfigDrafts: () => Promise.resolve([]),
+  listConfigDrafts: () => listConfigDrafts(),
 }));
 
 describe("pending pairs", () => {
+  const noDrafts = async () => [];
+
+  it("include every node a store holds a draft of, and ask about no other draft", async () => {
+    const asked: string[] = [];
+    const drafts = Object.keys(DRAFT_ROUTES);
+    const answer = async (node: string, store: string) => {
+      asked.push(`${store}:${node}`);
+      return drafts.includes(node) ? { unchanged: false, diff: { a: 1 } } : { unchanged: true, diff: null };
+    };
+    const found = await findPending(["s1", "s2"], async (store) => (store === "s1" ? drafts : ["qr"]), answer);
+    expect(found.pairs.filter((pair) => pair.storeId === "s1").map((pair) => pair.node).sort()).toEqual([...drafts].sort());
+    expect(asked.filter((ask) => ask.startsWith("s2:") && drafts.includes(ask.slice(3)))).toEqual(["s2:qr"]);
+  });
+
+  it("are not known for a store whose drafts could not be read", async () => {
+    const found = await findPending(["s1"], () => Promise.reject(new Error("unreachable")), async () => ({ unchanged: true, diff: null }));
+    expect(found).toEqual({ pairs: [], failed: 1, stores: ["s1"] });
+  });
+
   it("are the nodes whose dry run would change something, and a failed dry run is not one", async () => {
-    const found = await findPending(["s1", "s2"], async (node, store) => {
+    const found = await findPending(["s1", "s2"], noDrafts, async (node, store) => {
       if (node === "floor" && store === "s2") {
         throw new Error("unreachable");
       }
@@ -73,9 +95,9 @@ describe("pending pairs", () => {
   it("are looked for at the first 50 stores, and no more once the check is not wanted", async () => {
     const stores = Array.from({ length: MAX_STORES + 5 }, (_, at) => `s${at}`);
     const preview = vi.fn(async () => ({ unchanged: true, diff: null }));
-    expect((await findPending(stores, preview)).stores).toHaveLength(MAX_STORES);
+    expect((await findPending(stores, noDrafts, preview)).stores).toHaveLength(MAX_STORES);
     preview.mockClear();
-    await findPending(stores, preview, () => preview.mock.calls.length < 10);
+    await findPending(stores, noDrafts, preview, () => preview.mock.calls.length < 10);
     expect(preview.mock.calls.length).toBeLessThan(15);
   });
 
@@ -126,6 +148,7 @@ describe("the bar", () => {
     listStores.mockResolvedValue(STORES);
     configNodes.mockResolvedValue({ current_version_id: null, nodes: [] });
     previewDraft.mockResolvedValue({ unchanged: true, diff: null });
+    listConfigDrafts.mockResolvedValue([]);
     publishTax.mockResolvedValue({});
     publishFloor.mockRejectedValue(new Error("Một bàn trỏ tới trạm không có"));
   });
@@ -233,6 +256,7 @@ describe("the bar", () => {
     );
     previewNode.mockResolvedValue({ unchanged: true, diff: null });
     publishConfigDraft.mockResolvedValue({});
+    listConfigDrafts.mockResolvedValue([{ node: "channels" }]);
     mount();
     expect(await screen.findByText("1 thay đổi chưa áp dụng")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Xem & áp dụng" }));
