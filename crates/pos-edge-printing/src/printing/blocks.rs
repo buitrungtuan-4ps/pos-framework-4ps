@@ -134,7 +134,7 @@ pub(super) fn format_money(amount: Money, money: &MoneyStyle) -> String {
 pub(super) fn row_blocks(
     lines: &[ReceiptLine],
     money: &MoneyStyle,
-    second: Option<&SecondLanguage>,
+    second: Option<&SecondLanguage<'_>>,
 ) -> Vec<PrintBlock> {
     let mut blocks = Vec::new();
     for (index, line) in lines.iter().enumerate() {

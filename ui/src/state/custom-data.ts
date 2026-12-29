@@ -25,8 +25,3 @@ export function applyCustomData(body: unknown): void {
 
 /** The running package's data part. */
 export const customData = data;
-
-/** The object types a new record may be entered for: those not deprecated. */
-export function enterableTypes() {
-  return (data().object_types ?? []).filter((kind) => kind.deprecated !== true);
-}

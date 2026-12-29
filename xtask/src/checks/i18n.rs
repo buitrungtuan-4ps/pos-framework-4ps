@@ -24,9 +24,13 @@
 //!
 //! The guest page's catalogues (`guest/i18n/`) are held to the same rules but the console's settings
 //! words: one per supported language and no other, every key `en.json` has and no other, no retired
-//! name, the terms register. Its one list of languages, `LANGUAGES` in
-//! `crates/pos-cloud/src/qr_http/page.rs`, which compiles in and serves a catalogue for each and
-//! tells the page of them, must be the register.
+//! name, the terms register.
+//!
+//! The cloud compiles in every front end's catalogues: it serves the guest page's, shows HQ the
+//! till's, and names a new tenant's roles in the console's. Its one list of languages, in
+//! `crates/pos-cloud/src/catalogues.rs`, must be the register. And paper has its own words, in
+//! `crates/pos-edge-printing/src/paper_labels.rs`: a supported language with no table there fails,
+//! since a store reading its till in that language would hand its guests an English receipt.
 //!
 //! A language a country module declares as its default (`default_language` in `countries/*`) that
 //! the register does not list is reported, not failed: *declared by a country, not yet
@@ -47,10 +51,14 @@ pub const REGISTER: &str = "packages/shared/i18n/languages.json";
 /// The front ends, each with a catalogue directory.
 const FRONT_ENDS: [&str; 2] = ["ui", "dashboard"];
 
-/// The guest page: its name for the terms register, its catalogues, and the cloud file that lists
-/// its languages and serves them.
+/// The guest page: its name for the terms register, and its catalogues.
 const GUEST: (&str, &str) = ("guest", "guest/i18n");
-const GUEST_SERVED: &str = "crates/pos-cloud/src/qr_http/page.rs";
+
+/// The cloud's list of the interface languages, whose catalogues it compiles in.
+const CLOUD: &str = "crates/pos-cloud/src/catalogues.rs";
+
+/// The words paper prints, a table for each language.
+const PAPER: &str = "crates/pos-edge-printing/src/paper_labels.rs";
 
 /// The settings register snapshot, which names every setting the console labels.
 const SETTINGS: &str = "docs/snapshots/settings.txt";
@@ -109,10 +117,33 @@ pub fn drafted_in_index(index: &str) -> Option<Vec<String>> {
     list_after(index, "export const AI_DRAFTED")
 }
 
-/// The languages in `LANGUAGES`, in the cloud file that serves the guest page, in order.
+/// The languages the cloud's `languages!` lists, in order.
 #[must_use]
-pub fn guest_languages(module: &str) -> Option<Vec<String>> {
-    list_after(module, "static LANGUAGES")
+pub fn cloud_languages(module: &str) -> Option<Vec<String>> {
+    let (_, after) = module.split_once("languages![$directory;")?;
+    let (list, _) = after.split_once(']')?;
+    Some(
+        list.split(',')
+            .map(|item| item.trim().trim_matches('"').to_owned())
+            .collect(),
+    )
+}
+
+/// A supported language that paper has no words in.
+#[must_use]
+pub fn paper_findings(labels: &str, supported: &[String]) -> Vec<Finding> {
+    supported
+        .iter()
+        .filter(|language| !labels.contains(&format!("    language: \"{language}\",")))
+        .map(|language| {
+            Finding::new(
+                PAPER,
+                RULE,
+                format!("has no labels for `{language}`, which the register supports"),
+            )
+            .with_hint("add a `PaperLabels` table in it, and list it in `TABLES`")
+        })
+        .collect()
 }
 
 /// The quoted items of the array literal assigned after `marker`.
@@ -215,14 +246,14 @@ pub fn front_end_findings(
     catalogue_findings(&directory, shipped, declared, supported, settings)
 }
 
-/// The findings for the guest page's catalogues, given its declared `LANGUAGES` and the register.
+/// The findings for the guest page's catalogues, given the cloud's list of languages and the register.
 #[must_use]
 pub fn guest_findings(
     shipped: &[(String, Catalogue)],
     declared: Option<&[String]>,
     supported: &[String],
 ) -> Vec<Finding> {
-    let declared = (declared, GUEST_SERVED, "LANGUAGES");
+    let declared = (declared, CLOUD, "languages!");
     catalogue_findings(GUEST.1, shipped, declared, supported, None)
 }
 
@@ -338,8 +369,8 @@ fn guest_catalogues(root: &Path) -> Result<Vec<(String, Texts)>, Error> {
     Ok(shipped)
 }
 
-/// The guest page's findings: its catalogues and its `LANGUAGES` against the register, and the
-/// names and terms in each.
+/// The guest page's findings: its catalogues and the cloud's list against the register, and
+/// the names and terms in each.
 fn guest(
     root: &Path,
     terms: &super::i18n_terms::Register,
@@ -355,7 +386,7 @@ fn guest(
         ));
         keys.push((language, entries.into_iter().map(|(key, _)| key).collect()));
     }
-    let declared = guest_languages(&std::fs::read_to_string(root.join(GUEST_SERVED))?);
+    let declared = cloud_languages(&std::fs::read_to_string(root.join(CLOUD))?);
     findings.extend(guest_findings(&keys, declared.as_deref(), supported));
     Ok(findings)
 }
@@ -441,6 +472,10 @@ pub fn run(_args: &[String]) -> Result<Vec<Finding>, Error> {
         ));
     }
     findings.extend(guest(&root, &terms, &supported)?);
+    findings.extend(paper_findings(
+        &std::fs::read_to_string(root.join(PAPER))?,
+        &supported,
+    ));
     let mut countries = Vec::new();
     for entry in std::fs::read_dir(root.join("countries"))? {
         let path = entry?.path();
@@ -467,8 +502,8 @@ pub fn run(_args: &[String]) -> Result<Vec<Finding>, Error> {
 #[cfg(test)]
 mod tests {
     use super::{
-        Catalogue, country_languages, front_end_findings, guest_findings, guest_languages, locales,
-        settings_keys,
+        Catalogue, cloud_languages, country_languages, front_end_findings, guest_findings, locales,
+        paper_findings, settings_keys,
     };
 
     fn keys(list: &[&str]) -> Catalogue {
@@ -602,10 +637,20 @@ mod tests {
     }
 
     #[test]
+    fn a_supported_language_with_no_words_for_paper_is_a_finding() {
+        let labels = "static A: PaperLabels = PaperLabels {\n    language: \"en\",\n";
+        assert!(paper_findings(labels, &languages(&["en"])).is_empty());
+        let findings = paper_findings(labels, &languages(&["en", "th"]));
+        assert_eq!(findings.len(), 1);
+        assert!(findings[0].message.contains("`th`"), "{findings:?}");
+    }
+
+    #[test]
     fn the_guest_page_is_held_to_the_register() {
         let supported = languages(&["en", "vi", "ja"]);
-        let module = "static LANGUAGES: LazyLock<Vec<Language>> = LazyLock::new(|| languages![\"en\", \"vi\", \"ja\"]);\n";
-        assert_eq!(guest_languages(module), Some(supported.clone()));
+        let module =
+            "($directory:literal) => {\n languages![$directory; \"en\", \"vi\", \"ja\"]\n};\n";
+        assert_eq!(cloud_languages(module), Some(supported.clone()));
         let shipped = vec![
             ("en".to_owned(), keys(&["guest.a", "guest.b"])),
             ("ja".to_owned(), keys(&["guest.a", "guest.b"])),
@@ -626,7 +671,7 @@ mod tests {
         for expected in [
             "guest/i18n has no catalogue for `ja`",
             "guest/i18n/vi.json lacks 1 key(s) en.json has: guest.b",
-            "crates/pos-cloud/src/qr_http/page.rs `LANGUAGES` is",
+            "crates/pos-cloud/src/catalogues.rs `languages!` is",
         ] {
             assert!(
                 messages.iter().any(|message| message.contains(expected)),
