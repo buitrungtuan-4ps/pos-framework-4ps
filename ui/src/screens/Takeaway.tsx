@@ -6,19 +6,22 @@ import type { BillResponse, CheckResponse, CounterOrder, PaymentRequest, Reprint
 import { KeyedFor } from "../components/KeyedFor";
 import { Keypad } from "../components/Keypad";
 import { PendingSettle } from "../components/PendingSettle";
-import { RefusalPanel } from "../components/RefusalPanel";
 import { ReadFailed } from "../components/StoreData";
 import { PageHeader } from "../components/ui";
+import { BillRefusal } from "../components/BillRefusal";
 import { BillReductions } from "../components/BillReductions";
 import { DrawerOwner } from "../components/DrawerOwner";
 import { BuyerFields } from "../components/BuyerFields";
+import { useCardTerminal } from "../components/CardTerminal";
 import { CashKeys } from "../components/CashKeys";
+import { OtherTenders } from "../components/OtherTenders";
 import { TipKeys } from "../components/TipKeys";
 import { VendorBadge } from "../components/VendorBadge";
 import { holdPadWhile } from "../components/ReloadOffer";
 import { t } from "../i18n";
 import { money } from "../lib/money";
 import {
+  applySettled,
   formatAmount,
   tenderAccepted,
   walkInAsks,
@@ -205,8 +208,8 @@ function CounterPad(props: {
   const pad = usePayPad({ total, due: total, currency });
   const { tender, typing, typedText, tip } = pad;
 
-  // The table's own money acts (ADR-0196, ADR-0204, `../state/pay-acts`): a settle with no answer
-  // stays pending and its bill is read again, never called failed, and never sent twice.
+  // The table's own money acts (ADR-0196, ADR-0204, ADR-0354, `../state/pay-acts`): a settle with no
+  // answer stays pending and is asked for again under its key, never called failed.
   const acts = usePayActs({
     billId,
     onSettled: (bill, change) => (setGivenChange(change), setDone(bill)),
@@ -216,9 +219,7 @@ function CounterPad(props: {
   onMount(() => acts.resume());
   const approver = createApprover();
   const voiding = useVoidBill({ billId, approver, report: setError, voidWith: acts.voidBill });
-  const paying = () => acts.pending() !== null;
-  const held = () => check() === null || acts.busy() !== null;
-  // A settle on its way keeps the pad, its tender saying so; one the till is looking up replaces it.
+  // A settle on its way keeps the pad, its tender saying so; one that went unanswered replaces it.
   const lookingUp = () => {
     const out = acts.pending();
     return out !== null && out.act === "settle" && out.phase !== "sending" ? out : null;
@@ -241,14 +242,21 @@ function CounterPad(props: {
   };
 
   // A card, or a transfer to the store's QR recorded once the cashier has seen it arrive (see
-  // `Pay.tsx`): the exact amount either way.
-  const payCard = () => pay(pad.exactly("PAYMENT_METHOD_CARD"));
+  // `Pay.tsx`): the exact amount either way. The card terminal, as on the table pay screen, and by hand
+  // where the edge has none. Every tender waits for a card that is out, as it does for a settle.
+  const card = useCardTerminal({ billId: () => billId() ?? "", currency, amount: total, tip, ways: () => null,
+    onChanged: (bill) => (bill.settled ? (applySettled(bill.bill_id, bill.settled), void setDone(bill.settled)) : void billRead.run()),
+    onByHand: () => pay(pad.exactly("PAYMENT_METHOD_CARD")) });
   const payQr = () => pay(pad.exactly("PAYMENT_METHOD_QR"));
+
+  // An act or a card is out, and Back waits with the tenders; a refusal holds the tenders alone.
+  const waiting = () => acts.pending() !== null || card.busy();
+  const held = () => check() === null || waiting() || acts.busy() !== null;
 
   return (
     <>
       {/* Held while a settle is out: its answer belongs to this order, not to the next one opened. */}
-      <Button disabled={paying()} onClick={() => props.back()}>{t("counter.back")}</Button>
+      <Button disabled={waiting()} onClick={() => props.back()}>{t("counter.back")}</Button>
 
       <Show
         when={done()}
@@ -259,7 +267,6 @@ function CounterPad(props: {
             </p>
             <p class="text-2xl font-semibold tabular-nums">{formatAmount(owed())}</p>
 
-            <RefusalPanel message={voiding.open() ? null : acts.refusal()} onDismiss={acts.dismiss} />
             <ReadFailed read={billRead} />
             <Show when={error()}>
               {(message) => (
@@ -271,6 +278,7 @@ function CounterPad(props: {
                 </p>
               )}
             </Show>
+            <BillRefusal billId={billId()} message={voiding.open() ? null : acts.refusal()} onDismiss={acts.dismiss} onRetaxed={setCheck} />
 
             {/* The tip and the tenders are taking payment (ADR-0158). */}
             <Show when={can("billing.payment.take")}>
@@ -288,7 +296,7 @@ function CounterPad(props: {
                 tap (ADR-0336), a note key chooses for Take cash, and every key waits for the
                 order's bill to be open on the edge. */}
             <CashKeys amounts={pad.quickCash()} due={total() + tip()} currency={currency()} tender={tender()} typing={typing()}
-              waiting={check() === null} busy={acts.busy() !== null} setTender={pad.choose} payExact={payExactCash} typeTender={pad.typeTender} />
+              waiting={check() === null} busy={held()} setTender={pad.choose} payExact={payExactCash} typeTender={pad.typeTender} />
             <Show when={typing()}>
               <p class="mt-3 text-sm text-ink-muted">{t("pay.tendered")}</p>
               <p class="text-2xl font-semibold tabular-nums" data-outcome="typed-tender">
@@ -313,21 +321,11 @@ function CounterPad(props: {
 
             <div class="mt-4 flex flex-col gap-2">
               <Show when={tenderAccepted("PAYMENT_METHOD_CASH")}>
-                <Button kind="primary" height="money" disabled={held() || pad.invalid()} busy={paying()} data-step="payCash" onClick={() => payCash()}>
+                <Button kind="primary" height="money" disabled={held() || pad.invalid()} busy={waiting()} data-step="payCash" onClick={() => payCash()}>
                   {t("pay.take_cash")}
                 </Button>
               </Show>
-              <Show when={tenderAccepted("PAYMENT_METHOD_CARD")}>
-                <Button disabled={held()} busy={paying()} data-step="payCard" onClick={() => payCard()}>
-                  {t("pay.card")}
-                </Button>
-              </Show>
-              <Show when={tenderAccepted("PAYMENT_METHOD_QR")}>
-                <Button disabled={held()} busy={paying()} data-step="payQr" onClick={() => payQr()}>
-                  {t("pay.qr")}
-                </Button>
-                <p class="text-sm text-ink-muted">{t("pay.qr_hint")}</p>
-              </Show>
+              <OtherTenders card={card} waiting={check() === null} busy={acts.busy() ?? (card.busy() ? "PAYMENT_METHOD_CARD" : null)} payCard={() => void card.take()} payQr={payQr} />
             </div>
             </Show>
             {/* Money off and the void, as on the table's pay screen (UX-10). A voided bill

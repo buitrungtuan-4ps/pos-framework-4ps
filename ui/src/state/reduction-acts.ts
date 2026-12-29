@@ -8,7 +8,7 @@ import type { ApproverRequest, CheckResponse } from "../api/schemas";
 import { t } from "../i18n";
 import { reasonMessage } from "../lib/errors";
 import { PRECHECKED, WRITES_PENDING } from "../package/prechecks";
-import { isRefusal, type MoneyAct, type Recheck, useMoneyAct } from "./money-act";
+import { isUnconfirmed, type MoneyAct, type Recheck, useMoneyAct } from "./money-act";
 import { writesPending } from "./edge-write";
 import { applyDiscount, type DiscountAsk, waiveFee } from "./store";
 
@@ -86,9 +86,9 @@ export function useDiscountAct(
   const act = useMoneyAct<CheckResponse>({ recheck, committed: onApplied, refusalMessage });
   const send: DiscountAct["send"] = (billId, ask, reasonCodeId, approval, precheck) => {
     before = null;
-    void act.run(billId, precheck, async () => {
-      before = (await api.billCheck(billId)).discount_total.amount_minor;
-      return applyDiscount(billId, ask, reasonCodeId, approval);
+    void act.run(billId, precheck, async (keyed) => {
+      before ??= (await api.billCheck(billId)).discount_total.amount_minor;
+      return keyed(() => applyDiscount(billId, ask, reasonCodeId, approval));
     });
   };
   return { ...act, send };
@@ -113,7 +113,6 @@ export function useWaiveAct(onWaived: (totals: CheckResponse) => void): WaiveAct
   const recheck = async (billId: string): Promise<Recheck<CheckResponse>> => {
     const bill = await api.billCheck(billId);
     const feeId = waivesOut.get(billId);
-    waivesOut.delete(billId);
     if (bill.state !== "BILL_STATE_OPEN" || feeId === undefined) {
       return { refused: t("pay.ended_unconfirmed") };
     }
@@ -123,16 +122,11 @@ export function useWaiveAct(onWaived: (totals: CheckResponse) => void): WaiveAct
   };
   const act = useMoneyAct<CheckResponse>({ act: "waive", recheck, committed: onWaived });
   const send: WaiveAct["send"] = (billId, fee, reasonCodeId, approval, precheck) => {
-    void act.run(billId, precheck, async () => {
+    void act.run(billId, precheck, () => {
+      // Only a waive still out needs its fee: the answered ones go.
+      [...waivesOut.keys()].filter((bill) => !isUnconfirmed(bill)).forEach((bill) => waivesOut.delete(bill));
       waivesOut.set(billId, fee);
-      try {
-        const totals = await waiveFee(billId, fee, reasonCodeId, approval);
-        waivesOut.delete(billId);
-        return totals;
-      } catch (caught) {
-        if (isRefusal(caught)) waivesOut.delete(billId);
-        throw caught;
-      }
+      return waiveFee(billId, fee, reasonCodeId, approval);
     });
   };
   return { ...act, send };

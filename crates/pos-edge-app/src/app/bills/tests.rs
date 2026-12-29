@@ -811,6 +811,7 @@ fn a_table_stuck_on_an_empty_bill_is_recovered_by_a_void_and_a_release() {
                     order_id,
                     order_line_ids: Vec::new(),
                     fee_rules: Vec::new(),
+                    tax_terms: old.session().tax_terms(SalesChannel::DineIn),
                 },
             )
             .await
