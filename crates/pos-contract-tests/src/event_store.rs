@@ -52,6 +52,7 @@ macro_rules! event_store_suite {
             cases = [
                 reads_back_in_ascending_order,
                 pages_without_gap_or_repeat,
+                gives_an_event_stored_later_with_a_lower_id_exactly_once,
                 is_idempotent_by_event_id,
                 keeps_the_stored_copy_on_a_collision,
                 rolls_back_an_uncommitted_transaction,
@@ -169,6 +170,56 @@ pub async fn pages_without_gap_or_repeat<H: EventStoreHarness>(
 
     obligation.require_len(&seen, 7, "paging visits every event")?;
     obligation.require_ascending(&seen, |id| id.as_ulid(), "the concatenated pages")?;
+    Ok(())
+}
+
+/// A reader continuing from the last position it was given gets each event stored since once, in the
+/// order of arrival, whatever its id.
+///
+/// # Errors
+///
+/// [`CaseFailure`] if the obligation does not hold.
+pub async fn gives_an_event_stored_later_with_a_lower_id_exactly_once<H: EventStoreHarness>(
+    harness: &H,
+) -> Result<(), CaseFailure> {
+    let store = harness.fresh().await?;
+    let store_id = harness.store_id();
+    let obligation = Obligation::new(PortName::EventStore, "every event once, as it arrived");
+
+    let mut cursor = None;
+    let mut seen = Vec::new();
+    // Each round stores a batch and then reads to the end, as a reader beside a trading store does. The
+    // ids fall from round to round, and the last round stores again what is already there.
+    let rounds: [&[u32]; 4] = [&[7, 9, 8], &[5, 6], &[1], &[9, 1]];
+    for seeds in rounds {
+        let events: Vec<_> = seeds
+            .iter()
+            .map(|seed| fixtures::activation(store_id, *seed))
+            .collect();
+        append_committed(&store, &events).await?;
+        loop {
+            let batch = store.read_committed(store_id, cursor, page(2)).await?;
+            obligation.require(
+                batch.len() <= 2,
+                "a page must not exceed the requested limit",
+            )?;
+            let Some(last) = batch.last() else { break };
+            cursor = Some(last.position);
+            for event in batch {
+                obligation.require_eq(
+                    &event.position.event_id,
+                    &event.envelope.event_id,
+                    "a position names its event",
+                )?;
+                seen.push(event.position);
+            }
+        }
+    }
+
+    let expected: Vec<_> = [7, 9, 8, 5, 6, 1].map(fixtures::event_id).to_vec();
+    let ids: Vec<_> = seen.iter().map(|position| position.event_id).collect();
+    obligation.require_eq(&ids, &expected, "each event once, in the order of arrival")?;
+    obligation.require_ascending(&seen, |position| *position, "the positions given")?;
     Ok(())
 }
 

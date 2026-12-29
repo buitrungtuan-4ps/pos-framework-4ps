@@ -84,7 +84,10 @@ pub use dynamic::{
 };
 pub use erp::{AccountCode, ErpBatch, ErpLine, ErpPostingRef, ErpSink};
 pub use error::{PortError, PortName};
-pub use event_store::{AppendOutcome, EventQuery, EventStore, OutboxPosition, OutboxRecord};
+pub use event_store::{
+    AppendOutcome, CommittedEvent, EventQuery, EventStore, LogPosition, OutboxPosition,
+    OutboxRecord,
+};
 pub use fiscalization::{
     CorrectionKind, Fiscalization, InvoiceBuyer, InvoiceCorrection, InvoiceLine, InvoiceNumber,
     InvoiceRange, InvoiceRequest, IssuedInvoice, ReconciliationReport,
