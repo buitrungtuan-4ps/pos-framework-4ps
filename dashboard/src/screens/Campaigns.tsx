@@ -9,10 +9,12 @@
 import { createSignal, For, Show } from "solid-js";
 
 import { api } from "../api/client";
-import { CAMPAIGN_KINDS, type ETag } from "../api/types";
+import { CAMPAIGN_KINDS } from "../api/types";
 import { type MessageKey, t } from "../i18n";
-import { apiMessage, isStale } from "../lib/errors";
+import { apiMessage, isStale, withStaleReload } from "../lib/errors";
 import { formatInstant } from "../lib/format";
+import { createEditForm, formField } from "../lib/edit-form";
+import { useEntityCrud } from "../lib/entity-crud";
 import { createAdminResource, failureOf } from "../lib/resource";
 import { describePublish } from "../lib/publish-copy";
 import { usePublishedNodes } from "../lib/published";
@@ -33,15 +35,15 @@ import {
   type Column,
   ConfirmDialog,
   DataTable,
-  Drawer,
   EmptyState,
+  FormPanel,
   Modal,
   PublishBar,
   RowActions,
 } from "../components/kit";
-import { PanelActions } from "../components/panel-parts";
 import { toast } from "../components/Toast";
 import { CHANNEL_LABEL, SALES_CHANNELS } from "../lib/channels";
+import { tokenLabel } from "../lib/tokens";
 import { WEEKDAY_KEYS } from "../lib/weekdays";
 import { daysOf, maskOf, minutesToTime, timeToMinutes } from "../../../packages/shared/time/weekly-windows";
 import type {
@@ -68,12 +70,13 @@ const KIND_LABEL: Record<CampaignKind, MessageKey> = {
 /** The largest voucher batch the server mints in one call. */
 const MAX_VOUCHER_BATCH = 10_000;
 
+/** A rate as the percentage the form shows. */
+const percentOf = ({ numerator, denominator }: { numerator: number; denominator: number }) => (denominator === 0 ? 0 : (numerator / denominator) * 100);
+
 /** A one-line summary of what a campaign takes off, for the list. */
 function describeAction(action: CampaignAction): string {
   if (action.type === "percentage") {
-    const { numerator, denominator } = action.rate;
-    const percent = denominator === 0 ? 0 : (numerator / denominator) * 100;
-    return t("campaigns.percentOff", { percent: String(percent) });
+    return t("campaigns.percentOff", { percent: String(percentOf(action.rate)) });
   }
   return t("campaigns.amountOff", {
     amount: String(action.amount.amount_minor),
@@ -102,15 +105,12 @@ export function Campaigns() {
   // staleness — the honest half of the three states, until the wire grows the other one.
   const published = usePublishedNodes();
   // The form's own complaints and the stale-write notice; the read's refusal is `failureOf`.
-  const { pageError, panelError, setError } = createScreenError(() => formOpen() || voucherCampaign() !== null);
+  const { pageError, panelError, setError } = createScreenError(() => voucherCampaign() !== null);
   const [busy, setBusy] = createSignal(false);
 
-  // The authoring drawer.
-  const [formOpen, setFormOpen] = createSignal(false);
-  // The campaign being edited, as the id *and* the version it was read at: an update is conditional
-  // on that version (ADR-0095), so the two travel together rather than in separate signals that
-  // could drift apart.
-  const [editing, setEditing] = createSignal<{ id: string; etag: ETag } | null>(null);
+  // The authoring drawer. Its subject is the whole campaign, so the version an update is conditional
+  // on (ADR-0095) travels with it.
+  const editor = useEntityCrud<Campaign>();
   const [fName, setFName] = createSignal("");
   const [fKind, setFKind] = createSignal<CampaignKind>("bill_level");
   const [fPriority, setFPriority] = createSignal("0");
@@ -163,69 +163,64 @@ export function Campaigns() {
 
   // Load on open and whenever the tenant or store changes — never with an empty context (F0).
 
-  const openCreate = () => {
-    setEditing(null);
-    setFName("");
-    setFKind("bill_level");
-    setFPriority("0");
-    setFExclusion("");
-    setFActionType("percentage");
-    setFPercent("10");
-    setFAmount("");
-    setFCurrency("VND");
-    setFMinBill("");
-    setFChannels([]);
-    setFScheduleOn(false);
-    setFDays([false, false, false, false, false, false, false]);
-    setFStart("00:00");
-    setFEnd("00:00");
-    setFQuota("");
-    setFormOpen(true);
-  };
+  const text = (label: MessageKey, typed: () => string, set: (value: string) => void, of: (row: Campaign) => string) =>
+    formField<Campaign, string>(label, typed, set, of);
+  const window = (row: Campaign) => row.conditions?.schedule;
+  const form = createEditForm(editor, [
+    text("campaigns.name", fName, setFName, (row) => row.name),
+    formField<Campaign, CampaignKind>("campaigns.kind", fKind, setFKind, (row) => row.kind, (kind) => t(KIND_LABEL[kind])),
+    text("campaigns.priority", fPriority, setFPriority, (row) => String(row.priority)),
+    text("campaigns.exclusionGroup", fExclusion, setFExclusion, (row) => String(row.exclusion_group ?? "")),
+    formField<Campaign, CampaignAction["type"]>("campaigns.action", fActionType, setFActionType, (row) => row.action.type, (type) =>
+      t(type === "percentage" ? "campaigns.actionPercentage" : "campaigns.actionAmountOff"),
+    ),
+    text("campaigns.percent", fPercent, setFPercent, (row) => (row.action.type === "percentage" ? String(percentOf(row.action.rate)) : "10")),
+    text("campaigns.amountMinor", fAmount, setFAmount, (row) => (row.action.type === "percentage" ? "" : String(row.action.amount.amount_minor))),
+    text("campaigns.currency", fCurrency, setFCurrency, (row) =>
+      row.conditions?.min_bill?.currency_code ?? (row.action.type === "percentage" ? "VND" : row.action.amount.currency_code),
+    ),
+    text("campaigns.minBill", fMinBill, setFMinBill, (row) => String(row.conditions?.min_bill?.amount_minor ?? "")),
+    formField<Campaign, string[]>("campaigns.channels", fChannels, setFChannels, (row) => [...(row.conditions?.channels ?? [])], (channels) =>
+      channels.map((channel) => tokenLabel(CHANNEL_LABEL, channel)).join(", "),
+    ),
+    formField<Campaign, boolean>("campaigns.scheduleWindow", fScheduleOn, setFScheduleOn, (row) => window(row) !== undefined),
+    formField<Campaign, boolean[]>("campaigns.days", fDays, setFDays, (row) => daysOf(window(row)?.days ?? 0), (days) =>
+      WEEKDAY_KEYS.filter((_, index) => days[index]).map((key) => t(key)).join(", "),
+    ),
+    text("campaigns.startTime", fStart, setFStart, (row) => minutesToTime(window(row)?.start_minute ?? 0)),
+    text("campaigns.endTime", fEnd, setFEnd, (row) => minutesToTime(window(row)?.end_minute ?? 0)),
+    text("campaigns.quota", fQuota, setFQuota, (row) => String(row.quota_remaining ?? "")),
+  ]);
 
-  const openEdit = (campaign: Campaign) => {
-    setEditing({ id: campaign.id, etag: campaign.etag });
-    setFName(campaign.name);
-    setFKind(campaign.kind);
-    setFPriority(String(campaign.priority));
-    setFExclusion(campaign.exclusion_group === undefined ? "" : String(campaign.exclusion_group));
-    if (campaign.action.type === "percentage") {
-      const { numerator, denominator } = campaign.action.rate;
+  const openCreate = () =>
+    form.create(() => {
+      setFName("");
+      setFKind("bill_level");
+      setFPriority("0");
+      setFExclusion("");
       setFActionType("percentage");
-      setFPercent(String(denominator === 0 ? 0 : (numerator / denominator) * 100));
+      setFPercent("10");
       setFAmount("");
       setFCurrency("VND");
-    } else {
-      setFActionType("amount_off");
-      setFAmount(String(campaign.action.amount.amount_minor));
-      setFCurrency(campaign.action.amount.currency_code);
-      setFPercent("10");
-    }
-    const conditions = campaign.conditions ?? {};
-    setFMinBill(conditions.min_bill ? String(conditions.min_bill.amount_minor) : "");
-    if (conditions.min_bill) {
-      setFCurrency(conditions.min_bill.currency_code);
-    }
-    setFChannels(conditions.channels ? [...conditions.channels] : []);
-    const schedule = conditions.schedule;
-    setFScheduleOn(Boolean(schedule));
-    setFDays(daysOf(schedule?.days ?? 0));
-    setFStart(schedule ? minutesToTime(schedule.start_minute) : "00:00");
-    setFEnd(schedule ? minutesToTime(schedule.end_minute) : "00:00");
-    setFQuota(campaign.quota_remaining === undefined ? "" : String(campaign.quota_remaining));
-    setFormOpen(true);
-  };
+      setFMinBill("");
+      setFChannels([]);
+      setFScheduleOn(false);
+      setFDays([false, false, false, false, false, false, false]);
+      setFStart("00:00");
+      setFEnd("00:00");
+      setFQuota("");
+    });
 
   // Assemble a validated `CampaignInput` from the drawer, or set an error and return null.
   const buildInput = (): CampaignInput | null => {
     const name = fName().trim();
     if (!name) {
-      setError(t("campaigns.nameRequired"));
+      editor.refuse(t("campaigns.nameRequired"));
       return null;
     }
     const priority = Number(fPriority().trim());
     if (!Number.isInteger(priority)) {
-      setError(t("campaigns.priorityInvalid"));
+      editor.refuse(t("campaigns.priorityInvalid"));
       return null;
     }
     const currency = fCurrency().trim().toUpperCase();
@@ -234,18 +229,18 @@ export function Campaigns() {
     if (fActionType() === "percentage") {
       const percent = Number(fPercent().trim());
       if (!Number.isFinite(percent) || percent < 0) {
-        setError(t("campaigns.percentInvalid"));
+        editor.refuse(t("campaigns.percentInvalid"));
         return null;
       }
       action = { type: "percentage", rate: { numerator: Math.round(percent * 100), denominator: 10_000 } };
     } else {
       const minor = Number(fAmount().trim());
       if (!Number.isInteger(minor) || minor < 0) {
-        setError(t("campaigns.amountInvalid"));
+        editor.refuse(t("campaigns.amountInvalid"));
         return null;
       }
       if (!/^[A-Z]{3}$/.test(currency)) {
-        setError(t("campaigns.currencyInvalid"));
+        editor.refuse(t("campaigns.currencyInvalid"));
         return null;
       }
       action = { type: "amount_off", amount: { currency_code: currency, amount_minor: minor } };
@@ -255,11 +250,11 @@ export function Campaigns() {
     if (fMinBill().trim() !== "") {
       const minor = Number(fMinBill().trim());
       if (!Number.isInteger(minor) || minor < 0) {
-        setError(t("campaigns.minBillInvalid"));
+        editor.refuse(t("campaigns.minBillInvalid"));
         return null;
       }
       if (!/^[A-Z]{3}$/.test(currency)) {
-        setError(t("campaigns.currencyInvalid"));
+        editor.refuse(t("campaigns.currencyInvalid"));
         return null;
       }
       minBill = { currency_code: currency, amount_minor: minor };
@@ -270,12 +265,12 @@ export function Campaigns() {
       const start = timeToMinutes(fStart());
       const end = timeToMinutes(fEnd());
       if (start === null || end === null) {
-        setError(t("campaigns.timeInvalid"));
+        editor.refuse(t("campaigns.timeInvalid"));
         return null;
       }
       const days = maskOf(fDays());
       if (days === 0) {
-        setError(t("campaigns.daysRequired"));
+        editor.refuse(t("campaigns.daysRequired"));
         return null;
       }
       schedule = { days, start_minute: start, end_minute: end };
@@ -290,7 +285,7 @@ export function Campaigns() {
     if (fExclusion().trim() !== "") {
       const value = Number(fExclusion().trim());
       if (!Number.isInteger(value) || value < 0 || value > 65_535) {
-        setError(t("campaigns.exclusionInvalid"));
+        editor.refuse(t("campaigns.exclusionInvalid"));
         return null;
       }
       exclusionGroup = value;
@@ -299,7 +294,7 @@ export function Campaigns() {
     if (fQuota().trim() !== "") {
       const value = Number(fQuota().trim());
       if (!Number.isInteger(value) || value < 0) {
-        setError(t("campaigns.quotaInvalid"));
+        editor.refuse(t("campaigns.quotaInvalid"));
         return null;
       }
       quota = value;
@@ -321,22 +316,12 @@ export function Campaigns() {
     if (!input) {
       return;
     }
-    setBusy(true);
-    try {
-      const target = editing();
-      if (target) {
-        await api.updateCampaign(tenantId(), target.id, target.etag, input);
-        toast.ok(t("campaigns.updated"));
-      } else {
-        await api.createCampaign(tenantId(), input);
-        toast.ok(t("campaigns.created"));
-      }
-      setFormOpen(false);
+    const row = editor.subject();
+    const write = (): Promise<unknown> =>
+      row ? api.updateCampaign(tenantId(), row.id, row.etag, input) : api.createCampaign(tenantId(), input);
+    if (await editor.run(() => withStaleReload(write, form.reload(campaignState.refetch, campaigns, (entry) => entry.id), t("campaigns.stale")))) {
+      toast.ok(row ? t("campaigns.updated") : t("campaigns.created"));
       await campaignState.refetch();
-    } catch (caught) {
-      await fail(caught);
-    } finally {
-      setBusy(false);
     }
   };
 
@@ -541,7 +526,7 @@ export function Campaigns() {
                       <Button
                         size="sm"
                         class="justify-start"
-                        variant="ghost" disabled={busy()} onClick={() => openEdit(row)}
+                        variant="ghost" disabled={busy()} onClick={() => form.open(row)}
                       >
                         {t("action.edit")}
                       </Button>
@@ -646,13 +631,13 @@ export function Campaigns() {
         </div>
 
         {/* Authoring drawer */}
-        <Drawer
-          open={formOpen()}
-          title={editing() ? t("campaigns.editTitle") : t("campaigns.newTitle")}
-          closeLabel={t("action.close")}
-          onClose={() => setFormOpen(false)}
-          footer={<PanelActions busy={busy()} onCancel={() => setFormOpen(false)} onSave={() => void save()} />}
-          error={panelError()}
+        <FormPanel
+          crud={editor}
+          createTitle={t("campaigns.newTitle")}
+          editTitle={t("campaigns.editTitle")}
+          submitLabel={t("action.save")}
+          onSubmit={() => void save()}
+          dirty={form.dirty}
         >
           <div class="flex flex-col gap-4">
             <TextField
@@ -803,7 +788,7 @@ export function Campaigns() {
               </div>
             </div>
           </div>
-        </Drawer>
+        </FormPanel>
 
         {/* Voucher minting modal */}
         <Modal

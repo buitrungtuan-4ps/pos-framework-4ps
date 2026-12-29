@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { PendingBar } from "../src/components/PendingBar";
 import { setLocale } from "../src/i18n";
-import { applyPending, bounded, findPending, PENDING_NODES } from "../src/lib/pending";
+import { applyPending, bounded, findPending, MAX_STORES, PENDING_NODES } from "../src/lib/pending";
 import { clearStaged, MAX_STAGED, stage, stagedFor } from "../src/lib/staged";
 import { setApplyScope, storesIn } from "../src/lib/apply-scope";
 import { selectStore, selectTenant, setActingAdmin } from "../src/state/session";
@@ -18,10 +18,17 @@ const STORE = "01STOREAAAAAAAAAAAAAAAAAAA";
 const previewNode = vi.fn();
 const publishTax = vi.fn();
 const publishFloor = vi.fn();
+const previewDraft = vi.fn();
 const publishLocale = vi.fn();
 const configNodes = vi.fn();
 const publishMenu = vi.fn();
 const publishChannels = vi.fn();
+const listStores = vi.fn();
+const STORES = [
+  { store_id: STORE, name: "Bến Thành (demo)", brand_id: "brand-1", status: "active" },
+  { store_id: "01STOREBBBBBBBBBBBBBBBBBBB", name: "Thảo Điền (demo)", brand_id: "brand-1", status: "active" },
+  { store_id: "01STORECCCCCCCCCCCCCCCCCCC", name: "Hà Nội (demo)", brand_id: null, status: "active" },
+];
 
 vi.mock("../src/api/client", () => ({
   api: {
@@ -32,17 +39,18 @@ vi.mock("../src/api/client", () => ({
     configNodes: (...args: unknown[]) => configNodes(...args),
     publishMenu: (...args: unknown[]) => publishMenu(...args),
     publishChannels: (...args: unknown[]) => publishChannels(...args),
-    listStores: () =>
-      Promise.resolve([
-        { store_id: STORE, name: "Bến Thành (demo)", brand_id: "brand-1", status: "active" },
-        { store_id: "01STOREBBBBBBBBBBBBBBBBBBB", name: "Thảo Điền (demo)", brand_id: "brand-1", status: "active" },
-        { store_id: "01STORECCCCCCCCCCCCCCCCCCC", name: "Hà Nội (demo)", brand_id: null, status: "active" },
-      ]),
+    listStores: () => listStores(),
     listBrands: () => Promise.resolve([{ brand_id: "brand-1", name: "Demo Pizza (demo)", status: "active" }]),
     listStoreGroups: () => Promise.resolve([]),
     listCountries: () => Promise.resolve([]),
   },
   ApiError: class ApiError extends Error {},
+}));
+
+vi.mock("../src/api/config-drafts", () => ({
+  previewDraft: (...args: unknown[]) => previewDraft(...args),
+  publishConfigDraft: vi.fn(),
+  listConfigDrafts: () => Promise.resolve([]),
 }));
 
 describe("pending pairs", () => {
@@ -55,11 +63,24 @@ describe("pending pairs", () => {
         ? { unchanged: false, diff: { rates: [], version: 2 } }
         : { unchanged: true, diff: null };
     });
-    expect(found).toEqual([
-      { node: "tax", storeId: "s1", fields: 2 },
-      { node: "floor", storeId: "s1", fields: 2 },
-      { node: "tax", storeId: "s2", fields: 2 },
-    ]);
+    expect(found).toEqual({
+      pairs: [
+        { node: "tax", storeId: "s1", fields: 2 },
+        { node: "floor", storeId: "s1", fields: 2 },
+        { node: "tax", storeId: "s2", fields: 2 },
+      ],
+      failed: 1,
+      stores: ["s1", "s2"],
+    });
+  });
+
+  it("are looked for at the first 50 stores, and no more once the check is not wanted", async () => {
+    const stores = Array.from({ length: MAX_STORES + 5 }, (_, at) => `s${at}`);
+    const preview = vi.fn(async () => ({ unchanged: true, diff: null }));
+    expect((await findPending(stores, preview)).stores).toHaveLength(MAX_STORES);
+    preview.mockClear();
+    await findPending(stores, preview, () => preview.mock.calls.length < 10);
+    expect(preview.mock.calls.length).toBeLessThan(15);
   });
 
   it("are applied in order, and a refused one stays with its reason while the rest apply", async () => {
@@ -106,6 +127,9 @@ describe("the bar", () => {
     previewNode.mockImplementation((_t: string, _s: string, node: string) =>
       Promise.resolve(node === "tax" || node === "floor" ? { unchanged: false, diff: { a: 1 } } : { unchanged: true, diff: null }),
     );
+    listStores.mockResolvedValue(STORES);
+    configNodes.mockResolvedValue({ current_version_id: null, nodes: [] });
+    previewDraft.mockResolvedValue({ unchanged: true, diff: null });
     publishTax.mockResolvedValue({});
     publishFloor.mockRejectedValue(new Error("Một bàn trỏ tới trạm không có"));
   });
@@ -154,6 +178,30 @@ describe("the bar", () => {
     setActingAdmin({ id: "01ADMINBBBBBBBBBBBBBBBBBBB", email: "v@example.test", name: "V", role: "viewer", status: "active" });
     mount();
     expect(previewNode).not.toHaveBeenCalled();
+  });
+
+  it("never says nothing is waiting when a check got no answer", async () => {
+    previewNode.mockImplementation((_t: string, _s: string, node: string) =>
+      node === "tax" ? Promise.reject(new Error("unreachable")) : Promise.resolve({ unchanged: true, diff: null }),
+    );
+    mount(`/t/${TENANT}/settings`);
+    expect(await screen.findByText("Đang kiểm tra những gì chưa áp dụng…")).toBeTruthy();
+    const part = await screen.findByTestId("pending-part");
+    expect(part.textContent).toBe("1 lượt kiểm tra không có trả lời, nên có thể còn thay đổi đang chờ.");
+    expect(screen.queryByText("Không có thay đổi chưa áp dụng")).toBeNull();
+  });
+
+  it("says how many of a large scope's stores it checked, and asks nothing of the rest", async () => {
+    listStores.mockResolvedValue(
+      Array.from({ length: 60 }, (_, at) => ({ store_id: `store-${at}`, name: `Quán ${at} (demo)`, brand_id: null, status: "active" })),
+    );
+    previewNode.mockResolvedValue({ unchanged: true, diff: null });
+    setApplyScope({ level: "all" });
+    mount(`/t/${TENANT}/settings`);
+    const part = await screen.findByTestId("pending-part");
+    expect(part.textContent).toBe("Đã kiểm tra 50 trong 60 cửa hàng. Chọn một thương hiệu, quốc gia hoặc nhóm để tới các cửa hàng còn lại.");
+    expect(new Set(configNodes.mock.calls.map((call) => call[1])).size).toBeLessThanOrEqual(51);
+    listStores.mockResolvedValue(STORES);
   });
 
   it("says a store whose menu node names no menu has its menu applied on the Menu screen", async () => {
