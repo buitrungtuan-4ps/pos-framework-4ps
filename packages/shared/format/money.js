@@ -50,11 +50,12 @@ function group(digits, format) {
  *
  * The part the receipt shares: `format_money` prints the ISO code, a space and exactly this.
  * @param {number | bigint} amountMinor An integer in the currency's minor unit.
- * @param {number} exponent How many decimal places the currency has.
+ * @param {number | null} exponent How many decimal places the currency has.
  * @param {NumberFormat} format
  * @returns {string}
  */
 export function formatNumber(amountMinor, exponent, format) {
+  if (!Number.isInteger(exponent)) return "—";
   const { digits, negative } = digitsOf(amountMinor);
   const places = Math.max(0, Math.trunc(exponent));
   const padded = digits.padStart(places + 1, "0");

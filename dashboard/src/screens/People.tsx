@@ -841,7 +841,7 @@ export function People() {
                                         type="button"
                                         disabled={match.status === "archived"}
                                         onClick={() => chooseAssignee(match)}
-                                        class="flex min-h-touch w-full items-center justify-between gap-2 px-3 text-left text-sm text-ink transition-colors hover:bg-surface disabled:text-ink-muted"
+                                        class="flex min-h-touch w-full items-center justify-between gap-2 px-3 text-start text-sm text-ink transition-colors hover:bg-surface disabled:text-ink-muted"
                                       >
                                         <span>
                                           {match.name} ({match.code})
@@ -1047,7 +1047,7 @@ export function People() {
                                   (info.pin_required || roleGrants().withApproval.includes(info.id))
                                 }
                               >
-                                <div class="mb-2 ml-7">
+                                <div class="mb-2 ms-7">
                                   <SelectField
                                     label={t("people.grantHow", { permission: info.id })}
                                     value={

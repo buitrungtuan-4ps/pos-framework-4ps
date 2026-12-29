@@ -6,7 +6,8 @@ import { createRoot } from "solid-js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ApiError, api } from "../src/api/client";
-import { isRefusal, isUnconfirmed, type Recheck, useMoneyAct } from "../src/state/money-act";
+import { isRefusal, isUnconfirmed, type MoneyActName, type Recheck, useMoneyAct } from "../src/state/money-act";
+import { locked, lockTill, signedInAs } from "../src/state/session";
 
 /** A clock and timers the test moves by hand. */
 function fakeTime() {
@@ -34,19 +35,20 @@ function fakeTime() {
   };
 }
 
-function setup(recheck: (subject: string) => Promise<Recheck<string>>, kind?: string) {
+function setup(recheck: (subject: string, sent: string) => Promise<Recheck<string>>, kind: MoneyActName = "settle") {
   const time = fakeTime();
   const committed: string[] = [];
-  const act = createRoot(() =>
-    useMoneyAct<string>({
+  const { act, leave } = createRoot((leave) => {
+    const act = useMoneyAct<string, string | undefined>({
       act: kind,
-      recheck,
-      committed: (value) => committed.push(value),
+      recheck: (subject, sent) => recheck(subject, sent ?? ""),
+      committed: (value, sent) => committed.push(sent === undefined ? value : `${value} for ${sent}`),
       timers: time.timers,
       now: time.now,
-    }),
-  );
-  return { act, committed, time };
+    });
+    return { act, leave };
+  });
+  return { act, committed, time, leave };
 }
 
 /** The next of `answers`: a value, or an error thrown. */
@@ -155,13 +157,44 @@ describe("a money act", () => {
   it.each([
     new ApiError(409, "", "REQUEST_DONE_ANSWER_NOT_KEPT"),
     new ApiError(422, "", "IDEMPOTENCY_KEY_REUSED"),
-    new ApiError(403, "sign in to act on this device", null),
   ])("whose answer the edge cannot give again is read from its subject: %s", async (again) => {
     const { act, committed, time } = setup(async (subject) => ({ committed: `read ${subject}` }));
     const answers = [new TypeError("network"), again];
     await act.run("bill-6", () => null, async () => give(answers));
     await time.advance(2_000);
     expect(committed).toEqual(["read bill-6"]);
+  });
+});
+
+describe("a sign-in that lapsed while an act was out", () => {
+  it("is waited for, and the act then has the edge's own answer", async () => {
+    const recheck = vi.fn(async () => ({ refused: "judged with nobody signed in" }));
+    const { act, committed, time } = setup(recheck);
+    const answers = [new TypeError("network"), new ApiError(403, "sign in to act on this device", null), "paid"];
+    await act.run("bill-lapsed", () => null, async () => give(answers));
+    await time.advance(2_000);
+    expect(recheck).not.toHaveBeenCalled();
+    expect(act.phase()).toBe("checking");
+    await time.advance(2_000);
+    expect(committed).toEqual(["paid"]);
+  });
+
+  it("holds the sends while the till is locked", async () => {
+    const { act, committed, time } = setup(async () => null);
+    let sends = 0;
+    await act.run("bill-locked", () => null, async () => {
+      sends += 1;
+      return give(sends === 1 ? [new TypeError("network")] : ["paid"]);
+    });
+    lockTill();
+    expect(locked()).toBe(true);
+    await time.advance(2_000);
+    await time.advance(40_000);
+    expect(sends).toBe(1);
+    signedInAs("S01", "employee-1");
+    expect(locked()).toBe(false);
+    await time.advance(2_000);
+    expect(committed).toEqual(["paid"]);
   });
 });
 
@@ -218,6 +251,59 @@ describe("a money act left unconfirmed", () => {
     expect(isUnconfirmed("bill-5")).toBe(false);
   });
   const answers: (string | Error)[] = [new TypeError("network"), "split"];
+
+  it("is settled with what the screen that left it had sent", async () => {
+    const first = setup(async () => null, "take");
+    const answers = [new TypeError("network"), new ApiError(409, "", "REQUEST_DONE_ANSWER_NOT_KEPT")];
+    await first.act.run("bill-8", () => null, async () => give(answers), "share 2");
+    first.leave();
+    const second = setup(async (_subject, sent) => ({ committed: `read with ${sent}` }), "take");
+    second.act.resume("bill-8");
+    expect(second.act.sent()).toBe("share 2");
+    await second.time.advance(2_000);
+    expect(second.committed).toEqual(["read with share 2 for share 2"]);
+    // The screen that closed asks no more.
+    await first.time.advance(60_000);
+    expect(first.committed).toEqual([]);
+  });
+
+  it("is picked up by a screen opened while its first send is still out", async () => {
+    const first = setup(async () => null, "take");
+    let lose = (_caught: Error) => {};
+    let sends = 0;
+    const running = first.act.run("bill-9", () => null, () => {
+      sends += 1;
+      return sends === 1 ? new Promise<string>((_, reject) => (lose = reject)) : Promise.resolve("taken");
+    });
+    first.leave();
+    const second = setup(async () => null, "take");
+    second.act.resume("bill-9");
+    expect(second.act.phase()).toBe("checking");
+    lose(new TypeError("network"));
+    await running;
+    await second.time.advance(2_000);
+    expect(second.committed).toEqual(["taken"]);
+    expect(isUnconfirmed("bill-9")).toBe(false);
+  });
+
+  it("says what another act on its subject waits for, and lets it through once answered", async () => {
+    const discount = setup(async () => null, "discount");
+    const answers = [new TypeError("network"), new TypeError("network"), "taken off"];
+    await discount.act.run("bill-10", () => null, async () => give(answers));
+    discount.leave();
+    const settle = setup(async () => null, "settle");
+    const pay = () => settle.act.run("bill-10", () => null, async () => "paid");
+    await pay();
+    expect(settle.act.refusal()).toContain("the discount");
+    settle.act.dismiss();
+    await vi.waitFor(() => expect(answers).toHaveLength(1));
+    expect(isUnconfirmed("bill-10")).toBe(true);
+    await pay();
+    await vi.waitFor(() => expect(isUnconfirmed("bill-10")).toBe(false));
+    settle.act.dismiss();
+    await pay();
+    expect(settle.committed).toEqual(["paid"]);
+  });
 });
 
 describe("a flow's refusal (ADR-0192)", () => {

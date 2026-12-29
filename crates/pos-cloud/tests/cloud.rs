@@ -257,6 +257,8 @@ mod revenue_exports;
 mod rollback_keeps_safety;
 #[path = "cloud/sealing_keys.rs"]
 mod sealing_keys;
+#[path = "cloud/security_acts.rs"]
+mod security_acts;
 #[path = "cloud/settings.rs"]
 mod settings;
 #[path = "cloud/settings_apps.rs"]

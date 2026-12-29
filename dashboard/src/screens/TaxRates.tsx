@@ -156,10 +156,10 @@ function GridHead() {
   return (
     <thead>
       <tr class="border-b border-line text-ink-muted">
-        <th class="py-2 pr-4 font-medium">{t("taxRates.taxClass")}</th>
+        <th class="py-2 pe-4 font-medium">{t("taxRates.taxClass")}</th>
         <For each={SALES_CHANNELS}>
           {(channel) => (
-            <th class="py-2 pr-4 font-medium">{t(CHANNEL_LABEL[channel])}</th>
+            <th class="py-2 pe-4 font-medium">{t(CHANNEL_LABEL[channel])}</th>
           )}
         </For>
       </tr>
@@ -368,16 +368,16 @@ export function TaxRates() {
                   />
                 }
               >
-                <table class="w-full text-left text-sm">
+                <table class="w-full text-start text-sm">
                   <GridHead />
                   <tbody>
                     <For each={classes()}>
                       {(taxClass) => (
                         <tr class="border-b border-line">
-                          <td class="py-2 pr-4 align-middle text-ink">{taxClass.name}</td>
+                          <td class="py-2 pe-4 align-middle text-ink">{taxClass.name}</td>
                           <For each={SALES_CHANNELS}>
                             {(channel) => (
-                              <td class="py-2 pr-4">
+                              <td class="py-2 pe-4">
                                 <div class="flex items-center gap-1">
                                   <GridCell
                                     label={`${taxClass.name} ${t(CHANNEL_LABEL[channel])}`}

@@ -42,34 +42,34 @@ fn a_counter_rolls_its_window_as_the_estimate_reads_it() {
         };
         for now in [60_500, 61_000, 59_000] {
             guest
-                .add_table_count(&orders, now, 60_000)
+                .take_table_count(&orders, now, 60_000, u32::MAX)
                 .await
-                .expect("add");
+                .expect("take");
         }
         assert_eq!(
             guest.table_count(&orders).await.expect("read"),
             Some(row(60_000, 3, 0))
         );
         guest
-            .add_table_count(&orders, 125_000, 60_000)
+            .take_table_count(&orders, 125_000, 60_000, u32::MAX)
             .await
-            .expect("add");
+            .expect("take");
         assert_eq!(
             guest.table_count(&orders).await.expect("read"),
             Some(row(120_000, 1, 3))
         );
         guest
-            .add_table_count(&orders, 400_000, 60_000)
+            .take_table_count(&orders, 400_000, 60_000, u32::MAX)
             .await
-            .expect("add");
+            .expect("take");
         assert_eq!(
             guest.table_count(&orders).await.expect("read"),
             Some(row(360_000, 1, 0))
         );
         guest
-            .add_table_count(&orders, 400_000, 30_000)
+            .take_table_count(&orders, 400_000, 30_000, u32::MAX)
             .await
-            .expect("add");
+            .expect("take");
         let other_length = guest
             .table_count(&orders)
             .await
@@ -80,5 +80,45 @@ fn a_counter_rolls_its_window_as_the_estimate_reads_it() {
             (30_000, 1)
         );
         assert_eq!(guest.table_count(&key("reads")).await.expect("read"), None);
+    });
+}
+
+/// A table's requests at one moment take its limit and no more, over the previous window's share too.
+#[test]
+fn requests_at_one_moment_take_the_limit_and_no_more() {
+    block_on(async {
+        let (store, _admin) = prepared().await.expect("prepare the database");
+        let guest = store.qr_guest();
+        let take_at = |now_ms: i64| {
+            let guest = guest.clone();
+            async move {
+                let mut asked = tokio::task::JoinSet::new();
+                for _ in 0..12 {
+                    let guest = guest.clone();
+                    asked.spawn(async move {
+                        guest
+                            .take_table_count(&key("orders-at-once"), now_ms, 60_000, 5)
+                            .await
+                            .expect("take")
+                    });
+                }
+                asked
+                    .join_all()
+                    .await
+                    .into_iter()
+                    .filter(|taken| *taken)
+                    .count()
+            }
+        };
+        assert_eq!(take_at(60_500).await, 5);
+        // Half of the next window in, half of the five still count, rounded up: two are left.
+        assert_eq!(take_at(150_000).await, 2);
+        assert!(
+            !guest
+                .take_table_count(&key("none"), 60_500, 60_000, 0)
+                .await
+                .expect("take"),
+            "a limit of none lets none through"
+        );
     });
 }

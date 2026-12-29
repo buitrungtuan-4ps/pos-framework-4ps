@@ -49,7 +49,7 @@ export interface VoidAct extends MoneyAct<VoidBillResponse> {
  * back of a part-paid bill's payments (ADR-0220 decision 4).
  */
 export function useVoidAct(billId: Accessor<string | null>, onVoided: (voided: VoidBillResponse) => void): VoidAct {
-  const act = useMoneyAct<VoidBillResponse>({ act: "void", recheck: recheckVoid, committed: onVoided });
+  const act = useMoneyAct<VoidBillResponse>({ act: "void", on: billId, recheck: recheckVoid, committed: onVoided });
   const voidWith = (reasonCodeId: string, asks: boolean, approval: ApproverRequest | undefined) => {
     const id = billId();
     if (id !== null) {

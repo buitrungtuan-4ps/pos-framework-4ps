@@ -92,7 +92,7 @@ fn respond(path: &str, asset: Asset, request: &HeaderMap) -> Response {
                 // What the 200 would have said (RFC 9110 §15.4.5). The compression layer adds it
                 // only to a body it compressed, and a 304 has none.
                 (header::VARY, HeaderValue::from_static(VARY)),
-                (header::CONTENT_SECURITY_POLICY, connect_policy(request)),
+                (header::CONTENT_SECURITY_POLICY, page_policy(request)),
             ],
         )
             .into_response();
@@ -120,7 +120,7 @@ fn respond(path: &str, asset: Asset, request: &HeaderMap) -> Response {
                 HeaderValue::from_static("no-referrer"),
             ),
             (header::CACHE_CONTROL, HeaderValue::from_static(caching)),
-            (header::CONTENT_SECURITY_POLICY, connect_policy(request)),
+            (header::CONTENT_SECURITY_POLICY, page_policy(request)),
             (header::ETAG, etag),
             // Set here as well as by the compression layer, which leaves it off a body under its
             // size floor: a cache must not answer a gzip client from a plain copy, or the reverse.
@@ -131,17 +131,20 @@ fn respond(path: &str, asset: Asset, request: &HeaderMap) -> Response {
         .into_response()
 }
 
-/// The till may connect to its edge and nowhere else
-/// ([ADR-0198](../../../../docs/adr/0198-a-store-reaches-the-internet-only-through-the-cloud.md)
-/// decision 1): an external call goes through the edge to the cloud, never from the browser.
+/// What a till page may load, run, frame and connect to: its own edge and nothing else.
 ///
-/// `'self'` is the edge: every `fetch` the till served here makes is root-relative, `/ws` derives
-/// from the same origin, and the rules module and lazy chunks are this edge's `/assets`. The same
-/// host is also named for `ws:` and `wss:`, because older Safari, which tablets run, does not let
-/// `'self'` cover a websocket. The host is the request's `Host`, used only when it is a plain
-/// `host[:port]`; anything else leaves `'self'` alone. Only `connect-src` is set: what a page may
-/// load, frame or run is not this decision's.
-fn connect_policy(request: &HeaderMap) -> HeaderValue {
+/// - **Load and run.** Scripts, styles, fonts and images come from this edge's `/assets`; nothing inline
+///   runs. `'wasm-unsafe-eval'` lets the rules module be compiled and allows no `eval`. The page has
+///   no plug-in, no `<base>`, and is framed by nobody; a form may be sent only here.
+/// - **Connect** ([ADR-0198](../../../../docs/adr/0198-a-store-reaches-the-internet-only-through-the-cloud.md)
+///   decision 1): an external call goes through the edge to the cloud, never from the browser.
+///   `'self'` is the edge: every `fetch` is root-relative and `/ws` derives from the same origin. The
+///   same host is also named for `ws:` and `wss:`, because older Safari, which tablets run, does not
+///   let `'self'` cover a websocket. The host is the request's `Host`, used only when it is a plain
+///   `host[:port]`; anything else leaves `'self'` alone.
+///
+/// `connect-src` stays last: `store_lan::http_side` adds the store's HTTPS origin to its end.
+fn page_policy(request: &HeaderMap) -> HeaderValue {
     let host = request
         .get(header::HOST)
         .and_then(|value| value.to_str().ok())
@@ -153,13 +156,15 @@ fn connect_policy(request: &HeaderMap) -> HeaderValue {
                     .all(|byte| byte.is_ascii_alphanumeric() || b".-:[]".contains(&byte))
         });
     host.and_then(|host| {
-        HeaderValue::from_str(&format!("connect-src 'self' ws://{host} wss://{host}")).ok()
+        HeaderValue::from_str(&format!("{PAGE_POLICY} ws://{host} wss://{host}")).ok()
     })
-    .unwrap_or(HeaderValue::from_static(CONNECT_SELF))
+    .unwrap_or(HeaderValue::from_static(PAGE_POLICY))
 }
 
 /// The policy when the request names no usable host.
-const CONNECT_SELF: &str = "connect-src 'self'";
+const PAGE_POLICY: &str = "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; \
+     object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; \
+     connect-src 'self'";
 
 /// The one request header an asset's bytes vary on: the compression layer answers the same path
 /// gzip or plain, by what the client accepts.
@@ -211,7 +216,9 @@ fn mime_for(path: &str) -> &'static str {
 
 #[cfg(test)]
 mod tests {
-    use super::{Asset, IMMUTABLE, REVALIDATE, cache_control, mime_for, none_match, respond};
+    use super::{
+        Asset, IMMUTABLE, PAGE_POLICY, REVALIDATE, cache_control, mime_for, none_match, respond,
+    };
     use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 
     #[cfg(not(feature = "dev-ui"))]
@@ -249,7 +256,7 @@ mod tests {
         let full = respond("index.html", asset(), &request);
         assert_eq!(
             full.headers()[header::CONTENT_SECURITY_POLICY],
-            "connect-src 'self' ws://192.168.1.20:8080 wss://192.168.1.20:8080"
+            format!("{PAGE_POLICY} ws://192.168.1.20:8080 wss://192.168.1.20:8080").as_str()
         );
         request.insert(
             header::IF_NONE_MATCH,
@@ -271,15 +278,46 @@ mod tests {
             );
             assert_eq!(
                 respond("index.html", asset(), &odd).headers()[header::CONTENT_SECURITY_POLICY],
-                "connect-src 'self'",
+                PAGE_POLICY,
                 "{hostile:?}"
             );
         }
         assert_eq!(
             respond("index.html", asset(), &HeaderMap::new()).headers()
                 [header::CONTENT_SECURITY_POLICY],
-            "connect-src 'self'"
+            PAGE_POLICY
         );
+    }
+
+    /// Every kind of content the console's page is held on, the till's is too, and nothing inline or
+    /// from elsewhere runs.
+    #[test]
+    fn the_till_page_runs_only_what_its_edge_serves() {
+        let answer = respond(
+            "index.html",
+            Asset {
+                etag: None,
+                bytes: Vec::new(),
+            },
+            &HeaderMap::new(),
+        );
+        let policy = answer.headers()[header::CONTENT_SECURITY_POLICY]
+            .to_str()
+            .expect("text")
+            .to_owned();
+        let directives: Vec<&str> = policy.split(';').map(str::trim).collect();
+        for held in [
+            "default-src 'self'",
+            "script-src 'self' 'wasm-unsafe-eval'",
+            "style-src 'self'",
+            "object-src 'none'",
+            "base-uri 'none'",
+            "form-action 'self'",
+            "frame-ancestors 'none'",
+        ] {
+            assert!(directives.contains(&held), "{held} in {policy}");
+        }
+        assert!(!policy.contains("unsafe-inline") && !policy.contains("'unsafe-eval'"));
     }
 
     #[test]

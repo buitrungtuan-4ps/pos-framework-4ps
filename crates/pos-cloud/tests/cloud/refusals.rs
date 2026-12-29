@@ -37,7 +37,12 @@ async fn a_refused_activation_answers_the_envelope_and_still_gives_no_oracle() {
     let spent = ActivationCode::from_entropy([31; pos_core::activation::PAYLOAD_LEN]);
     let device = DeviceId::new(Ulid::from_u128(0x00C0_FFEE));
     let activations = FakeActivations::with_issued(hash_code(&spent), tenant(), store_id(), device);
-    let router = http::activation_router(activations, FakeAdmin::default(), clock());
+    let router = http::activation_router(
+        activations,
+        FakeAdmin::default(),
+        clock(),
+        Arc::new(NoopAuditRecorder),
+    );
     let refuse = |code: String| {
         let router = router.clone();
         async move {

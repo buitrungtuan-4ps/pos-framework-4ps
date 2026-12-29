@@ -17,7 +17,7 @@
 //!   previous and the current window's counts. The count is the sliding-window estimate
 //!   ([`estimate`]): the current window's, plus the previous window's weighted by how much of it
 //!   the sliding window still covers. Right for any number of replicas, at one read and one upsert
-//!   per counted request. Rows are bounded by the tables printed: two per table.
+//!   per request let through. Rows are bounded by the tables printed: two per table.
 //!
 //! Both fail open: a counter that cannot be read counts nothing, as a restart already does, and is
 //! logged.
@@ -70,7 +70,7 @@ pub struct TableBudget {
     pub budget: Budget,
 }
 
-/// Counts what a table's guests did in the rate window, and records what they do.
+/// Counts what a table's guests did in the rate window, and lets a request through while there is room.
 pub trait TableLimiter: Send + Sync + Debug {
     /// How many requests `key` made in the `window` ending at `now_ms`.
     fn count<'a>(
@@ -80,13 +80,15 @@ pub trait TableLimiter: Send + Sync + Debug {
         window: Duration,
     ) -> BoxFuture<'a, u32>;
 
-    /// Records one request of `key` at `now_ms`.
-    fn record<'a>(
+    /// Counts one request of `key` at `now_ms` if the window has fewer than `limit`, and returns
+    /// whether it did. One step, so requests at the same moment never pass the limit together.
+    fn take<'a>(
         &'a self,
         key: &'a TableBudget,
         now_ms: i64,
         window: Duration,
-    ) -> BoxFuture<'a, ()>;
+        limit: u32,
+    ) -> BoxFuture<'a, bool>;
 }
 
 /// The exact sliding windows in this process: one [`TableRateLimiter`] per budget.
@@ -124,14 +126,17 @@ impl TableLimiter for ProcessLimits {
         Box::pin(async move { counted })
     }
 
-    fn record<'a>(
+    fn take<'a>(
         &'a self,
         key: &'a TableBudget,
         now_ms: i64,
-        _window: Duration,
-    ) -> BoxFuture<'a, ()> {
-        self.of(key.budget).record(key.store, key.table, now_ms);
-        Box::pin(async {})
+        window: Duration,
+        limit: u32,
+    ) -> BoxFuture<'a, bool> {
+        let taken = self
+            .of(key.budget)
+            .take(key.store, key.table, now_ms, window, limit);
+        Box::pin(async move { taken })
     }
 }
 
@@ -187,19 +192,21 @@ pub trait WindowCounterStore: Send + Sync + Debug {
         key: &'a TableBudget,
     ) -> BoxFuture<'a, Result<Option<WindowCounts>, String>>;
 
-    /// Adds one to `key`'s row at `now_ms` in `window_ms`, rolling the window as [`estimate`] reads
-    /// it: the same window adds to the current count, the next one moves the current count to the
-    /// previous, and anything else starts over.
+    /// Adds one to `key`'s row at `now_ms` in `window_ms` if its [`estimate`] is under `limit`, in one
+    /// step, and returns whether it did. The window rolls as [`estimate`] reads it: the same window
+    /// adds to the current count, the next one moves the current count to the previous, and anything
+    /// else starts over.
     ///
     /// # Errors
     ///
     /// What went wrong, if it could not be written.
-    fn add<'a>(
+    fn take<'a>(
         &'a self,
         key: &'a TableBudget,
         now_ms: i64,
         window_ms: i64,
-    ) -> BoxFuture<'a, Result<(), String>>;
+        limit: u32,
+    ) -> BoxFuture<'a, Result<bool, String>>;
 }
 
 impl<T: WindowCounterStore + ?Sized> WindowCounterStore for std::sync::Arc<T> {
@@ -210,13 +217,14 @@ impl<T: WindowCounterStore + ?Sized> WindowCounterStore for std::sync::Arc<T> {
         (**self).read(key)
     }
 
-    fn add<'a>(
+    fn take<'a>(
         &'a self,
         key: &'a TableBudget,
         now_ms: i64,
         window_ms: i64,
-    ) -> BoxFuture<'a, Result<(), String>> {
-        (**self).add(key, now_ms, window_ms)
+        limit: u32,
+    ) -> BoxFuture<'a, Result<bool, String>> {
+        (**self).take(key, now_ms, window_ms, limit)
     }
 }
 
@@ -257,16 +265,19 @@ impl<S: WindowCounterStore> TableLimiter for SharedLimits<S> {
         })
     }
 
-    fn record<'a>(
+    fn take<'a>(
         &'a self,
         key: &'a TableBudget,
         now_ms: i64,
         window: Duration,
-    ) -> BoxFuture<'a, ()> {
+        limit: u32,
+    ) -> BoxFuture<'a, bool> {
         Box::pin(async move {
-            if let Err(error) = self.store.add(key, now_ms, window_ms(window)).await {
-                tracing::warn!(store = %key.store, %error, "a shared table counter could not be written");
-            }
+            let taken = self.store.take(key, now_ms, window_ms(window), limit).await;
+            taken.unwrap_or_else(|error| {
+                tracing::warn!(store = %key.store, %error, "a shared table counter could not be written; the request is let through");
+                true
+            })
         })
     }
 }
@@ -291,12 +302,13 @@ impl WindowCounterStore for MemoryWindowCounters {
         Box::pin(async move { row })
     }
 
-    fn add<'a>(
+    fn take<'a>(
         &'a self,
         key: &'a TableBudget,
         now_ms: i64,
         window_ms: i64,
-    ) -> BoxFuture<'a, Result<(), String>> {
+        limit: u32,
+    ) -> BoxFuture<'a, Result<bool, String>> {
         let added = self
             .rows
             .lock()
@@ -304,6 +316,12 @@ impl WindowCounterStore for MemoryWindowCounters {
             .and_then(|mut rows| {
                 if !rows.contains_key(key) && rows.len() >= SWEEP_TABLES {
                     return Err("the counters are full".to_owned());
+                }
+                let counted = rows
+                    .get(key)
+                    .map_or(0, |held| estimate(held, now_ms, window_ms));
+                if counted >= limit {
+                    return Ok(false);
                 }
                 let start = now_ms.saturating_sub(now_ms.rem_euclid(window_ms.max(1)));
                 let rolled = rows.get(key).map_or(
@@ -316,7 +334,7 @@ impl WindowCounterStore for MemoryWindowCounters {
                     |held| roll(held, start, window_ms),
                 );
                 rows.insert(*key, rolled);
-                Ok(())
+                Ok(true)
             });
         Box::pin(async move { added })
     }
@@ -403,13 +421,29 @@ impl TableRateLimiter {
             .len()
     }
 
-    /// Records that this table submitted at `now_ms`.
-    fn record(&self, store: StoreId, table: TableId, now_ms: i64) {
+    /// Counts one request of this table at `now_ms` if the `window` ending there holds fewer than
+    /// `limit`, under one lock, and returns whether it did.
+    fn take(
+        &self,
+        store: StoreId,
+        table: TableId,
+        now_ms: i64,
+        window: Duration,
+        limit: u32,
+    ) -> bool {
         let mut hits = self
             .hits
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let cutoff = now_ms.saturating_sub(window_ms(window));
+        let counted = hits
+            .get(&(store, table))
+            .map_or(0, |times| times.iter().filter(|&&at| at >= cutoff).count());
+        if u32::try_from(counted).unwrap_or(u32::MAX) >= limit {
+            return false;
+        }
         hits.entry((store, table)).or_default().push(now_ms);
+        true
     }
 }
 
@@ -437,8 +471,8 @@ mod tests {
         let limiter = TableRateLimiter::new();
         let window = Duration::from_secs(60);
         // Two hits at t=0 and t=30s.
-        limiter.record(store(), table(), 0);
-        limiter.record(store(), table(), 30_000);
+        assert!(limiter.take(store(), table(), 0, window, u32::MAX));
+        assert!(limiter.take(store(), table(), 30_000, window, u32::MAX));
         assert_eq!(
             limiter.count_in_window(store(), table(), 30_000, window),
             2,
@@ -457,7 +491,7 @@ mod tests {
         let limiter = TableRateLimiter::new();
         let window = Duration::from_secs(60);
         let other_table = TableId::new(Ulid::from_u128(3));
-        limiter.record(store(), table(), 0);
+        assert!(limiter.take(store(), table(), 0, window, u32::MAX));
         assert_eq!(limiter.count_in_window(store(), other_table, 0, window), 0);
         assert_eq!(limiter.count_in_window(store(), table(), 0, window), 1);
     }
@@ -470,7 +504,7 @@ mod tests {
         let window = Duration::from_secs(60);
         assert_eq!(limiter.count_in_window(store(), table(), 0, window), 0);
         assert_eq!(limiter.tracked(), 0, "counting stores nothing");
-        limiter.record(store(), table(), 0);
+        assert!(limiter.take(store(), table(), 0, window, u32::MAX));
         assert_eq!(limiter.tracked(), 1);
         assert_eq!(limiter.count_in_window(store(), table(), 61_000, window), 0);
         assert_eq!(limiter.tracked(), 0, "an empty window is forgotten");
@@ -484,10 +518,16 @@ mod tests {
         let window = Duration::from_secs(60);
         let idle = u128::try_from(SWEEP_TABLES).expect("fits") + 1;
         for n in 0..idle {
-            limiter.record(store(), TableId::new(Ulid::from_u128(1_000 + n)), 0);
+            assert!(limiter.take(
+                store(),
+                TableId::new(Ulid::from_u128(1_000 + n)),
+                0,
+                window,
+                u32::MAX
+            ));
         }
         let now = SWEEP_HORIZON_MS + 1;
-        limiter.record(store(), table(), now);
+        assert!(limiter.take(store(), table(), now, window, u32::MAX));
         assert!(limiter.tracked() > SWEEP_TABLES);
         assert_eq!(limiter.count_in_window(store(), table(), now, window), 1);
         assert_eq!(
@@ -555,12 +595,15 @@ mod tests {
         };
         let window = Duration::from_secs(60);
         for (n, replica) in replicas.iter().cycle().take(6).enumerate() {
-            replica
-                .record(&key, 1_000 + i64::try_from(n).expect("small"), window)
-                .await;
+            assert!(
+                replica
+                    .take(&key, 1_000 + i64::try_from(n).expect("small"), window, 6)
+                    .await
+            );
         }
         for replica in &replicas {
             assert_eq!(replica.count(&key, 2_000, window).await, 6);
+            assert!(!replica.take(&key, 2_000, window, 6).await, "none is left");
         }
         let reads = TableBudget {
             budget: Budget::Reads,
@@ -571,5 +614,26 @@ mod tests {
             0,
             "a budget of its own"
         );
+    }
+
+    /// Requests at one moment take what is left of the limit and no more, and a refused one is not
+    /// counted, so the table has its budget back when the window has passed.
+    #[test]
+    fn requests_at_one_moment_take_the_limit_and_no_more() {
+        let limiter = TableRateLimiter::new();
+        let window = Duration::from_secs(60);
+        let taken = std::thread::scope(|scope| {
+            let asked: Vec<_> = (0..16)
+                .map(|_| scope.spawn(|| limiter.take(store(), table(), 1_000, window, 5)))
+                .collect();
+            asked
+                .into_iter()
+                .map(|request| request.join().expect("join"))
+                .filter(|taken| *taken)
+                .count()
+        });
+        assert_eq!(taken, 5);
+        assert_eq!(limiter.count_in_window(store(), table(), 1_000, window), 5);
+        assert!(limiter.take(store(), table(), 62_000, window, 5));
     }
 }

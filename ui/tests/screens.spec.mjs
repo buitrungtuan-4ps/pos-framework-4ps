@@ -14,6 +14,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 import { startEdge } from "./edge.mjs";
+import { watchPolicy } from "./policy.mjs";
 
 const OUT = fileURLToPath(new URL("../screenshots/", import.meta.url));
 
@@ -67,6 +68,7 @@ for (const device of DEVICES) {
       hasTouch: true,
     });
     const page = await context.newPage();
+    const nothingRefused = watchPolicy(page);
     const w = walker(page, device, notes);
 
     try {
@@ -237,5 +239,6 @@ for (const device of DEVICES) {
       await context.close();
       await edge.stop();
     }
+    nothingRefused();
   });
 }

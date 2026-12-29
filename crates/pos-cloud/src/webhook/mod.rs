@@ -35,6 +35,7 @@ pub mod store;
 pub mod transport;
 
 pub use allowed_hosts::AllowedHosts;
+pub(crate) use allowed_hosts::host_of;
 pub use dispatch::{
     DeliveryError, DeliveryOutcome, WebhookEndpoint, WebhookError, WebhookTransport, deliver_next,
 };

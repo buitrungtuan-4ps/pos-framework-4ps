@@ -21,10 +21,10 @@ export function HeldAtStores(props: { held: SubjectStores; busy: boolean; onEras
                         })}
                     </p>
                 </Show>
-                <table class="w-full text-left text-sm">
+                <table class="w-full text-start text-sm">
                     <thead>
                         <tr class="border-b border-line text-ink-muted">
-                            <th class="py-2 pr-4 font-medium">{t("subjects.store")}</th>
+                            <th class="py-2 pe-4 font-medium">{t("subjects.store")}</th>
                             <th class="py-2 font-medium">{t("subjects.status")}</th>
                         </tr>
                     </thead>
@@ -32,7 +32,7 @@ export function HeldAtStores(props: { held: SubjectStores; busy: boolean; onEras
                         <For each={props.held.stores}>
                             {(store) => (
                                 <tr class="border-b border-line text-ink">
-                                    <td class="break-all py-2 pr-4 font-mono text-xs">
+                                    <td class="break-all py-2 pe-4 font-mono text-xs">
                                         {store.store_id}
                                     </td>
                                     <td class="py-2">

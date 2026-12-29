@@ -75,3 +75,25 @@ because *a backup that has never been restored is not a backup*.
   daemon); they are validated by `bash -n`, the compose/workflow YAML parse, and the nightly drill's
   own run. The true proof is a human restoring a real backup — which is exactly what the weekly drill
   automates.
+
+## Amendment 1, 2026-12-29: what recovery takes today
+
+The decision above expects minutes of data at risk. What is built gives less, and this says what a deployer
+can count on until the rest exists.
+
+- **What comes back is the last dump that left the box.** The WAL segments are archived, but nothing takes the
+  physical base backup PostgreSQL replays them onto, and nothing ships them off-box. They shorten no recovery.
+- **Nothing in this repository schedules the dump.** `deploy/backup.sh` runs once before each deploy; the
+  daily run is a cron line the deployer adds, with `RCLONE_REMOTE` set. With both, up to a day is at risk.
+  Without them it is everything since the last deploy, and all of it if the box is lost.
+- **The time it takes has not been measured.** The 30 to 60 minutes in
+  [capacity-and-reliability.md](../capacity-and-reliability.md) is an estimate. It needs a new host, the key
+  bundle and its passphrase, the last dump loaded with `pg_restore`, and the object store's copy.
+- **The nightly drill proves the tool, not the backup.** It dumps a synthetic database and loads that dump. It
+  opens no dump from the off-box tier, and nobody has yet rebuilt a whole cell from one.
+- **Stores do not refill the cloud by themselves.** Each keeps the events it has sent for its retention, and
+  the cloud can name the ones it lacks ([ADR-0040](0040-reconciliation.md)), but nothing sends them again.
+  Selling is not affected.
+
+The four classes stay the aim. Closing the gap needs a tool for the base backup, a recovery point the owner
+chooses, segments shipped off-box, and a drill that recovers to a point in time from what is stored there.

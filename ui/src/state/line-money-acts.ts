@@ -4,6 +4,8 @@
 // refused at once where the till can tell, pending until the edge answers, and, with no answer,
 // checked by reading again: a comp by whether the bill's comp grew, a price by the line's total.
 
+import type { Accessor } from "solid-js";
+
 import { api } from "../api/client";
 import type { ApproverRequest, CheckResponse, RepriceResponse } from "../api/schemas";
 import { t } from "../i18n";
@@ -12,6 +14,7 @@ import type { Money } from "../lib/money";
 import { PRECHECKED, WRITES_PENDING } from "../package/prechecks";
 import { writesPending } from "./edge-write";
 import { type MoneyAct, type Recheck, useMoneyAct } from "./money-act";
+import type { Before } from "./reduction-acts";
 import { applyRepriced, state } from "./store";
 
 /** The first refusal the till can decide, from `checks` that `act` declares it checks, or null. */
@@ -41,30 +44,47 @@ export function repriceRefusal(asks: boolean, approval: ApproverRequest | undefi
   ]);
 }
 
-export interface CompAct extends MoneyAct<CheckResponse> {
+/** What a comp was sent with: the line, and the bill's comp just before. */
+interface SentComp extends Before {
+  readonly orderLineId: string;
+}
+
+export interface CompAct extends MoneyAct<CheckResponse, SentComp> {
   readonly send: (billId: string, orderLineId: string, reasonCodeId: string, approval: ApproverRequest | undefined, asks: boolean) => void;
 }
 
-/** A screen's comp as a money act; `onComped` takes the bill as the edge now has it. */
-export function useCompAct(onComped: (totals: CheckResponse) => void): CompAct {
-  let before: number | null = null;
-  const recheck = async (billId: string): Promise<Recheck<CheckResponse>> => {
+/**
+ * A screen's comp as a money act; `onComped` takes the bill as the edge now has it, and the line.
+ * `resumed` is told when one left on the bill on screen is picked up.
+ */
+export function useCompAct(options: {
+  readonly on: Accessor<string | null>;
+  readonly resumed: () => void;
+  readonly onComped: (totals: CheckResponse, orderLineId: string) => void;
+}): CompAct {
+  const recheck = async (billId: string, { before }: SentComp): Promise<Recheck<CheckResponse>> => {
     const bill = await api.billCheck(billId);
     if (bill.state !== "BILL_STATE_OPEN") {
       return { refused: t("pay.ended_unconfirmed") };
     }
     return before !== null && bill.comp_total.amount_minor > before ? { committed: bill } : { refused: t("pay.comp_not_made") };
   };
-  const act = useMoneyAct<CheckResponse>({ act: "comp", recheck, committed: onComped });
+  const act = useMoneyAct<CheckResponse, SentComp>({
+    act: "comp",
+    recheck,
+    committed: (totals, sent) => options.onComped(totals, sent.orderLineId),
+    ...options,
+  });
   const send: CompAct["send"] = (billId, orderLineId, reasonCodeId, approval, asks) => {
-    before = null;
+    const sent: SentComp = { before: null, orderLineId };
     void act.run(
       billId,
       () => compRefusal(asks, approval),
       async (keyed) => {
-        before ??= (await api.billCheck(billId)).comp_total.amount_minor;
+        sent.before ??= (await api.billCheck(billId)).comp_total.amount_minor;
         return keyed(() => api.compLine(billId, { order_line_id: orderLineId, reason_code_id: reasonCodeId, ...approval }));
       },
+      sent,
     );
   };
   return { ...act, send };
@@ -81,25 +101,35 @@ export interface Reprice {
   readonly billOpen: boolean;
 }
 
-export interface RepriceAct extends MoneyAct<RepriceResponse> {
+/** What a new price was sent with: the price, and the line's total then, where one that changed since is the price taken. */
+interface SentReprice {
+  readonly reprice: Reprice;
+  readonly before: number | null;
+}
+
+export interface RepriceAct extends MoneyAct<RepriceResponse, SentReprice> {
   readonly send: (reprice: Reprice) => void;
 }
 
-/** A screen's price override as a money act; `onRepriced` gets the line's new figures. */
-export function useRepriceAct(onRepriced: (answer: RepriceResponse) => void): RepriceAct {
-  let sent: Reprice | null = null;
-  // The line's total when the request went: one that changed since is the price taken.
-  let before: number | null = null;
-  const recheck = async (orderLineId: string): Promise<Recheck<RepriceResponse>> => {
-    const order = (await api.liveOrders()).find((live) => live.order_id === sent?.orderId);
+/**
+ * A line's price override as a money act; `onRepriced` runs once the line has its new figures. `resumed`
+ * is told when one left on the line is picked up.
+ */
+export function useRepriceAct(options: {
+  readonly on: Accessor<string>;
+  readonly resumed: () => void;
+  readonly onRepriced: () => void;
+}): RepriceAct {
+  const recheck = async (orderLineId: string, { reprice, before }: SentReprice): Promise<Recheck<RepriceResponse>> => {
+    const order = (await api.liveOrders()).find((live) => live.order_id === reprice.orderId);
     const line = order?.lines.find((entry) => entry.order_line_id === orderLineId);
-    if (sent === null || line === undefined || line.line_total.amount_minor === before) {
+    if (line === undefined || line.line_total.amount_minor === before) {
       return { refused: t("order.reprice_not_made") };
     }
-    const unit = sent.unitPrice;
+    const unit = reprice.unitPrice;
     return {
       committed: {
-        order_id: sent.orderId,
+        order_id: reprice.orderId,
         order_line_id: orderLineId,
         unit_price: unit,
         previous_unit_price: unit,
@@ -107,17 +137,18 @@ export function useRepriceAct(onRepriced: (answer: RepriceResponse) => void): Re
       },
     };
   };
-  const act = useMoneyAct<RepriceResponse>({
+  const act = useMoneyAct<RepriceResponse, SentReprice>({
     act: "reprice",
+    on: options.on,
+    resumed: options.resumed,
     recheck,
     committed: (answer) => {
       applyRepriced(answer.order_line_id, answer.line_total);
-      onRepriced(answer);
+      options.onRepriced();
     },
   });
   const send = (reprice: Reprice) => {
-    sent = reprice;
-    before = state.lines[reprice.orderLineId]?.lineTotal.amount_minor ?? null;
+    const before = state.lines[reprice.orderLineId]?.lineTotal.amount_minor ?? null;
     void act.run(
       reprice.orderLineId,
       () => repriceRefusal(reprice.asks, reprice.approval, reprice.billOpen),
@@ -127,6 +158,7 @@ export function useRepriceAct(onRepriced: (answer: RepriceResponse) => void): Re
           reason_code_id: reprice.reasonCodeId,
           ...reprice.approval,
         }),
+      { reprice, before },
     );
   };
   return { ...act, send };

@@ -95,12 +95,16 @@ pub async fn http_port_layer(
     response
 }
 
-/// Adds the HTTPS origin on `host:port` to a `connect-src` policy the response already carries.
+/// Adds the HTTPS origin on `host:port` to the `connect-src` that ends the policy the response already
+/// carries.
 fn widen_connect_src(headers: &mut HeaderMap, host: &str, port: u16) {
     let Some(policy) = headers
         .get(header::CONTENT_SECURITY_POLICY)
         .and_then(|value| value.to_str().ok())
-        .filter(|policy| policy.starts_with("connect-src"))
+        .filter(|policy| {
+            let last = policy.rsplit(';').next().unwrap_or_default();
+            last.trim_start().starts_with("connect-src")
+        })
     else {
         return;
     };
@@ -157,14 +161,24 @@ mod tests {
         let mut headers = HeaderMap::new();
         headers.insert(
             header::CONTENT_SECURITY_POLICY,
-            HeaderValue::from_static("connect-src 'self' ws://h:8787 wss://h:8787"),
+            HeaderValue::from_static(
+                "script-src 'self'; connect-src 'self' ws://h:8787 wss://h:8787",
+            ),
         );
         widen_connect_src(&mut headers, "h", 8443);
         assert_eq!(
             headers
                 .get(header::CONTENT_SECURITY_POLICY)
                 .and_then(|value| value.to_str().ok()),
-            Some("connect-src 'self' ws://h:8787 wss://h:8787 https://h:8443 wss://h:8443")
+            Some(
+                "script-src 'self'; \
+                 connect-src 'self' ws://h:8787 wss://h:8787 https://h:8443 wss://h:8443"
+            )
         );
+        // An origin is added to `connect-src` alone, never to what a page may run.
+        let other = HeaderValue::from_static("connect-src 'self'; script-src 'self'");
+        headers.insert(header::CONTENT_SECURITY_POLICY, other.clone());
+        widen_connect_src(&mut headers, "h", 8443);
+        assert_eq!(headers.get(header::CONTENT_SECURITY_POLICY), Some(&other));
     }
 }

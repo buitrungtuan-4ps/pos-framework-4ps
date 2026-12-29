@@ -219,7 +219,7 @@ mod tests {
     #[test]
     fn a_brand_fails_in_every_language() {
         assert_eq!(check("en", "Pizza 4P's — Back office"), 3);
-        assert_eq!(check("vi", "ví dụ: jordan@pizza4ps.com"), 1);
+        assert_eq!(check("vi", "ví dụ: jordan@pizza4ps.example"), 1);
         assert_eq!(check("ja", "例: Pizza 4P's"), 2);
     }
 

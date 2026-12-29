@@ -49,16 +49,19 @@ export interface Money {
 
 /** How a store writes money: its currency's decimals (ADR-0134) and its number format. */
 export interface MoneyStyle {
-  /** How many decimal places the currency has. */
-  exponent: number;
+  /** How many decimal places the currency has, or `null` while nobody has said. */
+  exponent: number | null;
   /** The store's number format (ADR-0136). */
   format: NumberFormat;
 }
 
-/** The amount as a signed number in the store's marks, with no currency: `-1.234,56`. */
+/**
+ * The amount as a signed number in the store's marks, with no currency: `-1.234,56`; or `—` where the
+ * currency's decimals are not known, since any figure would be a guess out by a power of ten.
+ */
 export function formatNumber(
   amountMinor: number | bigint,
-  exponent: number,
+  exponent: number | null,
   format: NumberFormat,
 ): string;
 

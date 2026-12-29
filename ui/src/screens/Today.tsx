@@ -160,7 +160,7 @@ function VoidPaidBill(props: {
   const voiding = useVoidSettledAct(props.bill.bill_id, (voided) => {
     setOpen(false);
     props.onVoided(voided);
-  });
+  }, askVoidPaidBill);
   const approval = () => (asks() && typed() ? { approver_code: code().trim(), approver_pin: pin() } : undefined);
   // The reason the void was tried with, which a request to HQ carries (ADR-0250).
   const [tried, setTried] = createSignal<string | null>(null);

@@ -9,19 +9,28 @@ use pos_cloud::webhook::{
     PersistedWebhook, WebhookEndpointId, WebhookEndpointStore, WebhookStoreError, WebhookSummary,
 };
 use pos_ports::event_store::LogPosition;
-use pos_proto::ids::TenantId;
+use pos_proto::ids::{StoreId, TenantId};
 
 /// The webhook-endpoint store, a flat list exactly as `fetch_enabled`/`list_for_tenant` read the
 /// real table.
 #[derive(Clone, Default)]
 pub(crate) struct FakeWebhooks {
-    rows: Arc<Mutex<Vec<PersistedWebhook>>>,
+    pub(crate) rows: Arc<Mutex<Vec<PersistedWebhook>>>,
+    /// Where the store's log ends; `None` is an empty log.
+    pub(crate) log_end: Arc<Mutex<Option<LogPosition>>>,
 }
 
 impl WebhookEndpointStore for FakeWebhooks {
     async fn insert(&self, endpoint: &PersistedWebhook) -> Result<(), WebhookStoreError> {
         self.rows.lock().expect("lock").push(endpoint.clone());
         Ok(())
+    }
+
+    async fn end_of_log(
+        &self,
+        _store_id: StoreId,
+    ) -> Result<Option<LogPosition>, WebhookStoreError> {
+        Ok(*self.log_end.lock().expect("lock"))
     }
 
     async fn list_for_tenant(

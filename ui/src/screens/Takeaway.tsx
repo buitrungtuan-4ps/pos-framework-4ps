@@ -1,4 +1,4 @@
-import { Show, createEffect, createSignal, on, onMount } from "solid-js";
+import { Show, createEffect, createSignal, on } from "solid-js";
 import { useNavigate, useSearchParams } from "@solidjs/router";
 
 import { api } from "../api/client";
@@ -217,7 +217,6 @@ function CounterPad(props: {
     onVoided: () => props.back(true),
     onTaken: () => undefined,
   });
-  onMount(() => acts.resume());
   const approver = createApprover();
   const voiding = useVoidBill({ billId, approver, report: setError, voidWith: acts.voidBill });
   // A settle on its way keeps the pad, its tender saying so; one that went unanswered replaces it.

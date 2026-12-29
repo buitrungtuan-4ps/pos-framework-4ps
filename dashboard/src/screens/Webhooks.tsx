@@ -4,7 +4,8 @@
 // SSRF guard), and delete one behind a type-to-confirm. The cursor shows how far delivery has
 // reached; `disabled` marks an auto-disabled endpoint. An endpoint may name the event types it is
 // sent (roadmap-v3 B6.2), typed as tokens; the cloud refuses one its catalogue does not hold, and
-// none means every event.
+// none means every event. A new endpoint is sent what happens from now on; the store's past is sent only
+// when the form's box asks for it.
 //
 // Like the API-key token, the signing secret is shown **exactly once** — the cloud stores a hash and
 // cannot show it again — so it lives in its own `Modal`, opened as the form closes. Same reasoning
@@ -18,7 +19,7 @@ import type { WebhookSummary } from "../api/schemas";
 import { t } from "../i18n";
 import { onScopedContext, RequireContext } from "../lib/scoped";
 import { storeId, tenantId } from "../state/session";
-import { Banner, Button, Card, PageHeader, Skeleton, StatusBadge, TextArea, TextField } from "../components/ui";
+import { Banner, Button, Card, PageHeader, Skeleton, StatusBadge } from "../components/ui";
 import {
   type Column,
   ConfirmDialog,
@@ -31,6 +32,7 @@ import { useEntityCrud } from "../lib/entity-crud";
 import { toast } from "../components/Toast";
 import { apiMessage } from "../lib/errors";
 import { technicalColumn } from "../components/technical-column";
+import { EndpointFields } from "./webhooks/EndpointFields";
 
 // The table's columns. They read nothing but the row, so they live outside the screen.
 const columns = (): Column<WebhookSummary>[] => [
@@ -70,6 +72,7 @@ export function Webhooks() {
   const [rows, setRows] = createSignal<WebhookSummary[] | null>(null);
   const [url, setUrl] = createSignal("");
   const [eventTypes, setEventTypes] = createSignal("");
+  const [includePast, setIncludePast] = createSignal(false);
   // Held only until the operator dismisses it. Nothing persists it, here or anywhere.
   const [secret, setSecret] = createSignal("");
   const [error, setError] = createSignal("");
@@ -86,7 +89,6 @@ export function Webhooks() {
       setRows(await api.listWebhooks(tenantId()));
     } catch (caught) {
       setError(apiMessage(caught));
-    } finally {
     }
   };
 
@@ -96,6 +98,7 @@ export function Webhooks() {
   const openRegister = () => {
     setUrl("");
     setEventTypes("");
+    setIncludePast(false);
     registration.create();
   };
 
@@ -106,7 +109,13 @@ export function Webhooks() {
     }
     void registration
       .run(async () => {
-        const created = await api.registerWebhook(tenantId(), storeId(), url().trim(), eventTypesTyped(eventTypes()));
+        const created = await api.registerWebhook(
+          tenantId(),
+          storeId(),
+          url().trim(),
+          eventTypesTyped(eventTypes()),
+          includePast(),
+        );
         // Set inside the write, so the secret exists before `run` closes the panel and the second
         // dialog can open in the same tick. It is the only copy that will ever be shown.
         setSecret(created.signing_secret);
@@ -213,22 +222,15 @@ export function Webhooks() {
           editTitle={t("webhooks.register")}
           submitLabel={t("action.register")}
           onSubmit={register}
-          dirty={() => url() !== "" || eventTypes() !== ""}
+          dirty={() => url() !== "" || eventTypes() !== "" || includePast()}
         >
-          <TextField
-            label={t("webhooks.urlLabel")}
-            type="url"
-            placeholder={t("webhooks.urlPlaceholder")}
-            value={url()}
-            onInput={setUrl}
-            hint={t("webhooks.urlHint")}
-          />
-          <TextArea
-            label={t("webhooks.eventTypesLabel")}
-            value={eventTypes()}
-            rows={3}
-            onInput={setEventTypes}
-            hint={t("webhooks.eventTypesHint")}
+          <EndpointFields
+            url={url()}
+            onUrl={setUrl}
+            eventTypes={eventTypes()}
+            onEventTypes={setEventTypes}
+            includePast={includePast()}
+            onIncludePast={setIncludePast}
           />
         </FormPanel>
 
