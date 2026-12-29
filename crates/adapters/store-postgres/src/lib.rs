@@ -164,7 +164,7 @@ pub use reconcile::{PostgresReconcile, ReconcileRunRow};
 pub use registry::{BrandRow, DeviceRow, PostgresRegistry, StoreOrder, StoreRow, TenantRow};
 pub use rollup_rows::{
     PostgresRollups, RollupDayColumn, RollupDayText, RollupKeptText, RollupRowsWrite,
-    RollupWriteError,
+    RollupWriteError, StoreRevenueRow,
 };
 pub use scheduling::{
     NewScheduledPublishRow, PostgresScheduledPublishes, ReleasePairRow, ScheduledPublishRow,

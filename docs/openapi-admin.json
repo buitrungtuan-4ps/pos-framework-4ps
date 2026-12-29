@@ -22755,6 +22755,120 @@
         "x-permission": "self"
       }
     },
+    "/admin/reports/revenue-by-store": {
+      "get": {
+        "tags": [
+          "reports"
+        ],
+        "summary": "Compares a tenant's stores by revenue, read once from the rollup's day rows rather than a store\nat a time. **T2**, so it needs `console.reports.revenue`, as each store's own revenue does.",
+        "operationId": "admin_revenue_by_store",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "query",
+            "description": "The tenant whose stores to compare (a 26-character ULID)",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "description": "The first trading day, `YYYY-MM-DD`, inclusive",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "description": "The last trading day, `YYYY-MM-DD`, inclusive",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "How many rows, from 1 to 500. Required",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "description": "How many rows to skip",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of the tenant's active stores by what they took over each one's newest 90 trading days in range, the highest first: `items`, `total`, `limit` and `offset`. Amounts are integers in the currency's minor units. A store that settled in two currencies has a row for each",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedBody_StoreRevenue"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "tenant_id is absent or not a ULID, a date is not `YYYY-MM-DD`, `from` is after `to`, or limit or offset is not an integer in range",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The role lacks console.reports.revenue",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The rollup store is unreachable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session_cookie": []
+          }
+        ],
+        "x-permission": "console.reports.revenue"
+      }
+    },
     "/admin/role-presets": {
       "post": {
         "tags": [
@@ -39945,6 +40059,71 @@
           }
         }
       },
+      "PagedBody_StoreRevenue": {
+        "type": "object",
+        "description": "A page on the wire: the rows, the size of the whole set, and the bounds that produced them.\n\nThe bounds are echoed because a pager needs them to render \"1–25 of 812\" and to build the next\nrequest, and because the alternative — the client tracking what it sent — breaks the moment a\nlink is shared or a page is reloaded.",
+        "required": [
+          "items",
+          "total",
+          "limit",
+          "offset"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "What one store took over a window, in one currency. Prices are **T2**, as [`DailyRevenue`]'s are.",
+              "required": [
+                "store_id",
+                "name",
+                "currency_code",
+                "bills",
+                "net"
+              ],
+              "properties": {
+                "bills": {
+                  "type": "integer",
+                  "format": "int64",
+                  "description": "Settled bills in the window."
+                },
+                "currency_code": {
+                  "type": "string",
+                  "description": "ISO 4217 code of `net`, or empty for a store that settled no bill in the window."
+                },
+                "name": {
+                  "type": "string",
+                  "description": "The store's name."
+                },
+                "net": {
+                  "type": "integer",
+                  "format": "int64",
+                  "description": "The sum of what guests owed on them, in the currency's minor units."
+                },
+                "store_id": {
+                  "type": "string",
+                  "description": "The store (a 26-character ULID)."
+                }
+              }
+            }
+          },
+          "limit": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "offset": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "total": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          }
+        }
+      },
       "PagedBody_Versioned": {
         "type": "object",
         "description": "A page on the wire: the rows, the size of the whole set, and the bounds that produced them.\n\nThe bounds are echoed because a pager needs them to render \"1–25 of 812\" and to build the next\nrequest, and because the alternative — the client tracking what it sent — breaks the moment a\nlink is shared or a page is reloaded.",
@@ -44238,6 +44417,41 @@
           "tenant_id": {
             "$ref": "#/components/schemas/TenantId",
             "description": "The owning tenant."
+          }
+        }
+      },
+      "StoreRevenue": {
+        "type": "object",
+        "description": "What one store took over a window, in one currency. Prices are **T2**, as [`DailyRevenue`]'s are.",
+        "required": [
+          "store_id",
+          "name",
+          "currency_code",
+          "bills",
+          "net"
+        ],
+        "properties": {
+          "bills": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Settled bills in the window."
+          },
+          "currency_code": {
+            "type": "string",
+            "description": "ISO 4217 code of `net`, or empty for a store that settled no bill in the window."
+          },
+          "name": {
+            "type": "string",
+            "description": "The store's name."
+          },
+          "net": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The sum of what guests owed on them, in the currency's minor units."
+          },
+          "store_id": {
+            "type": "string",
+            "description": "The store (a 26-character ULID)."
           }
         }
       },

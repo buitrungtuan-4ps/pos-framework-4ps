@@ -8,23 +8,22 @@
 // The X/Z report's cash is the store's, and below it each drawer's where the day kept more than the
 // store's one (ADR-0167 decision 13), under the till names the cloud read from the store's devices.
 
-import { createSignal, For, Match, Show, Switch } from "solid-js";
+import { createSignal, Match, Show, Switch } from "solid-js";
 
 import { api } from "../api/client";
 import { t } from "../i18n";
 import { createAdminResource, failureOf } from "../lib/resource";
 import { RequireContext } from "../lib/scoped";
-import { formatAmount } from "../state/money";
-import { actingAdmin, tenantId } from "../state/session";
+import { actingAdmin } from "../state/session";
 import { Banner, Button, Card, PageHeader } from "../components/ui";
 import { DateRange, Tabs } from "../components/kit";
 import { ProductMix } from "./reports/ProductMix";
+import { CompareStores } from "./reports/CompareStores";
 import { DeliveryReconciliation } from "./reports/Delivery";
 import { Headline } from "./reports/Headline";
 import { RevenuePanel } from "./reports/RevenuePanel";
 import { XzPanel } from "./reports/XzPanel";
-import { apiMessage } from "../lib/errors";
-import type { DailyRevenue, Store } from "../api/schemas";
+import type { DailyRevenue } from "../api/schemas";
 
 /** Owner/Admin see money (revenue is T2); the server re-checks, so this only hides what would 403. */
 function canReadRevenue(): boolean {
@@ -32,27 +31,15 @@ function canReadRevenue(): boolean {
   return role === "owner" || role === "admin";
 }
 
-/** A minor-unit amount in a currency, read as money for the active locale (ADR-0135). */
-function money(minor: number, currency: string): string {
-  return formatAmount({ amount_minor: minor, currency_code: currency || "" });
-}
-
 /** The tabs under the four figures (UX Phase 2), in the order HQ reads them. */
 type ReportTab = "revenue" | "mix" | "xz" | "delivery";
 
 export function Reports() {
-  const [error, setError] = createSignal("");
-  const [busy, setBusy] = createSignal(false);
   const [from, setFrom] = createSignal("");
   const [to, setTo] = createSignal("");
   const [tab, setTab] = createSignal<ReportTab>("revenue");
-  const [cross, setCross] = createSignal<{ name: string; net: number; currency: string }[] | null>(
-    null,
-  );
 
   const win = () => ({ from: from() || undefined, to: to() || undefined });
-
-  const fail = (caught: unknown) => setError(apiMessage(caught));
 
   /**
    * The windowed revenue read, for a role that may see money.
@@ -70,37 +57,11 @@ export function Reports() {
 
   const revenue = (): DailyRevenue[] => windowed.value() ?? [];
 
-  // Cross-store: for each of the tenant's active stores, its total net over the window. N reads, run
-  // on demand (not on every load) since a tenant can have many stores.
-  const loadCrossStore = async () => {
-    setBusy(true);
-    try {
-      const stores = (await api.listStores(tenantId())).filter(
-        (store: Store) => store.status === "active",
-      );
-      const totals = await Promise.all(
-        stores.map(async (store) => {
-          const days = await api.dailyRevenue(tenantId(), store.store_id, win());
-          const net = days.reduce((sum, day) => sum + day.net, 0);
-          const currency = days.find((day) => day.currency_code)?.currency_code ?? "";
-          return { name: store.name, net, currency };
-        }),
-      );
-      totals.sort((a, b) => b.net - a.net);
-      setCross(totals);
-    } catch (caught) {
-      fail(caught);
-    } finally {
-      setBusy(false);
-    }
-  };
-
   return (
     <div>
       <PageHeader title={t("reports.title")} description={t("reports.description")} />
       <RequireContext need="tenant">
         <div class="flex flex-col gap-6">
-          <Show when={error()}>{(message) => <Banner tone="danger" message={message()} />}</Show>
           <Show when={failureOf(windowed)}>
             {(message) => <Banner tone="danger" message={message()} />}
           </Show>
@@ -160,48 +121,7 @@ export function Reports() {
                 <RequireContext need="store">
                   <RevenuePanel revenue={revenue()} window={win} />
                 </RequireContext>
-                {/* Cross-store comparison — the tenant's shops side by side, no store context needed. */}
-                <Show when={canReadRevenue()}>
-                  <Card
-                    title={t("reports.crossStoreTitle")}
-                    actions={
-                      <Button variant="secondary" disabled={busy()} onClick={() => void loadCrossStore()}>
-                        {t("reports.crossStoreLoad")}
-                      </Button>
-                    }
-                  >
-                    <p class="mb-3 text-sm text-ink-muted">{t("reports.crossStoreHint")}</p>
-                    <Show when={cross()}>
-                      {(stores) => (
-                        <Show
-                          when={stores().length > 0}
-                          fallback={<p class="text-sm text-ink-muted">{t("reports.revenueEmpty")}</p>}
-                        >
-                          <div class="overflow-x-auto">
-                            <table class="w-full text-start text-sm">
-                              <thead>
-                                <tr class="border-b border-line text-ink-muted">
-                                  <th class="py-2 pe-4 font-medium">{t("reports.crossStoreStore")}</th>
-                                  <th class="py-2 font-medium">{t("reports.crossStoreNet")}</th>
-                                </tr>
-                              </thead>
-                              <tbody>
-                                <For each={stores()}>
-                                  {(store) => (
-                                    <tr class="border-b border-line text-ink">
-                                      <td class="py-2 pe-4">{store.name}</td>
-                                      <td class="py-2 font-medium">{money(store.net, store.currency)}</td>
-                                    </tr>
-                                  )}
-                                </For>
-                              </tbody>
-                            </table>
-                          </div>
-                        </Show>
-                      )}
-                    </Show>
-                  </Card>
-                </Show>
+                <CompareStores window={win} />
               </Match>
               <Match when={tab() === "mix"}>
                 <RequireContext need="store">

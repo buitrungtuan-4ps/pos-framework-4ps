@@ -25,6 +25,21 @@ pub struct DailyRollup {
     pub by_type: BTreeMap<String, u64>,
 }
 
+/// What one store took over a window, in one currency. Prices are **T2**, as [`DailyRevenue`]'s are.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
+pub struct StoreRevenue {
+    /// The store (a 26-character ULID).
+    pub store_id: String,
+    /// The store's name.
+    pub name: String,
+    /// ISO 4217 code of `net`, or empty for a store that settled no bill in the window.
+    pub currency_code: String,
+    /// Settled bills in the window.
+    pub bills: i64,
+    /// The sum of what guests owed on them, in the currency's minor units.
+    pub net: i64,
+}
+
 /// A day's **revenue** for one store, folded from the settlement and line events
 /// ([ADR-0081](../../../docs/adr/0081-reports-and-analytics.md), Track O4).
 ///

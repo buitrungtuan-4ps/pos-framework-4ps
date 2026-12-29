@@ -85,9 +85,6 @@
   "src/screens/Releases.tsx": {
     "max-lines-per-function": 362
   },
-  "src/screens/Reports.tsx": {
-    "max-lines-per-function": 164
-  },
   "src/screens/Settings.tsx": {
     "max-lines-per-function": 782
   },

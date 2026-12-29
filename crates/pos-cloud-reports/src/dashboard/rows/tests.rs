@@ -171,6 +171,15 @@ impl RollupStore for RowFake {
         }))
     }
 
+    async fn revenue_by_store(
+        &self,
+        _: TenantId,
+        _: &RollupWindow,
+        _: pos_cloud_api::paging::PageRequest,
+    ) -> Result<pos_cloud_api::paging::Page<crate::types::StoreRevenue>, RollupError> {
+        Ok(pos_cloud_api::paging::Page::new(Vec::new(), 0))
+    }
+
     async fn prune_kept(
         &self,
         _: TenantId,
