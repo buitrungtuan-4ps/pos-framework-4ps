@@ -215,10 +215,17 @@ async fn menu_reads_are_rate_limited_apart_from_the_tables_orders() {
         .await
         .expect("route the menu read");
     assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
+    let wait = |response: &axum::response::Response| -> Option<u64> {
+        let value = response.headers().get("retry-after")?;
+        value.to_str().ok()?.parse().ok()
+    };
+    // The clock stands still, so the whole window of 60 s is left: room again the second after it.
+    assert_eq!(wait(&response), Some(61));
 
     // The table's order budget is untouched by its reads.
     let (known, _price) = known_menu_item();
     let response = router
+        .clone()
         .oneshot(post_json(
             "/v1/qr/orders",
             &qr_body(&token, "qr-after-reads", known),
@@ -226,6 +233,17 @@ async fn menu_reads_are_rate_limited_apart_from_the_tables_orders() {
         .await
         .expect("route the QR order");
     assert_eq!(response.status(), StatusCode::CREATED);
+
+    // The order limit is 1: the next order is told when to come back too.
+    let response = router
+        .oneshot(post_json(
+            "/v1/qr/orders",
+            &qr_body(&token, "qr-after-limit", known),
+        ))
+        .await
+        .expect("route the QR order");
+    assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(wait(&response), Some(61));
 }
 
 /// A store that never set `guest_reads_per_window` reads its default, well past an order limit of 1,
