@@ -77,6 +77,11 @@ impl Projection {
             return;
         };
         record.state = ShiftState::Closed;
+        // Kept to take a bill voided after payment back out while the shift is open (ADR-0258): a
+        // closed one's figures stand.
+        record.bill_tenders.clear();
+        record.bill_channels.clear();
+        record.bill_in_app.clear();
         let till = record.till;
         if self.open_shift_of(till) == Some(shift_id) {
             self.open_shifts.remove(&till);
