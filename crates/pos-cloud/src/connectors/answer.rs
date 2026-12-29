@@ -429,8 +429,10 @@ async fn opened_secret(
 /// Why a vendor was not told.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NotTold {
-    /// The store has no such vendor: no enabled connection of its own, no connector, or no address.
+    /// The store has no such vendor: no enabled connection of its own, or no connector.
     NoVendor,
+    /// The connection says no address to answer the vendor at, which it need not.
+    NoAddress,
     /// The vendor takes no answers.
     TakesNoAnswers,
     /// The connection, or its secret, cannot be read now.
@@ -442,10 +444,19 @@ pub enum NotTold {
 }
 
 impl NotTold {
+    /// Whether the vendor is one that cannot be told anything, as its connection is set up: no fault, and
+    /// nothing a later try would change (ADR-0377 decision 4).
+    #[must_use]
+    pub const fn by_set_up(self) -> bool {
+        matches!(self, Self::NoAddress | Self::TakesNoAnswers)
+    }
+
     /// What the store that sent the answer is told.
     fn response(self) -> Response {
         match self {
-            Self::NoVendor => refused(ErrorStatus::NotFound, "this store has no such vendor"),
+            Self::NoVendor | Self::NoAddress => {
+                refused(ErrorStatus::NotFound, "this store has no such vendor")
+            }
             Self::TakesNoAnswers => refused(
                 ErrorStatus::FailedPrecondition,
                 "this vendor takes no answers",
@@ -545,7 +556,11 @@ where
             Some(pos_providers::SettingValue::Text(url)) => Some(url.clone()),
             _ => None,
         };
-        let (true, Some(connector), Some(url)) = (serves, connector, url) else {
+        // Asked first: a vendor with no address could not have been told while its connection was on.
+        let Some(url) = url else {
+            return Err(NotTold::NoAddress);
+        };
+        let (true, Some(connector)) = (serves, connector) else {
             return Err(NotTold::NoVendor);
         };
         // The vendor's own reference: the store holds it prefixed by the connection.

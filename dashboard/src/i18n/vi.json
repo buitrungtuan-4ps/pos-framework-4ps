@@ -3860,6 +3860,7 @@
   "integrations.testFailed": "Thử kết nối không thành công: {reason}",
   "integrations.neverRun": "Chưa chạy lần nào",
   "integrations.lastRun": "Lần chạy gần nhất: {time}",
+  "integrations.cannotBeTold": "Không thể báo cho ứng dụng này khi đơn bị từ chối: kết nối chưa có URL nhận trả lời.",
   "integrations.logShow": "Nhật ký ({count})",
   "integrations.logHide": "Ẩn nhật ký",
   "hub.integrations": "Tích hợp",

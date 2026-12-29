@@ -3860,6 +3860,7 @@
   "integrations.testFailed": "The test did not work: {reason}",
   "integrations.neverRun": "Never run",
   "integrations.lastRun": "Last run: {time}",
+  "integrations.cannotBeTold": "This vendor cannot be told that an order was refused: the connection has no answer URL.",
   "integrations.logShow": "Log ({count})",
   "integrations.logHide": "Hide log",
   "hub.integrations": "Integrations",

@@ -3860,6 +3860,7 @@
   "integrations.testFailed": "テストに失敗しました: {reason}",
   "integrations.neverRun": "未実行",
   "integrations.lastRun": "最終実行: {time}",
+  "integrations.cannotBeTold": "注文が拒否されても、この提携先には通知できません。接続に応答URLが設定されていません。",
   "integrations.logShow": "ログ（{count}）",
   "integrations.logHide": "ログを隠す",
   "hub.integrations": "連携",

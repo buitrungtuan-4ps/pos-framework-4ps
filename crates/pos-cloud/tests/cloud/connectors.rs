@@ -44,6 +44,9 @@ fn pizza() -> MenuItemId {
     MenuItemId::new(Ulid::from_u128(0x0910))
 }
 
+/// Where the demo vendor is answered.
+const ANSWERS: &str = "https://vendor.example/answers";
+
 /// A demo connection serving `scope`, holding the webhook secret sealed and a one-item map.
 async fn connection(
     store: &FakeConnections,
@@ -51,6 +54,18 @@ async fn connection(
     provider: &str,
     scope: (ScopeLevel, Option<String>),
     enabled: bool,
+) {
+    connection_answered_at(store, id, provider, scope, enabled, Some(ANSWERS)).await;
+}
+
+/// [`connection`], answered at `answer_url`, or nowhere.
+async fn connection_answered_at(
+    store: &FakeConnections,
+    id: &str,
+    provider: &str,
+    scope: (ScopeLevel, Option<String>),
+    enabled: bool,
+    answer_url: Option<&str>,
 ) {
     // Sealed in the format before tenant keys, version 0, which the router still opens under
     // integration_secret (ADR-0217 decision 2).
@@ -71,17 +86,13 @@ async fn connection(
         scope_id: scope.1,
         display_name: "Demo delivery".to_owned(),
         enabled,
-        settings: [
-            (
-                "item_map".to_owned(),
-                SettingValue::Text(format!("PIZZA-M={}", pizza())),
-            ),
-            (
-                "answer_url".to_owned(),
-                SettingValue::Text("https://vendor.example/answers".to_owned()),
-            ),
-        ]
-        .into(),
+        settings: [(
+            "item_map".to_owned(),
+            SettingValue::Text(format!("PIZZA-M={}", pizza())),
+        )]
+        .into_iter()
+        .chain(answer_url.map(|url| ("answer_url".to_owned(), SettingValue::Text(url.to_owned()))))
+        .collect(),
         sealed_secrets: [("webhook_secret".to_owned(), sealed)].into(),
         processing_country: None,
     };
@@ -884,7 +895,7 @@ impl pos_cloud::order_refusals::RefusalsDue for Due {
 #[tokio::test]
 async fn the_cloud_tells_a_vendor_of_each_refusal_until_it_is_taken() {
     use pos_cloud::connectors::answer::VendorCalls;
-    use pos_cloud::order_refusals::{Told, tell_all};
+    use pos_cloud::order_refusals::tell_all;
 
     let connections = FakeConnections::default();
     connection(
@@ -946,7 +957,7 @@ async fn the_cloud_tells_a_vendor_of_each_refusal_until_it_is_taken() {
     };
 
     let (told, first) = pass(503).await;
-    assert_eq!(told, Told { told: 0, untold: 3 });
+    assert_eq!((told.told, told.untold), (0, 3));
     let said: Vec<_> = first
         .iter()
         .map(|(_, body, _)| (&body["order_ref"], &body["answer"], &body["reason"]))
@@ -961,10 +972,103 @@ async fn the_cloud_tells_a_vendor_of_each_refusal_until_it_is_taken() {
         ]
     );
     let (told, again) = pass(200).await;
-    assert_eq!(told, Told { told: 2, untold: 1 });
+    assert_eq!((told.told, told.untold), (2, 1));
     assert_eq!(again, first, "the same calls, idempotency keys included");
     let (told, sent) = pass(200).await;
-    assert_eq!((told, sent.len()), (Told { told: 0, untold: 1 }, 0));
+    assert_eq!((told.told, told.untold, sent.len()), (0, 1, 0));
+}
+
+/// The demo vendor, if it took no answers.
+struct TakesNoAnswers;
+
+impl pos_cloud::connectors::OrderConnector for TakesNoAnswers {
+    fn provider_id(&self) -> &'static str {
+        DemoConnector.provider_id()
+    }
+
+    fn verify(
+        &self,
+        headers: &axum::http::HeaderMap,
+        body: &[u8],
+        secret: &str,
+        now: pos_proto::Timestamp,
+    ) -> bool {
+        DemoConnector.verify(headers, body, secret, now)
+    }
+
+    fn read(&self, body: &[u8]) -> Result<pos_cloud::connectors::VendorOrder, &'static str> {
+        DemoConnector.read(body)
+    }
+
+    fn answer(
+        &self,
+        _reference: &str,
+        _answer: &pos_cloud::connectors::answer::DeliveryAnswer,
+        _secret: &str,
+    ) -> Option<pos_cloud::connectors::answer::AnswerCall> {
+        None
+    }
+}
+
+/// ADR-0377 decision 4: a vendor that cannot be told, for its connection has no answer address or its
+/// connector takes no answers, is done with at once, so no alert counts it. One whose connection was
+/// switched off since stays due.
+#[tokio::test]
+async fn a_vendor_that_cannot_be_told_is_not_due_an_answer() {
+    use pos_cloud::connectors::answer::VendorCalls;
+    use pos_cloud::order_refusals::tell_all;
+
+    const NO_ADDRESS: &str = "01J0000000000000000000CNN5";
+    const OFF: &str = "01J0000000000000000000CNN6";
+    let connections = FakeConnections::default();
+    for (id, enabled, address) in [
+        (CONNECTION, true, Some(ANSWERS)),
+        (NO_ADDRESS, true, None),
+        (OFF, false, Some(ANSWERS)),
+    ] {
+        connection_answered_at(
+            &connections,
+            id,
+            "delivery.demo",
+            store_scope(),
+            enabled,
+            address,
+        )
+        .await;
+    }
+    let row = |vendor: &str| store_postgres::RefusalDueRow {
+        tenant_id: tenant().to_string(),
+        store_id: order_store().to_string(),
+        vendor_id: vendor.to_owned(),
+        external_reference: format!("{vendor}:D-1"),
+        queued_id: vendor.to_owned(),
+        expired: true,
+        age_secs: 0,
+    };
+    let due = Due {
+        rows: vec![row(CONNECTION), row(NO_ADDRESS), row(OFF)],
+        ..Due::default()
+    };
+    let vendor = Arc::new(Vendor {
+        sent: Mutex::new(Vec::new()),
+        status: 200,
+    });
+    let calls = VendorCalls::new(
+        connections,
+        clock(),
+        Arc::clone(&vendor),
+        vec![Arc::new(TakesNoAnswers)],
+        (
+            Some(crate::sealing_keys::file_keys("connectors", &key())),
+            Arc::new(pos_cloud::integration_runs::MemoryIntegrationRuns::default()),
+        ),
+    );
+    let pass = tell_all(&due, &calls).await.expect("the queue is read");
+    assert_eq!((pass.told, pass.untold, pass.no_answers), (0, 1, 2));
+    let mut done = due.told.lock().expect("lock").clone();
+    done.sort();
+    assert_eq!(done, [CONNECTION, NO_ADDRESS]);
+    assert!(vendor.sent.lock().expect("lock").is_empty());
 }
 
 /// ADR-0377 decision 4: a webhook answered with the store server's refusal has told its vendor, so

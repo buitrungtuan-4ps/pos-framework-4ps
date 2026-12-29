@@ -49,6 +49,7 @@ import type {
 import { technicalColumn } from "../components/technical-column";
 import { createConnectionForm, providerName, scopeLabel } from "./integrations/connection-form";
 import { createHealth, healthColumn } from "./integrations/health";
+import { ConnectionName } from "./integrations/name";
 
 /**
  * A kind of external system the store works with (ADR-0153), as this screen groups providers. The
@@ -287,14 +288,7 @@ export function Integrations() {
     {
       key: "name",
       header: t("integrations.name"),
-      cell: (row) => (
-        <div>
-          <div>{row.display_name}</div>
-          <div class="text-sm text-ink-muted">
-            {providerName(providerById().get(row.provider_id), row.provider_id)}
-          </div>
-        </div>
-      ),
+      cell: (row) => <ConnectionName row={row} provider={providerById().get(row.provider_id)} />,
       sortValue: (row) => row.display_name,
     },
     {

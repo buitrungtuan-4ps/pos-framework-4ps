@@ -8,7 +8,8 @@
 //! The queue marks each refusal it records of a vendor's order as due, an expiry or the store server's own,
 //! and the mark goes once the vendor has been told: in the answer to its webhook, or by this. Each minute it
 //! calls the vendor of every mark left, for [`TRIES_FOR`]. What is still untold then keeps its mark, which
-//! the alert counts. A refusal by a member of staff is the store's to send and is never marked.
+//! the alert counts. A vendor whose connection has no answer address, or whose connector takes no answers,
+//! cannot be told: its mark goes at once and is never counted. A refusal by a member of staff is the store's to send and is never marked.
 
 use core::future::Future;
 use core::num::NonZeroUsize;
@@ -82,6 +83,15 @@ pub struct Told {
     pub told: u64,
     /// Refusals no vendor took this time.
     pub untold: u64,
+    /// Refusals of vendors that, as their connection is set up, cannot be told.
+    pub no_answers: u64,
+}
+
+/// What came of one refusal.
+enum Outcome {
+    Told,
+    Untold,
+    NoAnswers,
 }
 
 /// Tells each vendor of its refusals still due, once.
@@ -107,12 +117,10 @@ where
     let lanes = lanes.into_values().map(|rows| async move {
         let mut lane = Told::default();
         let calls = rows.into_iter().map(|row| tell(refusals, vendors, row));
-        bounded(calls, CALLS, |told| {
-            if told {
-                lane.told += 1;
-            } else {
-                lane.untold += 1;
-            }
+        bounded(calls, CALLS, |outcome| match outcome {
+            Outcome::Told => lane.told += 1,
+            Outcome::Untold => lane.untold += 1,
+            Outcome::NoAnswers => lane.no_answers += 1,
         })
         .await;
         lane
@@ -120,13 +128,18 @@ where
     bounded(lanes, VENDORS, |lane| {
         pass.told += lane.told;
         pass.untold += lane.untold;
+        pass.no_answers += lane.no_answers;
     })
     .await;
     Ok(pass)
 }
 
-/// Tells one vendor of one refusal, and says whether it took it.
-async fn tell<Q, S, C, T>(refusals: &Q, vendors: &VendorCalls<S, C, T>, row: RefusalDueRow) -> bool
+/// Tells one vendor of one refusal, and says what came of it.
+async fn tell<Q, S, C, T>(
+    refusals: &Q,
+    vendors: &VendorCalls<S, C, T>,
+    row: RefusalDueRow,
+) -> Outcome
 where
     Q: RefusalsDue,
     S: ConnectionStore + Sync,
@@ -134,7 +147,7 @@ where
     T: GatewayTransport + Send + Sync,
 {
     let (Ok(tenant_id), Ok(store_id)) = (row.tenant_id.parse(), row.store_id.parse()) else {
-        return false;
+        return Outcome::Untold;
     };
     let answer = DeliveryAnswer {
         kind: AnswerKind::Reject,
@@ -154,19 +167,25 @@ where
             &answer,
         )
         .await;
-    if let Err(why) = outcome {
+    if let Err(why) = outcome
+        && !why.by_set_up()
+    {
         let next = u64::try_from(row.age_secs).unwrap_or(0) + INTERVAL.as_secs();
         if next >= TRIES_FOR.as_secs() {
             // By the cloud's own id: a sender chooses its reference, which may be a phone number.
             tracing::warn!(queued_id = %row.queued_id, ?why, "gave up telling a vendor its order was refused");
         }
-        return false;
+        return Outcome::Untold;
     }
     if let Err(error) = refusals.told(&row.tenant_id, &row.queued_id).await {
-        // The next pass tells it the same thing under the same idempotency key.
-        tracing::warn!(queued_id = %row.queued_id, %error, "a refusal its vendor was told could not be noted");
+        // The next pass does the same again, under the same idempotency key.
+        tracing::warn!(queued_id = %row.queued_id, %error, "a refusal that is done with could not be noted");
     }
-    true
+    if outcome.is_ok() {
+        Outcome::Told
+    } else {
+        Outcome::NoAnswers
+    }
 }
 
 /// Runs a pass every [`INTERVAL`] until `shutdown`, recording each tick's health.
@@ -190,11 +209,15 @@ pub async fn run<Q, S, C, T, H>(
             tracing::error!(%error, "reading the refusals still due failed; the next pass tries again");
         }
         let ok = pass.is_ok();
-        let Told { told, untold } = pass.unwrap_or_default();
+        let Told {
+            told,
+            untold,
+            no_answers,
+        } = pass.unwrap_or_default();
         let detail = crate::health::tick_detail(
             ok,
             INTERVAL.as_secs(),
-            serde_json::json!({ "told": told, "untold": untold }),
+            serde_json::json!({ "told": told, "untold": untold, "no_answers": no_answers }),
         );
         if let Err(error) = health
             .record_tick(crate::health::ORDER_REFUSALS, clock.now(), &detail)
