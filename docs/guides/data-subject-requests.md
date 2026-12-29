@@ -1,6 +1,6 @@
 # Fulfilling a data-subject request, including in the backups
 
-**Status** Accepted · **Owner** @maintainers-cloud · **Last reviewed** 2026-12-29
+**Status** Accepted · **Owner** @maintainers-cloud · **Last reviewed** 2026-09-10
 **Relates to** [ADR-0035](../adr/0035-retention-and-pii-masking.md) · [ADR-0076](../adr/0076-subject-request-tooling.md) · [ADR-0107](../adr/0107-the-buyer-is-a-subject.md) · [ADR-0124](../adr/0124-a-store-that-can-be-restored.md)
 
 A person asks to see, take, or erase the personal data this system holds about them. This guide is
