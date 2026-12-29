@@ -4866,6 +4866,41 @@ test("a split the store server refuses says why and leaves the bill whole", asyn
   }
 });
 
+// The tap that took the money, or was refused, removes or disables its own button, so the focus was
+// left nowhere: a keyboard began again at the top of the page and a screen reader said nothing.
+test("the focus goes to what a payment left, and to a refusal and back", async ({ page }) => {
+  const edge = await startEdge();
+  try {
+    await pair(page, edge);
+    await signIn(page, edge);
+    await seatTable(page);
+    await addByName(page, "salad");
+    await addByName(page, "iced");
+    await sendThenTakePayment(page);
+    await refusePost(page, "**/api/bills/*/split", "SPLIT_NOT_A_PARTITION");
+    await page.locator('[data-step="splitByItem"]').click();
+    await page.locator('[data-step="pickLine"]', { hasText: "Iced tea" }).click();
+    await page.locator('[data-step="splitOff"]').click();
+    const refusal = page.getByRole("alertdialog", { name: "Each item must be on exactly one part of the split." });
+    await expect(refusal).toBeFocused();
+    await expect(refusal).toBeInViewport();
+    // The panel, not its button: the Enter that made the act must not dismiss the answer.
+    await page.keyboard.press("Enter");
+    await expect(refusal).toBeVisible();
+    await page.keyboard.press("Tab");
+    await expect(page.locator('[data-step="dismissRefusal"]')).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(refusal).toHaveCount(0);
+
+    await page.locator('[data-step="payExact"]').click();
+    const settled = page.getByRole("region", { name: "Settled" });
+    await expect(settled).toBeFocused();
+    await expect(settled).toHaveAttribute("data-outcome", "settled");
+  } finally {
+    await edge.stop();
+  }
+});
+
 // ADR-0204 for a merge: committed with its answer lost, the till finds the absorbed bill merged and
 // shows the bill whole again.
 test("a merge whose answer is lost is checked, and the bill is whole again", async ({ page }) => {
