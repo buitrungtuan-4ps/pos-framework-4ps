@@ -360,74 +360,61 @@ fn editing_and_recomputing_the_whole_chain_is_not_caught_by_the_chain_alone() {
     }
 }
 
-/// A store that upgrades mid-life keeps its old rows and starts chaining at the next event.
-///
-/// Modelled the way an upgrade actually happens: rows already in the table with no chain columns
-/// (migration 0001 wrote three columns), then new events appended through the store's own path.
-/// Those old rows are **unchained**, which is a different thing from broken, and nothing backfills
-/// them — a chain over history nobody can vouch for is the false confidence the record rejects.
+/// A record always has its link, and a position belongs to one record (ADR-0351 decision 1).
 #[test]
-fn records_written_before_the_migration_are_unchained_not_broken() {
-    let dir = tempfile::tempdir().expect("temp dir");
-    let path = dir.path().join("upgraded.db");
-    {
-        // Open once so the migrations run, then write rows as the pre-chain schema left them.
-        let _store = SqliteStore::open(&path).expect("open");
-    }
-    tamper(
-        &path,
-        &format!(
-            "INSERT INTO events (store_id, event_id, envelope) VALUES
-               ('{store}', '01OLD0000000000000000001', '{{}}'),
-               ('{store}', '01OLD0000000000000000002', '{{}}')",
-            store = store_id()
-        ),
-    );
-
-    let store = SqliteStore::open(&path).expect("reopen");
-    block_on(seed(&store));
-
-    match verify(&store) {
-        ChainStatus::Intact {
-            checked, unchained, ..
-        } => {
-            assert_eq!(
-                unchained, 2,
-                "the pre-migration rows are counted, not blamed"
-            );
-            assert_eq!(
-                checked, 4,
-                "and the chain starts at the first event written after the upgrade"
-            );
-        }
-        other @ ChainStatus::Broken { .. } => panic!("unchained history is not a break: {other:?}"),
+fn a_record_without_a_link_or_at_a_taken_position_is_refused() {
+    let (fixture, _store) = Fixture::new();
+    let file = rusqlite::Connection::open(&fixture.path).expect("open the file");
+    for refused in [
+        "UPDATE events SET seq = NULL WHERE seq = 2",
+        "UPDATE events SET prev_hash = NULL WHERE seq = 2",
+        "UPDATE events SET hash = NULL WHERE seq = 2",
+        "UPDATE events SET seq = 1 WHERE seq = 2",
+        "INSERT INTO events (store_id, event_id, envelope) VALUES ('s', 'e', '{}')",
+    ] {
+        file.execute(refused, []).expect_err(refused);
     }
 }
 
-/// Stripping the chain columns out of the middle of a live chain **is** tampering, and is caught.
-///
-/// Worth its own case because it is the obvious way to try to use the "unchained is not broken"
-/// rule as a hiding place: edit a record, then blank its columns so the walk skips it.
-///
-/// It surfaces as a **gap at the hole's own position**, not as a link mismatch at the record
-/// after it: the walk notices the sequence skipping before it looks at any hash. That is the more
-/// useful of the two reports, because it names where the missing record sat rather than the
-/// innocent row that followed it.
+/// An append whose position is taken fails with its transaction. It must not be passed over as the
+/// replay of an event already stored: that event would be lost and its sale answered as kept.
 #[test]
-fn blanking_the_chain_columns_mid_log_is_caught() {
-    let (fixture, _store) = Fixture::new();
+fn an_append_at_a_taken_position_fails_and_leaves_nothing() {
+    let (fixture, store) = Fixture::new();
+    // The last position there is, so the next one cannot be told apart from it.
     tamper(
         &fixture.path,
-        "UPDATE events SET seq = NULL, prev_hash = NULL, hash = NULL WHERE seq = 2",
+        "UPDATE events SET seq = 9223372036854775807 WHERE seq = 4",
     );
+    block_on(async {
+        let mut tx = store.begin().await.expect("begin");
+        store
+            .append(&mut tx, &[envelope(90, 1)])
+            .await
+            .expect("staged");
+        tx.commit().await.expect_err("the commit is refused");
+    });
+    let file = rusqlite::Connection::open(&fixture.path).expect("open the file");
+    for table in ["events", "outbox"] {
+        let rows: i64 = file
+            .query_row(&format!("SELECT count(*) FROM {table}"), [], |row| {
+                row.get(0)
+            })
+            .expect("count");
+        assert_eq!(rows, 4, "{table} holds what it held");
+    }
+}
+
+/// A store's first record is `seq` 1, so one missing from the start is a gap like any other.
+#[test]
+fn deleting_the_first_record_is_caught_as_a_gap() {
+    let (fixture, _store) = Fixture::new();
+    tamper(&fixture.path, "DELETE FROM events WHERE seq = 1");
     match verify(&fixture.reopen()) {
         ChainStatus::Broken { at_seq, reason } => {
-            assert_eq!(at_seq, 2, "the position the blanked record sat at");
-            assert_eq!(reason, ChainBreak::MissingRecord);
+            assert_eq!((at_seq, reason), (1, ChainBreak::MissingRecord));
         }
-        other @ ChainStatus::Intact { .. } => {
-            panic!("a hole punched in a live chain must break it: {other:?}")
-        }
+        other @ ChainStatus::Intact { .. } => panic!("the start is missing: {other:?}"),
     }
 }
 
