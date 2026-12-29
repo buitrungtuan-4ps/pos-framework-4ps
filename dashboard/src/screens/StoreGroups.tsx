@@ -47,6 +47,7 @@ import { useEntityCrud } from "../lib/entity-crud";
 import { toast } from "../components/Toast";
 import type { ConfigBatchReport, StoreGroup, BatchOutcome } from "../api/schemas";
 import { technicalColumn } from "../components/technical-column";
+import { chainStores } from "../lib/registry";
 
 /** How each outcome is drawn. `skipped` is neutral on purpose: it is not a failure. */
 const OUTCOME_TONE: Record<BatchOutcome, "active" | "archived" | "danger"> = {
@@ -68,7 +69,7 @@ export function StoreGroups() {
     async (tenant) => {
       const [groups, stores] = await Promise.all([
         api.listStoreGroups(tenant),
-        api.listStores(tenant),
+        chainStores(api, tenant),
       ]);
       return { groups, stores };
     },

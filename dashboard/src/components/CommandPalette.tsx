@@ -22,6 +22,7 @@ import { t } from "../i18n";
 import { SCREENS, type ScreenId, screenHref, specOf } from "../state/screens";
 import { type IconName, Icon } from "./icons";
 import { selectStore, storeId, tenantId } from "../state/session";
+import { chainStores } from "../lib/registry";
 
 /** How long a keystroke rests before the palette asks the server. */
 const SEARCH_DEBOUNCE_MS = 200;
@@ -89,7 +90,7 @@ export function CommandPalette() {
 
   const findEntities = async (needle: string, tenant: string, token: number) => {
     const [stores, items] = await Promise.allSettled([
-      api.listStores(tenant),
+      chainStores(api, tenant),
       api.listItemsPage(tenant, { limit: PER_KIND, offset: 0 }, { q: needle }),
     ]);
     if (token !== asked) {

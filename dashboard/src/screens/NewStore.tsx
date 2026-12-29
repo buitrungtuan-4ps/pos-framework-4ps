@@ -32,6 +32,7 @@ import { pendingNodeName } from "../components/PendingBar";
 import { PRESET_VN, StepOne } from "./new-store/StepOne";
 import { stage } from "../lib/staged";
 import type { Brand, Country, Store } from "../api/schemas";
+import { chainStores, forgetStores } from "../lib/registry";
 
 // Scopes offered for the store's key, each mapped to a static i18n key (a template-literal key would
 // not be a MessageKey and would defeat the type check).
@@ -298,7 +299,7 @@ export function NewStore() {
   // The reference country (ZZ) is a template for pack authors, not a place, so it is not offered.
   if (tenantId()) {
     void api.listBrands(tenantId()).then(setBrands, fail);
-    void api.listStores(tenantId()).then((list) => setStores(list.filter((row) => row.status === "active")), fail);
+    void chainStores(api, tenantId()).then((list) => setStores(list.filter((row) => row.status === "active")), fail);
     void api
       .listCountries()
       .then((list) => setCountries(list.filter((row) => row.code !== "ZZ")), fail);
@@ -339,7 +340,7 @@ export function NewStore() {
     setError("");
     setBusy(true);
     try {
-      const store = await api.createStore(tenantId(), storeName, brandId() || undefined);
+      const store = await api.createStore(tenantId(), storeName, brandId() || undefined).finally(forgetStores);
       setCreated(store);
       // The cloud gives a new store its values as it creates it (ADR-0266 decision 1) and says
       // what it wrote. Only when it says nothing, because they could not be written, does the

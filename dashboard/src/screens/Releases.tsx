@@ -70,6 +70,7 @@ import type {
   ScheduledPublishStatus,
 } from "../api/schemas";
 import { technicalColumn } from "../components/technical-column";
+import { chainStores } from "../lib/registry";
 
 /** How each release state is drawn. `partial` is danger; `applied` is the only unqualified good. */
 const STATUS_TONE: Record<ReleaseStatus, "active" | "archived" | "neutral" | "danger"> = {
@@ -175,7 +176,7 @@ export function Releases() {
       const [releases, groups, stores] = await Promise.all([
         api.listReleases(tenant),
         api.listStoreGroups(tenant),
-        api.listStores(tenant),
+        chainStores(api, tenant),
       ]);
       return { releases, groups, stores };
     },

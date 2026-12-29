@@ -111,6 +111,7 @@ import type {
   SettingPublishResult,
 } from "../api/schemas";
 import { HiddenNotices } from "../components/hidden-notices";
+import { chainStores } from "../lib/registry";
 
 const TENANT: SettingScope = "SETTING_SCOPE_TENANT";
 const BRAND: SettingScope = "SETTING_SCOPE_BRAND";
@@ -334,7 +335,7 @@ export function Settings() {
     async (tenant) => {
       const [catalogue, stores, brands, groups] = await Promise.all([
         api.settingsCatalogue(),
-        api.listStores(tenant),
+        chainStores(api, tenant),
         api.listBrands(tenant),
         api.listStoreGroups(tenant),
       ]);

@@ -21,6 +21,7 @@ import { tenantId } from "../../state/session";
 import { Banner, Button, StatusBadge } from "../../components/ui";
 import { DataTable, Tabs } from "../../components/kit";
 import { toast } from "../../components/Toast";
+import { chainStores } from "../../lib/registry";
 
 type Status = "PENDING" | "APPROVED" | "DECLINED";
 
@@ -50,7 +51,7 @@ export function CorrectionQueue() {
     async (tenant) => {
       const [rows, stores, reasons] = await Promise.all([
         listCorrectionRequests(tenant, statusFilter(choice())),
-        api.listStores(tenant),
+        chainStores(api, tenant),
         api.listReasonCodes(tenant),
       ]);
       return {

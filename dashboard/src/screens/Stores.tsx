@@ -56,6 +56,7 @@ import {
 } from "../components/kit";
 import { HandoffFiles } from "../components/HandoffFiles";
 import { toast } from "../components/Toast";
+import { chainStores, forgetStores } from "../lib/registry";
 import { apiMessage, withStaleReload } from "../lib/errors";
 import type { Brand, CreateApiKeyResponse, Store, Tenant } from "../api/schemas";
 import { technicalColumn } from "../components/technical-column";
@@ -85,8 +86,10 @@ export function Stores() {
   const load = async () => {
     setError("");
     try {
+      // Always a new read, which the rest of the console then shares: a row edited here needs its newest version.
+      forgetStores();
       const [loadedStores, loadedBrands, loadedTenants] = await Promise.all([
-        api.listStores(tenantId()),
+        chainStores(api, tenantId()),
         api.listBrands(tenantId()),
         api.listTenants(),
       ]);

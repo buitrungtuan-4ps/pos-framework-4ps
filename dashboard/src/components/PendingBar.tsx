@@ -41,6 +41,7 @@ import { Drawer } from "./kit";
 import { PendingSettings } from "./pending/SettingsReview";
 import { toast } from "./Toast";
 import { Banner, Button } from "./ui";
+import { chainStores } from "../lib/registry";
 
 const NODE_NAME: Record<PendingNode, MessageKey> = {
   locale: "pending.node.locale",
@@ -163,7 +164,7 @@ export function PendingBar() {
     async (tenant) => {
       try {
         const [stores, brands, groups, places] = await Promise.all([
-          api.listStores(tenant), api.listBrands(tenant), api.listStoreGroups(tenant),
+          chainStores(api, tenant), api.listBrands(tenant), api.listStoreGroups(tenant),
           countryPlaces(tenant).catch(() => NO_COUNTRY_PLACES),
         ]);
         return { stores, brands, groups, places };

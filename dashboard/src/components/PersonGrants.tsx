@@ -17,6 +17,7 @@ import { namesBy, SCOPE_KINDS, scopeKindLabel, scopeName, type ScopeNames } from
 import { CLIENT_PAGE_SIZE, type Column, ConfirmDialog, DataTable, Drawer, EmptyState } from "./kit";
 import { toast } from "./Toast";
 import { Banner, Button, SelectField, Skeleton } from "./ui";
+import { chainStores } from "../lib/registry";
 
 interface Places {
   readonly names: ScopeNames;
@@ -26,7 +27,7 @@ interface Places {
 
 async function readPlaces(tenant: string, tenantLabel: string, groups: readonly StoreGroup[]): Promise<Places> {
   // The country list only labels a scope; a console that cannot read it still lists and grants.
-  const [stores, countries] = await Promise.all([api.listStores(tenant), api.listCountries().catch(() => [])]);
+  const [stores, countries] = await Promise.all([chainStores(api, tenant), api.listCountries().catch(() => [])]);
   const live = <T extends { status: string }>(rows: readonly T[]) => rows.filter((row) => row.status !== "archived");
   return {
     names: {
