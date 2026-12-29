@@ -9,9 +9,9 @@ use std::path::PathBuf;
 use serde_json::{Value, json};
 
 use super::{
-    Confirm, ConfirmWhen, DOC_PATH, SNAPSHOT_PATH, Setting, SettingKind, SettingScope, SettingShape,
-    SettingUnit, ValueRefusal, register, render_markdown, render_markdown_of, render_snapshot,
-    render_snapshot_of,
+    Confirm, ConfirmWhen, DOC_PATH, SNAPSHOT_PATH, Setting, SettingKind, SettingScope,
+    SettingShape, SettingUnit, ValueRefusal, register, render_markdown, render_markdown_of,
+    render_snapshot, render_snapshot_of,
 };
 use crate::backup::{DEFAULT_INTERVAL_HOURS, PublishedBackup};
 use crate::billing::PublishedBilling;
@@ -378,7 +378,11 @@ fn assert_well_formed(setting: &Setting) {
             "{key}: the notice is not under the setting's own translation key"
         );
         if confirm.when == ConfirmWhen::Lowered {
-            assert_eq!(setting.kind(), SettingKind::Int, "{key} is no number to lower");
+            assert_eq!(
+                setting.kind(),
+                SettingKind::Int,
+                "{key} is no number to lower"
+            );
             // A new store would be given a smaller number than the default, and nobody asked.
             assert_eq!(setting.preset_value(), None, "{key} has a preset");
         }
@@ -965,5 +969,8 @@ fn a_lowered_number_needs_confirming_whichever_it_is() {
             "{before:?} to {after:?}"
         );
     }
-    assert!(!setting.needs_confirming(&json!(30)), "no value of its own is confirmed");
+    assert!(
+        !setting.needs_confirming(&json!(30)),
+        "no value of its own is confirmed"
+    );
 }

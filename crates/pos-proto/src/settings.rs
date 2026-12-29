@@ -902,7 +902,7 @@ fn render_markdown_of(settings: &[Setting]) -> String {
     // Said only once a setting has such a value, so the page describes the register it prints.
     if settings.iter().any(|setting| setting.confirm.is_some()) {
         out.push_str(
-            "- A value, or a lowering, marked **confirmed** is written only when the person writing it confirms \
+            "- A value marked **confirmed**, or a lowering that is, is written only when the person writing it confirms \
              a notice, and the audit trail records who confirmed it and when \
              ([ADR-0169](adr/0169-a-setting-value-can-require-a-recorded-confirmation.md)).\n",
         );

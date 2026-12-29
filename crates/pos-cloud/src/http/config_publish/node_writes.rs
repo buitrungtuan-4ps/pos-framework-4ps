@@ -305,7 +305,8 @@ mod tests {
             let Some(confirm) = setting.confirm else {
                 continue;
             };
-            let with = |value: &serde_json::Value| json!({ setting.node: { setting.field: value } });
+            let with =
+                |value: &serde_json::Value| json!({ setting.node: { setting.field: value } });
             // A number confirmed when lowered is kept in either direction too (ADR-0374).
             let (one, other) = match confirm.when.value() {
                 Some(value) => (json!(value), json!("OTHER")),

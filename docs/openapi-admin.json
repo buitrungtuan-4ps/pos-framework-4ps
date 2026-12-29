@@ -11019,7 +11019,7 @@
         "tags": [
           "config nodes"
         ],
-        "summary": "A super-admin publishes how many days a store keeps a synced event, as its `retention` node\n(ADR-0145). Outside [`EVENT_LOG_DAYS`] is refused, naming the field: a store whose log would\nage out in a week, or never, is a typo rather than a policy.",
+        "summary": "Writes nothing, and says where the value is written: how long a store keeps its events is the setting\n`retention.event_log_days` (ADR-0374). The route stays until its removal is decided.",
         "operationId": "admin_publish_retention",
         "requestBody": {
           "description": "`tenant_id` and `store_id`, then `event_log_days`, how many days the store's edge keeps an event once synced, from 30 to 3650 (ADR-0145)",
@@ -11033,18 +11033,8 @@
           "required": true
         },
         "responses": {
-          "200": {
-            "description": "Published as the store's `retention` node on its Store layer. The body carries `config_version_id`, which the store pulls on its next sync. Audited with the node's value",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PublishedConfig"
-                }
-              }
-            }
-          },
           "400": {
-            "description": "tenant_id or store_id is not a ULID, event_log_days is out of range, or a value needs a recorded confirmation first (ADR-0169)",
+            "description": "tenant_id or store_id is not a ULID",
             "content": {
               "application/json": {
                 "schema": {
@@ -11073,28 +11063,8 @@
               }
             }
           },
-          "412": {
-            "description": "Every attempt to write the store's configuration lost a race with another publish: try again",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "The store's configuration would not validate with the node",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "The configuration store is unreachable",
+          "409": {
+            "description": "Always: the value is the setting retention.event_log_days, written with PUT /admin/settings and edited in the Settings area (ADR-0374). Nothing is written",
             "content": {
               "application/json": {
                 "schema": {
@@ -23514,7 +23484,7 @@
             }
           },
           "400": {
-            "description": "An id is not a ULID, the scope is not a scope, the setting is not in the register, the setting cannot be set at that scope, the value is not one it takes, the value needs its notice confirmed and notice_confirmed is not true, a tenant-scope value names another tenant, a wording text names a key its catalogue lacks, drops or adds an argument or overrides a fixed key (UNKNOWN_MESSAGE_KEY, ARGUMENTS_CHANGED, MESSAGE_KEY_FIXED), a print binding names a station or printer above a store's scope, one the store does not publish, or a station's printer for guest paper (PRINT_TARGET_NEEDS_STORE_SCOPE, PRINT_TARGET_UNKNOWN, PRINT_TARGET_NOT_ALLOWED), a print binding names a template a store it reaches does not hold for its document (PRINT_TEMPLATE_UNKNOWN), or the setting is written only through its own route (WRITTEN_THROUGH_ITS_ROUTE: package.chosen_version_id, permissions.enforced)",
+            "description": "An id is not a ULID, the scope is not a scope, the setting is not in the register, the setting cannot be set at that scope, the value is not one it takes, the value needs its notice confirmed and notice_confirmed is not true (also for a number it lowers at some store; ADR-0374), a tenant-scope value names another tenant, a wording text names a key its catalogue lacks, drops or adds an argument or overrides a fixed key (UNKNOWN_MESSAGE_KEY, ARGUMENTS_CHANGED, MESSAGE_KEY_FIXED), a print binding names a station or printer above a store's scope, one the store does not publish, or a station's printer for guest paper (PRINT_TARGET_NEEDS_STORE_SCOPE, PRINT_TARGET_UNKNOWN, PRINT_TARGET_NOT_ALLOWED), a print binding names a template a store it reaches does not hold for its document (PRINT_TEMPLATE_UNKNOWN), or the setting is written only through its own route (WRITTEN_THROUGH_ITS_ROUTE: package.chosen_version_id, permissions.enforced)",
             "content": {
               "application/json": {
                 "schema": {
@@ -23632,6 +23602,15 @@
             "schema": {
               "type": "boolean"
             }
+          },
+          {
+            "name": "notice_confirmed",
+            "in": "query",
+            "description": "Whether the person confirmed the notice of a clear that lowers a number at some store (default false; ADR-0374)",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -23646,7 +23625,7 @@
             }
           },
           "400": {
-            "description": "An id is not a ULID, the scope is not a scope, or the setting is written only through its own route (WRITTEN_THROUGH_ITS_ROUTE: permissions.enforced)",
+            "description": "An id is not a ULID, the scope is not a scope, the clear lowers a number whose lowering needs its notice confirmed and notice_confirmed is not true, or the setting is written only through its own route (WRITTEN_THROUGH_ITS_ROUTE: permissions.enforced)",
             "content": {
               "application/json": {
                 "schema": {
@@ -23934,6 +23913,131 @@
           }
         ],
         "x-permission": "console.data.read"
+      }
+    },
+    "/admin/settings/lowering": {
+      "get": {
+        "tags": [
+          "settings"
+        ],
+        "summary": "`GET /admin/settings/lowering` — how many stores a write would lower a setting at.",
+        "operationId": "admin_setting_lowering",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "query",
+            "description": "The tenant (a 26-character ULID)",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "setting_key",
+            "in": "query",
+            "description": "The setting's key, node.field",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "scope",
+            "in": "query",
+            "description": "SETTING_SCOPE_TENANT, _BRAND, _COUNTRY, _STORE_GROUP or _STORE",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "scope_id",
+            "in": "query",
+            "description": "The tenant, brand, country code, store group or store the value would be written for",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "value",
+            "in": "query",
+            "description": "The number that would be written. Absent for clearing the value written there",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "`stores`: how many stores would run a smaller number than they run now. More than 0 needs `notice_confirmed` on the write (ADR-0374). Always 0 for a setting whose lowering needs no confirmation. Nothing is written",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SettingLowering"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "An id is not a ULID, the scope is not a scope, the setting is not in the register or cannot be set there, or the value is not one it takes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The role lacks console.config.publish",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The tenant has no such brand, store group or store",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The settings store, the registry, the store groups or the config tree is unreachable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session_cookie": []
+          }
+        ],
+        "x-permission": "console.config.publish"
       }
     },
     "/admin/settings/presets": {
@@ -31940,17 +32044,22 @@
       },
       "CatalogueConfirm": {
         "type": "object",
-        "description": "A catalogue entry's `confirm`: the value that needs confirming, and the translation key of the\nnotice the Settings screen shows beside it.",
+        "description": "A catalogue entry's `confirm`: the value that needs confirming, or that lowering the number does, and\nthe translation key of the notice the Settings screen shows beside it.",
         "required": [
-          "value",
           "notice"
         ],
         "properties": {
+          "lowered": {
+            "type": "boolean",
+            "description": "`true` when it is lowering the number, to any value, that needs the notice confirmed (ADR-0374).",
+            "default": false
+          },
           "notice": {
             "type": "string"
           },
           "value": {
-            "type": "string"
+            "type": "string",
+            "description": "The value written only with the notice confirmed. Absent when it is a change that needs it."
           }
         }
       },
@@ -42444,6 +42553,20 @@
           "SETTING_KIND_PRINT_BINDINGS",
           "SETTING_KIND_DOCUMENT_TEMPLATES"
         ]
+      },
+      "SettingLowering": {
+        "type": "object",
+        "description": "How many stores a write would lower the setting at.",
+        "required": [
+          "stores"
+        ],
+        "properties": {
+          "stores": {
+            "type": "integer",
+            "description": "The stores that would run a smaller number than they run now. `0` when the write needs no\nconfirmation.",
+            "minimum": 0
+          }
+        }
       },
       "SettingPublishOutcome": {
         "type": "string",

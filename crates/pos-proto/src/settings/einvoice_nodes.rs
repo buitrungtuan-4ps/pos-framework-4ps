@@ -11,7 +11,9 @@ use crate::einvoice::{
 };
 use crate::wire_enum::WireEnum;
 
-use super::{Confirm, ConfirmWhen, NEXT_RELEASE, STORE_WIDE, Setting, SettingShape, SettingUnit, choices};
+use super::{
+    Confirm, ConfirmWhen, NEXT_RELEASE, STORE_WIDE, Setting, SettingShape, SettingUnit, choices,
+};
 
 /// The settings on the `einvoice` node (ADR-0229 decision 1, ADR-0240 decision 4). The node's
 /// `symbol` is the cloud's to give each issuing point and is not a setting.

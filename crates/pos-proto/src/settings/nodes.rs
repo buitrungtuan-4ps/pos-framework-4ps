@@ -26,8 +26,8 @@ use crate::weighing::PublishedWeighing;
 use crate::wire_enum::WireEnum;
 
 use super::{
-    Confirm, ConfirmWhen, EVERY_RELEASE, NEXT_RELEASE, STORE_ONLY, STORE_WIDE, Setting, SettingShape,
-    SettingUnit, TENANT_ONLY, choices,
+    Confirm, ConfirmWhen, EVERY_RELEASE, NEXT_RELEASE, STORE_ONLY, STORE_WIDE, Setting,
+    SettingShape, SettingUnit, TENANT_ONLY, choices,
 };
 
 /// The settings on the `shift` node: whether a till sells while no shift is open, the opening float, and

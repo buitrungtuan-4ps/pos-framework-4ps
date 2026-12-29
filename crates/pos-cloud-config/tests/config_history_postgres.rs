@@ -181,6 +181,10 @@ fn staff() -> serde_json::Value {
 /// ADR-0362 decision 2: whoever publishes, a person or the cloud by itself, the version before keeps each
 /// member of staff as their id, and a store on it is still sent the whole list.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[expect(
+    clippy::result_large_err,
+    reason = "a node publish's composing closure answers an axum Response by design"
+)]
 async fn a_superseded_version_keeps_ids_alone_and_a_store_behind_gets_the_whole_staff_list() {
     let url = std::env::var("DATABASE_URL").expect("DATABASE_URL names the test database");
     let database = PostgresStore::connect(&url).expect("connect");

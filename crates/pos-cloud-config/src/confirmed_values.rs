@@ -61,7 +61,9 @@ fn field<'d>(document: &'d Value, setting: &Setting) -> Option<&'d Value> {
 
 #[cfg(test)]
 pub(crate) mod tests {
-    use pos_proto::settings::{Confirm, ConfirmWhen, Setting, SettingScope, SettingShape, register};
+    use pos_proto::settings::{
+        Confirm, ConfirmWhen, Setting, SettingScope, SettingShape, register,
+    };
     use serde_json::json;
 
     use super::{Unconfirmed, check};
