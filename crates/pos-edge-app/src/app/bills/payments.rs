@@ -98,7 +98,10 @@ impl<S: EdgeStore> Edge<S> {
     {
         let _turn = self.turn().await?;
         self.refuse_parked(bill_id)?;
-        self.take_tender(actor, scope, bill_id, (payment, None), split_ways, approval)
+        self.refuse_changed_rates(bill_id)?;
+        let by_hand = self.card_by_hand(actor, std::slice::from_ref(&payment), approval)?;
+        let paid = (payment, by_hand.as_ref());
+        self.take_tender(actor, scope, bill_id, paid, split_ways, approval)
             .await
     }
 
@@ -177,7 +180,8 @@ impl<S: EdgeStore> Edge<S> {
         let captured = BillingPaymentCaptured {
             bill_id,
             payment_id: card
-                .map_or_else(|| PaymentId::new(self.next_ulid()), |card| card.payment_id),
+                .and_then(|card| card.payment_id)
+                .unwrap_or_else(|| PaymentId::new(self.next_ulid())),
             method: Open::from_known(payment.method),
             outcome: Open::from_known(PaymentOutcome::Captured),
             tendered: payment.tendered,
