@@ -2674,7 +2674,7 @@ test("a reservation is entered and changed on the till, labelled from the tenant
     await pair(page, edge);
     await signIn(page, edge);
     await navigateTo(page, "/records");
-    await expect(page.getByRole("button", { name: "Reservation" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Reservation", exact: true })).toBeVisible();
     const rows = page.locator('[data-step="chooseRecord"]');
 
     await page.locator('[data-step="newRecord"]').click();
