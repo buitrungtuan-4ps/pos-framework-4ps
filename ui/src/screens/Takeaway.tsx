@@ -7,14 +7,19 @@ import { KeyedFor } from "../components/KeyedFor";
 import { Keypad } from "../components/Keypad";
 import { ReadFailed } from "../components/StoreData";
 import { PageHeader } from "../components/ui";
+import { BillRefusal } from "../components/BillRefusal";
+import { notingRates, ratesChanged } from "../state/retax";
 import { BillReductions } from "../components/BillReductions";
+import { useCardTerminal } from "../components/CardTerminal";
 import { CashKeys } from "../components/CashKeys";
+import { OtherTenders } from "../components/OtherTenders";
 import { TipKeys } from "../components/TipKeys";
 import { VendorBadge } from "../components/VendorBadge";
 import { holdPadWhile } from "../components/ReloadOffer";
 import { t } from "../i18n";
 import { money } from "../lib/money";
 import {
+  applySettled,
   formatAmount,
   settle,
   tenderAccepted,
@@ -177,6 +182,8 @@ function CounterPad(props: {
   readonly order: CounterOrder;
   /** What the order comes to once money is taken off its bill. */
   readonly setTotal: (total: CounterOrder["total_due"]) => void;
+  /** Reads the list again. */
+  readonly refresh: () => void;
   /** Back to the list, saying so where the bill was voided. */
   readonly back: (voided?: boolean) => void;
 }) {
@@ -184,6 +191,8 @@ function CounterPad(props: {
   // A settle is out: every tender waits for its answer, so a second tap sends nothing.
   const [paying, setPaying] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
+
+  const explain = (caught: unknown) => setError(ratesChanged(props.order.bill_id ?? null) ? null : errorMessage(caught));
 
   // The amount owed, from the edge's own figure — the same `billing::assemble` the settle proves
   // against, so the number read to the customer and the number charged are one calculation.
@@ -201,11 +210,7 @@ function CounterPad(props: {
     }
     setError(null);
     setPaying(true);
-    try {
-      setDone(await settle(billId, payments));
-    } catch (caught) {
-      setError(errorMessage(caught));
-    }
+    await notingRates(billId, settle(billId, payments)).then((bill) => void setDone(bill), explain);
     setPaying(false);
   };
 
@@ -220,14 +225,19 @@ function CounterPad(props: {
   };
 
   // A card, or a transfer to the store's QR recorded once the cashier has seen it arrive (see
-  // `Pay.tsx`): the exact amount either way.
-  const payCard = () => void pay([pad.exactly("PAYMENT_METHOD_CARD")]);
+  // `Pay.tsx`): the exact amount either way. The card terminal, as on the table pay screen, and by hand
+  // where the edge has none. Every tender waits for a card that is out, as it does for a settle.
+  const card = useCardTerminal({ billId: () => props.order.bill_id ?? "", currency, amount: total, tip, ways: () => null,
+    onChanged: (bill) => (bill.settled ? (applySettled(bill.bill_id, bill.settled), void setDone(bill.settled)) : props.refresh()),
+    onByHand: () => void pay([pad.exactly("PAYMENT_METHOD_CARD")]) });
   const payQr = () => void pay([pad.exactly("PAYMENT_METHOD_QR")]);
+
+  const waiting = () => paying() || card.busy();
 
   return (
     <>
       {/* Held while a settle is out: its answer belongs to this order, not to the next one opened. */}
-      <Button disabled={paying()} onClick={() => props.back()}>{t("counter.back")}</Button>
+      <Button disabled={waiting()} onClick={() => props.back()}>{t("counter.back")}</Button>
 
       <Show
         when={done()}
@@ -248,6 +258,7 @@ function CounterPad(props: {
                 </p>
               )}
             </Show>
+            <BillRefusal billId={props.order.bill_id ?? null} message={null} onDismiss={() => undefined} onRetaxed={(totals) => props.setTotal(totals.total_due)} />
 
             {/* The tip and the tenders are taking payment (ADR-0158). */}
             <Show when={can("billing.payment.take")}>
@@ -262,7 +273,7 @@ function CounterPad(props: {
                 tap (ADR-0336), a note key chooses for Take cash, and every key waits for the
                 order's bill to be open on the edge. */}
             <CashKeys amounts={pad.quickCash()} due={total() + tip()} currency={currency()} tender={tender()} typing={typing()}
-              waiting={props.order.bill_id === undefined} busy={paying()} setTender={pad.choose} payExact={payExactCash} typeTender={pad.typeTender} />
+              waiting={props.order.bill_id === undefined} busy={waiting()} setTender={pad.choose} payExact={payExactCash} typeTender={pad.typeTender} />
             <Show when={typing()}>
               <p class="mt-3 text-sm text-ink-muted">{t("pay.tendered")}</p>
               <p class="text-2xl font-semibold tabular-nums" data-outcome="typed-tender">
@@ -287,21 +298,11 @@ function CounterPad(props: {
 
             <div class="mt-4 flex flex-col gap-2">
               <Show when={tenderAccepted("PAYMENT_METHOD_CASH")}>
-                <Button kind="primary" height="money" disabled={pad.invalid()} busy={paying()} data-step="payCash" onClick={() => payCash()}>
+                <Button kind="primary" height="money" disabled={pad.invalid()} busy={waiting()} data-step="payCash" onClick={() => payCash()}>
                   {t("pay.take_cash")}
                 </Button>
               </Show>
-              <Show when={tenderAccepted("PAYMENT_METHOD_CARD")}>
-                <Button busy={paying()} data-step="payCard" onClick={() => payCard()}>
-                  {t("pay.card")}
-                </Button>
-              </Show>
-              <Show when={tenderAccepted("PAYMENT_METHOD_QR")}>
-                <Button busy={paying()} data-step="payQr" onClick={() => payQr()}>
-                  {t("pay.qr")}
-                </Button>
-                <p class="text-sm text-ink-muted">{t("pay.qr_hint")}</p>
-              </Show>
+              <OtherTenders card={card} waiting={false} busy={waiting() ? "" : null} payCard={() => void card.take()} payQr={payQr} />
             </div>
             </Show>
             {/* Money off and the void, as on the table's pay screen (UX-10). A voided bill
@@ -479,7 +480,7 @@ export function Takeaway() {
         </>
       }
     >
-      {(order) => <CounterPad order={order()} setTotal={(total_due) => setChosen({ ...order(), total_due })} back={back} />}
+      {(order) => <CounterPad order={order()} setTotal={(total_due) => setChosen({ ...order(), total_due })} refresh={() => void refresh()} back={back} />}
     </Show>,
   };
   return <RegionsContext.Provider value={regions}><PackageScreen screenId="counter" host={NO_ACTS} /></RegionsContext.Provider>;
