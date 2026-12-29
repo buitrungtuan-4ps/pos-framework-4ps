@@ -282,6 +282,24 @@ pub enum StoreOutcome {
     },
 }
 
+/// The longest refusal sentence kept of a store's answer, in characters.
+const LONGEST_REFUSAL: usize = 300;
+
+impl StoreOutcome {
+    /// The outcome as the queue keeps it: a refusal's sentence cut to [`LONGEST_REFUSAL`], so an answer cannot
+    /// be used to keep more (ADR-0367 decision 3).
+    #[must_use]
+    pub fn kept(self) -> Self {
+        match self {
+            Self::Rejected { status, message } => Self::Rejected {
+                status,
+                message: message.chars().take(LONGEST_REFUSAL).collect(),
+            },
+            accepted @ Self::Accepted(_) => accepted,
+        }
+    }
+}
+
 /// A queued order's current state, as the store persists it.
 #[derive(Debug, Clone, PartialEq)]
 pub enum OrderStatus {
@@ -885,7 +903,7 @@ where
 
     match state
         .queue
-        .record_outcome(grant.tenant(), store_id, queued_id, &outcome)
+        .record_outcome(grant.tenant(), store_id, queued_id, &outcome.kept())
         .await
     {
         // `204` whether or not it updated a pending row: acking an unknown or already-acked id is an
@@ -931,4 +949,22 @@ pub(crate) fn parse_look_up(
     let external_reference = ExternalReference::parse(&query.external_reference)
         .map_err(|_ignored| "external_reference must be non-empty and at most 128 bytes")?;
     Ok((store_id, sales_channel, external_reference))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::StoreOutcome;
+
+    #[test]
+    fn a_refusal_is_kept_at_three_hundred_characters() {
+        let refused = StoreOutcome::Rejected {
+            status: "invalid_argument".to_owned(),
+            message: "ế".repeat(400),
+        };
+        let expected = StoreOutcome::Rejected {
+            status: "invalid_argument".to_owned(),
+            message: "ế".repeat(300),
+        };
+        assert_eq!(refused.kept(), expected);
+    }
 }

@@ -151,7 +151,7 @@ impl EventStoreHarness for StoreHarness {
                  integration_connections, integration_runs, inventory_items, kitchen_stations, media_assets, order_queue, ota_releases, \
                  people_republishes, reconcile_runs, \
                  reason_codes, releases, role_templates, rollup_days, rollup_heads, rollup_kept, scheduled_publishes, setting_values, station_routing_rules, \
-                 store_group_members, store_groups, store_lease, store_log_heads, \
+                 store_group_members, store_groups, store_lease, store_log_heads, unserved_orders, \
              store_liveness, stores, \
                  subjects, super_admin, task_health, tenant_keys, tenants, translations, vouchers, webhook_endpoints RESTART IDENTITY;",
             )
@@ -225,7 +225,7 @@ async fn prepared() -> Setup<(PostgresStore, Client)> {
              integration_connections, integration_runs, inventory_items, kitchen_stations, media_assets, order_queue, ota_releases, \
              people_republishes, reconcile_runs, \
              reason_codes, releases, role_templates, rollup_days, rollup_heads, rollup_kept, scheduled_publishes, setting_values, station_routing_rules, \
-                 store_group_members, store_groups, store_lease, store_log_heads, \
+                 store_group_members, store_groups, store_lease, store_log_heads, unserved_orders, \
              store_liveness, stores, \
              subjects, super_admin, task_health, tenant_keys, tenants, translations, vouchers, webhook_endpoints RESTART IDENTITY",
         )

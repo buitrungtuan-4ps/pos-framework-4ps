@@ -147,7 +147,7 @@ pub use liveness_wake::ConfigWakeRow;
 pub use media::{MediaAssetRow, PostgresMedia};
 pub use order_queue::{
     EXPIRED as ORDER_EXPIRED, OrderQueueRow, PendingOrderRow, PostgresOrderQueue,
-    PostgresStoreDirectory,
+    PostgresStoreDirectory, PrunedOrders, UnservedOrdersRow,
 };
 pub use ota::{PostgresArtifacts, ReleaseArtifactRow};
 pub use packages::PostgresPackages;

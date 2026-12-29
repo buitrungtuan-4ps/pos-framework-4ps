@@ -1259,6 +1259,19 @@ ALTER TABLE order_queue ENABLE ROW LEVEL SECURITY;
 CREATE POLICY order_queue_tenant_isolation ON order_queue USING ((tenant_id = current_setting('app.tenant_id'::text, true)));
 GRANT SELECT,INSERT,UPDATE ON TABLE order_queue TO app_tenant;
 
+-- One row per store with orders the daily sweep removed while they still waited.
+-- ADR-0367. Raises an alert for a day. Counts only.
+CREATE TABLE unserved_orders (
+    tenant_id text NOT NULL,
+    store_id text NOT NULL,
+    orders bigint NOT NULL,
+    last_time timestamp with time zone NOT NULL,
+    CONSTRAINT unserved_orders_pkey PRIMARY KEY (tenant_id, store_id)
+);
+ALTER TABLE unserved_orders ENABLE ROW LEVEL SECURITY;
+CREATE POLICY unserved_orders_tenant_isolation ON unserved_orders USING ((tenant_id = current_setting('app.tenant_id'::text, true)));
+GRANT SELECT ON TABLE unserved_orders TO app_tenant;
+
 -- One row per release and target: size and digest of the binary held in the object store; immutable.
 -- ADR-0088, ADR-0047.
 CREATE TABLE ota_releases (

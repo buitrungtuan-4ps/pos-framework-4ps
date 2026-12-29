@@ -3704,6 +3704,7 @@
   "einvoices.symbolAllocateHint": "Cấp cho cửa hàng ký hiệu tiếp theo theo quy tắc của quốc gia mà chưa cửa hàng nào của bạn dùng. Cửa hàng đặt chế độ tự động sẽ được cấp khi kích hoạt máy, và được cấp ký hiệu mới khi thay máy.",
   "alerts.kind.einvoiceOverdue": "Hóa đơn điện tử sắp hoặc đã quá hạn",
   "alerts.kind.eventsArrivedLate": "Sự kiện đến không đúng thứ tự",
+  "alerts.kind.ordersUnserved": "Đơn hàng không được phục vụ",
   "einvoices.listTitle": "Hóa đơn",
   "einvoices.listEmpty": "Chưa có hóa đơn điện tử nào từ cửa hàng này lên hệ thống.",
   "einvoices.colNumber": "Số hóa đơn",
