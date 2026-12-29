@@ -1,4 +1,4 @@
-import { For, Show, createSignal, onCleanup, onMount } from "solid-js";
+import { Show, createSignal, onCleanup, onMount } from "solid-js";
 import { useNavigate } from "@solidjs/router";
 
 import { api } from "../api/client";
@@ -7,6 +7,7 @@ import { KeyedFor } from "../components/KeyedFor";
 import { ReadFailed } from "../components/StoreData";
 import { t } from "../i18n";
 import { clockTime } from "../lib/clock-time";
+import { ReasonList, reasonChoices } from "../kit/ReasonList";
 import { errorMessage } from "../lib/errors";
 import { Button } from "../../../packages/ui-kit/src/Button";
 import { formatAmount, reasonsFor, walkInAsks } from "../state/store";
@@ -80,13 +81,7 @@ function TabCard(props: {
       <Show when={props.closing}>
         <div class="mt-2 flex flex-col gap-2">
           <p class="font-semibold">{t("tabs.close_reason")}</p>
-          <For each={reasonsFor(CLOSE_ORDER)}>
-            {(reason) => (
-              <Button class="justify-start" onClick={() => props.onClose(reason.reason_code_id)}>
-                {reason.display_name}
-              </Button>
-            )}
-          </For>
+          <ReasonList label={t("tabs.close_reason")} reasons={reasonChoices(reasonsFor(CLOSE_ORDER))} onChange={props.onClose} />
           <Button onClick={() => props.onCancelClose()}>{t("common.cancel")}</Button>
         </div>
       </Show>
