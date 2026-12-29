@@ -358,5 +358,6 @@ A record's status says where its decision stands. **Proposed**: it waits on a de
 | [0356](0356-what-the-store-has-answered-is-on-its-disk.md) | What the store has answered is on its disk | Accepted |
 | [0357](0357-the-rollup-reset-empties-the-stores-rows.md) | The rollup reset empties the store's rows, and refuses a store with a month out of the log | Accepted |
 | [0358](0358-a-void-with-no-settle-is-kept-and-folded-again.md) | A void with no settle is folded at once, kept, and folded again when the bill's payment or settle arrives | Accepted |
+| [0374](0374-event-retention-is-a-setting-of-the-register.md) | How long a store keeps its events is a setting of the register | Proposed |
 
 **When a new ADR is required:** changing a port or wire protocol, adding a third-party dependency or infrastructure component, changing a security or data-retention boundary, or reversing any record above.
