@@ -3776,6 +3776,8 @@
   "settings.item.qr.guest_reads_per_window.help": "Số lần các trang khách của một bàn được đọc thực đơn hoặc trạng thái đơn trong khung giới hạn QR. Đơn gọi món được đếm riêng, theo giới hạn số đơn.",
   "settings.item.qr.status_shows_reason.title": "Cho khách biết lý do đơn bị từ chối",
   "settings.item.qr.status_shows_reason.help": "Khi nhân viên từ chối đơn QR của khách, trang của khách hiện tên lý do trong danh sách lý do của bạn, bằng ngôn ngữ của khách. Tắt thì trang chỉ báo đơn bị từ chối và mời khách hỏi nhân viên. Không bao giờ hiện tên người hay ghi chú.",
+  "settings.item.qr.offline_after_secs.title": "Từ chối đơn của khách khi mất liên lạc với cửa hàng (giây)",
+  "settings.item.qr.offline_after_secs.help": "Máy chủ cửa hàng mất liên lạc bao lâu thì khách được báo gọi món với nhân viên. 0 là không bao giờ từ chối.",
   "settings.item.qr.status_poll_secs.title": "Kiểm tra trạng thái đơn của khách (giây)",
   "settings.item.qr.status_poll_secs.help": "Trạng thái đơn của khách được kiểm tra lại bao lâu một lần khi trang của khách đang theo dõi. Thấp hơn thì thấy thay đổi sớm hơn và tốn nhiều lần kiểm tra hơn.",
   "settings.item.qr.status_stream_idle_secs.title": "Trạng thái đơn của khách: đóng kết nối không đổi sau (giây)",
