@@ -36,6 +36,7 @@ mod plan;
 mod receipts;
 mod reports;
 mod template;
+mod test_page;
 mod tickets;
 mod tills;
 mod void_slip;
