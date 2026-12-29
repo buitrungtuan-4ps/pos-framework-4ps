@@ -1,8 +1,8 @@
 # ADR-0368 — A version the cloud wrote by itself does not push out one HQ published
 
-**Status** Proposed · **Owner** @maintainers-architecture · **Date** 2026-12-29 · Amends
-[ADR-0306](0306-config-history-lives-in-its-own-table-and-an-up-to-date-poll-reads-only-the-head.md) decision 6
-and [ADR-0251](0251-a-vendor-numbered-invoice-waits-for-its-number-and-the-store-learns-it.md) decision 4
+**Status** Accepted 2026-12-29 (design review, delegated by the owner) · **Owner** @maintainers-architecture · **Date** 2026-12-29 · Amends
+[ADR-0306](0306-config-history-lives-in-its-own-table-and-an-up-to-date-poll-reads-only-the-head.md) decisions 5
+and 6, and [ADR-0251](0251-a-vendor-numbered-invoice-waits-for-its-number-and-the-store-learns-it.md) decision 4
 
 ## Context
 
@@ -24,13 +24,15 @@ published, and there is nothing left to roll back to. The console's list is thos
 
 ## Decision
 
-1. **A version records `automatic`.** It is true only for the publish of vendor numbers. What a person did,
+1. **A version records `automatic`**: true when the cloud published it with no person's act behind it. Today
+   that is the publish of vendor numbers and the pruning of erasures the store has answered. What a person did,
    saved, scheduled, released, approved or rolled back is never automatic, nor is a compile that follows it.
-2. **Retention counts the two apart.** On each publish the cloud keeps the newest *K* + 1 versions of either
-   kind, which a delta needs, and beyond those the newest `versions_kept` that are not automatic. Every other
-   version is deleted.
+2. **Retention counts the two apart.** The cloud keeps every version among the newest *K* + 1, and the newest
+   `versions_kept` versions that are not automatic. Every other version is deleted. An automatic publish is a
+   publish, so it too replaces the staff in the version before it by their ids (ADR-0362 decision 2).
 3. **The console lists and rolls back to the versions that are not automatic.** Rolling back to a number the
-   vendor gave means nothing. The current version is always shown.
+   vendor gave means nothing. The current version is always shown. A rollback keeps the current
+   `vendor_numbers`, as it keeps a compiled node (ADR-0344 decision 5).
 4. **A pass publishes a store's new numbers once.** An invoice's row leaves "waiting for its number" only
    after that publish, as today; if it fails, all of that store's wait and are asked again, which the
    provider answers with the same numbers.
