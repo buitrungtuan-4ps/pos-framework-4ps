@@ -48,6 +48,7 @@ export function createConnectionForm(editor: EntityCrud<Connection>, provider: (
   };
   const vendor: FormField<Connection> = {
     take: (row) => takeVendor(row.provider_id, row.settings),
+    typed: providerId,
     move: (opened, now) => {
       if (opened.provider_id === now.provider_id) {
         return null;

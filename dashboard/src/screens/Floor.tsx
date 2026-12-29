@@ -14,10 +14,10 @@ import { api, ApiError } from "../api/client";
 import type { Area, FloorTable, TableQrToken } from "../api/schemas";
 import { QrSheet } from "./floor/QrSheet";
 import { t } from "../i18n";
+import { createEditForm, formField } from "../lib/edit-form";
 import { useEntityCrud } from "../lib/entity-crud";
 import { createAdminResource, failureOf } from "../lib/resource";
 import { RequireContext } from "../lib/scoped";
-import { createScreenError } from "../lib/screen-error";
 import { describePublish, previewNode } from "../lib/publish-copy";
 import { usePublishedNodes } from "../lib/published";
 import { actingAdmin, storeId, storeName, tenantId } from "../state/session";
@@ -36,20 +36,18 @@ import {
   type Column,
   ConfirmDialog,
   DataTable,
-  Drawer,
   EmptyState,
   FormPanel,
   PublishBar,
   Tabs,
 } from "../components/kit";
-import { PanelActions } from "../components/panel-parts";
 import { toast } from "../components/Toast";
 import { PlanView, type Placement } from "./floor/PlanView";
 import { tableColumns } from "./floor/table-columns";
 import { AreaTree } from "./floor/AreaTree";
 import { inOperatorWords, useAreaTreeWrites } from "./floor/area-writes";
 import { areaTree, breadcrumb, MAX_AREA_LEVELS, sameNamedArea } from "../lib/area-tree";
-import { apiMessage, isStale } from "../lib/errors";
+import { apiMessage, isStale, withStaleReload } from "../lib/errors";
 import { technicalColumn } from "../components/technical-column";
 
 export function Floor() {
@@ -69,7 +67,7 @@ export function Floor() {
   const tables = () => plan.value()?.tables ?? [];
   // The form's own refusals — a blank area name, seats that are not a number, a grid cell out of
   // range. Separate from the read's refusal, which is not the operator's to fix.
-  const { pageError, panelError, setError } = createScreenError(() => tableOpen());
+  const [error, setError] = createSignal("");
   const [busy, setBusy] = createSignal(false);
   const [savedAtMs, setSavedAtMs] = createSignal<number | null>(null);
   const published = usePublishedNodes();
@@ -96,11 +94,8 @@ export function Floor() {
   const [areaDraft, setAreaDraft] = createSignal("");
   const [pendingAreaArchive, setPendingAreaArchive] = createSignal<Area | null>(null);
 
-  // Table editor (a Drawer). `tableDraftId` is "" for a new table, else the table being edited.
-  const [tableOpen, setTableOpen] = createSignal(false);
-  const [tableDraftId, setTableDraftId] = createSignal("");
-  // The version the drawer opened on (ADR-0094). Empty for a new table, which has none yet.
-  const [tableDraftEtag, setTableDraftEtag] = createSignal("");
+  // One lifecycle for the table being added or edited.
+  const tableCrud = useEntityCrud<FloorTable>();
   const [tableArea, setTableArea] = createSignal("");
   const [tableLabel, setTableLabel] = createSignal("");
   const [tableSeats, setTableSeats] = createSignal("");
@@ -144,7 +139,12 @@ export function Floor() {
     const parent = liveTree().find((node) => node.area.area_id === area.parent_area_id);
     return parent ? breadcrumb(parent) : t("floor.treeTop");
   };
-  const tree = useAreaTreeWrites({ tenantId, setBusy, saved: async () => { setSavedAtMs(Date.now()); await plan.refetch(); }, fail });
+  /** Reads the plan again, once something in it has changed. */
+  const settled = async () => {
+    setSavedAtMs(Date.now());
+    await plan.refetch();
+  };
+  const tree = useAreaTreeWrites({ tenantId, setBusy, saved: settled, fail });
 
   const createArea = async () => {
     const name = newAreaName().trim();
@@ -213,40 +213,35 @@ export function Floor() {
     }
   };
 
-  const openNewTable = () => {
-    setTableDraftId("");
-    setTableDraftEtag("");
-    setTableArea(activeAreas()[0]?.area_id ?? "");
-    setTableLabel("");
-    setTableSeats("");
-    setTableColumn("");
-    setTableRow("");
-    setTableOpen(true);
-  };
-  const openEditTable = (table: FloorTable) => {
-    setTableDraftId(table.table_id);
-    setTableDraftEtag(table.etag);
-    setTableArea(table.area_id);
-    setTableLabel(table.label);
-    setTableSeats(String(table.seats));
-    setTableColumn(table.position ? String(table.position.column) : "");
-    setTableRow(table.position ? String(table.position.row) : "");
-    setTableOpen(true);
-  };
+  const tableForm = createEditForm(tableCrud, [
+    formField<FloorTable, string>("floor.area", tableArea, setTableArea, (row) => row.area_id, areaName),
+    formField<FloorTable, string>("floor.label", tableLabel, setTableLabel, (row) => row.label),
+    formField<FloorTable, string>("floor.seats", tableSeats, setTableSeats, (row) => String(row.seats)),
+    formField<FloorTable, string>("floor.gridColumn", tableColumn, setTableColumn, (row) => String(row.position?.column ?? "")),
+    formField<FloorTable, string>("floor.gridRow", tableRow, setTableRow, (row) => String(row.position?.row ?? "")),
+  ]);
+  const openNewTable = () =>
+    tableForm.create(() => {
+      setTableArea(activeAreas()[0]?.area_id ?? "");
+      setTableLabel("");
+      setTableSeats("");
+      setTableColumn("");
+      setTableRow("");
+    });
 
   const saveTable = async () => {
     if (!tableArea()) {
-      setError(t("floor.chooseArea"));
+      tableCrud.refuse(t("floor.chooseArea"));
       return;
     }
     const label = tableLabel().trim();
     if (!label) {
-      setError(t("floor.labelRequired"));
+      tableCrud.refuse(t("floor.labelRequired"));
       return;
     }
     const seats = Number(tableSeats().trim() || "0");
     if (!Number.isInteger(seats) || seats < 0) {
-      setError(t("floor.seatsInvalid"));
+      tableCrud.refuse(t("floor.seatsInvalid"));
       return;
     }
     // A grid slot needs both column and row, or neither (an unplaced table).
@@ -258,47 +253,21 @@ export function Floor() {
       const column = Number(rawColumn);
       const row = Number(rawRow);
       if (!Number.isInteger(column) || column < 0 || !Number.isInteger(row) || row < 0) {
-        setError(t("floor.gridInvalid"));
+        tableCrud.refuse(t("floor.gridInvalid"));
         return;
       }
       gridColumn = column;
       gridRow = row;
     }
-    setError("");
-    setBusy(true);
-    try {
-      if (tableDraftId()) {
-        await api.updateTable(
-          tableDraftId(),
-          tenantId(),
-          {
-            areaId: tableArea(),
-            name: label,
-            seats,
-            gridColumn,
-            gridRow,
-            status: "active",
-          },
-          tableDraftEtag(),
-        );
-        toast.ok(t("floor.tableUpdated"));
-      } else {
-        await api.createTable(tenantId(), storeId(), {
-          areaId: tableArea(),
-          name: label,
-          seats,
-          gridColumn,
-          gridRow,
-        });
-        toast.ok(t("floor.tableCreated"));
-      }
-      setTableOpen(false);
-      setSavedAtMs(Date.now());
-      await plan.refetch();
-    } catch (caught) {
-      await fail(caught);
-    } finally {
-      setBusy(false);
+    const input = { areaId: tableArea(), name: label, seats, gridColumn, gridRow };
+    const table = tableCrud.subject();
+    const write = (): Promise<unknown> =>
+      table
+        ? api.updateTable(table.table_id, tenantId(), { ...input, status: "active" }, table.etag)
+        : api.createTable(tenantId(), storeId(), input);
+    if (await tableCrud.run(() => withStaleReload(write, tableForm.reload(settled, tables, (row) => row.table_id), t("floor.stale")))) {
+      toast.ok(table ? t("floor.tableUpdated") : t("floor.tableCreated"));
+      await settled();
     }
   };
 
@@ -442,7 +411,7 @@ export function Floor() {
           <Show when={failureOf(plan)}>
             {(message) => <Banner tone="danger" message={message()} />}
           </Show>
-          <Show when={pageError()}>{(message) => <Banner tone="danger" message={message()} />}</Show>
+          <Show when={error()}>{(message) => <Banner tone="danger" message={message()} />}</Show>
 
           <Card
             title={t("floor.areas")}
@@ -541,7 +510,7 @@ export function Floor() {
                       <Button
                         variant="secondary"
                         disabled={busy()}
-                        onClick={() => openEditTable(row)}
+                        onClick={() => tableForm.open(row)}
                       >
                         {t("floor.edit")}
                       </Button>
@@ -642,14 +611,14 @@ export function Floor() {
         />
       </FormPanel>
 
-      <Drawer
-          open={tableOpen()}
-          title={tableDraftId() ? t("floor.editTable") : t("floor.addTable")}
-          closeLabel={t("action.close")}
-          onClose={() => setTableOpen(false)}
-          footer={<PanelActions busy={busy()} onCancel={() => setTableOpen(false)} onSave={() => void saveTable()} />}
-          error={panelError()}
-        >
+      <FormPanel
+        crud={tableCrud}
+        createTitle={t("floor.addTable")}
+        editTitle={t("floor.editTable")}
+        submitLabel={t("action.save")}
+        onSubmit={() => void saveTable()}
+        dirty={tableForm.dirty}
+      >
           <div class="flex flex-col gap-4">
             <SelectField
               label={t("floor.area")}
@@ -687,7 +656,7 @@ export function Floor() {
               />
             </div>
           </div>
-        </Drawer>
+        </FormPanel>
 
         <ConfirmDialog
           open={pendingAreaArchive() !== null}

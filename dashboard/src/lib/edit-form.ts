@@ -15,6 +15,8 @@ export type FormField<T> = {
   readonly take: (row: T) => void;
   /** Moves the field from `opened` to `now`: `null` when nobody else changed it. */
   readonly move: (opened: T, now: T) => { readonly kept: boolean; readonly said: string } | null;
+  /** What the form holds, to tell whether anything was typed. */
+  readonly typed: () => unknown;
 };
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
@@ -41,6 +43,7 @@ export function formField<T, V>(
 ): FormField<T> {
   return {
     take: (row) => set(of(row)),
+    typed,
     move: (opened, now) => {
       const theirs = of(now);
       if (same(of(opened), theirs) || same(typed(), theirs)) {
@@ -70,12 +73,24 @@ export function moveForm<T>(fields: readonly FormField<T>[], opened: T, now: T):
 /** Opens and moves the form `crud` drives. `fields` may be a function, for a form whose fields depend on a choice in it. */
 export function createEditForm<T>(crud: EntityCrud<T>, fields: readonly FormField<T>[] | (() => readonly FormField<T>[])) {
   const current = typeof fields === "function" ? fields : () => fields;
+  // What the form held when it opened, which is what "nothing typed yet" means.
+  let opening = "";
+  const holds = () => JSON.stringify(current().map((field) => field.typed()));
   return {
     /** Opens the form on `row`. */
     open: (row: T) => {
       current().forEach((field) => field.take(row));
+      opening = holds();
       crud.edit(row);
     },
+    /** Opens the form for a new row, once `empty` has put in it what a new one starts from. */
+    create: (empty: () => void) => {
+      empty();
+      opening = holds();
+      crud.create();
+    },
+    /** Whether anything typed would be lost by closing: `FormPanel` asks first. */
+    dirty: () => holds() !== opening,
     /**
      * The reload `withStaleReload` asks for: `refetch` reads the rows again, then the open form
      * moves onto the one with the same `id`, and the answer is what changed in it.
@@ -92,3 +107,6 @@ export function createEditForm<T>(crud: EntityCrud<T>, fields: readonly FormFiel
     },
   };
 }
+
+/** What `createEditForm` answers. */
+export type EditForm<T> = ReturnType<typeof createEditForm<T>>;
