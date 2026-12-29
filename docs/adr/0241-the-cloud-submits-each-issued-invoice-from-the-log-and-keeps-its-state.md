@@ -73,3 +73,12 @@ answers `200` with the row recorded: no second row, number or audit entry. The s
 answers `409` (`ALREADY_EXISTS` on `correction_id`). Without the field the cloud mints the id as before, and
 a repeat is a second correction. Numbering is unchanged. An id lives as long as the console's form: a
 correction asked again from a reopened form is a new one.
+
+## Amendment 3, 2026-12-29: one invoice never stops the ones after it
+
+Two invoices of a tenant should never carry one number. If a store issues one that does, decision 1's feed
+keeps it as `REJECTED` under `TAKEN/<number>/<invoice id>`, which is no number, and reads on. The provider
+never gets it, the overdue alert of decision 4 counts it, and neither HQ nor a void corrects it: a correction
+names a number, and that number is the other invoice's. A void of an invoice refused before its vendor
+numbered it is likewise left to HQ. An outcome that cannot be written makes that invoice wait under decision
+2's retry rule, so the pass goes on with the next.

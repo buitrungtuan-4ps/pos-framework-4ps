@@ -36,9 +36,10 @@ use crate::auth::admin::AdminStore;
 use crate::auth::console_rbac::ConsolePermission;
 use crate::config_tree::ConfigTreeStore;
 use crate::einvoice::corrections::{Correction, CorrectionError, record_correction};
-use crate::einvoice::feed::SubmissionStore;
+use crate::einvoice::feed::{SubmissionStore, is_taken};
 use crate::einvoice::requests::CorrectionRequests;
 use crate::einvoice::symbols::SymbolLedger;
+use crate::einvoice::vendor_numbers::is_pending;
 use crate::http::Json;
 
 #[derive(Clone)]
@@ -275,14 +276,7 @@ where
         .await
         .map_err(|_| service_unavailable("e-invoice submissions"))?
         .ok_or_else(|| api_error(ErrorStatus::NotFound, "no such invoice"))?;
-    if crate::einvoice::vendor_numbers::is_pending(&original.invoice_number) {
-        // A correction names the number it corrects, which the vendor has not yet given (ADR-0251).
-        return Err(api_error_with_details(
-            ErrorStatus::FailedPrecondition,
-            "the invoice waits for the vendor's number",
-            &[("invoice_id", "E_INVOICE_NUMBER_PENDING")],
-        ));
-    }
+    has_its_number(&original)?;
     let now = state.clock.now();
     let id = match &request.correction_id {
         Some(id) => {
@@ -344,6 +338,33 @@ where
     )
     .await;
     Ok((StatusCode::CREATED, Json(EInvoiceView::from(recorded))).into_response())
+}
+
+/// Refuses an invoice with no number of its own: a correction names the number it corrects.
+#[expect(
+    clippy::result_large_err,
+    reason = "the Err is the axum Response the handler returns"
+)]
+fn has_its_number(original: &SubmissionRow) -> Result<(), Response> {
+    let (message, reason) = if is_pending(&original.invoice_number) {
+        // The vendor has not yet given it (ADR-0251).
+        (
+            "the invoice waits for the vendor's number",
+            "E_INVOICE_NUMBER_PENDING",
+        )
+    } else if is_taken(&original.invoice_number) {
+        (
+            "another invoice already has this invoice's number",
+            "E_INVOICE_NUMBER_TAKEN",
+        )
+    } else {
+        return Ok(());
+    };
+    Err(api_error_with_details(
+        ErrorStatus::FailedPrecondition,
+        message,
+        &[("invoice_id", reason)],
+    ))
 }
 
 /// The answer to a repeat of the correction `id`: the one recorded, when it is this same correction, or

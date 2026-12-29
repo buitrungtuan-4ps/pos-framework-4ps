@@ -32,8 +32,18 @@ export function numberPending(number: string): boolean {
   return number.startsWith("PENDING/");
 }
 
-/** The number column's text: the number, or that the vendor has not yet given one. */
+/** The number an invoice repeats from another one, which holds it; empty for any other invoice. The cloud
+ *  keeps it as `TAKEN/<number>/<its own id>`, never submits it, and refuses to correct it. */
+export function numberTaken(number: string): string {
+  return number.startsWith("TAKEN/") ? number.slice("TAKEN/".length, number.lastIndexOf("/")) : "";
+}
+
+/** The number column's text: the number, that the vendor has not yet given one, or that it is another's. */
 export function numberText(number: string): string {
+  const taken = numberTaken(number);
+  if (taken !== "") {
+    return t("einvoices.numberTaken", { number: taken });
+  }
   return numberPending(number) ? t("einvoices.numberPending") : number;
 }
 
@@ -151,7 +161,7 @@ export function InvoiceList() {
           { key: "detail", header: t("einvoices.colDetail"), cell: (row) => <span class="text-sm text-ink-muted">{row.refusal ?? row.authority_reference ?? row.corrects_invoice_number ?? ""}</span> },
         ]}
         actions={(row) => (
-          <Show when={!numberPending(row.invoice_number)}>
+          <Show when={!numberPending(row.invoice_number) && numberTaken(row.invoice_number) === ""}>
             <Button variant="ghost" onClick={() => setOpen(row)}>{t("einvoices.correct")}</Button>
           </Show>
         )}

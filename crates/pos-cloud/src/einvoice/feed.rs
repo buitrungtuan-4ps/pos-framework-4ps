@@ -33,12 +33,13 @@ use pos_proto::money::{CurrencyCode, Money};
 use pos_proto::time::{CalendarDate, Timestamp};
 use pos_proto::ulid::Ulid;
 use pos_proto::wire_enum::{Open, WireEnum as _};
-use store_postgres::SubmissionRow;
+use store_postgres::{RecordOutcome, SubmissionRow};
 
 use super::corrections::{Corrector, apply_held_void, correct_voided_bill};
 use super::submitter::{retry_wait_seconds, retryable};
 use super::vendor_numbers::VendorNumbers;
 use crate::dashboard::projector::StoreCatalog;
+use crate::health::{EINVOICE_SUBMITTER, TaskHealthStore, tick_detail};
 
 /// Events one page reads from a store's log.
 pub const PAGE: u32 = 500;
@@ -63,8 +64,8 @@ pub trait SubmissionStore: Send + Sync + core::fmt::Debug {
     fn cursor(&self, tenant: TenantId, store: StoreId) -> FeedFuture<'_, Option<LogPosition>>;
     /// Moves the store's cursor.
     fn advance(&self, tenant: TenantId, store: StoreId, last: LogPosition) -> FeedFuture<'_, ()>;
-    /// Records a submission unless its invoice is recorded; `true` when it was new.
-    fn record(&self, row: SubmissionRow) -> FeedFuture<'_, bool>;
+    /// Records a submission unless its invoice is recorded or another holds its number.
+    fn record(&self, row: SubmissionRow) -> FeedFuture<'_, RecordOutcome>;
     /// Up to `limit` due submissions across the fleet.
     fn due(&self, now_ms: i64, limit: i64) -> FeedFuture<'_, Vec<SubmissionRow>>;
     /// Writes a submission's outcome.
@@ -117,7 +118,7 @@ impl SubmissionStore for store_postgres::PostgresEInvoiceSubmissions {
         })
     }
 
-    fn record(&self, row: SubmissionRow) -> FeedFuture<'_, bool> {
+    fn record(&self, row: SubmissionRow) -> FeedFuture<'_, RecordOutcome> {
         Box::pin(async move { Self::record(self, &row).await.map_err(text) })
     }
 
@@ -231,17 +232,23 @@ impl SubmissionStore for InMemorySubmissions {
         Box::pin(async move { done })
     }
 
-    fn record(&self, row: SubmissionRow) -> FeedFuture<'_, bool> {
+    fn record(&self, row: SubmissionRow) -> FeedFuture<'_, RecordOutcome> {
         let done = self.rows().and_then(|mut rows| {
             let key = (row.tenant_id.clone(), row.invoice_id.clone());
             if rows.contains_key(&key) {
-                return Ok(false);
+                return Ok(RecordOutcome::Known);
+            }
+            let taken = |held: &SubmissionRow| {
+                held.tenant_id == row.tenant_id && held.invoice_number == row.invoice_number
+            };
+            if rows.values().any(taken) {
+                return Ok(RecordOutcome::NumberTaken);
             }
             if rows.len() >= IN_MEMORY_LIMIT {
                 return Err("full".to_owned());
             }
             rows.insert(key, row);
-            Ok(true)
+            Ok(RecordOutcome::New)
         });
         Box::pin(async move { done })
     }
@@ -431,6 +438,30 @@ pub fn issued_row(
     }
 }
 
+/// What stands before the number of an invoice that repeats one the tenant already used. The event's id
+/// follows it, so the row has a number of its own and is never mistaken for the invoice that holds it.
+pub const TAKEN_PREFIX: &str = "TAKEN/";
+
+/// Whether a recorded number is one another invoice already held.
+#[must_use]
+pub fn is_taken(number: &str) -> bool {
+    number.starts_with(TAKEN_PREFIX)
+}
+
+/// `row` kept as refused, because another invoice of the tenant holds its number: HQ reads it, the overdue
+/// alert counts it, and the provider never gets one number twice.
+fn number_taken(row: SubmissionRow) -> SubmissionRow {
+    SubmissionRow {
+        invoice_number: format!("{TAKEN_PREFIX}{}/{}", row.invoice_number, row.invoice_id),
+        state: STATE_REJECTED.to_owned(),
+        refusal: Some(format!(
+            "another invoice already has the number {}",
+            row.invoice_number
+        )),
+        ..row
+    }
+}
+
 /// Reads one store's log after its cursor, in the order the events arrived, records each issued invoice
 /// and the correction of each voided bill's invoice, and moves the cursor. Returns how many invoices were
 /// new.
@@ -540,7 +571,13 @@ impl Feed<'_> {
     ) -> Result<u32, FeedError> {
         let now_ms = self.now.as_milliseconds_since_epoch();
         let row = issued_row(self.tenant, self.store, event_id, issued, now_ms);
-        let new = self.submissions.record(row).await?;
+        let new = match self.submissions.record(row.clone()).await? {
+            RecordOutcome::NumberTaken => {
+                tracing::error!(store = %self.store, %event_id, number = %row.invoice_number, "an issued invoice repeats a number the tenant already used; it is not submitted");
+                self.submissions.record(number_taken(row)).await?
+            }
+            outcome => outcome,
+        } == RecordOutcome::New;
         // Asked even when the invoice was recorded before: a pass that failed between the two is read
         // again.
         let corrected = apply_held_void(
@@ -587,7 +624,7 @@ fn request_of(row: &SubmissionRow) -> Option<InvoiceRequest> {
     })
 }
 
-/// What one submission pass did.
+/// What one pass did.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct SubmitReport {
     /// Accepted.
@@ -596,13 +633,18 @@ pub struct SubmitReport {
     pub rejected: u32,
     /// Failed for now.
     pub retrying: u32,
+    /// Answered by the provider, and the answer could not be written; asked again later.
+    pub unwritten: u32,
+    /// Stores whose log could not be read this pass.
+    pub stores_failed: u32,
 }
 
-/// Submits every due invoice once, at most [`SUBMIT_PER_TICK`], and writes each outcome.
+/// Submits every due invoice once, at most [`SUBMIT_PER_TICK`], and writes each outcome. An invoice whose
+/// outcome cannot be written waits like one the provider did not answer, so it never holds up the rest.
 ///
 /// # Errors
 ///
-/// The table could not be read or written.
+/// The due invoices could not be read.
 pub async fn submit_due<F: Fiscalization>(
     submissions: &dyn SubmissionStore,
     numbers: &dyn VendorNumbers,
@@ -610,55 +652,86 @@ pub async fn submit_due<F: Fiscalization>(
     now_ms: i64,
 ) -> Result<SubmitReport, FeedError> {
     let mut report = SubmitReport::default();
-    for mut row in submissions.due(now_ms, SUBMIT_PER_TICK).await? {
-        row.updated_at_ms = now_ms;
-        let Some(request) = request_of(&row) else {
-            STATE_REJECTED.clone_into(&mut row.state);
-            row.refusal = Some("the stored invoice could not be read back".to_owned());
-            report.rejected = report.rejected.saturating_add(1);
-            submissions.settle(row).await?;
-            continue;
-        };
-        let pending = request.issued_number.is_none();
-        let answered = if pending {
-            super::vendor_numbers::number(provider, &request).await
-        } else {
-            provider.issue(&request).await
-        };
-        match answered {
-            Ok(issued) => {
-                if pending {
-                    learn_number(numbers, &mut row, &issued).await?;
-                }
-                STATE_SUBMITTED.clone_into(&mut row.state);
-                row.authority_reference = issued.authority_reference.map(String::from);
-                report.submitted = report.submitted.saturating_add(1);
-            }
-            Err(error) if retryable(error.status()) => {
-                row.failed_attempts = row.failed_attempts.saturating_add(1);
-                let wait = retry_wait_seconds(u32::try_from(row.failed_attempts).unwrap_or(0));
-                STATE_RETRYING.clone_into(&mut row.state);
-                row.next_attempt_ms = now_ms.saturating_add(wait.saturating_mul(1_000));
-                report.retrying = report.retrying.saturating_add(1);
-            }
+    for row in submissions.due(now_ms, SUBMIT_PER_TICK).await? {
+        let count = match submit_one(submissions, numbers, provider, row.clone(), now_ms).await {
+            Ok(STATE_SUBMITTED) => &mut report.submitted,
+            Ok(STATE_REJECTED) => &mut report.rejected,
+            Ok(_) => &mut report.retrying,
             Err(error) => {
-                row.failed_attempts = row.failed_attempts.saturating_add(1);
-                STATE_REJECTED.clone_into(&mut row.state);
-                row.refusal = Some(error.to_string());
-                report.rejected = report.rejected.saturating_add(1);
+                tracing::warn!(%error, invoice_id = %row.invoice_id, "an e-invoice's outcome could not be written; it is asked again later");
+                let invoice_id = row.invoice_id.clone();
+                if let Err(error) = submissions.settle(waiting(row, now_ms)).await {
+                    tracing::warn!(%error, %invoice_id, "an e-invoice could not be made to wait");
+                }
+                &mut report.unwritten
             }
-        }
-        submissions.settle(row).await?;
+        };
+        *count = count.saturating_add(1);
     }
     Ok(report)
 }
 
-/// One pass: feeds every active store, then submits what is due. A store that fails is logged and
-/// skipped.
+/// `row` after one more failure that may pass: due again after [`retry_wait_seconds`].
+fn waiting(mut row: SubmissionRow, now_ms: i64) -> SubmissionRow {
+    row.failed_attempts = row.failed_attempts.saturating_add(1);
+    let wait = retry_wait_seconds(u32::try_from(row.failed_attempts).unwrap_or(0));
+    STATE_RETRYING.clone_into(&mut row.state);
+    row.next_attempt_ms = now_ms.saturating_add(wait.saturating_mul(1_000));
+    row.updated_at_ms = now_ms;
+    row
+}
+
+/// Submits one invoice and writes its outcome, answering the state it is now in.
+async fn submit_one<F: Fiscalization>(
+    submissions: &dyn SubmissionStore,
+    numbers: &dyn VendorNumbers,
+    provider: &F,
+    mut row: SubmissionRow,
+    now_ms: i64,
+) -> Result<&'static str, FeedError> {
+    row.updated_at_ms = now_ms;
+    let Some(request) = request_of(&row) else {
+        STATE_REJECTED.clone_into(&mut row.state);
+        row.refusal = Some("the stored invoice could not be read back".to_owned());
+        submissions.settle(row).await?;
+        return Ok(STATE_REJECTED);
+    };
+    let pending = request.issued_number.is_none();
+    let answered = if pending {
+        super::vendor_numbers::number(provider, &request).await
+    } else {
+        provider.issue(&request).await
+    };
+    let state = match answered {
+        Ok(issued) => {
+            if pending {
+                learn_number(numbers, &mut row, &issued).await?;
+            }
+            STATE_SUBMITTED.clone_into(&mut row.state);
+            row.authority_reference = issued.authority_reference.map(String::from);
+            STATE_SUBMITTED
+        }
+        Err(error) if retryable(error.status()) => {
+            row = waiting(row, now_ms);
+            STATE_RETRYING
+        }
+        Err(error) => {
+            row.failed_attempts = row.failed_attempts.saturating_add(1);
+            STATE_REJECTED.clone_into(&mut row.state);
+            row.refusal = Some(error.to_string());
+            STATE_REJECTED
+        }
+    };
+    submissions.settle(row).await?;
+    Ok(state)
+}
+
+/// One pass: feeds every active store, then submits what is due. A store that fails is logged, counted
+/// and skipped.
 ///
 /// # Errors
 ///
-/// The fleet could not be listed, or the table could not be read or written.
+/// The fleet or the due invoices could not be read.
 pub async fn pass<E, K, F>(
     events: &E,
     catalog: &K,
@@ -673,13 +746,19 @@ where
     F: Fiscalization,
 {
     let stores = catalog.active_stores().await.map_err(text)?;
+    let mut stores_failed = 0_u32;
     for (tenant, store) in stores {
         if let Err(error) = feed_store(events, submissions, corrector, tenant, store, now_ms).await
         {
+            stores_failed = stores_failed.saturating_add(1);
             tracing::warn!(%error, store = %store, "the e-invoice feed could not read a store this pass");
         }
     }
-    submit_due(submissions, corrector.numbers.as_ref(), provider, now_ms).await
+    let report = submit_due(submissions, corrector.numbers.as_ref(), provider, now_ms).await?;
+    Ok(SubmitReport {
+        stores_failed,
+        ..report
+    })
 }
 
 /// Writes the number the vendor gave a pending invoice on the store's node and onto its row. Written
@@ -714,25 +793,26 @@ async fn learn_number(
     Ok(())
 }
 
-/// Runs [`pass`] every [`INTERVAL`] until `shutdown`.
-pub async fn run<E, K, F, C>(
+/// Runs [`pass`] every [`INTERVAL`] until `shutdown`, recording each pass as the task's health.
+pub async fn run<E, K, F, Th, C>(
     events: E,
     catalog: K,
     submissions: Arc<dyn SubmissionStore>,
     corrector: Corrector,
     provider: F,
-    clock: C,
+    (task_health, clock): (Th, C),
     shutdown: impl Future<Output = ()>,
 ) where
     E: EventStore,
     K: StoreCatalog,
     F: Fiscalization,
+    Th: TaskHealthStore,
     C: ClockSource,
 {
     tokio::pin!(shutdown);
     loop {
         let now_ms = clock.now().as_milliseconds_since_epoch();
-        match pass(
+        let passed = pass(
             &events,
             &catalog,
             submissions.as_ref(),
@@ -740,19 +820,45 @@ pub async fn run<E, K, F, C>(
             &provider,
             now_ms,
         )
-        .await
-        {
-            Ok(report) if report != SubmitReport::default() => {
+        .await;
+        match &passed {
+            Ok(report) if *report != SubmitReport::default() => {
                 tracing::info!(?report, "e-invoice submission pass");
             }
             Ok(_) => {}
             Err(error) => tracing::warn!(%error, "the e-invoice submission pass failed"),
+        }
+        let detail = pass_detail(passed.as_ref().ok());
+        if let Err(error) = task_health
+            .record_tick(EINVOICE_SUBMITTER, clock.now(), &detail)
+            .await
+        {
+            tracing::warn!(%error, "recording the e-invoice submitter's task health failed");
         }
         tokio::select! {
             () = &mut shutdown => return,
             () = tokio::time::sleep(INTERVAL) => {}
         }
     }
+}
+
+/// The health a pass records: well only when it finished, read every store and wrote every outcome. What the
+/// provider refused or did not answer is the invoices' trouble, not the task's, and has its own alert.
+fn pass_detail(report: Option<&SubmitReport>) -> serde_json::Value {
+    let ok = report.is_some_and(|report| report.unwritten == 0 && report.stores_failed == 0);
+    let counts = report.map_or_else(
+        || serde_json::json!({}),
+        |report| {
+            serde_json::json!({
+                "submitted": report.submitted,
+                "rejected": report.rejected,
+                "retrying": report.retrying,
+                "unwritten": report.unwritten,
+                "stores_failed": report.stores_failed,
+            })
+        },
+    );
+    tick_detail(ok, INTERVAL.as_secs(), counts)
 }
 
 /// The kind token a stored row carries, for a correction.

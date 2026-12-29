@@ -9,6 +9,7 @@ use std::sync::Arc;
 
 use pos_proto::einvoice::{
     EInvoiceKind, EInvoiceNumberSource, FiscalInvoice, InvoiceSymbol, PublishedEInvoice,
+    VendorNumber,
 };
 use pos_proto::envelope::{EventEnvelope, RawPayload};
 use pos_proto::events::{BillingBillVoided, EventType, FiscalInvoiceIssued};
@@ -20,7 +21,7 @@ use pos_proto::wire_enum::Open;
 
 use super::{
     InMemorySubmissions, STATE_PENDING, STATE_REJECTED, STATE_RETRYING, STATE_SUBMITTED,
-    SubmissionStore, SubmitReport, feed_store, pass, submit_due,
+    SubmissionStore, SubmitReport, feed_store, is_taken, pass, pass_detail, submit_due,
 };
 use crate::dashboard::projector::StoreCatalog;
 use crate::einvoice::corrections::{Corrector, StoreEInvoice};
@@ -31,7 +32,7 @@ use crate::einvoice::sandbox::{SandboxEInvoice, SandboxMode};
 use crate::einvoice::symbols::{
     InMemorySymbolLedger, SymbolLedger as _, SymbolRecord, SymbolSource,
 };
-use crate::einvoice::vendor_numbers::{Recorded, is_pending};
+use crate::einvoice::vendor_numbers::{Recorded, VendorNumbers, is_pending};
 
 fn store() -> StoreId {
     StoreId::new(Ulid::from_u128(0x0ADA))
@@ -366,8 +367,7 @@ async fn the_sandbox_takes_each_invoice_and_a_refusal_stops_while_a_timeout_retr
         report,
         Ok(SubmitReport {
             submitted: 1,
-            rejected: 0,
-            retrying: 0
+            ..SubmitReport::default()
         })
     );
     let rows = submissions.list(tenant(), None, false).await.expect("list");
@@ -415,6 +415,96 @@ async fn the_sandbox_takes_each_invoice_and_a_refusal_stops_while_a_timeout_retr
         submit_due(&submissions, &Recorded::default(), &provider, 10_000_000).await,
         Ok(SubmitReport::default())
     );
+}
+
+#[tokio::test]
+async fn an_invoice_that_repeats_a_number_is_refused_and_the_ones_after_it_are_recorded() {
+    let events = FakeStore::new();
+    let mut batch = log(0, &[1, 1, 2]);
+    let mut repeated: FiscalInvoiceIssued = batch[1].data.decode().expect("decodes");
+    repeated.bill_id = BillId::new(Ulid::from_u128(9));
+    batch[1].data = RawPayload::encode(&repeated).expect("a payload");
+    batch.push(voided(9, u128::MAX));
+    append(&events, &batch).await;
+    let submissions = InMemorySubmissions::default();
+    let corrector = corrector("EINVOICE_KIND_ADJUSTMENT").await;
+    assert_eq!(
+        feed_store(&events, &submissions, &corrector, tenant(), store(), NOW_MS).await,
+        Ok(3),
+        "the void of the repeated one corrects nothing, for the number is another invoice's"
+    );
+    let provider = SandboxEInvoice::new();
+    let report = submit_due(&submissions, &Recorded::default(), &provider, NOW_MS).await;
+    assert_eq!(report.map(|report| report.submitted), Ok(2));
+    let open = submissions.list(tenant(), None, true).await.expect("list");
+    assert_eq!(open.len(), 1);
+    assert!(is_taken(&open[0].invoice_number));
+    assert_eq!(open[0].state, STATE_REJECTED);
+    assert_eq!(
+        open[0].refusal.as_deref(),
+        Some("another invoice already has the number 1C26MAA/00000001")
+    );
+}
+
+/// Numbers that cannot be written for the bill it names.
+struct Refuses(BillId);
+
+impl VendorNumbers for Refuses {
+    fn write(&self, _tenant: TenantId, _store: StoreId, entry: VendorNumber) -> FeedFuture<'_, ()> {
+        let refused = entry.bill_id == self.0;
+        Box::pin(async move {
+            if refused {
+                Err("not published".to_owned())
+            } else {
+                Ok(())
+            }
+        })
+    }
+}
+
+#[tokio::test]
+async fn an_outcome_that_cannot_be_written_waits_and_the_rest_are_submitted() {
+    let events = FakeStore::new();
+    append(&events, &vendor_log(&[1, 2, 3])).await;
+    let submissions = InMemorySubmissions::default();
+    let corrector = corrector("").await;
+    feed_store(&events, &submissions, &corrector, tenant(), store(), NOW_MS)
+        .await
+        .expect("recorded");
+    let numbers = Refuses(BillId::new(Ulid::from_u128(1)));
+    let provider = SandboxEInvoice::new();
+    let report = submit_due(&submissions, &numbers, &provider, NOW_MS)
+        .await
+        .expect("a pass");
+    assert_eq!((report.submitted, report.unwritten), (2, 1));
+    let open = submissions.list(tenant(), None, true).await.expect("list");
+    assert_eq!(open.len(), 1);
+    assert!(is_pending(&open[0].invoice_number));
+    assert_eq!(
+        (open[0].state.as_str(), open[0].next_attempt_ms),
+        (STATE_RETRYING, NOW_MS + 60_000)
+    );
+}
+
+#[test]
+fn a_pass_is_well_only_when_it_read_every_store_and_wrote_every_outcome() {
+    let ok = |report: Option<SubmitReport>| pass_detail(report.as_ref())["ok"] == true;
+    let well = SubmitReport {
+        submitted: 3,
+        rejected: 1,
+        retrying: 2,
+        ..SubmitReport::default()
+    };
+    assert!(ok(Some(well)));
+    assert!(!ok(Some(SubmitReport {
+        unwritten: 1,
+        ..well
+    })));
+    assert!(!ok(Some(SubmitReport {
+        stores_failed: 1,
+        ..well
+    })));
+    assert!(!ok(None));
 }
 
 /// One invoice per `bills`, each issued "number pending" for the vendor (ADR-0251).
@@ -485,6 +575,27 @@ async fn a_pending_invoice_is_numbered_by_the_vendor_and_its_number_written_for_
     assert_eq!(
         learned, expected,
         "the store learns exactly the numbers recorded"
+    );
+}
+
+#[tokio::test]
+async fn a_void_of_an_invoice_refused_before_it_had_a_number_does_not_hold_the_log() {
+    let events = FakeStore::new();
+    append(&events, &vendor_log(&[1])).await;
+    let submissions = InMemorySubmissions::default();
+    let corrector = corrector("EINVOICE_KIND_ADJUSTMENT").await;
+    feed_store(&events, &submissions, &corrector, tenant(), store(), NOW_MS)
+        .await
+        .expect("recorded");
+    let mut refused = submissions.list(tenant(), None, true).await.expect("list");
+    let mut refused = refused.remove(0);
+    refused.state = STATE_REJECTED.to_owned();
+    submissions.settle(refused).await.expect("settle");
+    append(&events, &[voided(1, u128::MAX)]).await;
+    assert_eq!(
+        feed_store(&events, &submissions, &corrector, tenant(), store(), NOW_MS).await,
+        Ok(0),
+        "it will never have a number, so the void does not wait for one"
     );
 }
 

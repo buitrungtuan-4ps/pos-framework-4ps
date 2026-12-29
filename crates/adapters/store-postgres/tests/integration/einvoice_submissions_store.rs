@@ -8,7 +8,7 @@ use super::{TENANT_A, TENANT_B, block_on, prepared};
 use pos_ports::event_store::LogPosition;
 use pos_proto::Ulid;
 use pos_proto::ids::EventId;
-use store_postgres::{HeldVoidRow, SubmissionRow};
+use store_postgres::{HeldVoidRow, RecordOutcome, SubmissionRow};
 
 const STORE: &str = "01J0000000000000000000STR1";
 
@@ -43,9 +43,18 @@ fn a_submission_is_recorded_once_and_moves_through_its_states() {
     block_on(async {
         let (store, _admin) = prepared().await.expect("prepare the database");
         let submissions = store.einvoice_submissions();
-        assert!(submissions.record(&row("I1", 10)).await.expect("record"));
-        assert!(!submissions.record(&row("I1", 99)).await.expect("record"));
-        assert!(submissions.record(&row("I2", 20)).await.expect("record"));
+        assert_eq!(
+            submissions.record(&row("I1", 10)).await.expect("record"),
+            RecordOutcome::New
+        );
+        assert_eq!(
+            submissions.record(&row("I1", 99)).await.expect("record"),
+            RecordOutcome::Known
+        );
+        assert_eq!(
+            submissions.record(&row("I2", 20)).await.expect("record"),
+            RecordOutcome::New
+        );
         let due = submissions.due(15, 10).await.expect("due");
         assert_eq!(
             due.iter()
@@ -233,6 +242,34 @@ fn a_bills_original_invoice_is_found_by_its_bill() {
     });
 }
 
+/// A second invoice with a number already recorded is told apart from one sent twice, and nothing of it is
+/// recorded; another tenant's same number is no clash.
+#[test]
+fn a_number_another_invoice_holds_is_said_and_not_recorded() {
+    block_on(async {
+        let (store, _admin) = prepared().await.expect("prepare the database");
+        let submissions = store.einvoice_submissions();
+        let first = row("I1", 10);
+        let repeats = SubmissionRow {
+            invoice_id: "I2".to_owned(),
+            ..first.clone()
+        };
+        let elsewhere = SubmissionRow {
+            tenant_id: TENANT_B.to_owned(),
+            ..repeats.clone()
+        };
+        for (row, expected) in [
+            (&first, RecordOutcome::New),
+            (&repeats, RecordOutcome::NumberTaken),
+            (&first, RecordOutcome::Known),
+            (&elsewhere, RecordOutcome::New),
+        ] {
+            assert_eq!(submissions.record(row).await.expect("record"), expected);
+        }
+        assert_eq!(submissions.get(TENANT_A, "I2").await.expect("get"), None);
+    });
+}
+
 /// An invoice the store issued "number pending" takes the vendor's number with its outcome
 /// (ADR-0251 decision 3).
 #[test]
@@ -242,7 +279,10 @@ fn a_pending_invoice_takes_the_vendors_number_when_it_is_settled() {
         let submissions = store.einvoice_submissions();
         let mut pending = row("I9", 10);
         pending.invoice_number = "PENDING/I9".to_owned();
-        assert!(submissions.record(&pending).await.expect("record"));
+        assert_eq!(
+            submissions.record(&pending).await.expect("record"),
+            RecordOutcome::New
+        );
         pending.state = "SUBMITTED".to_owned();
         pending.invoice_number = "1C26MAA/00000077".to_owned();
         submissions.settle(&pending).await.expect("settle");

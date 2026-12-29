@@ -57,6 +57,17 @@ pub struct SubmissionRow {
     pub updated_at_ms: i64,
 }
 
+/// What recording a submission found.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RecordOutcome {
+    /// It is now recorded.
+    New,
+    /// Its invoice was recorded before; nothing changed.
+    Known,
+    /// Another invoice of the tenant holds its number; nothing was recorded.
+    NumberTaken,
+}
+
 const COLUMNS: &str = "tenant_id, invoice_id, store_id, bill_id, invoice_number, kind, issued_on, \
      total_minor, currency, buyer_subject_id, connection_id, corrects_invoice_number, state, \
      failed_attempts, next_attempt_ms, authority_reference, refusal, recorded_at_ms, updated_at_ms";
@@ -144,19 +155,19 @@ impl PostgresEInvoiceSubmissions {
         Ok(())
     }
 
-    /// Records `row` unless its invoice is already recorded; `true` when it was new.
+    /// Records `row` unless its invoice is already recorded or another invoice holds its number.
     ///
     /// # Errors
     ///
     /// [`PortError::unavailable`] if the database cannot be reached or the write fails.
-    pub async fn record(&self, row: &SubmissionRow) -> Result<bool, PortError> {
+    pub async fn record(&self, row: &SubmissionRow) -> Result<RecordOutcome, PortError> {
         let connection = self.pool.get().await.map_err(pool_unavailable)?;
         let inserted = connection
             .execute(
                 &format!(
                     "INSERT INTO einvoice_submissions ({COLUMNS}) VALUES \
                      ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, \
-                     $17, $18, $19) ON CONFLICT (tenant_id, invoice_id) DO NOTHING"
+                     $17, $18, $19) ON CONFLICT DO NOTHING"
                 ),
                 &[
                     &row.tenant_id,
@@ -182,7 +193,21 @@ impl PostgresEInvoiceSubmissions {
             )
             .await
             .map_err(unavailable)?;
-        Ok(inserted == 1)
+        if inserted == 1 {
+            return Ok(RecordOutcome::New);
+        }
+        let known = connection
+            .query_opt(
+                "SELECT 1 FROM einvoice_submissions WHERE tenant_id = $1 AND invoice_id = $2",
+                &[&row.tenant_id, &row.invoice_id],
+            )
+            .await
+            .map_err(unavailable)?;
+        Ok(if known.is_some() {
+            RecordOutcome::Known
+        } else {
+            RecordOutcome::NumberTaken
+        })
     }
 
     /// Up to `limit` submissions across the fleet that are due at `now_ms`, oldest first.

@@ -134,7 +134,7 @@ where
 pub(crate) fn einvoice_submitter(store: &PostgresStore) -> LeasedJob {
     tracing::info!("e-invoice submitter started, through the sandbox provider");
     let store = store.clone();
-    job("einvoice_submitter", move || {
+    job(pos_cloud::health::EINVOICE_SUBMITTER, move || {
         let provider = pos_cloud::einvoice::sandbox::SandboxEInvoice::new();
         match std::env::var("POS_DEMO_EINVOICE").as_deref() {
             Ok("refuse") => provider.set_mode(pos_cloud::einvoice::sandbox::SandboxMode::Refuse),
@@ -162,7 +162,7 @@ pub(crate) fn einvoice_submitter(store: &PostgresStore) -> LeasedJob {
                 }),
             },
             provider,
-            SystemClock,
+            (store.task_health(), SystemClock),
             shutdown_signal(),
         )
     })
