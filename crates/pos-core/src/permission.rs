@@ -349,7 +349,7 @@ permissions! {
         description: "Void a bill; requires a reason and prints a void slip",
     },
     /// Void a paid bill whole: not [`Self::VoidBill`], as forgiving money already taken is another
-    /// act (ADR-0184 decision 4). Migration 0087 granted it on `billing.bill.void`'s terms.
+    /// act (ADR-0184 decision 4). Granted on `billing.bill.void`'s terms.
     VoidSettledBill {
         id: "billing.bill.void_settled",
         group: Billing,
@@ -452,8 +452,7 @@ permissions! {
     ///
     /// `cash.shift.open` and `cash.shift.close` cover a till's own drawer, so a cashier keeps to
     /// their own unless a holder of this approves the act. Where a store keeps one drawer, every
-    /// till's, nothing needs it. PIN-flagged with the default roles of `cash.drawer.open_no_sale`,
-    /// and migration 0084 gave it once to every role that existed on the terms it grants that one.
+    /// till's, nothing needs it. PIN-flagged with the default roles of `cash.drawer.open_no_sale`.
     /// `Medium`, as closing a shift is, and not `High`: it starts, counts or closes a drawer's
     /// session, which the shift's own events record, and it moves no cash and opens no drawer.
     ManageOtherTill {
@@ -471,8 +470,7 @@ permissions! {
     /// Where a store assigns each drawer, for its session, to the person who answers for it, only
     /// that person acts on it, and anyone else needs this, held directly or approved for the one act
     /// by a holder. Where drawers are shared, nothing needs it. PIN-flagged with the default roles of
-    /// `cash.drawer.open_no_sale`, and migration 0086 gave it once to every role that existed on the
-    /// terms it grants that one. `High`, as opening a drawer without a sale is, and not `Medium` as
+    /// `cash.drawer.open_no_sale`. `High`, as opening a drawer without a sale is, and not `Medium` as
     /// managing another till's drawer is: it reaches cash another person answers for, which is what
     /// the assignment is there to stop.
     OverrideDrawerAssignment {
@@ -502,9 +500,7 @@ permissions! {
     /// were, never by person or by till, because takings per person would be monitoring staff.
     /// Takings are confidential, so out of the box only the approvers who close shifts hold it: the
     /// supervisor, the manager and the owner. A cashier, or any other role, sees takings only where
-    /// an owner grants it. Migration 0079 gave it once, on the same rule, to every role that existed
-    /// and granted both `cash.shift.close` and a PIN-flagged permission directly, so an existing
-    /// tenant and a new one agree on who holds it.
+    /// an owner grants it.
     ViewTakings {
         id: "reports.takings.view",
         group: Reports,
@@ -521,7 +517,7 @@ permissions! {
     /// An X resets nothing and moves no money, so no PIN. Anybody who sees takings reads an X, and
     /// so does a holder of this. In a blind-close store it no longer adds the cash a drawer should
     /// hold: that is [`Permission::ReadExpectedCash`]. Out of the box the manager and the owner hold
-    /// it; migration 0088 gives it once to every role that grants `admin.config.edit` directly.
+    /// it, the roles that grant `admin.config.edit` directly.
     ReadShiftX {
         id: "reports.shift.read_x",
         group: Reports,
@@ -536,8 +532,7 @@ permissions! {
     /// should come to, so it is on the X only for a holder of this; anybody else who reads the X
     /// sees it once that shift's count has been submitted. A store that does not count blind shows
     /// it to every reader, as before. No PIN: it moves no money. Its default roles are
-    /// `reports.shift.read_x`'s, and migration 0124 gives it once, directly, to every role that
-    /// grants `reports.shift.read_x` directly, so no role sees less than it did.
+    /// `reports.shift.read_x`'s.
     ReadExpectedCash {
         id: "reports.shift.read_expected_cash",
         group: Reports,

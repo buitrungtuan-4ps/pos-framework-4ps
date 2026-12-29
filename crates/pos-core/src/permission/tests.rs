@@ -143,8 +143,7 @@ fn high_risk_money_actions_require_a_pin() {
 #[test]
 fn a_fee_is_waived_by_default_by_whoever_may_exceed_the_discount_ceiling() {
     // ADR-0159 decision 5: waiving a fee forgives money as a discount above the ceiling does,
-    // so the same roles hold it directly out of the box, and migration 0076 gave it to the
-    // roles that existed on the same terms.
+    // so the same roles hold it directly out of the box.
     assert_eq!(
         Permission::WaiveFee.meta().default_roles,
         Permission::OverrideDiscountCeiling.meta().default_roles
@@ -155,8 +154,7 @@ fn a_fee_is_waived_by_default_by_whoever_may_exceed_the_discount_ceiling() {
 #[test]
 fn another_tills_drawer_is_managed_by_default_by_whoever_may_open_one_without_a_sale() {
     // ADR-0167 decision 3: a PIN-flagged permission held out of the box by the roles that open
-    // a drawer without a sale, so migration 0084's rule, directly where a role grants that one
-    // directly and with approval otherwise, gives an existing tenant what a new one starts with.
+    // a drawer without a sale, on the same terms.
     let manage = Permission::ManageOtherTill.meta();
     assert_eq!(manage.id, "cash.shift.manage_other_till");
     assert!(
@@ -179,8 +177,7 @@ fn another_tills_drawer_is_managed_by_default_by_whoever_may_open_one_without_a_
 #[test]
 fn an_assigned_drawer_is_overridden_by_default_by_whoever_may_open_one_without_a_sale() {
     // ADR-0167 decision 9: held out of the box by the roles that open a drawer without a sale,
-    // so migration 0086's rule, directly where a role grants that one directly and with approval
-    // otherwise, gives an existing tenant what a new one starts with.
+    // on the same terms.
     let over = Permission::OverrideDrawerAssignment.meta();
     assert_eq!(over.id, "cash.drawer.override_assignment");
     assert!(
@@ -224,10 +221,9 @@ fn the_takings_are_seen_by_default_by_whoever_runs_the_floors_money() {
 
 #[test]
 fn the_approvers_who_close_a_shift_are_exactly_the_roles_that_see_takings_by_default() {
-    // ADR-0160 decision 2: migration 0079 gave takings to every existing role that grants
-    // closing a shift and a PIN-flagged permission directly. Applied to the starting roles, the
-    // same rule must pick exactly the roles that hold takings out of the box, so an existing
-    // tenant and a new one agree on who sees the store's money.
+    // ADR-0160 decision 2: takings are for the approvers who close shifts. Among the starting
+    // roles, those that grant closing a shift and a PIN-flagged permission directly must be
+    // exactly the ones that hold takings out of the box.
     let mut approvers_who_close: Vec<Role> = Role::ALL
         .iter()
         .copied()
