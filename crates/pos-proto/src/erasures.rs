@@ -17,10 +17,29 @@
 use serde::{Deserialize, Serialize};
 
 use crate::ids::SubjectId;
+use crate::wire_enum;
 
 /// The most subject ids one store's node may carry. The console refuses an erasure that would
 /// overflow it (ADR-0206 decision 4).
 pub const MAX_ERASURES: usize = 1_000;
+
+wire_enum! {
+    /// What a store that holds nothing readable for a subject says of it
+    /// ([ADR-0359](../../../docs/adr/0359-an-erasure-may-name-its-store-and-the-store-says-what-it-did.md)
+    /// decision 3).
+    SubjectErasure, prefix = "SUBJECT_ERASURE";
+    /// It held a record, which is masked.
+    Masked = "MASKED",
+    /// It held no record: the store or the id may be the wrong one.
+    NothingHeld = "NOTHING_HELD",
+}
+
+wire_enum! {
+    /// Why a store did not mask a subject it was asked to erase (ADR-0359 decision 3).
+    SubjectErasureRefused, prefix = "SUBJECT_ERASURE_REFUSED";
+    /// The record is an issued invoice's buyer, and `einvoice.buyer_erasure` does not allow it.
+    InvoiceBuyer = "INVOICE_BUYER",
+}
 
 /// The `erasures` node.
 ///

@@ -38,6 +38,8 @@ use tower::ServiceExt;
 /// The kiosk address lock (ADR-0283 decision 2), over this file's store.
 #[path = "kiosk/lock.rs"]
 mod lock;
+#[path = "kiosk/sign_in_log.rs"]
+mod sign_in_log;
 
 const SALT: &[u8] = b"a-fixed-test-slt";
 
@@ -300,6 +302,7 @@ async fn send(
         .method(method)
         .uri(uri)
         .header("content-type", "application/json")
+        .header("idempotency-key", pos_fakes::fresh_request_key())
         .header("authorization", format!("Bearer {token}"))
         .body(body)
         .expect("request builds");

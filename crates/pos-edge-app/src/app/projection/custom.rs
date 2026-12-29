@@ -8,9 +8,11 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use pos_proto::erasures::MAX_ERASURES;
+use pos_proto::Open;
+use pos_proto::erasures::{MAX_ERASURES, SubjectErasure};
 use pos_proto::events::{
-    CustomFieldValue, DataCustomFieldSet, DataCustomRecordChanged, DataSubjectMasked,
+    CustomFieldValue, DataCustomFieldSet, DataCustomRecordChanged, DataSubjectErasureRefused,
+    DataSubjectMasked,
 };
 use pos_proto::ids::{CustomFieldId, CustomRecordId, ObjectTypeId, PackageVersionId, SubjectId};
 use pos_proto::package::DataObject;
@@ -83,6 +85,18 @@ pub(in crate::app) struct CustomData {
     /// node's own cap, dropping the lowest id past it: the cloud takes an id off the node once it
     /// has the confirmation, so an id this forgets is one the node no longer names.
     masked: BTreeSet<SubjectId>,
+    /// The subjects this store answered without masking: it held nothing, or refused. Unlike a masked
+    /// one, such an answer lasts only while the node names the subject (ADR-0359 decision 4), so a new
+    /// request is answered anew. Bounded as `masked` is.
+    answered: BTreeSet<SubjectId>,
+}
+
+/// Keeps `subject_id` in `kept`, dropping the lowest id past [`MAX_ERASURES`].
+fn keep(kept: &mut BTreeSet<SubjectId>, subject_id: SubjectId) {
+    kept.insert(subject_id);
+    while kept.len() > MAX_ERASURES {
+        kept.pop_first();
+    }
 }
 
 impl Projection {
@@ -122,16 +136,30 @@ impl Projection {
 
     /// Folds a `data.subject.masked`.
     pub(in crate::app) fn fold_subject_masked(&mut self, event: &DataSubjectMasked) {
-        let masked = &mut self.custom.masked;
-        masked.insert(event.subject_id);
-        while masked.len() > MAX_ERASURES {
-            masked.pop_first();
+        let nothing_held = event.outcome.as_ref().map(Open::known);
+        if nothing_held == Some(SubjectErasure::NothingHeld) {
+            keep(&mut self.custom.answered, event.subject_id);
+        } else {
+            keep(&mut self.custom.masked, event.subject_id);
         }
     }
 
-    /// Whether this store has already confirmed `subject_id` masked.
-    pub(in crate::app) fn confirmed_masked(&self, subject_id: SubjectId) -> bool {
-        self.custom.masked.contains(&subject_id)
+    /// Folds a `data.subject.erasure_refused`.
+    pub(in crate::app) fn fold_erasure_refused(&mut self, event: &DataSubjectErasureRefused) {
+        keep(&mut self.custom.answered, event.subject_id);
+    }
+
+    /// Whether this store has answered the request to erase `subject_id`.
+    pub(in crate::app) fn erasure_answered(&self, subject_id: SubjectId) -> bool {
+        self.custom.masked.contains(&subject_id) || self.custom.answered.contains(&subject_id)
+    }
+
+    /// Forgets the answers to requests the node no longer makes, so the same request made again is
+    /// answered again. A masked subject is never forgotten here.
+    pub(in crate::app) fn forget_erasure_answers(&mut self, still_asked: &[SubjectId]) {
+        self.custom
+            .answered
+            .retain(|subject_id| still_asked.contains(subject_id));
     }
 
     /// One object's custom data, if it has any.

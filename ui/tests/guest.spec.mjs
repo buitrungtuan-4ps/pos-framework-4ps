@@ -37,6 +37,11 @@ const FILES = {
   "/qr/i18n/ja.json": ["i18n/ja.json", "application/json"],
 };
 
+// The page's languages, written into the shell as the cloud writes them (`qr_http/page.rs`).
+const { supported } = JSON.parse(readFileSync(join(GUEST, "../packages/shared/i18n/languages.json"), "utf8"));
+const shell = (languages = supported) =>
+  readFileSync(join(GUEST, "index.html"), "utf8").replace('data-languages="en"', `data-languages="${languages.join(" ")}"`);
+
 const PIZZA = "01J000000000000000000000P1";
 const CHEESE = "01J000000000000000000000C1";
 const TEA = "01J000000000000000000000T1";
@@ -82,7 +87,7 @@ async function serve(page, orders, answer = menu) {
       return route.fulfill({
         status: 200,
         headers: { "content-type": file[1], "content-security-policy": POLICY },
-        body: readFileSync(join(GUEST, file[0])),
+        body: url.pathname === "/qr/" ? shell() : readFileSync(join(GUEST, file[0])),
       });
     }
     if (url.pathname === "/v1/qr/menu") {
@@ -108,6 +113,50 @@ test.describe("guest page in Japanese", () => {
     await expect(page.getByRole("heading", { name: "メニュー" })).toBeVisible();
     await expect(page.getByText("品切れ")).toBeVisible();
     await expect(page.getByRole("button", { name: "日本語", exact: true })).toHaveAttribute("aria-pressed", "true");
+  });
+});
+
+test.describe("guest page for a Korean browser", () => {
+  test.use({ locale: "ko-KR" });
+
+  const korean = (language) => {
+    const answer = menu(language);
+    answer.items[0].name = "데모 피자";
+    answer.items[1].name = "치즈 추가";
+    answer.modifier_groups[0].name = "토핑";
+    return { ...answer, language: "ko", languages: ["en", "ko"] };
+  };
+
+  test("a menu in a language the page has no words in is marked with it, name by name", async ({ page }) => {
+    // WCAG 3.1.2: the page's own words are English, the menu's are Korean.
+    await serve(page, [], korean);
+    await page.goto(`${ORIGIN}/qr/#t=${TOKEN}`);
+    await expect(page.locator("html")).toHaveAttribute("lang", "en");
+    const name = page.getByText("데모 피자", { exact: true });
+    await expect(name).toHaveAttribute("lang", "ko");
+    await expect(name).toHaveAttribute("dir", "auto");
+    await page.locator(".item", { hasText: "데모 피자" }).getByRole("button", { name: "Add" }).click();
+    await expect(page.getByText("치즈 추가 +20.000₫")).toHaveAttribute("lang", "ko");
+    await expect(page.getByText("토핑", { exact: true })).toHaveAttribute("lang", "ko");
+    await page.locator(".choices").getByRole("button", { name: "Add" }).click();
+    await openOrder(page);
+    await expect(page.getByText("1 × 데모 피자", { exact: true })).toHaveAttribute("lang", "ko");
+    // Only the names: the button beside them is English.
+    expect(await page.evaluate(() => [...document.querySelectorAll("#menu button, #menu h1, #order h2")].filter((node) => node.closest("[lang]") !== document.documentElement).length)).toBe(0);
+  });
+
+  test("a language the cloud adds is spoken with no change to the page's scripts", async ({ page }) => {
+    await serve(page, [], korean);
+    await page.route(`${ORIGIN}/qr/`, (route) =>
+      route.fulfill({ status: 200, headers: { "content-type": "text/html", "content-security-policy": POLICY }, body: shell([...supported, "ko"]) }),
+    );
+    const words = JSON.parse(readFileSync(join(GUEST, "i18n/en.json"), "utf8"));
+    await page.route(`${ORIGIN}/qr/i18n/ko.json`, (route) => route.fulfill({ json: { ...words, "guest.menu": "메뉴" } }));
+    await page.goto(`${ORIGIN}/qr/#t=${TOKEN}`);
+    await expect(page.getByRole("heading", { name: "메뉴" })).toBeVisible();
+    await expect(page.locator("html")).toHaveAttribute("lang", "ko");
+    // In the page's own language, a name needs no mark of its own.
+    await expect(page.getByText("데모 피자", { exact: true })).not.toHaveAttribute("lang");
   });
 });
 
@@ -553,6 +602,121 @@ test.describe("guest page", () => {
     await expect(count).toHaveAttribute("aria-expanded", "false");
   });
 
+  test("a guest who orders by keyboard keeps the focus, from a dish's choices to the sent order and back", async ({ page }) => {
+    // WCAG 2.4.3: a control that goes from the screen hands the focus on.
+    await serve(page, []);
+    await page.goto(`${ORIGIN}/qr/#t=${TOKEN}`);
+    const add = page.locator(".item", { hasText: "Demo Pizza A" }).getByRole("button", { name: "Add" });
+    const choice = page.getByRole("checkbox", { name: /Extra cheese/ });
+    await add.press("Enter");
+    await expect(choice).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(choice).toHaveCount(0);
+    await expect(add).toBeFocused();
+    await add.press("Enter");
+    await page.keyboard.press("Space");
+    await page.locator(".choices").getByRole("button", { name: "Add" }).press("Enter");
+    await expect(add).toBeFocused();
+
+    // The order opens on its heading; Escape closes it, also when the focus has moved on to the menu.
+    const count = page.locator(".bar .count");
+    const sheet = page.locator("#sheet");
+    const heading = sheet.getByRole("heading", { name: "Your order" });
+    await count.press("Enter");
+    await expect(heading).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(sheet).toBeHidden();
+    await expect(count).toBeFocused();
+    await count.press("Enter");
+    await add.focus();
+    await page.keyboard.press("Escape");
+    await expect(sheet).toBeHidden();
+    await expect(count).toHaveAttribute("aria-expanded", "false");
+    await expect(add).toBeFocused();
+
+    // Taking off the last line removes the button that did it.
+    await count.press("Enter");
+    await page.getByRole("button", { name: "One fewer Demo Pizza A" }).press("Enter");
+    await expect(heading).toBeFocused();
+    await page.keyboard.press("Escape");
+    await add.press("Enter");
+    await page.locator(".choices").getByRole("button", { name: "Add" }).press("Enter");
+
+    await page.getByRole("button", { name: "Send order" }).press("Enter");
+    await expect(page.getByText("Your order is sent.")).toBeFocused();
+    await page.getByRole("button", { name: "Order more" }).press("Enter");
+    await expect(page.getByRole("heading", { name: "Menu" })).toBeFocused();
+  });
+
+  test("a refused send leaves the focus on Send, or on the order when a sold-out line holds it", async ({ page }) => {
+    let pizzaAvailable = true;
+    await serve(page, [], (language) => {
+      const answer = menu(language);
+      answer.items = answer.items.map((item) => (item.menu_item_id === PIZZA ? { ...item, available: pizzaAvailable } : item));
+      return answer;
+    });
+    await page.route(`${ORIGIN}/v1/qr/orders`, (route) =>
+      route.fulfill({ status: 400, json: { error: { code: 400, status: "FAILED_PRECONDITION", message: "menu item is not available right now" } } }),
+    );
+    await page.goto(`${ORIGIN}/qr/#t=${TOKEN}`);
+    await page.locator(".item", { hasText: "Demo Pizza A" }).getByRole("button", { name: "Add" }).click();
+    await page.locator(".choices").getByRole("button", { name: "Add" }).click();
+    const send = page.getByRole("button", { name: "Send order" });
+    await send.press("Enter");
+    await expect(page.getByRole("alert")).toBeVisible();
+    await expect(send).toBeFocused();
+    pizzaAvailable = false;
+    await send.press("Enter");
+    await expect(page.getByRole("alert")).toHaveText(/Demo Pizza A has just sold out/);
+    await expect(page.locator(".bar .count")).toBeFocused();
+  });
+
+  test("the bar never covers a focused control, and what says a dish is sold out can be read", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 640 });
+    await serve(page, [], (language) => {
+      const answer = menu(language);
+      const filler = Array.from({ length: 30 }, (_, at) => ({ ...answer.items[1], menu_item_id: `01J0000000000000000000F${String(at).padStart(3, "0")}`, name: `Demo Dish ${at}` }));
+      return { ...answer, items: [...answer.items, ...filler] };
+    });
+    await page.goto(`${ORIGIN}/qr/#t=${TOKEN}`);
+    // WCAG 2.4.11, down the list by keyboard and back up.
+    const search = page.getByRole("searchbox", { name: "Search the menu" });
+    await search.focus();
+    for (const key of ["Tab", "Shift+Tab"]) {
+      for (let at = 0; at < 14; at += 1) {
+        await page.keyboard.press(key);
+        await expectReachable(page.locator(":focus"), `the control ${key} reached`);
+      }
+    }
+    // WCAG 1.4.3 and 1.4.11, in both schemes, from the colours as painted.
+    for (const colorScheme of ["light", "dark"]) {
+      await page.emulateMedia({ colorScheme });
+      const seen = await page.evaluate(() => {
+        const canvas = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+        const luminance = (colour) => {
+          canvas.fillStyle = colour;
+          canvas.fillRect(0, 0, 1, 1);
+          const [r, g, b] = [...canvas.getImageData(0, 0, 1, 1).data].map((byte) => (byte / 255 <= 0.04045 ? byte / 255 / 12.92 : ((byte / 255 + 0.055) / 1.055) ** 2.4));
+          return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        };
+        const ratio = (a, b) => (Math.max(luminance(a), luminance(b)) + 0.05) / (Math.min(luminance(a), luminance(b)) + 0.05);
+        const surface = getComputedStyle(document.body).backgroundColor;
+        const soldOut = [...document.querySelectorAll(".item span")].find((span) => span.textContent === "Sold out");
+        const row = soldOut.closest(".item");
+        return {
+          opacity: getComputedStyle(row).opacity,
+          soldOut: ratio(getComputedStyle(soldOut).color, surface),
+          name: ratio(getComputedStyle(row.firstChild).color, surface),
+          field: ratio(getComputedStyle(document.querySelector("input[type=search]")).borderTopColor, surface),
+        };
+      });
+      expect(seen.opacity).toBe("1");
+      expect(seen.soldOut).toBeGreaterThanOrEqual(4.5);
+      expect(seen.name).toBeGreaterThanOrEqual(4.5);
+      expect(seen.field).toBeGreaterThanOrEqual(3);
+    }
+  });
+
   // ADR-0330 decision 6: at a store address the cloud has drawn the menu; the page keeps it until the
   // table's own read, adopts the same menu without redrawing a node, and redraws a different one.
   for (const [tag, same] of [['"drawn-tag"', true], ['"another-tag"', false]]) {
@@ -564,7 +728,7 @@ test.describe("guest page", () => {
         '<h1>Menu</h1><div class="find"><input type="search" data-focus="search" aria-label="Search the menu" placeholder="Search the menu"></div>' +
         row(PIZZA, "Demo Pizza A", "150.000₫", false) + row(TEA, "Demo Tea B", "Sold out", true) +
         '<p class="muted" role="status" hidden>No dish matches.</p>';
-      const drawn = readFileSync(join(GUEST, "index.html"), "utf8").replace(
+      const drawn = shell().replace(
         '<section id="menu"></section>',
         `<section id="menu" data-menu-tag="&quot;drawn-tag&quot;" data-menu-language="en">${region}</section>`,
       );

@@ -109,11 +109,13 @@ impl<S: EdgeStore> Edge<S> {
     {
         let _turn = self.turn().await?;
         self.refuse_parked(bill_id)?;
+        self.refuse_changed_rates(bill_id)?;
+        let by_hand = self.card_by_hand(actor, &payments, approval)?;
         self.settle_shares(
             actor,
             scope,
             bill_id,
-            (payments, None, None),
+            (payments, None, by_hand.as_ref()),
             buyer,
             approval,
         )
@@ -259,11 +261,10 @@ impl<S: EdgeStore> Edge<S> {
         }
         let order = self.bill_snapshot(&bill, &session)?;
         let totals = billing::assemble(&Self::bill_input(
-            &session,
             &order,
             &bill.fee_rules,
             &bill.waived_fee_ids,
-            bill.reductions(session.currency),
+            bill.reductions(order.terms.currency_code),
         ))?;
 
         if let Some(table_id) = bill.table_id {
@@ -274,7 +275,7 @@ impl<S: EdgeStore> Edge<S> {
         // remains of it.
         let remaining = totals
             .total_due
-            .checked_sub(self.paid_total(bill_id, session.currency)?)
+            .checked_sub(self.paid_total(bill_id, order.terms.currency_code)?)
             .map_err(DomainError::from)?;
 
         // Prove the settlement invariant against the assembled total, and that the bill can settle.
@@ -486,7 +487,8 @@ impl<S: EdgeStore> Edge<S> {
                 // A card the terminal took is its one payment, under the id minted before the
                 // terminal was asked (ADR-0230 decision 2).
                 payment_id: card
-                    .map_or_else(|| PaymentId::new(self.next_ulid()), |card| card.payment_id),
+                    .and_then(|card| card.payment_id)
+                    .unwrap_or_else(|| PaymentId::new(self.next_ulid())),
                 method: Open::from_known(payment.method),
                 outcome: Open::from_known(PaymentOutcome::Captured),
                 tendered: payment.tendered,

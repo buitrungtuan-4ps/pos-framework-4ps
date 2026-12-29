@@ -11,7 +11,7 @@ use axum::http::StatusCode;
 use pos_cloud::audit::NoopAuditRecorder;
 use pos_cloud::auth::admin::AdminRole;
 use pos_cloud::config_tree::ConfigTreeStore;
-use pos_cloud::erasures::{SubjectHolder, SubjectHolders, prune_confirmed, requested};
+use pos_cloud::erasures::{SubjectHolder, SubjectHolders, prune_answered, requested};
 use pos_cloud::retention::{RetentionError, SubjectRecord, SubjectStore};
 use pos_cloud::{Cloud, http};
 use pos_fakes::FakeStore;
@@ -88,15 +88,48 @@ impl SubjectStore for FakeSubjects {
     }
 }
 
-/// The stores whose events name a subject, as `custom_subjects` holds them: `(store, subject,
-/// masked)`.
+/// The stores holding a subject or asked to erase it, as `custom_subjects` holds them, and the tenant's
+/// stores that hold nothing.
 #[derive(Clone, Default)]
 struct FakeHolders {
-    rows: Arc<Mutex<Vec<HolderRow>>>,
+    rows: Arc<Mutex<Vec<(SubjectId, SubjectHolder)>>>,
+    others: Vec<StoreId>,
 }
 
-/// A store, a subject it names, and when it confirmed masking it.
-type HolderRow = (StoreId, SubjectId, Option<Timestamp>);
+/// A store whose events name a subject, and that has not been asked to erase it.
+fn holds(store_id: StoreId) -> SubjectHolder {
+    SubjectHolder {
+        store_id,
+        masked_time: None,
+        named: true,
+        answer: None,
+        answer_time: None,
+    }
+}
+
+impl FakeHolders {
+    fn of(subject_id: SubjectId, store_id: StoreId) -> Self {
+        let holders = Self::default();
+        holders
+            .rows
+            .lock()
+            .expect("lock")
+            .push((subject_id, holds(store_id)));
+        holders
+    }
+
+    /// The store's answer, as the projector folds it.
+    fn answers(&self, store_id: StoreId, answer: &str, masked: bool) {
+        let now = Timestamp::from_milliseconds_since_epoch(NOW_MS).ok();
+        for (_, holder) in self.rows.lock().expect("lock").iter_mut() {
+            if holder.store_id == store_id {
+                holder.answer = Some(answer.to_owned());
+                holder.answer_time = now;
+                holder.masked_time = if masked { now } else { None };
+            }
+        }
+    }
+}
 
 impl SubjectHolders for FakeHolders {
     async fn holders(
@@ -104,35 +137,49 @@ impl SubjectHolders for FakeHolders {
         _tenant: TenantId,
         subject_id: SubjectId,
     ) -> Result<Vec<SubjectHolder>, PortError> {
-        Ok(self
-            .rows
-            .lock()
-            .expect("lock")
-            .iter()
-            .filter(|(_, subject, _)| *subject == subject_id)
-            .map(|(store_id, _, masked_time)| SubjectHolder {
-                store_id: *store_id,
-                masked_time: *masked_time,
-            })
-            .collect())
+        let rows = self.rows.lock().expect("lock");
+        let held = rows.iter().filter(|(subject, _)| *subject == subject_id);
+        Ok(held.map(|(_, holder)| holder.clone()).collect())
     }
 
-    async fn masked_among(
+    async fn request_erasure(
+        &self,
+        _tenant: TenantId,
+        store_id: StoreId,
+        subject_id: SubjectId,
+        _asked: Timestamp,
+    ) -> Result<bool, PortError> {
+        let mut rows = self.rows.lock().expect("lock");
+        if let Some((_, holder)) = rows
+            .iter_mut()
+            .find(|(subject, holder)| *subject == subject_id && holder.store_id == store_id)
+        {
+            holder.answer = None;
+            holder.answer_time = None;
+            return Ok(true);
+        }
+        let known = self.others.contains(&store_id);
+        if known {
+            let mut asked = holds(store_id);
+            asked.named = false;
+            rows.push((subject_id, asked));
+        }
+        Ok(known)
+    }
+
+    async fn answered_among(
         &self,
         _tenant: TenantId,
         store_id: StoreId,
         subject_ids: &[SubjectId],
     ) -> Result<Vec<SubjectId>, PortError> {
-        Ok(self
-            .rows
-            .lock()
-            .expect("lock")
-            .iter()
-            .filter(|(store, subject, masked)| {
-                *store == store_id && masked.is_some() && subject_ids.contains(subject)
-            })
-            .map(|(_, subject, _)| *subject)
-            .collect())
+        let rows = self.rows.lock().expect("lock");
+        let answered = rows.iter().filter(|(subject, holder)| {
+            holder.store_id == store_id
+                && holder.answer_time.is_some()
+                && subject_ids.contains(subject)
+        });
+        Ok(answered.map(|(subject, _)| *subject).collect())
     }
 }
 
@@ -292,12 +339,7 @@ async fn a_subject_a_store_holds_is_erased_through_its_erasures_node() {
     let admin = provisioned_admin();
     let holding = StoreId::new(Ulid::from_u128(0x5701));
     let subject_id = SubjectId::new(Ulid::from_u128(0x0ACE));
-    let holders = FakeHolders::default();
-    holders
-        .rows
-        .lock()
-        .expect("lock")
-        .push((holding, subject_id, None));
+    let holders = FakeHolders::of(subject_id, holding);
     let trees = FakeConfigTrees::default();
     let router = subjects_app_with(
         admin.clone(),
@@ -341,9 +383,8 @@ async fn a_subject_a_store_holds_is_erased_through_its_erasures_node() {
     assert_eq!(stores["stores"][0]["masked"], false);
 
     // The store confirms; the projector prunes.
-    holders.rows.lock().expect("lock")[0].2 =
-        Some(Timestamp::from_milliseconds_since_epoch(NOW_MS).expect("valid"));
-    let pruned = prune_confirmed(&trees, &holders, &clock(), tenant(), holding)
+    holders.answers(holding, "SUBJECT_ERASURE_MASKED", true);
+    let pruned = prune_answered(&trees, &holders, &clock(), tenant(), holding)
         .await
         .expect("prunes");
     assert_eq!(pruned, 1);
@@ -386,12 +427,7 @@ async fn erasing_a_subject_the_cloud_and_a_store_hold_reaches_both() {
     let admin = provisioned_admin();
     let holding = StoreId::new(Ulid::from_u128(0x5702));
     let subject_id = SubjectId::new(Ulid::from_u128(0x0ACF));
-    let holders = FakeHolders::default();
-    holders
-        .rows
-        .lock()
-        .expect("lock")
-        .push((holding, subject_id, None));
+    let holders = FakeHolders::of(subject_id, holding);
     let subjects = FakeSubjects::with(tenant(), a_subject(subject_id));
     let trees = FakeConfigTrees::default();
     let router = subjects_app_with(admin.clone(), subjects.clone(), holders, trees.clone());
@@ -419,4 +455,78 @@ async fn erasing_a_subject_the_cloud_and_a_store_hold_reaches_both() {
         requested(node.as_ref().map(|versioned| &versioned.record)),
         vec![subject_id]
     );
+}
+
+/// ADR-0359: what a till typed is named by no event, so the contact names the store. It is asked, shown as
+/// asked and not as a holder, its answer is shown, and it is asked again on a new request.
+#[tokio::test]
+async fn an_erasure_may_name_the_store_and_shows_what_it_answered() {
+    let admin = provisioned_admin();
+    let shop = StoreId::new(Ulid::from_u128(0x5703));
+    let subject_id = SubjectId::new(Ulid::from_u128(0x0AD0));
+    let holders = FakeHolders {
+        others: vec![shop],
+        ..FakeHolders::default()
+    };
+    let trees = FakeConfigTrees::default();
+    let subjects = FakeSubjects::default();
+    let router = subjects_app_with(admin.clone(), subjects, holders.clone(), trees.clone());
+    let owner = role_session_cookie(&admin, AdminRole::Owner, "owner-token").await;
+    let tenant_id = tenant().as_ulid().to_string();
+    let base = format!("/admin/subjects/{subject_id}");
+    let erase = async |store: &str| {
+        let uri = format!("{base}/erase?tenant_id={tenant_id}&store_id={store}");
+        let request = post_with_cookie(&uri, &serde_json::json!({}), &owner);
+        let answer = router.clone().oneshot(request).await.expect("route");
+        (answer.status(), json_body(answer).await)
+    };
+    let standing = async || {
+        let uri = format!("{base}/stores?tenant_id={tenant_id}");
+        let request = get_with_cookie(&uri, &owner);
+        let answer = router.clone().oneshot(request).await.expect("route");
+        json_body(answer).await["stores"].clone()
+    };
+    let on_the_node = async || {
+        let node = trees.load(tenant(), shop).await.expect("loads");
+        requested(node.as_ref().map(|versioned| &versioned.record)).len()
+    };
+
+    // A store the tenant does not have, and one that is no id at all.
+    let elsewhere = StoreId::new(Ulid::from_u128(0x5704)).to_string();
+    assert_eq!(erase(&elsewhere).await.0, StatusCode::NOT_FOUND);
+    assert_eq!(erase("a-shop").await.0, StatusCode::BAD_REQUEST);
+    assert_eq!(standing().await, serde_json::json!([]));
+
+    for (answer, masked) in [
+        ("SUBJECT_ERASURE_NOTHING_HELD", false),
+        ("SUBJECT_ERASURE_REFUSED_INVOICE_BUYER", false),
+        ("SUBJECT_ERASURE_MASKED", true),
+    ] {
+        let (status, body) = erase(&shop.to_string()).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["pending_store_ids"][0], shop.to_string());
+        let asked = standing().await;
+        assert_eq!(asked[0]["erasure_pending"], true);
+        assert_eq!(asked[0]["named"], false, "asked is not holding");
+        assert!(
+            asked[0].get("answer").is_none(),
+            "the earlier answer is gone"
+        );
+        assert_eq!(on_the_node().await, 1);
+
+        holders.answers(shop, answer, masked);
+        let pruned = prune_answered(&trees, &holders, &clock(), tenant(), shop).await;
+        assert_eq!(pruned.expect("prunes"), 1, "any answer takes the id off");
+        let answered = standing().await;
+        assert_eq!(answered[0]["answer"], answer);
+        assert_eq!(answered[0]["masked"], masked);
+        assert_eq!(answered[0]["erasure_pending"], false);
+        assert_eq!(on_the_node().await, 0);
+    }
+    let (status, body) = erase(&shop.to_string()).await;
+    assert_eq!(
+        (status, body["erased"].clone()),
+        (StatusCode::OK, true.into())
+    );
+    assert_eq!(on_the_node().await, 0, "a masked subject is final");
 }

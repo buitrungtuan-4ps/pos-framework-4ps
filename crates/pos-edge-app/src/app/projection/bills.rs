@@ -7,6 +7,7 @@
 use pos_core::billing;
 use pos_core::billing::{MergedFees, MergingBill, TaxComponentLine};
 use pos_core::error::DomainError;
+use pos_proto::events::BillTaxRate;
 use pos_proto::events::{BillingBillSettled, BillingCompApplied};
 use pos_proto::ids::{BillId, FeeId, OrderId, OrderLineId, ShiftId};
 use pos_proto::money::{CurrencyCode, Money};
@@ -472,6 +473,13 @@ impl Projection {
             .map(BillRecord::merging)
             .collect();
         Ok(Some(billing::merge_fee_rules(holder.merging(), &absorbed)?))
+    }
+
+    /// Records the rates a bill took again (ADR-0355 decision 6).
+    pub(in crate::app) fn set_bill_rates(&mut self, bill_id: BillId, tax_rates: Vec<BillTaxRate>) {
+        if let Some(record) = self.bills.get_mut(&bill_id) {
+            record.tax_terms.tax_rates = tax_rates;
+        }
     }
 
     /// Records what a merged bill now holds.
