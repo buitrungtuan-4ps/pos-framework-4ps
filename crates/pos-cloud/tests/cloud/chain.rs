@@ -153,14 +153,18 @@ impl AnchorLedger for FakeAnchors {
 
 /// An anchor event as a store publishes it at shift close.
 fn anchor_event(seed: u32, chain_seq: u64, head: &str) -> EventEnvelope<RawPayload> {
-    fixtures::envelope(
+    let head = ChainHash::from_hex(head);
+    let mut event = fixtures::envelope(
         store_id(),
         seed,
         &pos_proto::events::StoreChainAnchored {
             chain_seq,
-            chain_head: ChainHash::from_hex(head),
+            chain_head: head.clone(),
         },
-    )
+    );
+    // The record right after the length it names, as on a store with nothing sold in between.
+    event.chain = Some(ChainLink::following(chain_seq, head));
+    event
 }
 
 /// The anchor as the ledger would have recorded it, for seeding a ledger's prior state.
@@ -189,6 +193,22 @@ async fn ingesting_an_anchor_records_the_stores_chain_head() {
         "the head a store published is what the cloud now holds"
     );
     assert!(ledger.conflicts().is_empty());
+}
+
+#[tokio::test]
+async fn an_anchor_without_a_link_is_refused_and_still_stored() {
+    let ledger = Arc::new(FakeAnchors::default());
+    let cloud = Cloud::new(FakeStore::new()).with_anchor_ledger(ledger.clone());
+    let mut event = anchor_event(1, 42, "ab");
+    event.chain = None;
+
+    let outcome = cloud.ingest(&[event]).await.expect("ingest");
+
+    assert_eq!(outcome.appended, 1, "what the store said is the evidence");
+    assert!(
+        ledger.heads().is_empty(),
+        "a store writes no event without a link, so it is no head"
+    );
 }
 
 #[tokio::test]

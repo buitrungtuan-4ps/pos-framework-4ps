@@ -2743,7 +2743,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/ChainLink",
-                "description": "Where this record sits in its store's hash chain, or `None` for one written before\nthe chain existed ([ADR-0131](../../../docs/adr/0131-a-chained-event-log.md)).\n\nAdditive, and `None` is a real answer rather than a defect: a store's chain begins\nat its first record after the migration, and everything earlier verifies as\n**unchained** rather than as broken. Backfilling would compute a chain over history\nnobody can vouch for, which is the false confidence the record rejects.\n\nIt rides on the envelope rather than in a store's own columns so that it crosses\nevery channel the envelope does — a cloud reader verifies the same bytes the store\nwrote, instead of taking the store's word for its own integrity."
+                "description": "Where this record sits in its store's hash chain ([ADR-0131](../../../docs/adr/0131-a-chained-event-log.md)).\n\n`None` until the store commits the event, and never after: the store stamps the link in\nthe transaction that keeps the event and refuses one without it\n([ADR-0351](../../../docs/adr/0351-every-event-is-chained-and-positioned-from-the-first-one.md)).\n\nIt rides on the envelope rather than in a store's own columns so that it crosses\nevery channel the envelope does — a cloud reader verifies the same bytes the store\nwrote, instead of taking the store's word for its own integrity."
               },
               {
                 "type": "null"
