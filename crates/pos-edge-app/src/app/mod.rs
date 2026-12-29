@@ -52,6 +52,7 @@ mod orders;
 mod package;
 mod projection;
 mod publish;
+mod quiet;
 mod receipt_fields;
 mod record_slip;
 mod records;

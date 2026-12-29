@@ -21,6 +21,9 @@
 //! Then [`OtaUpdater::run`] decides, and this loop reports the outcome and asks the process to
 //! restart when the binary on disk changed.
 //!
+//! An install waits for a moment when the store is not serving ([`Edge::is_quiet`]), at the longest
+//! until its business day turns, because it takes the store's server down for a few seconds.
+//!
 //! A tick with nothing published, no placement, or a decision of halt/refuse/skip does nothing at
 //! all — no fetch, no disk write, no report. That is the state of every store until an operator
 //! promotes a release, so it must be quiet.
@@ -41,6 +44,7 @@ use std::sync::Arc;
 use pos_core::ota::SelfTest;
 use pos_ports::cloud_sync::{CloudSync, UpdateReport};
 use pos_ports::signer::Signer;
+use pos_proto::ClockSource as _;
 use pos_proto::ids::StoreId;
 use pos_proto::text::ReleaseTag;
 
@@ -245,6 +249,7 @@ impl<C, S, I, A, L, St, R> core::fmt::Debug for OtaClient<C, S, I, A, L, St, R> 
 
 impl<C, S, I, A, L, St, R> OtaClient<C, S, I, A, L, St, R>
 where
+    St: Send + Sync,
     C: CloudSync + Clone,
     S: Signer,
     I: UpdateInstaller,
@@ -333,7 +338,9 @@ where
                 return TickOutcome::LeaseUnreadable;
             }
         };
-        match self.updater.run(&device, &plan, lease).await {
+        let edge = &self.edge;
+        let quiet = || edge.is_quiet(crate::clock::SystemClock.now());
+        match self.updater.run(&device, &plan, lease, &quiet).await {
             Ok(outcome) => {
                 self.after(outcome).await;
                 TickOutcome::Decided(outcome)
@@ -346,7 +353,7 @@ where
     }
 
     /// Reports an outcome that changed the binary on disk, then asks for the restart that makes it
-    /// the running one. The other four outcomes changed nothing and are logged only.
+    /// the running one. The other outcomes changed nothing and are logged only.
     async fn after(&self, outcome: UpdateOutcome) {
         let report = match outcome {
             // The version is committed and its pre-commit smoke test passed. If it then fails to
@@ -367,6 +374,7 @@ where
             UpdateOutcome::Halted
             | UpdateOutcome::Refused
             | UpdateOutcome::Skipped(_)
+            | UpdateOutcome::Waiting
             | UpdateOutcome::ReadOnly => {
                 tracing::debug!(?outcome, "nothing to install this tick");
                 return;

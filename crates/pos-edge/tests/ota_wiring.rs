@@ -30,15 +30,18 @@ use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use pos_core::business_date::CutoffHour;
+use pos_core::decision::Actor;
 use pos_core::ota::{ReleaseVersion, SelfTest};
 use pos_edge::config_client::session_from_config;
 use pos_edge::{
     BootStanding, Edge, EdgeSession, InMemoryLease, InMemoryOtaState, InMemoryReceipts,
-    NoUpdateLayout, OtaClient, OtaStateAuthority, RestartRequest, StoreIdentity, SystemdInstaller,
-    TickOutcome, UpdateInstaller, UpdateOutcome, confirm_boot,
+    NoUpdateLayout, OtaClient, OtaStateAuthority, RestartRequest, StoreIdentity, SystemClock,
+    SystemdInstaller, TickOutcome, UpdateInstaller, UpdateOutcome, confirm_boot,
 };
 use pos_fakes::{FakeCloudSync, FakeSigner, FakeStore};
-use pos_proto::ids::StoreId;
+use pos_proto::ClockSource as _;
+use pos_proto::ids::{DeviceId, EmployeeId, StoreId, TableId};
 use pos_proto::ulid::Ulid;
 use tempfile::TempDir;
 
@@ -172,9 +175,26 @@ fn laid_out(root: &Path) -> SystemdInstaller {
     SystemdInstaller::new(bin, database)
 }
 
-/// The loop under test, over the faithful fake cloud.
+/// The loop under test, over the faithful fake cloud and a store nobody is in.
 fn client(
     document: &serde_json::Value,
+    installer: SystemdInstaller,
+    restart: Arc<CountingRestart>,
+) -> OtaClient<
+    FakeCloudSync,
+    FakeSigner,
+    SystemdInstaller,
+    InMemoryOtaState,
+    InMemoryLease,
+    FakeStore,
+    Arc<CountingRestart>,
+> {
+    client_over(edge_with(document), installer, restart)
+}
+
+/// [`client`] over `edge`.
+fn client_over(
+    edge: Arc<Edge<FakeStore>>,
     installer: SystemdInstaller,
     restart: Arc<CountingRestart>,
 ) -> OtaClient<
@@ -196,7 +216,7 @@ fn client(
         // tick weighs itself `Active` — which is what these tests are about (ADR-0108). The
         // supersession path is exercised in `lease_state`'s own tests.
         InMemoryLease::new(),
-        edge_with(document),
+        edge,
         store(),
         restart,
     )
@@ -246,6 +266,40 @@ async fn a_promoted_release_becomes_the_binary_the_service_will_start() {
         1,
         "an installed binary is not a running one until the process restarts into it"
     );
+}
+
+/// A release promoted at lunch waits for the guests: no copy of the database, no swap, no restart.
+#[tokio::test]
+async fn a_promoted_release_waits_while_a_table_is_open() {
+    let root = TempDir::new().expect("temp dir");
+    let installer = laid_out(root.path());
+    let restart = Arc::new(CountingRestart::default());
+    let edge = edge_with(&published_config(FakeCloudSync::KNOWN_RELEASE, 100));
+    // Its business day turns twelve hours from now, whatever the hour the test runs at.
+    let hours = SystemClock.now().as_milliseconds_since_epoch() / 3_600_000 + 12;
+    let mut session = EdgeSession::clone(&edge.session());
+    session.cutoff =
+        CutoffHour::new(u8::try_from(hours.rem_euclid(24)).expect("an hour")).expect("an hour");
+    edge.apply_session(session);
+    let waiter = Actor {
+        employee_id: EmployeeId::new(Ulid::from_u128(10)),
+        device_id: DeviceId::new(Ulid::from_u128(20)),
+    };
+    edge.seat_table(waiter, TableId::new(Ulid::from_u128(30)), None)
+        .await
+        .expect("seats");
+    let ota = client_over(edge, installer, Arc::clone(&restart));
+
+    assert_eq!(
+        ota.tick().await,
+        TickOutcome::Decided(UpdateOutcome::Waiting)
+    );
+    assert_eq!(
+        std::fs::read_link(root.path().join("bin").join("current")).expect("current"),
+        Path::new("slot-a"),
+    );
+    assert!(!root.path().join("store.sqlite.pre-update").exists());
+    assert_eq!(restart.asked(), 0);
 }
 
 #[tokio::test]
