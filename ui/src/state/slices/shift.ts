@@ -24,7 +24,16 @@ export function loadShift(): Promise<void> {
 
 // Applies the shift the edge answered, or none. The expectation only where the store's count is
 // not blind (ADR-0160): a blind store is sent none.
+//
+// A closed shift stays as its close left it. A read sent before the close, by the drop or paid out
+// just before it, can answer after it: with no shift open, or with this one still open. Either took
+// the closed shift's figures off the screen, and what was dropped to the safe with them.
 export function applyShift(response: ShiftResponse | null): void {
+  const held = state.shift;
+  const late = response === null || (response.shift_id === held?.shiftId && response.state !== held.state);
+  if (held?.state === "SHIFT_STATE_CLOSED" && late) {
+    return;
+  }
   replaceShift(response === null ? null : shiftInfo(response));
 }
 
