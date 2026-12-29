@@ -132,11 +132,10 @@ impl<S: EdgeStore> Edge<S> {
         // per-rate tax lines, or their named parts, of a settle that recorded none. A rate table
         // that no longer prices one of these classes leaves the copy with the recorded figures.
         let recomputed = billing::assemble(&Self::bill_input(
-            &session,
             &order,
             &bill.fee_rules,
             &bill.waived_fee_ids,
-            bill.reductions(session.currency),
+            bill.reductions(order.terms.currency_code),
         ))
         .ok();
         let totals = receipt.totals(recomputed.as_ref());

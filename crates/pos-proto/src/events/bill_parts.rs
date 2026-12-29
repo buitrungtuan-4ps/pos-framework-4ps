@@ -6,11 +6,143 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::enums::SalesChannel;
 use crate::fees::FeeCode;
 use crate::ids::{FeeId, TaxClassId};
-use crate::locale::TaxComponentName;
-use crate::money::Money;
+use crate::locale::{
+    TaxComponent, TaxComponentName, TaxRate, TaxRateRow, TaxRateTable, TaxRounding,
+    TaxRoundingScope,
+};
+use crate::money::{CurrencyCode, Money};
 use crate::text::DisplayName;
+use crate::wire_enum::Open;
+
+/// What a bill is computed under, recorded when it opens
+/// ([ADR-0355](../../../../docs/adr/0355-a-bill-keeps-the-terms-it-opened-with.md) decision 1): a publish
+/// during the meal changes none of it. Its fee rules are frozen beside it (ADR-0159).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "snake_case")]
+pub struct BillTaxTerms {
+    /// The currency it is in.
+    pub currency_code: CurrencyCode,
+    /// The rate of each tax class on the bill's channel.
+    pub tax_rates: Vec<BillTaxRate>,
+    /// Whether its prices contain their tax (ADR-0104).
+    pub prices_include_tax: bool,
+    /// What its total is rounded to in cash, in minor units; absent for no rounding (ADR-0105).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cash_rounding_increment: Option<i64>,
+    /// How each tax amount and each fee rounds (ADR-0160).
+    pub tax_rounding: Open<TaxRounding>,
+    /// Whether tax rounds once per class or once per rate (ADR-0226).
+    pub tax_rounding_scope: Open<TaxRoundingScope>,
+}
+
+crate::envelope::payload_part!(BillTaxTerms {
+    currency_code,
+    tax_rates,
+    prices_include_tax,
+    cash_rounding_increment,
+    tax_rounding,
+    tax_rounding_scope,
+});
+
+impl BillTaxTerms {
+    /// The bill's rates as a table for `sales_channel`, its order's.
+    #[must_use]
+    pub fn rate_table(&self, sales_channel: SalesChannel) -> TaxRateTable {
+        let row = |rate: &BillTaxRate| TaxRateRow {
+            tax_class_id: rate.tax_class_id,
+            sales_channel: Open::from_known(sales_channel),
+            rate: TaxRate::from_basis_points(rate.rate_basis_points),
+            components: rate
+                .components
+                .iter()
+                .map(BillTaxRatePart::component)
+                .collect(),
+        };
+        TaxRateTable::from_rows(self.tax_rates.iter().map(row).collect())
+    }
+}
+
+/// One tax class's rate, as a bill freezes it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "snake_case")]
+pub struct BillTaxRate {
+    /// The class.
+    pub tax_class_id: TaxClassId,
+    /// Its rate, in basis points.
+    pub rate_basis_points: u32,
+    /// The named parts of that rate, where the country prints them (ADR-0104). Left out when empty.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub components: Vec<BillTaxRatePart>,
+}
+
+impl BillTaxRate {
+    /// The rates of `table` on `sales_channel`: the first row of each class, which is the one that taxes
+    /// it. A row with a part whose name is no token keeps no parts, as a settled bill records none
+    /// (ADR-0168 decision 2).
+    #[must_use]
+    pub fn on_channel(table: &TaxRateTable, sales_channel: SalesChannel) -> Vec<Self> {
+        let mut rates: Vec<Self> = Vec::new();
+        for row in table.rows() {
+            let taxes = row.sales_channel.known() == sales_channel
+                && !row.sales_channel.is_unrecognised()
+                && !rates
+                    .iter()
+                    .any(|rate| rate.tax_class_id == row.tax_class_id);
+            if taxes {
+                let parts = row.components.iter().map(BillTaxRatePart::of);
+                rates.push(Self {
+                    tax_class_id: row.tax_class_id,
+                    rate_basis_points: row.rate.basis_points(),
+                    components: parts.collect::<Option<Vec<_>>>().unwrap_or_default(),
+                });
+            }
+        }
+        rates
+    }
+}
+
+crate::envelope::payload_part!(BillTaxRate {
+    tax_class_id,
+    rate_basis_points,
+    components,
+});
+
+/// One named part of a frozen rate: `CGST` at 9 %.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "snake_case")]
+pub struct BillTaxRatePart {
+    /// What the invoice calls it.
+    pub name: TaxComponentName,
+    /// Its share of the rate, in basis points.
+    pub rate_basis_points: u32,
+}
+
+impl BillTaxRatePart {
+    fn of(component: &TaxComponent) -> Option<Self> {
+        Some(Self {
+            name: TaxComponentName::new(&component.name).ok()?,
+            rate_basis_points: component.rate.basis_points(),
+        })
+    }
+
+    fn component(&self) -> TaxComponent {
+        TaxComponent::new(
+            self.name.as_str(),
+            TaxRate::from_basis_points(self.rate_basis_points),
+        )
+    }
+}
+
+crate::envelope::payload_part!(BillTaxRatePart {
+    name,
+    rate_basis_points,
+});
 
 /// One fee as a settled bill records it
 /// ([ADR-0159](../../../../docs/adr/0159-a-fee-is-configuration.md) decision 4): which fee, under

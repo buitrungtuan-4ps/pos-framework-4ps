@@ -62,7 +62,7 @@ fn bill(bill: u128, order: u128, lines: &[u128]) -> EventEnvelope<RawPayload> {
     let lines: Vec<String> = lines.iter().map(|line| id(*line)).collect();
     event(
         EventType::BillingBillOpened,
-        &json!({ "bill_id": id(bill), "order_id": id(order), "order_line_ids": lines }),
+        &json!({ "bill_id": id(bill), "order_id": id(order), "order_line_ids": lines, "tax_terms": fixtures::bill_tax_terms() }),
     )
 }
 
