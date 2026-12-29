@@ -244,15 +244,12 @@ fn a_restart_replays_what_was_committed_in_the_order_it_was_committed() {
         // The same log, each event under a lower id than the one before it.
         let store = FakeStore::default();
         let mut highest = None;
-        for (event, below) in lived
-            .read(&page(store_id))
-            .await
-            .expect("reads")
-            .into_iter()
-            .zip(1_u64..)
-        {
-            let ms = event.event_id.as_ulid().timestamp_ms() + 86_400_000 - below;
-            let event_id = EventId::new(Ulid::from_parts(ms, 1));
+        let log = lived.read(&page(store_id)).await.expect("reads");
+        // Counted down from one instant: from each event's own, two a millisecond apart would share an id.
+        let first = log.first().expect("the log is not empty").event_id;
+        let tomorrow = first.as_ulid().timestamp_ms() + 86_400_000;
+        for (event, below) in log.into_iter().zip(1_u64..) {
+            let event_id = EventId::new(Ulid::from_parts(tomorrow - below, 1));
             highest = highest.max(Some(event_id));
             let mut tx = store.begin().await.expect("begins");
             store
