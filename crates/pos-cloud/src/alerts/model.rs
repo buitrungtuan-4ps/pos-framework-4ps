@@ -77,6 +77,10 @@ pub enum AlertKind {
     /// ([ADR-0284](../../../../docs/adr/0284-a-store-reports-its-free-disk-and-the-cloud-alerts-before-it-fills.md)).
     /// A warning, critical below half of either threshold; clears once space is back.
     StoreDiskLow,
+    /// Events of a store arrived after ones with higher ids
+    /// ([ADR-0349](../../../../docs/adr/0349-a-reader-of-the-log-pages-by-where-the-event-was-stored.md)
+    /// decision 6). Clears 24 hours after the last one.
+    EventsArrivedLate,
 }
 
 impl AlertKind {
@@ -91,6 +95,7 @@ impl AlertKind {
         Self::ChainBroken,
         Self::EInvoiceOverdue,
         Self::StoreDiskLow,
+        Self::EventsArrivedLate,
     ];
 
     /// The stable wire/storage token (matches the serde representation).
@@ -106,6 +111,7 @@ impl AlertKind {
             Self::ChainBroken => "chain_broken",
             Self::EInvoiceOverdue => "einvoice_overdue",
             Self::StoreDiskLow => "store_disk_low",
+            Self::EventsArrivedLate => "events_arrived_late",
         }
     }
 
@@ -125,7 +131,8 @@ impl AlertKind {
             Self::StoreOffline
             | Self::RelayBacklog
             | Self::WebhookDisabled
-            | Self::StoreDiskLow => AlertSeverity::Warning,
+            | Self::StoreDiskLow
+            | Self::EventsArrivedLate => AlertSeverity::Warning,
             // Critical, and unlike `StoreOffline` it does not vary with where the edge runs.
             // ADR-0110 established that a stale heartbeat means different things in different
             // placements — an in-store box gone quiet is very likely still taking money. A stalled

@@ -5,7 +5,8 @@
 //! ([ADR-0032](../../../../docs/adr/0032-webhooks.md)): moved out of `persistence.rs` when the
 //! event-type filter (roadmap-v3 B6.2) grew it past that file's size baseline.
 
-use pos_proto::ids::{EventId, StoreId, TenantId};
+use pos_ports::event_store::LogPosition;
+use pos_proto::ids::{StoreId, TenantId};
 use pos_proto::ulid::Ulid;
 use store_postgres::PostgresWebhooks;
 
@@ -83,19 +84,13 @@ impl WebhookEndpointStore for PostgresWebhooks {
                 .store_id
                 .parse::<StoreId>()
                 .map_err(|_| WebhookStoreError::new("a webhook store id is not a ULID"))?;
-            let cursor = match row.cursor {
-                Some(text) => Some(text.parse::<EventId>().map_err(|_| {
-                    WebhookStoreError::new("a webhook cursor is not an event-id ULID")
-                })?),
-                None => None,
-            };
             endpoints.push(PersistedWebhook {
                 id,
                 tenant_id,
                 store_id,
                 url: row.url,
                 secret: SigningSecret::new(row.secret),
-                cursor,
+                cursor: row.cursor,
                 // `fetch_enabled` returns only enabled rows.
                 disabled: false,
                 event_types: row.event_types,
@@ -107,9 +102,9 @@ impl WebhookEndpointStore for PostgresWebhooks {
     async fn save_cursor(
         &self,
         id: WebhookEndpointId,
-        cursor: EventId,
+        cursor: LogPosition,
     ) -> Result<(), WebhookStoreError> {
-        self.advance_cursor(&id.to_string(), &cursor.to_string())
+        self.advance_cursor(&id.to_string(), cursor)
             .await
             .map_err(|error| WebhookStoreError::new(error.to_string()))
     }

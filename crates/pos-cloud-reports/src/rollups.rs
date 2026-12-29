@@ -16,7 +16,7 @@ use pos_proto::determinism::ClockSource;
 use pos_proto::ids::{StoreId, TenantId};
 
 use crate::dashboard::rollup::WindowError;
-use crate::dashboard::{RollupStore, RollupWindow, StoredRollups, dashboard};
+use crate::dashboard::{RollupError, RollupStore, RollupWindow, dashboard};
 use crate::export;
 use crate::refusal::{rollup_error_response, window_refusal};
 use crate::state::ReportsState;
@@ -294,15 +294,17 @@ where
         (status = 400, description = "tenant_id or store_id is absent or not a ULID", body = pos_cloud_api::error_schema::ErrorResponse),
         (status = 401, description = "No session", body = pos_cloud_api::error_schema::ErrorResponse),
         (status = 403, description = "The role lacks console.config.publish", body = pos_cloud_api::error_schema::ErrorResponse),
+        (status = 409, description = "A month of the store's events is archived out of the log, so a rebuild \
+                                      would lose its days (ADR-0357). Nothing changed", body = pos_cloud_api::error_schema::ErrorResponse),
         (status = 503, description = "The rollup store is unreachable", body = pos_cloud_api::error_schema::ErrorResponse),
     ),
     tag = "reports",
 )]
 /// Resets a store's materialised rollup so the projector rebuilds it from the event log
-/// (super-admin only). Saving the empty default clears the per-store cursor, and the next projector
-/// pass re-folds every event from the start — the "reset-cursor-and-replay" that rebuilds the cloud's
+/// (super-admin only). Its rows are emptied with its cursor, and the next projector pass folds every event
+/// from the start — the "reset-cursor-and-replay" that rebuilds the cloud's
 /// read model from the durable log (`docs/roadmap.md` P7, [ADR-0036](../../../docs/adr/0036-materialised-rollups.md)).
-/// `204` regardless — a store with no rollup yet is simply reset to the same empty state.
+/// `204` for a store with no rollup yet too; `409` while a month of its events is out of the log.
 pub async fn admin_rollups_reset<R, K, C, A, T>(
     State(app): State<ReportsState<R, K, C, A, T>>,
     headers: HeaderMap,
@@ -331,12 +333,13 @@ where
             Ok([tenant_id, store_id]) => (TenantId::new(tenant_id), StoreId::new(store_id)),
             Err(refusal) => return refusal,
         };
-    match app
-        .rollups
-        .save(tenant_id, store_id, &StoredRollups::default())
-        .await
-    {
+    match app.rollups.reset(tenant_id, store_id).await {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(RollupError::MonthOutOfLog) => api_error(
+            ErrorStatus::FailedPrecondition,
+            "a month of this store's events is archived out of the log: restore it and hold it, then \
+             reset; a month whose archive was deleted cannot be rebuilt",
+        ),
         Err(error) => rollup_error_response(&error),
     }
 }

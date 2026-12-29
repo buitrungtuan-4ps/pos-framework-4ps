@@ -11,6 +11,7 @@
 pub mod automatic;
 pub mod corrections;
 pub mod feed;
+pub mod held_voids;
 pub mod requests;
 pub mod sandbox;
 pub mod submitter;
