@@ -4,16 +4,14 @@
 //! The store that persists materialised rollups, as rows
 //! ([ADR-0305](../../../../../docs/adr/0305-the-rollup-is-kept-in-rows-by-day-and-by-bill-and-projected-concurrently.md)).
 //!
-//! [`RollupStore::load`] and [`RollupStore::save`] are the one-blob shape of ADR-0036, kept so a
-//! store's old blob can be read once to migrate it. Every row method has a default over them, so a
-//! store that keeps one blob (a fake in tests) is a row store too: its rows are its blob split, and
-//! a write applies the changes to the split blob and saves it whole. `store-postgres` overrides each
-//! with its tables.
+//! `store-postgres` keeps it in tables. A test may keep the rollup whole instead ([`WholeRollup`]): its
+//! rows are then the rollup split, and a write applies the changes to the split rollup and saves it.
 
 use core::future::Future;
 use std::collections::{BTreeMap, BTreeSet};
 
-use pos_proto::ids::{EventId, StoreId, TenantId};
+use pos_ports::event_store::LogPosition;
+use pos_proto::ids::{StoreId, TenantId};
 
 use super::{BillRow, Changes, DayRow, OrderRow, RollupHead, RollupRows};
 use crate::dashboard::projection::{RollupError, StoredRollups};
@@ -71,23 +69,13 @@ impl Select<'_> {
     }
 }
 
-/// Where a store's rows stand.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub enum HeadCursor {
-    /// It has no rows yet: its blob, if any, is not migrated.
-    #[default]
-    NoRows,
-    /// Its rows reflect the log up to this event, or none.
-    At(Option<EventId>),
-}
-
 /// What one pass writes: its cursor and head, and how each kind of row changed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RowChanges {
-    /// Where the rows stood when the pass loaded them.
-    pub loaded_cursor: HeadCursor,
-    /// The cursor after the pass.
-    pub cursor: Option<EventId>,
+    /// Where the last event folded stood when the pass loaded the rows, or `None` where there were none.
+    pub loaded_cursor: Option<LogPosition>,
+    /// Where the last event folded stands after the pass.
+    pub cursor: LogPosition,
     /// The head after the pass.
     pub head: RollupHead,
     /// The newest business date the pass folded, the date an order with no line is kept by.
@@ -109,38 +97,19 @@ pub type KeptRows = (BTreeMap<String, BillRow>, BTreeMap<String, OrderRow>);
 /// caller's tenant comes from its authenticated grant, so a caller can only ever read the rollups of
 /// a store within its own tenant. Guessing another tenant's `store_id` yields an empty rollup.
 pub trait RollupStore: Sync {
-    /// Loads a store's one-blob rollup (ADR-0036), or the default (empty, no cursor) if none exists.
-    fn load(
-        &self,
-        tenant: TenantId,
-        store_id: StoreId,
-    ) -> impl Future<Output = Result<StoredRollups, RollupError>> + Send;
-
-    /// Persists a store's one-blob rollup.
-    fn save(
-        &self,
-        tenant: TenantId,
-        store_id: StoreId,
-        rollups: &StoredRollups,
-    ) -> impl Future<Output = Result<(), RollupError>> + Send;
-
-    /// Where the store's rows stand. Reads nothing else.
+    /// Where the last event folded into the store's rows stands, or `None` where it has none. Reads nothing else.
     fn head_cursor(
         &self,
         tenant: TenantId,
         store_id: StoreId,
-    ) -> impl Future<Output = Result<HeadCursor, RollupError>> + Send {
-        async move { Ok(HeadCursor::At(self.load(tenant, store_id).await?.cursor)) }
-    }
+    ) -> impl Future<Output = Result<Option<LogPosition>, RollupError>> + Send;
 
     /// The store's head, or the default where it has none.
     fn load_head(
         &self,
         tenant: TenantId,
         store_id: StoreId,
-    ) -> impl Future<Output = Result<RollupHead, RollupError>> + Send {
-        async move { Ok(self.rows(tenant, store_id).await?.head) }
-    }
+    ) -> impl Future<Output = Result<RollupHead, RollupError>> + Send;
 
     /// The store's kept bills and orders whose ids `select` names.
     fn load_kept(
@@ -148,22 +117,7 @@ pub trait RollupStore: Sync {
         tenant: TenantId,
         store_id: StoreId,
         select: Select<'_>,
-    ) -> impl Future<Output = Result<KeptRows, RollupError>> + Send {
-        async move {
-            let rows = self.rows(tenant, store_id).await?;
-            let keep = |key: &String| select.keeps(key);
-            Ok((
-                rows.bills
-                    .into_iter()
-                    .filter(|(key, _)| keep(key))
-                    .collect(),
-                rows.orders
-                    .into_iter()
-                    .filter(|(key, _)| keep(key))
-                    .collect(),
-            ))
-        }
-    }
+    ) -> impl Future<Output = Result<KeptRows, RollupError>> + Send;
 
     /// The store's day rows on the dates `select` names.
     fn load_days(
@@ -171,16 +125,7 @@ pub trait RollupStore: Sync {
         tenant: TenantId,
         store_id: StoreId,
         select: Select<'_>,
-    ) -> impl Future<Output = Result<BTreeMap<String, DayRow>, RollupError>> + Send {
-        async move {
-            let rows = self.rows(tenant, store_id).await?;
-            Ok(rows
-                .days
-                .into_iter()
-                .filter(|(key, _)| select.keeps(key))
-                .collect())
-        }
-    }
+    ) -> impl Future<Output = Result<BTreeMap<String, DayRow>, RollupError>> + Send;
 
     /// Writes one pass's changes and cursor together, or nothing.
     ///
@@ -193,22 +138,7 @@ pub trait RollupStore: Sync {
         tenant: TenantId,
         store_id: StoreId,
         changes: &RowChanges,
-    ) -> impl Future<Output = Result<(), RollupError>> + Send {
-        async move {
-            let stored = self.load(tenant, store_id).await?;
-            if changes.loaded_cursor != HeadCursor::At(stored.cursor) {
-                return Err(RollupError::Conflict("the cursor moved".to_owned()));
-            }
-            let mut rows = RollupRows::from_stored(stored);
-            rows.head = changes.head.clone();
-            changes.days.apply_to(&mut rows.days);
-            changes.bills.apply_to(&mut rows.bills);
-            changes.orders.apply_to(&mut rows.orders);
-            let mut stored = rows.into_stored();
-            stored.cursor = changes.cursor;
-            self.save(tenant, store_id, &stored).await
-        }
-    }
+    ) -> impl Future<Output = Result<(), RollupError>> + Send;
 
     /// The store's days with figures in `column` inside `window`, oldest first.
     fn read_days(
@@ -217,18 +147,7 @@ pub trait RollupStore: Sync {
         store_id: StoreId,
         column: DayColumn,
         window: &RollupWindow,
-    ) -> impl Future<Output = Result<Vec<(String, DayRow)>, RollupError>> + Send {
-        async move {
-            let rows = self.rows(tenant, store_id).await?;
-            let days = rows
-                .days
-                .into_iter()
-                .filter(|(_, day)| column.has(day))
-                .collect();
-            let days: Vec<(String, DayRow)> = days;
-            Ok(window_slice(days, |(date, _)| date.as_str(), window))
-        }
-    }
+    ) -> impl Future<Output = Result<Vec<(String, DayRow)>, RollupError>> + Send;
 
     /// The store's newest business date with figures in `column`.
     fn newest_day(
@@ -236,36 +155,172 @@ pub trait RollupStore: Sync {
         tenant: TenantId,
         store_id: StoreId,
         column: DayColumn,
-    ) -> impl Future<Output = Result<Option<String>, RollupError>> + Send {
-        async move {
-            let rows = self.rows(tenant, store_id).await?;
-            Ok(rows
-                .days
-                .into_iter()
-                .rev()
-                .find(|(_, day)| column.has(day))
-                .map(|(date, _)| date))
-        }
-    }
+    ) -> impl Future<Output = Result<Option<String>, RollupError>> + Send;
 
     /// Deletes the store's kept rows more than `keep_days` business days older than its newest day,
-    /// and says how many went. The blob default keeps everything: a blob is not pruned by row.
+    /// and says how many went.
     fn prune_kept(
         &self,
         _tenant: TenantId,
         _store_id: StoreId,
         _keep_days: u32,
-    ) -> impl Future<Output = Result<u64, RollupError>> + Send {
-        async { Ok(0) }
-    }
+    ) -> impl Future<Output = Result<u64, RollupError>> + Send;
 
-    /// The store's blob, split: what every default reads.
-    #[doc(hidden)]
-    fn rows(
+    /// Empties the store's rollup, so the next pass folds its log from the start.
+    ///
+    /// # Errors
+    ///
+    /// [`RollupError::MonthOutOfLog`], with nothing changed, where events of the store were archived out
+    /// of the log and a rebuild would lose their days (ADR-0357).
+    fn reset(
         &self,
         tenant: TenantId,
         store_id: StoreId,
-    ) -> impl Future<Output = Result<RollupRows, RollupError>> + Send {
-        async move { Ok(RollupRows::from_stored(self.load(tenant, store_id).await?)) }
+    ) -> impl Future<Output = Result<(), RollupError>> + Send;
+}
+
+/// A store that keeps the rollup whole, for tests: it is a [`RollupStore`] whose rows are that rollup split.
+pub trait WholeRollup: Sync {
+    /// Loads a store's rollup, or the default (empty, no cursor) if none exists.
+    fn load(
+        &self,
+        tenant: TenantId,
+        store_id: StoreId,
+    ) -> impl Future<Output = Result<StoredRollups, RollupError>> + Send;
+
+    /// Keeps a store's rollup.
+    fn save(
+        &self,
+        tenant: TenantId,
+        store_id: StoreId,
+        rollups: &StoredRollups,
+    ) -> impl Future<Output = Result<(), RollupError>> + Send;
+}
+
+/// The rows of a rollup kept whole.
+async fn rows_of<R: WholeRollup>(
+    rollups: &R,
+    tenant: TenantId,
+    store_id: StoreId,
+) -> Result<RollupRows, RollupError> {
+    Ok(RollupRows::from_stored(
+        rollups.load(tenant, store_id).await?,
+    ))
+}
+
+impl<R: WholeRollup> RollupStore for R {
+    async fn head_cursor(
+        &self,
+        tenant: TenantId,
+        store_id: StoreId,
+    ) -> Result<Option<LogPosition>, RollupError> {
+        Ok(self.load(tenant, store_id).await?.cursor)
+    }
+
+    async fn load_head(
+        &self,
+        tenant: TenantId,
+        store_id: StoreId,
+    ) -> Result<RollupHead, RollupError> {
+        Ok(rows_of(self, tenant, store_id).await?.head)
+    }
+
+    async fn load_kept(
+        &self,
+        tenant: TenantId,
+        store_id: StoreId,
+        select: Select<'_>,
+    ) -> Result<KeptRows, RollupError> {
+        let rows = rows_of(self, tenant, store_id).await?;
+        let keep = |key: &String| select.keeps(key);
+        Ok((
+            rows.bills
+                .into_iter()
+                .filter(|(key, _)| keep(key))
+                .collect(),
+            rows.orders
+                .into_iter()
+                .filter(|(key, _)| keep(key))
+                .collect(),
+        ))
+    }
+
+    async fn load_days(
+        &self,
+        tenant: TenantId,
+        store_id: StoreId,
+        select: Select<'_>,
+    ) -> Result<BTreeMap<String, DayRow>, RollupError> {
+        let rows = rows_of(self, tenant, store_id).await?;
+        Ok(rows
+            .days
+            .into_iter()
+            .filter(|(key, _)| select.keeps(key))
+            .collect())
+    }
+
+    async fn write_rows(
+        &self,
+        tenant: TenantId,
+        store_id: StoreId,
+        changes: &RowChanges,
+    ) -> Result<(), RollupError> {
+        let stored = self.load(tenant, store_id).await?;
+        if changes.loaded_cursor != stored.cursor {
+            return Err(RollupError::Conflict("the cursor moved".to_owned()));
+        }
+        let mut rows = RollupRows::from_stored(stored);
+        rows.head = changes.head.clone();
+        changes.days.apply_to(&mut rows.days);
+        changes.bills.apply_to(&mut rows.bills);
+        changes.orders.apply_to(&mut rows.orders);
+        let mut stored = rows.into_stored();
+        stored.cursor = Some(changes.cursor);
+        self.save(tenant, store_id, &stored).await
+    }
+
+    async fn read_days(
+        &self,
+        tenant: TenantId,
+        store_id: StoreId,
+        column: DayColumn,
+        window: &RollupWindow,
+    ) -> Result<Vec<(String, DayRow)>, RollupError> {
+        let rows = rows_of(self, tenant, store_id).await?;
+        let days = rows
+            .days
+            .into_iter()
+            .filter(|(_, day)| column.has(day))
+            .collect();
+        let days: Vec<(String, DayRow)> = days;
+        Ok(window_slice(days, |(date, _)| date.as_str(), window))
+    }
+
+    async fn newest_day(
+        &self,
+        tenant: TenantId,
+        store_id: StoreId,
+        column: DayColumn,
+    ) -> Result<Option<String>, RollupError> {
+        let rows = rows_of(self, tenant, store_id).await?;
+        Ok(rows
+            .days
+            .into_iter()
+            .rev()
+            .find(|(_, day)| column.has(day))
+            .map(|(date, _)| date))
+    }
+
+    async fn prune_kept(
+        &self,
+        _tenant: TenantId,
+        _store_id: StoreId,
+        _keep_days: u32,
+    ) -> Result<u64, RollupError> {
+        Ok(0)
+    }
+
+    async fn reset(&self, tenant: TenantId, store_id: StoreId) -> Result<(), RollupError> {
+        self.save(tenant, store_id, &StoredRollups::default()).await
     }
 }
