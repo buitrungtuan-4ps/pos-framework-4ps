@@ -18,11 +18,6 @@ use super::{ChainChunk, ChainCursor, db_error, json_error};
 /// Reads by `seq`, not by `event_id` ([ADR-0131](../../../../docs/adr/0131-a-chained-event-log.md)
 /// decision 6): a walk ordered by ULID would re-link itself the moment two transactions
 /// interleaved, and report a break that never happened.
-///
-/// Rows written before the migration have no `seq` and are skipped, not counted as broken —
-/// `unchained` reports how many, so a store that upgraded mid-life can tell "history I cannot
-/// vouch for" from "history somebody edited". It is counted on the first chunk only, because it
-/// is a property of the whole log rather than of the window being walked.
 pub(super) fn verify_chain_chunk(
     conn: &Connection,
     store_id: StoreId,
@@ -30,7 +25,6 @@ pub(super) fn verify_chain_chunk(
     limit: u32,
 ) -> Result<ChainChunk, PortError> {
     let port = PortName::EventStore;
-    let unchained = unchained_count(conn, store_id, cursor)?;
 
     // One row beyond the limit, so the chunk can tell "the log continues" from "the log ends
     // here" without a second query. The extra row is inspected for neither hash nor content; it
@@ -45,7 +39,8 @@ pub(super) fn verify_chain_chunk(
         ])
         .map_err(|error| db_error(port, error))?;
 
-    let mut expected_seq = walk_anchor(cursor);
+    // A store's first record is `seq` 1, and a resumed walk follows the record before it, so a gap at
+    // the start or across a chunk boundary is found like any other.
     let mut previous = cursor.expect_prev.clone();
     let mut checked: u64 = cursor.checked;
     let mut walked: u32 = 0;
@@ -57,13 +52,10 @@ pub(super) fn verify_chain_chunk(
                 after_seq: last_seq,
                 expect_prev: previous,
                 checked,
-                unchained,
             }));
         }
         let row = ChainRow::read(row, port)?;
-        let expected = expected_seq.map_or(row.seq, |previous_seq| previous_seq.saturating_add(1));
-        expected_seq = Some(expected);
-        if let Some(broken) = chain_break(&row, expected, &previous, port)? {
+        if let Some(broken) = chain_break(&row, last_seq.saturating_add(1), &previous, port)? {
             return Ok(ChainChunk::Finished(broken));
         }
 
@@ -76,36 +68,9 @@ pub(super) fn verify_chain_chunk(
     // Fewer rows than the window, so this is the end of the log rather than the end of a chunk.
     Ok(ChainChunk::Finished(ChainStatus::Intact {
         checked,
-        unchained,
+        unchained: 0,
         head: if checked == 0 { None } else { Some(previous) },
     }))
-}
-
-/// How many of the store's rows predate the chain, counted on the first chunk only.
-///
-/// The first chunk is the only one that has checked nothing: a chunk that hands the thread back has
-/// always walked a full window. Not `after_seq == 0`, because a walk resumed from a retention
-/// checkpoint starts past zero.
-fn unchained_count(
-    conn: &Connection,
-    store_id: StoreId,
-    cursor: &ChainCursor,
-) -> Result<u64, PortError> {
-    let port = PortName::EventStore;
-    if cursor.checked == 0 {
-        // Through the partial index, for the reason `read_chain_anchor` gives.
-        let counted: i64 = conn
-            .query_row(
-                "SELECT COUNT(*) FROM events INDEXED BY idx_events_store_id_unchained
-                 WHERE store_id = ?1 AND seq IS NULL",
-                params![store_id.to_string()],
-                |row| row.get(0),
-            )
-            .map_err(|error| db_error(port, error))?;
-        Ok(u64::try_from(counted).unwrap_or(0))
-    } else {
-        Ok(cursor.unchained)
-    }
 }
 
 /// One chained row as stored: its position, the hash it links to, its own hash, and its envelope.
@@ -174,27 +139,9 @@ fn chain_break(
 fn window_statement(conn: &Connection) -> Result<rusqlite::Statement<'_>, PortError> {
     conn.prepare(
         "SELECT seq, prev_hash, hash, envelope FROM events
-         WHERE store_id = ?1 AND seq IS NOT NULL AND seq > ?2
+         WHERE store_id = ?1 AND seq > ?2
          ORDER BY seq
          LIMIT ?3",
     )
     .map_err(|error| db_error(PortName::EventStore, error))
-}
-
-/// The `seq` the walk's first row must follow, or `None` to anchor on whichever row comes first.
-///
-/// Anchored on the first chained row rather than on one, because a store that upgraded
-/// mid-life starts its chain wherever its first post-migration event landed. Deleting from
-/// the *head* is still caught: the first chained row must link to genesis, and a later row
-/// promoted into its place carries the hash of the record that used to precede it.
-///
-/// On a resumed chunk the anchor is the previous chunk's last `seq`, so the gap check spans
-/// the boundary: a record deleted either side of it still leaves the counter and the stored
-/// position disagreeing.
-fn walk_anchor(cursor: &ChainCursor) -> Option<u64> {
-    if cursor.after_seq == 0 {
-        None
-    } else {
-        Some(cursor.after_seq)
-    }
 }
