@@ -10,6 +10,7 @@ mod channels;
 mod checks;
 mod custom;
 mod fold;
+mod forget;
 mod invoices;
 mod lines;
 mod orders;

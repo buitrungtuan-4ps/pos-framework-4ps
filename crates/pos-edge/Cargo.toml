@@ -200,7 +200,7 @@ pos-edge = { path = ".", features = ["openapi"] }
 # ServiceExt::oneshot.
 tower = { version = "0.5", features = ["util"] }
 http-body-util = "0.1"
-tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "time"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "time", "test-util"] }
 # The WebSocket fan-out test binds an ephemeral port and connects a real client.
 # tokio-tungstenite is pinned to the version axum already resolves, so it adds no
 # duplicate; no TLS features (the LAN socket is plaintext ws://).
