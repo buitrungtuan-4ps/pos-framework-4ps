@@ -46,7 +46,7 @@ export { handingOver } from "../state/handover";
 const CASH_VARIANCE = "REASON_ACTION_CASH_VARIANCE";
 
 /** The flow's button, which says so while its act is with the edge. */
-function Act(props: { label: string; step: string; disabled: boolean; onClick: () => void; plain?: boolean }) {
+function Act(props: { label: string; "data-step": string; disabled: boolean; onClick: () => void; plain?: boolean }) {
   return (
     <button
       type="button"
@@ -56,7 +56,7 @@ function Act(props: { label: string; step: string; disabled: boolean; onClick: (
         "border border-line": props.plain === true,
       }}
       disabled={props.disabled || busy()}
-      data-step={props.step}
+      data-step={props["data-step"]}
       onClick={() => props.onClick()}
     >
       {props.label}
@@ -87,7 +87,7 @@ function HandOut() {
       </Show>
       <Act
         label={t("handover.close_out")}
-        step="handOut"
+        data-step="handOut"
         disabled={countingOut() && typed() === null}
         onClick={() => handOut()}
       />
@@ -121,6 +121,11 @@ function Reasons() {
 function SignIn() {
   const [code, setCode] = createSignal("");
   const [pin, setPin] = createSignal("");
+  const handoverSignIn = () => {
+    const typedPin = pin();
+    setPin("");
+    void signInIncoming(code().trim(), typedPin);
+  };
   const counted = () => formatAmount(outgoing()?.counted ?? money(storeCurrency(), 0));
   return (
     <>
@@ -139,13 +144,9 @@ function SignIn() {
       />
       <Act
         label={t("handover.sign_in_button")}
-        step="handoverSignIn"
+        data-step="handoverSignIn"
         disabled={code().trim() === "" || pin() === ""}
-        onClick={() => {
-          const typedPin = pin();
-          setPin("");
-          void signInIncoming(code().trim(), typedPin);
-        }}
+        onClick={() => handoverSignIn()}
       />
     </>
   );
@@ -164,11 +165,11 @@ function HandIn() {
           </p>
         )}
       </Show>
-      <Act label={t("handover.open_in")} step="handIn" disabled={typed() === null} onClick={() => handIn(false)} />
+      <Act label={t("handover.open_in")} data-step="handIn" disabled={typed() === null} onClick={() => handIn(false)} />
       <Show when={ask() === "confirm"}>
         <Act
           label={t("handover.confirm_in")}
-          step="confirmHandIn"
+          data-step="confirmHandIn"
           disabled={typed() === null}
           plain
           onClick={() => handIn(true)}
@@ -201,6 +202,7 @@ function Done() {
 const STEPS = { out: HandOut, reason: Reasons, signin: SignIn, in: HandIn, done: Done } as const;
 
 export function Handover() {
+  const beginHandover = () => goTo("out");
   return (
     <div class="mt-4" data-outcome="handover">
       <Show
@@ -210,7 +212,7 @@ export function Handover() {
             type="button"
             class="min-h-touch w-full rounded-token border border-line bg-surface font-semibold"
             data-step="beginHandover"
-            onClick={() => goTo("out")}
+            onClick={() => beginHandover()}
           >
             {t("handover.begin")}
           </button>

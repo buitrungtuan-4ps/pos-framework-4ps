@@ -47,15 +47,19 @@ export interface PackFields {
 
 export type PackField = keyof PackFields;
 
-/** What the form shows for a store with no locale published: the framework's own defaults. */
+/**
+ * What the form shows for a store with no locale published. The currency and the time zone are
+ * blank: they are the country's, and starting them at one country's made a store in Tokyo look
+ * like one in Vietnam until its country was chosen.
+ */
 export const FRAMEWORK_DEFAULTS: PackFields = {
-  currency: "VND",
+  currency: "",
   displayLanguage: "",
   pricesIncludeTax: false,
   rounding: "",
   notes: "",
   countNotes: "",
-  timezone: "Asia/Ho_Chi_Minh",
+  timezone: "",
   registrationLabel: "",
 };
 
