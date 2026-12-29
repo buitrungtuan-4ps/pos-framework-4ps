@@ -7,7 +7,14 @@
 import { formatMoney } from "./money.js";
 import { get } from "./store.js";
 
-export const LANGUAGES = ["en", "vi", "ja"];
+// The languages the page has words in, as the cloud writes them into the shell.
+export const LANGUAGES = (document.getElementById("app")?.dataset.languages || "en").split(" ");
+
+// `lang` and `dir` for a name off a menu that is not in the page's language (WCAG 3.1.2).
+export function own() {
+  const { language } = get("menu");
+  return language.split("-")[0] === get("uiLanguage") ? {} : { lang: language, dir: "auto" };
+}
 
 // The table's signed token, from the address's `#t=` fragment, which a browser never sends.
 export const token = (() => {

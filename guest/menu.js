@@ -7,7 +7,7 @@
 
 import { add } from "./cart.js";
 import { get, watch } from "./store.js";
-import { el, flash, itemById, land, limit, paint, price, rulesOf, t } from "./ui.js";
+import { el, flash, itemById, land, limit, own, paint, price, rulesOf, t } from "./ui.js";
 
 // The dishes ordered on their own: not a combo-only dish nor a modifier, unless also sold alone (ADR-0291).
 function orderable(menu) {
@@ -54,7 +54,7 @@ function choices(region, item, row, done) {
         for (const update of refresh) update();
       });
       const extra = option.price.amount_minor > 0 ? ` +${price(option.price)}` : "";
-      return { box, label: el("label", {}, [box, el("span", { text: `${member.name}${extra}` })]) };
+      return { box, label: el("label", {}, [box, el("span", { ...own(), text: `${member.name}${extra}` })]) };
     });
     refresh.push(() => {
       if (single) return;
@@ -62,7 +62,10 @@ function choices(region, item, row, done) {
       for (const { box } of boxes) box.disabled = full && !box.checked;
     });
     return el("fieldset", {}, [
-      el("legend", { text: `${group.name} · ${t("guest.choices_count", { min: rule.min_select, max: rule.max_select })}` }),
+      el("legend", {}, [
+        el("span", { ...own(), text: group.name }),
+        el("span", { text: ` · ${t("guest.choices_count", { min: rule.min_select, max: rule.max_select })}` }),
+      ]),
       ...boxes.map((entry) => entry.label),
     ]);
   });
@@ -157,7 +160,7 @@ export function mountMenu(region) {
       let row = adopt && region.querySelector(`[data-menu-item-id="${item.menu_item_id}"]`);
       if (!row) {
         row = el("div", { class: "item", "aria-disabled": String(!item.available) }, [
-          el("span", { text: item.name }),
+          el("span", { ...own(), text: item.name }),
           el("span", { class: "muted" }),
           el("span", { class: "muted", text: item.available ? price(item.unit_price) : t("guest.sold_out") }),
           el("button", { text: t("guest.add"), focusKey: `add:${item.menu_item_id}`, "aria-label": `${t("guest.add")}: ${item.name}` }),
@@ -170,7 +173,7 @@ export function mountMenu(region) {
     };
     const groups = grouped(menu);
     const list = groups.flatMap(([category, items]) => [
-      category ? el("h2", { id: `c-${category.display_category_id}`, text: category.name }) : null,
+      category ? el("h2", { ...own(), id: `c-${category.display_category_id}`, text: category.name }) : null,
       ...items.map(rowOf),
     ]);
     const field = (adopt && region.querySelector("input")) || el("input", { type: "search", focusKey: "search", "aria-label": t("guest.search"), placeholder: t("guest.search") });
@@ -179,7 +182,7 @@ export function mountMenu(region) {
       query = field.value;
       search();
     });
-    const chips = groups.flatMap(([category]) => category ? [el("a", { focusKey: `c:${category.display_category_id}`, href: `#c-${category.display_category_id}`, text: category.name })] : []);
+    const chips = groups.flatMap(([category]) => category ? [el("a", { ...own(), focusKey: `c:${category.display_category_id}`, href: `#c-${category.display_category_id}`, text: category.name })] : []);
     none = adopt ? region.lastChild : el("p", { class: "muted", role: "status", text: t("guest.no_match") });
     if (!adopt) paint(region, [
       el("h1", { text: t("guest.menu") }),

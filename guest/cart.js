@@ -6,7 +6,7 @@
 
 import { follow } from "./status.js";
 import { get, set, watch } from "./store.js";
-import { SEND_REFUSALS, el, flash, land, limit, lineAvailable, lineTotal, listOf, nameOf, paint, price, refusalOf, t, token } from "./ui.js";
+import { SEND_REFUSALS, el, flash, land, limit, lineAvailable, lineTotal, listOf, nameOf, own, paint, price, refusalOf, t, token } from "./ui.js";
 
 // What the last send came to no longer applies.
 const change = (cart) => set({ cart, notice: null });
@@ -35,8 +35,11 @@ function lineRow(line, index) {
   const fewer = el("button", { text: "−", focusKey: `fewer:${index}`, "aria-label": t("guest.decrease", { name }), onClick: by(-1) });
   const more = el("button", { text: "+", focusKey: `more:${index}`, "aria-label": t("guest.increase", { name }), onClick: by(1) });
   more.disabled = gone || line.quantity >= limit("max_line_quantity");
-  const label = gone ? `${line.quantity} × ${names} — ${t("guest.sold_out")}` : `${line.quantity} × ${names}`;
-  return el("div", { class: gone ? "line gone" : "line" }, [el("span", { text: label }), el("span", {}, [fewer, more])]);
+  const label = el("span", {}, [
+    el("span", { ...own(), text: `${line.quantity} × ${names}` }),
+    gone ? el("span", { text: ` — ${t("guest.sold_out")}` }) : null,
+  ]);
+  return el("div", { class: gone ? "line gone" : "line" }, [label, el("span", {}, [fewer, more])]);
 }
 
 // `refresh` reads the menu again, after a refused send.

@@ -54,7 +54,9 @@ fn answer(dishes: usize, categories: usize) -> Value {
 
 #[test]
 fn the_region_draws_what_menu_js_draws_in_the_same_elements() {
-    let html = region(&menu(&answer(3, 1)), "vi").expect("a published format");
+    let mut answer = answer(3, 1);
+    answer["language"] = json!("vi-VN");
+    let html = region(&menu(&answer), "vi").expect("a published format");
     assert!(html.starts_with("<h1>Thực đơn</h1>"), "{html}");
     assert!(html.contains("<nav aria-label="), "{html}");
     assert!(html.contains(&format!(
@@ -72,6 +74,24 @@ fn the_region_draws_what_menu_js_draws_in_the_same_elements() {
         "every Add waits for the table's read"
     );
     assert!(html.ends_with("<p class=\"muted\" role=\"status\" hidden>Không có món nào khớp.</p>"));
+}
+
+/// WCAG 3.1.2: a Korean menu under English words is marked Korean, name by name.
+#[test]
+fn a_menu_in_another_language_marks_each_name_with_it() {
+    let mut answer = answer(1, 1);
+    answer["language"] = json!("ko");
+    let html = region(&menu(&answer), "en").expect("a published format");
+    let own = "lang=\"ko\" dir=\"auto\"";
+    assert_eq!(
+        html.matches(own).count(),
+        3,
+        "the chip, the heading and the dish: {html}"
+    );
+    assert!(
+        html.contains(&format!("<span {own}>Demo dish 01</span>")),
+        "{html}"
+    );
 }
 
 #[test]
@@ -124,7 +144,7 @@ fn no_published_format_draws_nothing_and_no_dish_says_so() {
 
 #[test]
 fn the_document_is_the_shell_with_the_region_tagged_inside() {
-    let shell = crate::qr_http::page::INDEX;
+    let shell = crate::qr_http::page::index();
     let html = document(shell, "<h1>Menu</h1>", "ja", "ja", "\"abc\"");
     assert!(html.contains("<html lang=\"ja\">"));
     assert!(
@@ -147,7 +167,7 @@ fn the_document_is_the_shell_with_the_region_tagged_inside() {
 fn the_drawn_document_stays_within_its_budget() {
     const RAW_MAX: usize = 40 * 1024;
     const GZIP_MAX: usize = 6 * 1024;
-    let shell = crate::qr_http::page::INDEX;
+    let shell = crate::qr_http::page::index();
     let drawn = region(&menu(&answer(96, 6)), "en").expect("a published format");
     let html = document(
         shell,
@@ -181,7 +201,7 @@ const PERF_PAGE: &str = "ui/perf/guest-store-page.html";
 fn the_perf_store_page_is_what_the_cloud_draws() {
     let answer: Value = serde_json::from_str(PERF_MENU).expect("the perf fixture");
     let drawn = region(&menu(&answer), "en").expect("a published format");
-    let html = document(crate::qr_http::page::INDEX, &drawn, "en", "en", PERF_TAG);
+    let html = document(crate::qr_http::page::index(), &drawn, "en", "en", PERF_TAG);
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../..")
         .join(PERF_PAGE);

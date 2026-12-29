@@ -37,6 +37,11 @@ const FILES = {
   "/qr/i18n/ja.json": ["i18n/ja.json", "application/json"],
 };
 
+// The page's languages, written into the shell as the cloud writes them (`qr_http/page.rs`).
+const { supported } = JSON.parse(readFileSync(join(GUEST, "../packages/shared/i18n/languages.json"), "utf8"));
+const shell = (languages = supported) =>
+  readFileSync(join(GUEST, "index.html"), "utf8").replace('data-languages="en"', `data-languages="${languages.join(" ")}"`);
+
 const PIZZA = "01J000000000000000000000P1";
 const CHEESE = "01J000000000000000000000C1";
 const TEA = "01J000000000000000000000T1";
@@ -82,7 +87,7 @@ async function serve(page, orders, answer = menu) {
       return route.fulfill({
         status: 200,
         headers: { "content-type": file[1], "content-security-policy": POLICY },
-        body: readFileSync(join(GUEST, file[0])),
+        body: url.pathname === "/qr/" ? shell() : readFileSync(join(GUEST, file[0])),
       });
     }
     if (url.pathname === "/v1/qr/menu") {
@@ -108,6 +113,50 @@ test.describe("guest page in Japanese", () => {
     await expect(page.getByRole("heading", { name: "メニュー" })).toBeVisible();
     await expect(page.getByText("品切れ")).toBeVisible();
     await expect(page.getByRole("button", { name: "日本語", exact: true })).toHaveAttribute("aria-pressed", "true");
+  });
+});
+
+test.describe("guest page for a Korean browser", () => {
+  test.use({ locale: "ko-KR" });
+
+  const korean = (language) => {
+    const answer = menu(language);
+    answer.items[0].name = "데모 피자";
+    answer.items[1].name = "치즈 추가";
+    answer.modifier_groups[0].name = "토핑";
+    return { ...answer, language: "ko", languages: ["en", "ko"] };
+  };
+
+  test("a menu in a language the page has no words in is marked with it, name by name", async ({ page }) => {
+    // WCAG 3.1.2: the page's own words are English, the menu's are Korean.
+    await serve(page, [], korean);
+    await page.goto(`${ORIGIN}/qr/#t=${TOKEN}`);
+    await expect(page.locator("html")).toHaveAttribute("lang", "en");
+    const name = page.getByText("데모 피자", { exact: true });
+    await expect(name).toHaveAttribute("lang", "ko");
+    await expect(name).toHaveAttribute("dir", "auto");
+    await page.locator(".item", { hasText: "데모 피자" }).getByRole("button", { name: "Add" }).click();
+    await expect(page.getByText("치즈 추가 +20.000₫")).toHaveAttribute("lang", "ko");
+    await expect(page.getByText("토핑", { exact: true })).toHaveAttribute("lang", "ko");
+    await page.locator(".choices").getByRole("button", { name: "Add" }).click();
+    await openOrder(page);
+    await expect(page.getByText("1 × 데모 피자", { exact: true })).toHaveAttribute("lang", "ko");
+    // Only the names: the button beside them is English.
+    expect(await page.evaluate(() => [...document.querySelectorAll("#menu button, #menu h1, #order h2")].filter((node) => node.closest("[lang]") !== document.documentElement).length)).toBe(0);
+  });
+
+  test("a language the cloud adds is spoken with no change to the page's scripts", async ({ page }) => {
+    await serve(page, [], korean);
+    await page.route(`${ORIGIN}/qr/`, (route) =>
+      route.fulfill({ status: 200, headers: { "content-type": "text/html", "content-security-policy": POLICY }, body: shell([...supported, "ko"]) }),
+    );
+    const words = JSON.parse(readFileSync(join(GUEST, "i18n/en.json"), "utf8"));
+    await page.route(`${ORIGIN}/qr/i18n/ko.json`, (route) => route.fulfill({ json: { ...words, "guest.menu": "메뉴" } }));
+    await page.goto(`${ORIGIN}/qr/#t=${TOKEN}`);
+    await expect(page.getByRole("heading", { name: "메뉴" })).toBeVisible();
+    await expect(page.locator("html")).toHaveAttribute("lang", "ko");
+    // In the page's own language, a name needs no mark of its own.
+    await expect(page.getByText("데모 피자", { exact: true })).not.toHaveAttribute("lang");
   });
 });
 
@@ -679,7 +728,7 @@ test.describe("guest page", () => {
         '<h1>Menu</h1><div class="find"><input type="search" data-focus="search" aria-label="Search the menu" placeholder="Search the menu"></div>' +
         row(PIZZA, "Demo Pizza A", "150.000₫", false) + row(TEA, "Demo Tea B", "Sold out", true) +
         '<p class="muted" role="status" hidden>No dish matches.</p>';
-      const drawn = readFileSync(join(GUEST, "index.html"), "utf8").replace(
+      const drawn = shell().replace(
         '<section id="menu"></section>',
         `<section id="menu" data-menu-tag="&quot;drawn-tag&quot;" data-menu-language="en">${region}</section>`,
       );

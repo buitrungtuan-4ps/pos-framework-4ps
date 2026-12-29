@@ -12,35 +12,19 @@
 //! `disabled`: the page enables them once the table's own read has answered. Every text is escaped,
 //! and the page's words are read from its compiled catalogues by key.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::fmt::Write as _;
-use std::sync::OnceLock;
 
 use pos_proto::ids::MenuItemId;
 
 use super::money::MoneyStyle;
 use super::{GuestItem, GuestMenu};
 
-/// The languages the page has words in, as `LANGUAGES` in `guest/ui.js` lists them.
-pub(in crate::qr_http) const PAGE_LANGUAGES: [&str; 3] = ["en", "vi", "ja"];
-
-/// One language's words, parsed once from the page's compiled catalogue.
-fn words(language: &str) -> &'static BTreeMap<String, String> {
-    static PARSED: [OnceLock<BTreeMap<String, String>>; 3] =
-        [OnceLock::new(), OnceLock::new(), OnceLock::new()];
-    let index = PAGE_LANGUAGES
-        .iter()
-        .position(|known| *known == language)
-        .unwrap_or(0);
-    let slot = PARSED.get(index).unwrap_or(&PARSED[0]);
-    slot.get_or_init(|| {
-        serde_json::from_str(crate::qr_http::page::catalogue(index)).unwrap_or_default()
-    })
-}
-
 /// `key` in `language`, or the key itself, as `t()` in `guest/ui.js` falls back.
 fn t(language: &str, key: &'static str) -> &'static str {
-    words(language).get(key).map_or(key, String::as_str)
+    crate::qr_http::page::words(language)
+        .get(key)
+        .map_or(key, String::as_str)
 }
 
 /// `text` safe inside an element or a quoted attribute.
@@ -80,11 +64,21 @@ fn orderable(menu: &GuestMenu) -> Vec<&GuestItem> {
         .collect()
 }
 
+/// `lang` and `dir` for a name off a menu that is not in the page's language, as `own()` in
+/// `guest/ui.js` writes them, so a screen reader reads each in its own language (WCAG 3.1.2).
+fn own(menu: &GuestMenu, language: &str) -> String {
+    if menu.language.split('-').next() == Some(language) {
+        return String::new();
+    }
+    format!(" lang=\"{}\" dir=\"auto\"", escape(&menu.language))
+}
+
 /// The menu region's inner markup, in `language`'s words, or `None` where the store publishes no
 /// number format or exponent: the page then draws the menu itself.
 pub(in crate::qr_http) fn region(menu: &GuestMenu, language: &str) -> Option<String> {
     let style = MoneyStyle::published(menu.number_format.as_ref(), menu.currency_exponent)?;
     let dishes = orderable(menu);
+    let own = own(menu, language);
     let mut html = format!("<h1>{}</h1>", escape(t(language, "guest.menu")));
     if dishes.is_empty() {
         let _ = write!(
@@ -136,7 +130,7 @@ pub(in crate::qr_http) fn region(menu: &GuestMenu, language: &str) -> Option<Str
             if let Some(category) = category {
                 let _ = write!(
                     html,
-                    "<a data-focus=\"c:{0}\" href=\"#c-{0}\">{1}</a>",
+                    "<a{own} data-focus=\"c:{0}\" href=\"#c-{0}\">{1}</a>",
                     category.display_category_id,
                     escape(category.name.as_str())
                 );
@@ -151,7 +145,7 @@ pub(in crate::qr_http) fn region(menu: &GuestMenu, language: &str) -> Option<Str
         if let Some(category) = category {
             let _ = write!(
                 html,
-                "<h2 id=\"c-{}\">{}</h2>",
+                "<h2{own} id=\"c-{}\">{}</h2>",
                 category.display_category_id,
                 escape(category.name.as_str())
             );
@@ -165,7 +159,7 @@ pub(in crate::qr_http) fn region(menu: &GuestMenu, language: &str) -> Option<Str
             };
             let _ = write!(
                 html,
-                "<div class=\"item\" aria-disabled=\"{}\" data-menu-item-id=\"{id}\"><span>{name}</span><span class=\"muted\"></span><span class=\"muted\">{price}</span><button data-focus=\"add:{id}\" aria-label=\"{add}: {name}\" disabled>{add}</button></div>",
+                "<div class=\"item\" aria-disabled=\"{}\" data-menu-item-id=\"{id}\"><span{own}>{name}</span><span class=\"muted\"></span><span class=\"muted\">{price}</span><button data-focus=\"add:{id}\" aria-label=\"{add}: {name}\" disabled>{add}</button></div>",
                 !item.available,
                 id = item.menu_item_id,
             );
