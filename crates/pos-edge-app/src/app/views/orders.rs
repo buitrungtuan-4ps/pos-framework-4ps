@@ -259,6 +259,8 @@ pub struct LiveOrderLine {
     /// Whether a station has marked it prepared (`kitchen.ticket.bumped`). Orthogonal to `state`,
     /// and the reason a kitchen display coming online does not re-show tickets already made.
     pub bumped: bool,
+    /// When it was bumped, which a recall of it names (ADR-0364). `None` while it is not.
+    pub bumped_time: Option<Timestamp>,
     /// When the line went to the kitchen, or `None` while it is still on the pad.
     pub fired_time: Option<Timestamp>,
     /// What was chosen for the line (ADR-0127). Ids; the caller names them from its own price book,

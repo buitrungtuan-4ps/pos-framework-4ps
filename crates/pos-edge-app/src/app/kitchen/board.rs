@@ -13,6 +13,7 @@ use pos_proto::events::KitchenTicketBumped;
 use pos_proto::ids::{OrderId, OrderLineId, StationId};
 use pos_proto::text::DisplayName;
 
+use crate::app::records::attach_bumped_time;
 use crate::app::{
     AppError, BumpView, Edge, LiveOrderLine, LiveOrderView, LiveSnapshot, Projection,
 };
@@ -43,10 +44,15 @@ impl<S: EdgeStore> Edge<S> {
         let _turn = self.turn().await?;
         let ctx = self.decision_ctx(actor)?;
         ctx.require(Permission::BumpTicket)?;
+        // What this bump changes: a line another board bumped first keeps that bump, and one with
+        // nothing left to change records nothing (ADR-0364 decision 5).
         let mut by_station: BTreeMap<StationId, Vec<OrderLineId>> = BTreeMap::new();
         {
             let projection = self.lock_projection();
             for line_id in &order_line_ids {
+                if projection.bumped_lines.contains_key(line_id) {
+                    continue;
+                }
                 let fired_to = projection.line(*line_id).and_then(|line| line.station_id);
                 by_station
                     .entry(fired_to.unwrap_or(station_id))
@@ -54,22 +60,26 @@ impl<S: EdgeStore> Edge<S> {
                     .push(*line_id);
             }
         }
-        let mut envelopes = Vec::with_capacity(by_station.len());
-        let mut messages = Vec::with_capacity(by_station.len());
-        for (station_id, order_line_ids) in by_station {
-            let (envelope, message) = self.prepare(
-                &ctx,
-                &KitchenTicketBumped {
-                    order_id,
-                    station_id,
-                    order_line_ids,
-                },
-            )?;
-            envelopes.push(envelope);
-            messages.push(message);
+        if !by_station.is_empty() {
+            let mut envelopes = Vec::with_capacity(by_station.len());
+            let mut messages = Vec::with_capacity(by_station.len());
+            for (station_id, order_line_ids) in by_station {
+                let (envelope, mut message) = self.prepare(
+                    &ctx,
+                    &KitchenTicketBumped {
+                        order_id,
+                        station_id,
+                        order_line_ids,
+                    },
+                )?;
+                attach_bumped_time(&mut message, ctx.now);
+                envelopes.push(envelope);
+                messages.push(message);
+            }
+            self.append_and_publish(envelopes, messages).await?;
+            self.lock_projection()
+                .mark_bumped(&order_line_ids, ctx.now);
         }
-        self.append_and_publish(envelopes, messages).await?;
-        self.lock_projection().mark_bumped(&order_line_ids);
         // A paid order's note is kept for the kitchen only until the line is made (ADR-0161).
         self.forget_notes_off_screen();
         Ok(BumpView {
@@ -159,8 +169,8 @@ impl<S: EdgeStore> Edge<S> {
                     // screen shows it, where a void stays struck through with its reason.
                     .filter(|(_, record)| !record.removed)
                     .map(|(id, record)| {
-                        let bumped = projection.bumped_lines.contains(&id);
-                        (id, record, bumped)
+                        let bumped_time = projection.bumped_lines.get(&id).copied();
+                        (id, record, bumped_time)
                     })
                     .collect(),
             })
@@ -185,7 +195,7 @@ impl<S: EdgeStore> Edge<S> {
                 lines: order
                     .lines
                     .into_iter()
-                    .map(|(order_line_id, record, bumped)| LiveOrderLine {
+                    .map(|(order_line_id, record, bumped_time)| LiveOrderLine {
                         component_shares: record.component_shares_now(),
                         menu_item_id: record.menu_item_id,
                         order_line_id,
@@ -196,7 +206,8 @@ impl<S: EdgeStore> Edge<S> {
                         quantity: record.quantity,
                         line_total: record.line_total,
                         state: record.state,
-                        bumped,
+                        bumped: bumped_time.is_some(),
+                        bumped_time,
                         fired_time: record.fired_time,
                         modifier_menu_item_ids: record.modifier_menu_item_ids,
                         modifier_choices: record.modifier_choices,

@@ -189,3 +189,56 @@ fn a_bump_of_a_whole_table_names_each_lines_own_station() {
         assert_eq!(edge.bumped_line_ids().len(), 3, "the whole table is made");
     });
 }
+
+/// A second board's bump of a ticket already bumped changes nothing: it is answered as done, writes
+/// no event, and the ticket keeps the time of its first bump, which every read and frame names
+/// (ADR-0364 decision 5).
+#[test]
+fn a_line_bumped_again_keeps_its_first_time_and_records_nothing() {
+    pos_fakes::executor::run_ready(async {
+        let edge = Edge::new(
+            FakeStore::default(),
+            StoreIdentity::for_store(StoreId::new(Ulid::from_u128(1))),
+            EdgeSession::bootstrap(),
+            Arc::new(InMemoryReceipts::new()),
+        )
+        .expect("seed");
+        let station = StationId::new(Ulid::from_u128(9));
+        let table = TableId::new(Ulid::from_u128(900));
+        edge.seat_table(device(), table, None).await.expect("seats");
+        let line = edge
+            .add_line(device(), table, a_pizza(500))
+            .await
+            .expect("adds a line");
+        edge.fire_line(device(), line.order_line_id, Some(station))
+            .await
+            .expect("fires it");
+        let bumped_time = || {
+            edge.kitchen_orders()
+                .into_iter()
+                .flat_map(|order| order.lines)
+                .find(|read| read.order_line_id == line.order_line_id)
+                .and_then(|read| read.bumped_time)
+        };
+        assert_eq!(bumped_time(), None);
+        let mut boards = edge.fanout().subscribe();
+
+        let lines = vec![line.order_line_id];
+        edge.bump_ticket(device(), line.order_id, station, lines.clone())
+            .await
+            .expect("bumps it");
+        let first = bumped_time().expect("the read says when");
+        let frame: serde_json::Value =
+            serde_json::from_str(&boards.try_recv().expect("the boards hear it")).expect("JSON");
+        assert_eq!(frame["payload"]["bumped_time"], serde_json::json!(first));
+
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        let again = edge
+            .bump_ticket(device(), line.order_id, station, lines.clone())
+            .await
+            .expect("is answered as done");
+        assert_eq!(again.order_line_ids, lines);
+        assert_eq!(bumped_time(), Some(first), "the first bump stands");
+        assert!(boards.try_recv().is_err(), "nothing was recorded");
+    });
+}

@@ -521,7 +521,7 @@ impl<S: EdgeStore> Edge<S> {
             EventType::KitchenTicketBumped => {
                 let event: KitchenTicketBumped =
                     envelope.data.decode().map_err(AppError::Encode)?;
-                projection.mark_bumped(&event.order_line_ids);
+                projection.mark_bumped(&event.order_line_ids, envelope.event_time);
             }
             EventType::InventoryItemSoldOut | EventType::InventoryItemRestored => {
                 Self::fold_sold_out(projection, envelope, known)?;

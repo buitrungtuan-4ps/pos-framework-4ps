@@ -249,7 +249,10 @@ struct Projection {
     /// The lines a station has bumped (marked prepared, `kitchen.ticket.bumped`). Tracked apart from
     /// [`OrderLineState`] because a bump is orthogonal to the line's order state (a fired line is
     /// still "fired" once made); this is what lets a second KDS agree that a ticket is done.
-    bumped_lines: HashSet<OrderLineId>,
+    ///
+    /// Each with the time of its bump, which a recall names (ADR-0364 decision 5). A line bumped
+    /// again while it is here keeps its first time.
+    bumped_lines: HashMap<OrderLineId, Timestamp>,
     /// The items staff have marked sold out (86) at this store, until somebody restores them
     /// (`inventory.item.sold_out`, `inventory.item.restored`). An in-store override on top of the
     /// published menu's own availability: the kitchen runs out mid-service, and the console is not

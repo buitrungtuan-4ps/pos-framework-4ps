@@ -100,6 +100,7 @@ pub const NODES: &[ConfigNode] = &[
     authored("integrations", ConsolePermission::ManageIntegrations),
     authored("inventory", ConsolePermission::ManageInventory),
     authored("kiosk", ConsolePermission::PublishConfig),
+    authored("kitchen", ConsolePermission::PublishConfig),
     authored("layout", ConsolePermission::ManageCatalog),
     compiled("lease", ConsolePermission::ManageStores),
     authored("locale", ConsolePermission::PublishConfig),

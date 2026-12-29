@@ -73,7 +73,7 @@ impl Projection {
     fn newest_unbumped_fire(&self, order_id: OrderId) -> Option<Timestamp> {
         self.line_ids_for_order(order_id)
             .iter()
-            .filter(|line_id| !self.bumped_lines.contains(line_id))
+            .filter(|line_id| !self.bumped_lines.contains_key(line_id))
             .filter_map(|line_id| self.lines.get(line_id))
             .filter(|record| record.state == OrderLineState::Fired)
             .filter_map(|record| record.fired_time)
@@ -105,7 +105,7 @@ impl Projection {
         record: &LineRecord,
     ) -> bool {
         record.state == OrderLineState::Fired
-            && !self.bumped_lines.contains(&order_line_id)
+            && !self.bumped_lines.contains_key(&order_line_id)
             && self.cooking.contains_key(&record.order_id)
     }
 
@@ -233,8 +233,10 @@ impl Projection {
     }
 
     /// Marks lines bumped (prepared) — from a live `bump_ticket` and from the fold on rebuild.
-    pub(in crate::app) fn mark_bumped(&mut self, order_line_ids: &[OrderLineId]) {
-        self.bumped_lines.extend(order_line_ids.iter().copied());
+    pub(in crate::app) fn mark_bumped(&mut self, order_line_ids: &[OrderLineId], at: Timestamp) {
+        for line_id in order_line_ids {
+            self.bumped_lines.entry(*line_id).or_insert(at);
+        }
         // A bump can end a paid order's wait at the kitchen (ADR-0161).
         let orders: BTreeSet<OrderId> = order_line_ids
             .iter()
@@ -257,13 +259,13 @@ impl Projection {
         !lines.is_empty()
             && lines
                 .iter()
-                .all(|line_id| self.bumped_lines.contains(line_id))
+                .all(|line_id| self.bumped_lines.contains_key(line_id))
     }
 
     /// Every bumped line, in id order — the current prepared set a KDS reads on (re)connect so a
     /// screen that joined late agrees with the ones that were already open.
     pub(in crate::app) fn bumped_line_ids(&self) -> Vec<OrderLineId> {
-        let mut ids: Vec<OrderLineId> = self.bumped_lines.iter().copied().collect();
+        let mut ids: Vec<OrderLineId> = self.bumped_lines.keys().copied().collect();
         ids.sort_unstable();
         ids
     }

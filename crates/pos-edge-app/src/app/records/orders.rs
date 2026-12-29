@@ -39,6 +39,19 @@ pub(in crate::app) fn attach_note(message: &mut ServerMessage, note: &NoteText) 
     }
 }
 
+/// Puts the time of a bump on the frame that tells the boards about it, so each names the same time
+/// when it brings the ticket back (ADR-0364 decision 5). The log has it as the event's own time.
+pub(in crate::app) fn attach_bumped_time(message: &mut ServerMessage, at: Timestamp) {
+    if let ServerMessage::Event {
+        payload: serde_json::Value::Object(fields),
+        ..
+    } = message
+        && let Ok(at) = serde_json::to_value(at)
+    {
+        fields.insert("bumped_time".to_owned(), at);
+    }
+}
+
 /// One live order as [`Edge::live_orders`] copies it out of the projection, before the lock is
 /// released and the view is assembled.
 pub(in crate::app) struct LiveSnapshot {
@@ -50,8 +63,8 @@ pub(in crate::app) struct LiveSnapshot {
     pub(in crate::app) guest_count: Option<u16>,
     /// The vendor a delivery order came through (ADR-0248 decision 5).
     pub(in crate::app) vendor_id: Option<pos_proto::ids::VendorId>,
-    /// Each line with its id and whether a station has bumped it.
-    pub(in crate::app) lines: Vec<(OrderLineId, LineRecord, bool)>,
+    /// Each line with its id and when a station bumped it, if one has.
+    pub(in crate::app) lines: Vec<(OrderLineId, LineRecord, Option<Timestamp>)>,
 }
 
 /// What the projection remembers about one order line, so a fire can be decided and its consumption

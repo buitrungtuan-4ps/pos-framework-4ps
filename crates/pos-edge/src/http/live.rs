@@ -59,6 +59,11 @@ struct LiveLineResponse {
     /// Whether a station has marked it prepared. Orthogonal to `state`: a fired line is still fired
     /// once it is made, and this is what stops a kitchen display re-showing a ticket it has bumped.
     bumped: bool,
+    /// When it was bumped, by the store server's clock, which a recall of it names (ADR-0364).
+    /// Absent while it is not bumped.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    bumped_time: Option<Timestamp>,
     /// When the line went to the kitchen. Absent while it is still on the pad, and omitted from the
     /// wire when absent, the way every other optional field on this route is.
     ///
@@ -265,6 +270,7 @@ fn respond(orders: Vec<crate::app::LiveOrderView>) -> Response {
                     line_total: line.line_total,
                     state: line.state.as_wire().to_owned(),
                     bumped: line.bumped,
+                    bumped_time: line.bumped_time,
                     fired_time: line.fired_time,
                     modifier_menu_item_ids: line
                         .modifier_menu_item_ids

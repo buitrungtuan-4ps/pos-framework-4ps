@@ -20,6 +20,7 @@ use crate::origins::Origins;
 use pos_proto::billing::PublishedBilling;
 use pos_proto::einvoice::PublishedEInvoice;
 use pos_proto::kiosk::PublishedKiosk;
+use pos_proto::kitchen::PublishedKitchen;
 use pos_proto::menu_screen::PublishedMenuScreen;
 use pos_proto::order_channels::PublishedOrderChannels;
 use pos_proto::receipt::PublishedReceipt;
@@ -516,6 +517,15 @@ pub(super) fn apply_till_settings(session: &mut EdgeSession, document: &serde_js
         Some(value) => {
             if let Ok(kiosk) = serde_json::from_value::<PublishedKiosk>(value.clone()) {
                 session.kiosk = kiosk;
+            }
+        }
+    }
+    // The `kitchen` node (ADR-0364): how long a bump can be brought back, read as `scan` is.
+    match document.get(PublishedKitchen::NODE) {
+        None => session.kitchen = PublishedKitchen::default(),
+        Some(value) => {
+            if let Ok(kitchen) = serde_json::from_value::<PublishedKitchen>(value.clone()) {
+                session.kitchen = kitchen;
             }
         }
     }

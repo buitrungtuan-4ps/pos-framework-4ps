@@ -13,6 +13,7 @@ pub(in crate::app) use bills::{
     BillRecord, PaidBill, SettledReceipt, by_name_and_rate, tax_records,
 };
 pub(in crate::app) use orders::{
-    LineRecord, LiveSnapshot, OrderOrigin, OrderSnapshot, StaffDecision, StaffStanding, attach_note,
+    LineRecord, LiveSnapshot, OrderOrigin, OrderSnapshot, StaffDecision, StaffStanding,
+    attach_bumped_time, attach_note,
 };
 pub(in crate::app) use shifts::{SettleDrawer, ShiftRecord, another_till, closed_view, is_till};

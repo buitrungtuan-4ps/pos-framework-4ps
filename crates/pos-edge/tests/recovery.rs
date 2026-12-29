@@ -279,6 +279,15 @@ fn a_restart_replays_what_was_committed_in_the_order_it_was_committed() {
     });
 }
 
+/// When each line the kitchen reads was bumped.
+fn bumped_times(edge: &Edge<FakeStore>) -> Vec<Option<pos_proto::time::Timestamp>> {
+    edge.kitchen_orders()
+        .into_iter()
+        .flat_map(|order| order.lines)
+        .map(|line| line.bumped_time)
+        .collect()
+}
+
 #[test]
 fn a_bump_survives_a_restart() {
     // A durable KDS bump (#44) is projection state like any other, so it must come back on rebuild —
@@ -287,7 +296,7 @@ fn a_bump_survives_a_restart() {
         let store = FakeStore::default();
         let table = TableId::new(Ulid::from_u128(802));
         let station = StationId::new(Ulid::from_u128(9));
-        let line_id = {
+        let (line_id, times) = {
             let edge = edge_over(store.clone());
             edge.seat_table(actor(), table, None).await.expect("seats");
             let line = edge.add_line(actor(), table, a_line()).await.expect("adds");
@@ -297,7 +306,7 @@ fn a_bump_survives_a_restart() {
             edge.bump_ticket(actor(), line.order_id, station, vec![line.order_line_id])
                 .await
                 .expect("bumps");
-            line.order_line_id
+            (line.order_line_id, bumped_times(&edge))
         };
 
         // A fresh edge over the same store knows nothing until it replays the log.
@@ -309,6 +318,8 @@ fn a_bump_survives_a_restart() {
             vec![line_id],
             "the bump was folded back from the log, so the ticket stays made across a restart"
         );
+        assert!(times.iter().any(Option::is_some));
+        assert_eq!(bumped_times(&edge), times, "with the time it was made (ADR-0364)");
     });
 }
 
