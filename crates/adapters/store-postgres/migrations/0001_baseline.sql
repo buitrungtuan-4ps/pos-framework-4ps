@@ -1214,6 +1214,8 @@ CREATE POLICY media_assets_tenant_isolation ON media_assets USING ((tenant_id = 
 GRANT SELECT,INSERT,DELETE ON TABLE media_assets TO app_tenant;
 
 -- One row per order a sales channel offered for a store, with its outcome once the store reports it.
+-- expires_at is set as the order is queued and null for a channel whose orders wait; handed_at is when a
+-- pull first gave it to the store, after which it is never expired here. ADR-0348.
 CREATE TABLE order_queue (
     tenant_id text NOT NULL,
     store_id text NOT NULL,
@@ -1224,6 +1226,8 @@ CREATE TABLE order_queue (
     status text DEFAULT 'pending'::text NOT NULL,
     outcome jsonb,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
+    expires_at timestamp with time zone,
+    handed_at timestamp with time zone,
     CONSTRAINT order_queue_pkey PRIMARY KEY (tenant_id, store_id, sales_channel, external_reference)
 );
 CREATE INDEX order_queue_by_store_order ON order_queue USING btree (tenant_id, store_id, ((outcome ->> 'order_id'::text))) WHERE (status = 'reported'::text);

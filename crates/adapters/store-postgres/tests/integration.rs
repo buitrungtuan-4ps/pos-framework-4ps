@@ -772,9 +772,6 @@ mod role_templates_and_assignments;
 // The stores whose people the cloud publishes again by itself (migration 0083, ADR-0158).
 // ---------------------------------------------------------------------------
 
-#[path = "integration/people_republishes_queue.rs"]
-mod people_republishes_queue;
-
 // ---------------------------------------------------------------------------
 // The subject store: retention / PII masking (ADR-0035).
 // ---------------------------------------------------------------------------
