@@ -40,6 +40,7 @@ import { ByVersion } from "./settings-history/ByVersion";
 import { titleOf, valueWords } from "./settings-history/words";
 import { FOCUS_RING } from "./settings-area/GroupList";
 import { auditHref } from "../lib/settings-versions";
+import { chainStores } from "../lib/registry";
 
 /** A `what` as the picker's token, and back. */
 function whatOf(token: string): What {
@@ -53,7 +54,7 @@ function whatOf(token: string): What {
 async function loadHistory(tenant: string) {
   const [entries, stores, brands, groups, located] = await Promise.all([
     api.listAudit({ tenantId: tenant, entityType: "setting", limit: 500 }),
-    api.listStores(tenant),
+    chainStores(api, tenant),
     api.listBrands(tenant),
     api.listStoreGroups(tenant),
     countryPlaces(tenant).catch(() => NO_COUNTRY_PLACES),

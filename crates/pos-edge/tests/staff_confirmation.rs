@@ -470,7 +470,6 @@ fn refusing_a_guest_order_hands_the_table_back_to_the_waiters_order() {
                 seat: None,
                 course_id: None,
                 modifier_menu_item_ids: Vec::new(),
-                note_present: false,
             },
         )
         .await

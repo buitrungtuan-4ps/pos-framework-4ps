@@ -43,6 +43,7 @@ import { ChangeList } from "./pending/ChangeList";
 import { PendingSettings } from "./pending/SettingsReview";
 import { toast } from "./Toast";
 import { Banner, Button } from "./ui";
+import { chainStores } from "../lib/registry";
 
 const NODE_NAME: Record<PendingNode, MessageKey> = {
   locale: "pending.node.locale",
@@ -107,7 +108,7 @@ export function pendingNodeName(node: PendingNode): string {
 
 /** The screens that edit configuration, where the bar is shown even with nothing pending. */
 const CONFIG_SCREENS: readonly ScreenId[] = [
-  "storeHub", "openStore", "catalog", "taxRates", "fees", "storeSettings", "channels", "settings", "settingsArea",
+  "storeHub", "openStore", "catalog", "taxRates", "fees", "storeSettings", "settings", "settingsArea",
   "floor", "stations", "people", "reasonCodes", "inventory", "config",
 ];
 
@@ -196,7 +197,7 @@ export function PendingBar() {
     async (tenant) => {
       try {
         const [stores, brands, groups, places] = await Promise.all([
-          api.listStores(tenant), api.listBrands(tenant), api.listStoreGroups(tenant),
+          chainStores(api, tenant), api.listBrands(tenant), api.listStoreGroups(tenant),
           countryPlaces(tenant).catch(() => NO_COUNTRY_PLACES),
         ]);
         return { stores, brands, groups, places };
@@ -278,7 +279,6 @@ function BarRow(props: {
   const count = () => props.found?.pairs.length ?? 0;
   return (
     <div
-      role="status"
       data-testid="pending-bar"
       class="flex min-h-10 shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-line bg-surface-raised px-4 py-1 text-sm md:h-10 md:flex-nowrap md:overflow-hidden md:whitespace-nowrap md:px-6 md:py-0"
     >
@@ -302,8 +302,9 @@ function BarRow(props: {
           </For>
         </select>
       </label>
-      <Show when={count() > 0} fallback={<Show when={props.found === null || partOf(props.found) === ""}><span class="text-ink-muted">{t(props.found === null ? "pending.checking" : "pending.none")}</span></Show>}>
-        <span class="text-ink">
+      <Show when={count() > 0} fallback={<Show when={props.found === null || partOf(props.found) === ""}><span role="status" class="text-ink-muted">{t(props.found === null ? "pending.checking" : "pending.none")}</span></Show>}>
+        {/* The count alone is announced when it changes, not the picker beside it with every scope in it. */}
+        <span role="status" class="text-ink">
           <span aria-hidden="true" class="text-danger">● </span>
           {t("pending.count", { count: count() })}
         </span>
@@ -313,7 +314,7 @@ function BarRow(props: {
       </Show>
       <Show when={partOf(props.found)}>
         {(part) => (
-          <span class="min-w-0 truncate text-danger" title={part()} data-testid="pending-part">
+          <span role="status" class="min-w-0 truncate text-danger" title={part()} data-testid="pending-part">
             {part()}
           </span>
         )}

@@ -59,7 +59,6 @@ function mount(placement: MenuPlacement | null) {
       menuId={MENU}
       items={[{ menu_item_id: ITEM, name: "Margherita (demo)", name_translations: {} }]}
       sections={[]}
-      currencies={["VND"]}
       busy={false}
       setBusy={() => undefined}
       onClose={onClose}

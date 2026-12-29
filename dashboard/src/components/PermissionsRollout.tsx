@@ -15,6 +15,7 @@ import { t } from "../i18n";
 import { LOADING, type Panel, panelOf } from "../lib/panel";
 import { PermissionsReadinessPanel } from "./PermissionsReadiness";
 import { Banner, Button, Card, Skeleton, StatusBadge } from "./ui";
+import { chainStores } from "../lib/registry";
 
 interface Rollout {
   readonly count: TenantPermissionsReadiness;
@@ -22,7 +23,7 @@ interface Rollout {
 }
 
 async function readRollout(tenant: string): Promise<Rollout> {
-  const [count, stores] = await Promise.all([tenantPermissionsReadiness(tenant), api.listStores(tenant)]);
+  const [count, stores] = await Promise.all([tenantPermissionsReadiness(tenant), chainStores(api, tenant)]);
   return { count, names: new Map(stores.map((store) => [store.store_id.toUpperCase(), store.name])) };
 }
 

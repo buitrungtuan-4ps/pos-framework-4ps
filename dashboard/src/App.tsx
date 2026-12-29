@@ -74,16 +74,8 @@ const ApiKeys = lazy(() =>
 const CatalogShell = lazy(() =>
   import("./screens/catalog/CatalogShell").then((module) => ({ default: module.CatalogShell })),
 );
-// Channels & payments is gone (UI standard v2 step 4.9); its address opens its Settings group.
-const Channels = lazy(() =>
-  import("./screens/settings-area/ChannelsRedirect").then((module) => ({ default: module.ChannelsRedirect })),
-);
 const Config = lazy(() =>
   import("./screens/Config").then((module) => ({ default: module.Config })),
-);
-// The old Bố cục address opens the Màn hình bán tab inside Thực đơn (UX Phase 5).
-const Layout = lazy(() =>
-  import("./screens/catalog/LayoutRedirect").then((module) => ({ default: module.LayoutRedirect })),
 );
 const Devices = lazy(() =>
   import("./screens/Devices").then((module) => ({ default: module.Devices })),
@@ -230,9 +222,7 @@ const COMPONENTS: Record<ScreenId, Component> = {
   integrations: Integrations,
   storeGroups: StoreGroups,
   releases: Releases,
-  channels: Channels,
   media: Media,
-  layout: Layout,
   floor: Floor,
   stations: Stations,
   people: People,

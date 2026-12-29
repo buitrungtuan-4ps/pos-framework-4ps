@@ -6,6 +6,7 @@
 import { For, Show } from "solid-js";
 
 import { t } from "../i18n";
+import { Check, chosen } from "../kit/Chosen";
 import { moreCue } from "../lib/more-cue";
 import { can } from "../state/permissions";
 import { splitWays } from "../state/store";
@@ -35,17 +36,16 @@ export function SplitEvenly(props: {
             {(n) => (
               <button
                 type="button"
-                class="min-h-touch rounded-token border border-line bg-surface tabular-nums disabled:opacity-50"
-                classList={{
-                  "border-accent": props.ways === n,
-                  "min-w-touch shrink-0": splitWays().length > SPLIT_COLUMNS,
-                }}
+                class={`relative min-h-touch min-w-touch shrink-0 rounded-token border tabular-nums disabled:opacity-50 ${chosen(props.ways === n)}`}
                 aria-pressed={props.ways === n}
                 aria-label={t("pay.split_ways", { count: n })}
                 disabled={props.takenCount > 0 || props.picking}
                 data-step="splitEvenly"
                 onClick={() => props.splitEvenly(n)}
               >
+                <Show when={props.ways === n}>
+                  <Check corner />
+                </Show>
                 {n}
               </button>
             )}

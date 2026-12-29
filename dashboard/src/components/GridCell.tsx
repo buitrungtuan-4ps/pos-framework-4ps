@@ -12,6 +12,8 @@ export function GridCell(props: {
   onInput: (value: string, input: HTMLInputElement) => void;
   /** What somebody else saved here, when it is not what is typed. `""` is a cell they emptied. */
   theirs: string | undefined;
+  /** The id of the text that says what is wrong with the cell, while it is shown. */
+  errorId?: string;
   placeholder?: string;
   class?: string;
 }) {
@@ -24,6 +26,7 @@ export function GridCell(props: {
         placeholder={props.placeholder}
         value={props.value}
         onInput={props.onInput}
+        errorId={props.errorId}
         describedBy={props.theirs === undefined ? undefined : noteId}
       />
       <Show when={props.theirs !== undefined}>

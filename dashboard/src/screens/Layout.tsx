@@ -4,9 +4,8 @@
 // these into the `layout` config node alongside the priced `menu` node — moving a button reprices
 // nothing. `pos-core` never reads any of this; only the POS / tablet / QR UI does.
 //
-// UX Phase 5 (ux-hq #14) puts it inside Thực đơn as the **Màn hình bán** tab (`?tab=layout`; the
-// old `/layout` address redirects there) with no publish of its own: it goes to stores with the menu,
-// through the Áp dụng bar. Buttons are placed by dragging them on the grid, or with the arrow keys
+// UX Phase 5 (ux-hq #14) puts it inside Thực đơn as the **Màn hình bán** tab (`?tab=layout`)
+// with no publish of its own: it goes to stores with the menu, through the Áp dụng bar. Buttons are placed by dragging them on the grid, or with the arrow keys
 // (`layout/LayoutGrid.tsx`), never by typing a column and a row; flowing buttons reorder through the
 // kit's `ReorderList`, and a channel's buttons can be copied to another channel. A channel with no
 // buttons is offered a default made from the item groups (`layout/DefaultLayoutOffer.tsx`), written

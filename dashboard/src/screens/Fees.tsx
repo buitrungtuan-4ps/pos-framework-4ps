@@ -88,10 +88,10 @@ import {
   TechnicalDetails,
 } from "../components/kit";
 import { toast } from "../components/Toast";
-import { SALES_CHANNELS, channelLabel, isKnownChannel } from "../lib/channels";
-import type { KnownSalesChannel } from "../lib/channels";
+import { SALES_CHANNELS, channelLabel, isKnownChannel, type KnownSalesChannel } from "../lib/channels";
 import type { EffectiveFee, EffectiveFees, FeePublishResult, FeeRule } from "../api/schemas";
 import type { FeeRuleFields, FeeScope, SampleBill } from "../api/schemas";
+import { chainStores } from "../lib/registry";
 
 const TENANT: FeeScope = "FEE_SCOPE_TENANT";
 const BRAND: FeeScope = "FEE_SCOPE_BRAND";
@@ -290,7 +290,7 @@ export function Fees() {
   const layout = createAdminResource(
     async (tenant) => {
       const [stores, brands, items, categories, taxClasses, countries] = await Promise.all([
-        api.listStores(tenant),
+        chainStores(api, tenant),
         api.listBrands(tenant),
         api.listItems(tenant),
         api.listItemCategories(tenant),

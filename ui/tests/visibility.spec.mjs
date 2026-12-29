@@ -158,3 +158,53 @@ for (const device of DEVICES) {
     }
   });
 }
+
+// A phone at the device's largest text, in the language with the longest figure label (Japanese):
+// the status bar is one row, an option's price is on one line and the amount owed's label is not
+// squeezed. Each used to break a word or an amount rather than wrap whole.
+test("a phone in Japanese at the largest text breaks no amount and keeps its bar to one row", async ({ browser }) => {
+  const edge = await startEdge();
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true });
+  await context.addInitScript(() => {
+    localStorage.setItem("pos.locale", "ja");
+    localStorage.setItem("pos.text_scale", "largest");
+  });
+  const page = await context.newPage();
+  // How many lines an element's own text runs to.
+  const lines = (locator) =>
+    locator.evaluate((element) => {
+      const range = document.createRange();
+      range.selectNodeContents(element);
+      return new Set([...range.getClientRects()].map((line) => Math.round(line.bottom))).size;
+    });
+  const touch = 48;
+  try {
+    await page.goto(`${edge.baseURL}/pair?code=${edge.pairingCode}`);
+    await page.locator("#pair-submit").click();
+    await page.locator("#signin-code").fill(edge.staffCode);
+    await page.locator("#signin-pin").fill(edge.staffPin);
+    await tapInView(page, "submit", ['[data-outcome="floor"]']);
+    await expect(page.locator("html")).toHaveAttribute("data-text-scale", "largest");
+    await expect(page.locator("html")).toHaveAttribute("lang", "ja");
+    await expect(page.locator("[data-link]")).toHaveAttribute("data-link", "open");
+    const bar = await page.locator("header:has([data-link])").boundingBox();
+    expect.soft(bar.height, "the status bar is one row").toBeLessThan(touch * 1.5);
+
+    await tapInView(page, "onCard", ['[data-outcome="guest-pad"]']);
+    await tapInView(page, "seatWithGuests", ['[data-outcome="order-open"]']);
+    await page.locator("#menu-search").fill("margherita");
+    await tapInView(page, "onItem", ['[data-step="chooseModifier"]'], "first");
+    const price = page.locator('[data-step="chooseModifier"] > span', { hasText: "40,000" });
+    expect.soft(await lines(price), "the option's price").toBe(1);
+    await page.locator('[data-step="chooseModifier"]').first().click();
+    await tapInView(page, "confirmItem", LINE_SHOWN);
+
+    await tapInView(page, "fireOrder", ['[data-outcome="line-fired"]', '[data-outcome="bill-bar"]']);
+    await tapInView(page, "takePayment", ['[data-outcome="amount-due"]']);
+    await expect(page.locator('[data-outcome="amount-due"]')).toBeVisible();
+    expect.soft(await lines(page.getByText("お支払い金額", { exact: true })), "the amount's label").toBe(1);
+  } finally {
+    await context.close();
+    await edge.stop();
+  }
+});

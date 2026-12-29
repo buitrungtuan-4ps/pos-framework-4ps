@@ -19,13 +19,16 @@
 //! `POS_UPDATE_SNAPSHOTS=1 cargo test -p pos-cloud-config node_register`. `cargo xtask snapshot`
 //! refuses a removal, and `cargo xtask permissions-declared` a node with no permission.
 
+use std::collections::{BTreeMap, BTreeSet};
+
 use pos_cloud_api::auth::console_rbac::ConsolePermission;
 use pos_core::capability::Capability;
+use pos_proto::settings::Setting;
 
 /// How a node's content comes to be (ADR-0344 decisions 2 and 5).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NodeKind {
-    /// A choice HQ makes. A rollback restores it.
+    /// A choice HQ makes. A rollback restores it, but for its [`kept_fields`].
     Authored,
     /// A choice HQ makes about the fleet's software. A rollback of the store's configuration leaves
     /// it as it is: an update is rolled back through its own rollout.
@@ -136,6 +139,34 @@ pub const NODES: &[ConfigNode] = &[
     authored("wording", ConsolePermission::PublishConfig),
 ];
 
+/// The fields the cloud writes on a node HQ otherwise authors, by node. A rollback leaves
+/// them as they are (ADR-0344 amendment 1): an earlier version's invoice symbol would number bills in a
+/// series the store has left.
+const CLOUD_FIELDS: &[(&str, &[&str])] = &[(
+    "einvoice",
+    &[
+        "correction_decisions",
+        "offline_symbol",
+        "symbol",
+        "vendor_numbers",
+    ],
+)];
+
+/// The fields of authored nodes that a rollback leaves as they are, by node (ADR-0344 amendment 1): what
+/// the cloud writes there, and every setting of `register` with a value that needs a recorded
+/// confirmation, since changing one is its own act (ADR-0169).
+#[must_use]
+pub fn kept_fields(register: &[Setting]) -> BTreeMap<&'static str, BTreeSet<&'static str>> {
+    let mut kept: BTreeMap<_, BTreeSet<_>> = CLOUD_FIELDS
+        .iter()
+        .map(|(node, fields)| (*node, fields.iter().copied().collect()))
+        .collect();
+    for setting in register.iter().filter(|setting| setting.confirm.is_some()) {
+        kept.entry(setting.node).or_default().insert(setting.field);
+    }
+    kept
+}
+
 /// The node `key` names, or `None` for a key no part of the framework publishes.
 #[must_use]
 pub fn node(key: &str) -> Option<ConfigNode> {
@@ -201,7 +232,11 @@ pub fn render_snapshot() -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{NODES, NodeKind, WITHDRAWN, node, render_snapshot, unregistered};
+    use std::collections::BTreeSet;
+
+    use pos_proto::einvoice::PublishedEInvoice;
+
+    use super::{NODES, NodeKind, WITHDRAWN, kept_fields, node, render_snapshot, unregistered};
 
     #[test]
     fn the_register_is_sorted_and_names_each_node_once() {
@@ -216,6 +251,40 @@ mod tests {
                 "{} has no entry",
                 setting.node
             );
+        }
+    }
+
+    /// Names every field of the `einvoice` node once: a field added to it does not build here until
+    /// somebody says whether a rollback restores it.
+    macro_rules! einvoice_fields {
+        (restored: $($choice:ident)+; kept: $($kept:ident)+) => {{
+            let PublishedEInvoice { $($choice: _,)+ $($kept: _,)+ } = PublishedEInvoice::default();
+            [$(stringify!($kept)),+]
+        }};
+    }
+
+    #[test]
+    fn every_einvoice_field_is_restored_or_kept() {
+        let kept = einvoice_fields!(
+            restored: issue_moment delay_minutes batch_minute symbol_allocation combo_rows
+                correction_kind invoiced_correction manager_correction_limit cancel_window_minutes
+                correction_reason_required;
+            kept: buyer_erasure correction_decisions number_source offline_symbol symbol
+                vendor_numbers
+        );
+        let register = kept_fields(&pos_proto::settings::register());
+        assert_eq!(register[PublishedEInvoice::NODE], BTreeSet::from(kept));
+    }
+
+    #[test]
+    fn every_setting_that_needs_a_confirmation_is_kept_by_a_rollback() {
+        let register = pos_proto::settings::register();
+        let kept = kept_fields(&register);
+        for setting in register.iter().filter(|setting| setting.confirm.is_some()) {
+            assert!(kept[setting.node].contains(setting.field));
+        }
+        for key in kept.keys() {
+            assert!(node(key).is_some_and(|node| node.kind == NodeKind::Authored));
         }
     }
 

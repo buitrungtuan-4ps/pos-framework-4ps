@@ -12,6 +12,8 @@ import { Keypad } from "../components/Keypad";
 import { PageHeader } from "../components/ui";
 import { ActionBar } from "../kit/ActionBar";
 import { Button } from "../../../packages/ui-kit/src/Button";
+import { Check, chosen } from "../kit/Chosen";
+import { ReasonList, reasonChoices } from "../kit/ReasonList";
 import { Screen } from "../kit/Screen";
 import { ScrollRegion } from "../kit/ScrollRegion";
 import { SegmentedControl } from "../kit/SegmentedControl";
@@ -679,24 +681,26 @@ export function Shift() {
         <div class="mt-3 grid grid-cols-2 gap-2">
           <button
             type="button"
-            class="min-h-touch rounded-token border border-line bg-surface font-semibold disabled:opacity-50"
-            classList={{ "border-primary": direction() === "in" }}
+            class={`relative min-h-touch rounded-token border font-semibold disabled:opacity-50 ${chosen(direction() === "in")}`}
+            aria-pressed={direction() === "in"}
             disabled={movementParsed() === null || reasonsFor(PAID_IN).length === 0}
             aria-describedby="why-movement-reasons"
             data-step="askPaidIn"
             onClick={() => askPaidIn()}
           >
+            <Show when={direction() === "in"}><Check corner /></Show>
             {t("shift.paid_in")}
           </button>
           <button
             type="button"
-            class="min-h-touch rounded-token border border-line bg-surface font-semibold disabled:opacity-50"
-            classList={{ "border-primary": direction() === "out" }}
+            class={`relative min-h-touch rounded-token border font-semibold disabled:opacity-50 ${chosen(direction() === "out")}`}
+            aria-pressed={direction() === "out"}
             disabled={movementParsed() === null || reasonsFor(PAID_OUT).length === 0}
             aria-describedby="why-movement-reasons"
             data-step="askPaidOut"
             onClick={() => askPaidOut()}
           >
+            <Show when={direction() === "out"}><Check corner /></Show>
             {t("shift.paid_out")}
           </button>
           <SafeDrop
@@ -715,21 +719,14 @@ export function Shift() {
               <p class="mt-3 text-sm text-ink-muted">
                 {t(way() === "in" ? "shift.paid_in_reason" : "shift.paid_out_reason")}
               </p>
-              <div class="mt-2 grid grid-cols-2 gap-2">
-                <For each={reasonsFor(way() === "in" ? PAID_IN : PAID_OUT)}>
-                  {(reason) => (
-                    <button
-                      type="button"
-                      class="min-h-touch rounded-token border border-line bg-surface px-3 text-left disabled:opacity-50"
-                      disabled={movementParsed() === null || ownBusy()}
-                      data-step="movementReason"
-                      onClick={() => movementReason(reason.reason_code_id)}
-                    >
-                      {reason.display_name}
-                    </button>
-                  )}
-                </For>
-              </div>
+              <ReasonList
+                class="mt-2"
+                label={t(way() === "in" ? "shift.paid_in_reason" : "shift.paid_out_reason")}
+                reasons={reasonChoices(reasonsFor(way() === "in" ? PAID_IN : PAID_OUT))}
+                disabled={movementParsed() === null || ownBusy()}
+                data-step="movementReason"
+                onChange={(reason) => movementReason(reason)}
+              />
               <Button class="mt-3" onClick={() => setDirection(null)}>
                 {t("common.cancel")}
               </Button>
@@ -793,21 +790,14 @@ export function Shift() {
             <p class="text-danger tabular-nums">
               {t("shift.variance")} {amountOf(owed().variance)}
             </p>
-            <div class="mt-2 grid grid-cols-2 gap-2">
-              <For each={reasonsFor(CASH_VARIANCE)}>
-                {(reason) => (
-                  <button
-                    type="button"
-                    class="min-h-touch rounded-token border border-line bg-surface px-3 text-left disabled:opacity-50"
-                    disabled={ownBusy()}
-                    data-step="varianceReason"
-                    onClick={() => varianceReason(reason.reason_code_id)}
-                  >
-                    {reason.display_name}
-                  </button>
-                )}
-              </For>
-            </div>
+            <ReasonList
+              class="mt-2"
+              label={t("shift.variance_reason")}
+              reasons={reasonChoices(reasonsFor(CASH_VARIANCE))}
+              disabled={ownBusy()}
+              data-step="varianceReason"
+              onChange={(reason) => varianceReason(reason)}
+            />
             <Button class="mt-3" onClick={() => acts.clearOwed()}>
               {t("common.cancel")}
             </Button>
@@ -860,21 +850,14 @@ export function Shift() {
           />
           </Show>
           <p class="mt-3 text-sm text-ink-muted">{t("shift.open_drawer_reason")}</p>
-          <div class="mt-2 grid grid-cols-2 gap-2">
-            <For each={reasonsFor(DRAWER_OPEN)}>
-              {(reason) => (
-                <button
-                  type="button"
-                  class="min-h-touch rounded-token border border-line bg-surface px-3 text-left disabled:opacity-50"
-                  disabled={!approverReady()}
-                  data-step="drawerReason"
-                  onClick={() => drawerReason(reason.reason_code_id)}
-                >
-                  {reason.display_name}
-                </button>
-              )}
-            </For>
-          </div>
+          <ReasonList
+            class="mt-2"
+            label={t("shift.open_drawer_reason")}
+            reasons={reasonChoices(reasonsFor(DRAWER_OPEN))}
+            disabled={!approverReady()}
+            data-step="drawerReason"
+            onChange={(reason) => drawerReason(reason)}
+          />
           <Show when={noSale.sending()}>
             <p class="mt-2 text-sm" role="status" data-outcome="no-sale-pending">{t("shift.opening_drawer")}</p>
           </Show>
@@ -911,14 +894,13 @@ export function Shift() {
             {(drawer) => (
               <button
                 type="button"
-                class="min-h-touch rounded-token border border-line bg-surface p-3 text-left"
-                classList={{ "border-primary": picked().includes(tillKey(drawer)) }}
+                class={`min-h-touch rounded-token border p-3 text-start ${chosen(picked().includes(tillKey(drawer)))}`}
                 aria-pressed={picked().includes(tillKey(drawer))}
                 data-step="pickDrawer"
                 onClick={() => pickDrawer(drawer)}
               >
                 <span class="flex items-baseline justify-between gap-2">
-                  <span class="font-semibold">{drawerName(drawer)}</span>
+                  <span class="font-semibold"><Show when={picked().includes(tillKey(drawer))}><Check /> </Show>{drawerName(drawer)}</span>
                   <Show when={drawer.terminal_device_id === ownTill()}>
                     <span class="text-sm text-ink-muted">{t("shift.drawer_this_till")}</span>
                   </Show>
@@ -1034,11 +1016,7 @@ export function Shift() {
                             {(reason) => (
                               <button
                                 type="button"
-                                class="min-h-touch rounded-token border border-line bg-surface px-3 text-left disabled:opacity-50"
-                                classList={{
-                                  "border-primary":
-                                    givenReasons()[owed.shift_id] === reason.reason_code_id,
-                                }}
+                                class={`min-h-touch rounded-token border px-3 text-start disabled:opacity-50 ${chosen(givenReasons()[owed.shift_id] === reason.reason_code_id)}`}
                                 aria-pressed={givenReasons()[owed.shift_id] === reason.reason_code_id}
                                 disabled={listBusy()}
                                 data-step="drawerVarianceReason"
@@ -1046,6 +1024,7 @@ export function Shift() {
                                   drawerVarianceReason(owed.shift_id, reason.reason_code_id)
                                 }
                               >
+                                <Show when={givenReasons()[owed.shift_id] === reason.reason_code_id}><Check /> </Show>
                                 {reason.display_name}
                               </button>
                             )}

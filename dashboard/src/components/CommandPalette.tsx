@@ -20,9 +20,10 @@ import { useNavigate } from "@solidjs/router";
 import { api } from "../api/client";
 import { topDialog, useDialog } from "../lib/dialog";
 import { t } from "../i18n";
-import { SCREENS, type ScreenId, screenHref, specOf } from "../state/screens";
+import { CATALOG_TAB_PARAM, SCREENS, type ScreenId, screenHref, specOf } from "../state/screens";
 import { type IconName, Icon } from "./icons";
 import { selectStore, storeId, tenantId } from "../state/session";
+import { chainStores } from "../lib/registry";
 
 /** How long a keystroke rests before the palette asks the server. */
 const SEARCH_DEBOUNCE_MS = 200;
@@ -78,24 +79,32 @@ function PaletteDialog(props: ParentProps<{ onClose: () => void }>) {
   );
 }
 
+/** The screens whose name holds `needle`, every one of them when it is empty. */
+function screenEntries(needle: string): Entry[] {
+  // Each target is resolved against the live context, so jumping from the palette keeps the
+  // tenant the operator is working in rather than dropping them at a bare path.
+  const all: Entry[] = TARGETS.map((id) => ({
+    href: screenHref(id, tenantId(), storeId()),
+    label: t(specOf(id).key),
+    icon: specOf(id).icon,
+  }));
+  // A tab of the menu rather than a screen, and looked for by its own name.
+  all.push({
+    href: `${screenHref("catalog", tenantId(), storeId())}?${CATALOG_TAB_PARAM}=layout`,
+    label: t("nav.layout"),
+    icon: "layout-grid",
+  });
+  return needle ? all.filter((item) => item.label.toLowerCase().includes(needle)) : all;
+}
+
 export function CommandPalette() {
   const navigate = useNavigate();
   const [query, setQuery] = createSignal("");
   const [active, setActive] = createSignal(0);
   const optionRefs: HTMLButtonElement[] = [];
 
-  // Memoize search matching to prevent redundant TARGETS.map, t() translations, and array filter calls on every render / key event
-  const screens = createMemo(() => {
-    const needle = query().trim().toLowerCase();
-    // Each target is resolved against the live context, so jumping from the palette keeps the
-    // tenant the operator is working in rather than dropping them at a bare path.
-    const all: Entry[] = TARGETS.map((id) => ({
-      href: screenHref(id, tenantId(), storeId()),
-      label: t(specOf(id).key),
-      icon: specOf(id).icon,
-    }));
-    return needle ? all.filter((item) => item.label.toLowerCase().includes(needle)) : all;
-  });
+  // Memoised so a key press does not name and filter every target again.
+  const screens = createMemo(() => screenEntries(query().trim().toLowerCase()));
 
   // The entity half (F16). Held rather than derived because it is a round-trip: the query is
   // debounced, and an answer that arrives after a newer one was asked for is dropped, so a fast
@@ -105,7 +114,7 @@ export function CommandPalette() {
 
   const findEntities = async (needle: string, tenant: string, token: number) => {
     const [stores, items] = await Promise.allSettled([
-      api.listStores(tenant),
+      chainStores(api, tenant),
       api.listItemsPage(tenant, { limit: PER_KIND, offset: 0 }, { q: needle }),
     ]);
     if (token !== asked) {

@@ -145,7 +145,6 @@ fn line() -> Value {
         "line_total": vnd(150_000),
         "tax_class_id": EdgeSession::standard_tax_class(),
         "tax_rate": Ratio::basis_points(1_000).expect("a rate"),
-        "note_present": false,
     })
 }
 

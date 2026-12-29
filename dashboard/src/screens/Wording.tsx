@@ -44,6 +44,7 @@ import { loadChainWording } from "../state/wording";
 import { tenantId } from "../state/session";
 import { LanguagesCard } from "./wording/LanguagesCard";
 import { WordingRows } from "./wording/WordingRows";
+import { chainStores } from "../lib/registry";
 
 const LIMIT = 60;
 const CONSOLE: Record<string, Record<string, string>> = { en, vi, ja };
@@ -52,7 +53,7 @@ const CONSOLE: Record<string, Record<string, string>> = { en, vi, ja };
 async function loadWording(tenant: string) {
   const [values, stores, brands, groups, till, countries] = await Promise.all([
     api.listSettingValues(tenant),
-    api.listStores(tenant),
+    chainStores(api, tenant),
     api.listBrands(tenant),
     api.listStoreGroups(tenant),
     tillCatalogue(),

@@ -33,6 +33,7 @@ published, and there is nothing left to roll back to. The console's list is thos
 3. **The console lists and rolls back to the versions that are not automatic.** Rolling back to a number the
    vendor gave means nothing. The current version is always shown. A rollback keeps the current
    `vendor_numbers`, as it keeps a compiled node (ADR-0344 decision 5).
+   ADR-0344's amendment 1 has the whole list of what it keeps on that node.
 4. **A pass publishes a store's new numbers once.** An invoice's row leaves "waiting for its number" only
    after that publish, as today; if it fails, all of that store's wait and are asked again, which the
    provider answers with the same numbers.

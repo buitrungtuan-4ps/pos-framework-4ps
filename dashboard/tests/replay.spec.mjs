@@ -132,7 +132,7 @@ async function openNavGroupFor(page, screen) {
 async function openRowMenu(page) {
   // The row's menu, not the screen's: a list screen also carries kebabs on its panels (the
   // organisation card has one), and the flows here act on a row.
-  const closed = 'button[aria-haspopup="true"][aria-expanded="false"]';
+  const closed = 'button[data-row-actions][aria-expanded="false"]';
   const inARow = page.locator(`tbody ${closed}`).first();
   const kebab = (await inARow.count()) > 0 ? inARow : page.locator(closed).first();
   if ((await kebab.count()) === 0) {
@@ -946,15 +946,13 @@ test("a store profile saved as a draft in Settings applies from its group", asyn
 });
 
 // The "Sales channels and payment methods" group (step 4.3; ADR-0331): a payment method turned off
-// there is a draft the store does not run yet, and Apply makes it live. Channels' old address opens it.
+// there is a draft the store does not run yet, and Apply makes it live.
 test("payment methods saved as a draft in Settings apply from their group", async ({ browser }) => {
   const tenant = fixtures.tenant.tenant_id;
   const store = fixtures.store.store_id;
   const { context, page } = await openConsole(browser);
   await page.setViewportSize({ width: 1440, height: 900 });
-  // Channels & payments is gone (step 4.9): its old address opens this group.
-  await page.goto(`${cloud.consoleURL}/t/${tenant}/channels?store=${store}`);
-  await expect(page).toHaveURL(/\/settings\?.*node=channels/);
+  await page.goto(`${cloud.consoleURL}/t/${tenant}/settings?store=${store}&node=channels`);
   const editor = page.locator('[data-node-editor="channels"]');
   const voucher = editor.getByLabel("Voucher", { exact: true });
   await expect(voucher).toBeChecked();

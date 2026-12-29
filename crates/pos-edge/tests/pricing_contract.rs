@@ -238,7 +238,6 @@ async fn check_till_add(
         modifier_menu_item_ids: line.modifier_menu_item_ids.clone(),
         seat: None,
         course_id: None,
-        note_present: false,
         typed_unit_price: None,
         weight_source: None,
     };
@@ -289,7 +288,6 @@ fn line_body(table: &PricingFixture, case: &Case, for_table: bool) -> Value {
         body["line_total"] = device_copy;
         body["tax_class_id"] = json!(pricing::ulid_text(7));
         body["tax_rate"] = json!({ "numerator": 1, "denominator": 10_000 });
-        body["note_present"] = json!(false);
     }
     body
 }

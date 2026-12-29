@@ -42,7 +42,7 @@ export const OPEN_STEPS: readonly OpenStep[] = [
   { id: "settings", key: "openStore.step.settings", screen: "settingsArea", group: "store", nodes: ["locale", "store_profile"], after: [] },
   { id: "tax", key: "openStore.step.tax", screen: "taxRates", nodes: ["tax"], after: ["settings"] },
   { id: "menu", key: "openStore.step.menu", screen: "catalog", nodes: ["menu"], after: ["settings", "tax"] },
-  { id: "channels", key: "openStore.step.channels", screen: "channels", nodes: ["channels", "tender"], after: ["menu"] },
+  { id: "channels", key: "openStore.step.channels", screen: "settingsArea", group: "channels", nodes: ["channels", "tender"], after: ["menu"] },
   { id: "floor", key: "openStore.step.floor", screen: "floor", nodes: ["floor"], after: ["menu"] },
   { id: "people", key: "openStore.step.people", screen: "people", nodes: ["permissions"], after: ["settings"] },
   { id: "devices", key: "openStore.step.devices", screen: "devices", nodes: [], after: ["settings"] },

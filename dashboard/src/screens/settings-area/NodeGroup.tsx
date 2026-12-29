@@ -1,8 +1,7 @@
 // The Settings area's node groups (step 4.3; ADR-0331 decision 8): a list beside the register's
 // groups, and a group's page with each node's saved draft (`DraftReview.tsx`) above the node's
 // editor, which saves with `publish: false`. A node's old screen says where it moved
-// (`MovedToSettings`). Channels & payments, whose cards all moved here, is gone since step 4.9: its
-// address opens the sales channels and payment methods group (`ChannelsRedirect`).
+// (`MovedToSettings`).
 
 import { A } from "@solidjs/router";
 import { For, type JSX, Show } from "solid-js";

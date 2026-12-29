@@ -196,18 +196,6 @@ export const SCREENS = {
     inPalette: true,
     icon: "plug-zap",
   },
-  // Channels & payments (ADR-0080): removed in UI standard v2 step 4.9, every card a Settings group
-  // now. The address stays (console routes are not published, and bookmarks still land): it opens
-  // the sales channels and payment methods group (`ChannelsRedirect`), and "Cũng ở đây" no longer
-  // names it (`TAB_OF_PARENT`).
-  channels: {
-    path: "/channels",
-    key: "nav.channels",
-    scope: "tenant",
-    roles: ADMIN_MANAGERS,
-    tenantScoped: true,
-    icon: "credit-card",
-  },
   media: {
     path: "/media",
     key: "nav.media",
@@ -215,14 +203,6 @@ export const SCREENS = {
     roles: ADMIN_MANAGERS,
     tenantScoped: true,
     icon: "image",
-  },
-  layout: {
-    path: "/layout",
-    key: "nav.layout",
-    scope: "tenant",
-    tenantScoped: true,
-    inPalette: true,
-    icon: "layout-grid",
   },
   floor: {
     path: "/floor",
@@ -466,10 +446,10 @@ export function specOf(screen: ScreenId): Screen {
  *
  * The HQ review counted 42 nav entries in 9 groups, and asked for 20 or fewer outside the technical
  * area. A screen that is a part of another one's job is reached from it: the wizard from Stores,
- * activation from Devices, the till layout, the pictures and the stock from the menu, and from the
+ * activation from Devices, the pictures and the stock from the menu, and from the
  * Settings area every other screen a store's settings are on: the settings history, the wording
  * (ADR-0273), Shared settings, Store settings and the raw configuration (UI standard v2 step 4.9,
- * so settings live in one place; Channels & payments' old address redirects into it). Its route, its deep links and its palette entry are
+ * so settings live in one place). Its route, its deep links and its palette entry are
  * unchanged; the shell lists it under its parent's page ("Cũng ở đây: …"), marks the parent as
  * where the operator is in the nav, and puts the parent in the breadcrumb.
  *
@@ -482,13 +462,11 @@ export const OPENED_FROM: Partial<Record<ScreenId, ScreenId>> = {
   storeTechnician: "stores",
   activation: "devices",
   settingsHistory: "settingsArea",
-  layout: "catalog",
   media: "catalog",
   inventory: "catalog",
   wording: "settingsArea",
   settings: "settingsArea",
   storeSettings: "settingsArea",
-  channels: "settingsArea",
   config: "settingsArea",
 };
 
@@ -497,17 +475,9 @@ export function navScreenOf(screen: ScreenId | undefined): ScreenId | undefined 
   return screen === undefined ? undefined : (OPENED_FROM[screen] ?? screen);
 }
 
-/**
- * The screens opened from another that are part of its page now, so its "Cũng ở đây" list does not
- * name them again: Màn hình bán, the `layout` tab of Thực đơn (UX Phase 5), and Channels & payments,
- * whose cards are all Settings groups since step 4.9 and whose address redirects to one. Each stays
- * in `OPENED_FROM`, which still marks its parent in the nav and the breadcrumb for the old address.
- */
-export const TAB_OF_PARENT: ReadonlySet<ScreenId> = new Set<ScreenId>(["layout", "channels"]);
-
-/** The screens "Cũng ở đây" lists under `screen`, in declaration order: those opened from it, less its tabs. */
+/** The screens "Cũng ở đây" lists under `screen`, in declaration order. */
 export function screensOpenedFrom(screen: ScreenId | undefined): ScreenId[] {
-  return (Object.keys(OPENED_FROM) as ScreenId[]).filter((id) => OPENED_FROM[id] === screen && !TAB_OF_PARENT.has(id));
+  return (Object.keys(OPENED_FROM) as ScreenId[]).filter((id) => OPENED_FROM[id] === screen);
 }
 
 /**
@@ -550,8 +520,8 @@ export const NAV_GROUPS: readonly {
   // What is sold and for how much: the chain's menu, its tax and its fees.
   { key: "nav.group.menu", items: ["catalog", "taxRates", "fees"] },
   // Running one store: its settings, in one place, its floor and kitchen, and its e-invoices, whose
-  // invoice list and correction requests are read every day and whose symbol is set once. Shared settings,
-  // Store settings and Channels & payments are opened from the Settings area (`OPENED_FROM`, step
+  // invoice list and correction requests are read every day and whose symbol is set once. Shared settings
+  // and Store settings are opened from the Settings area (`OPENED_FROM`, step
   // 4.9), whose groups hold what they used to edit, so the menu is eighteen entries.
   { key: "nav.group.store", items: ["settingsArea", "floor", "stations", "einvoices"] },
   // The staff and the reasons they must give to override the till.
@@ -588,6 +558,9 @@ export const TENANT_PREFIX = "/t";
 
 /** The query parameter the chosen store rides in. */
 export const STORE_PARAM = "store";
+
+/** The query parameter naming the tab the menu screen opens on. */
+export const CATALOG_TAB_PARAM = "tab";
 
 /**
  * The URL for `screen`, carrying the working context.

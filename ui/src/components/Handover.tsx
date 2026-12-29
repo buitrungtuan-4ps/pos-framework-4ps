@@ -2,12 +2,14 @@
 // outgoing count to the incoming opening, whose state and acts are `state/handover.ts`. Nobody is
 // named on screen; the edge prints the handover slip as the incoming shift opens.
 
-import { For, Show, createSignal } from "solid-js";
+import { Show, createSignal } from "solid-js";
 import { Dynamic } from "solid-js/web";
 
 import { api } from "../api/client";
 import type { DrawerEntry } from "../api/schemas";
 import { t } from "../i18n";
+import { Notice } from "../kit/Notice";
+import { ReasonList, reasonChoices } from "../kit/ReasonList";
 import { money } from "../lib/money";
 import { printOutcomeKey } from "../lib/print";
 import {
@@ -99,21 +101,14 @@ function Reasons() {
   return (
     <>
       <p class="mt-2 text-sm text-ink-muted">{t("shift.variance_reason")}</p>
-      <div class="mt-2 grid grid-cols-2 gap-2">
-        <For each={reasonsFor(CASH_VARIANCE)}>
-          {(reason) => (
-            <button
-              type="button"
-              class="min-h-touch rounded-token border border-line bg-surface px-3 text-start disabled:opacity-50"
-              disabled={busy()}
-              data-step="handoverReason"
-              onClick={() => closeOut(reason.reason_code_id)}
-            >
-              {reason.display_name}
-            </button>
-          )}
-        </For>
-      </div>
+      <ReasonList
+        class="mt-2"
+        label={t("shift.variance_reason")}
+        reasons={reasonChoices(reasonsFor(CASH_VARIANCE))}
+        disabled={busy()}
+        data-step="handoverReason"
+        onChange={(reason) => closeOut(reason)}
+      />
     </>
   );
 }
@@ -226,13 +221,7 @@ export function Handover() {
               {(out) => <PendingSettle act={out().act} phase={out().phase} amount="" onLeave={() => goTo(null)} />}
             </Show>
             <RefusalPanel message={refusal()} onDismiss={dismiss} />
-            <Show when={error()}>
-              {(message) => (
-                <p class="mt-3 rounded-token border border-danger px-3 py-2 text-danger" role="alert">
-                  {message()}
-                </p>
-              )}
-            </Show>
+            <Notice message={error()} class="mt-3" />
           </div>
         )}
       </Show>
