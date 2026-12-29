@@ -17,7 +17,6 @@ use axum::{Extension, Json};
 use serde::{Deserialize, Serialize};
 
 use pos_core::decision::Actor;
-use pos_ports::event_store::EventStore;
 use pos_ports::subject_store::SubjectStore;
 use pos_proto::ids::OrderId;
 
@@ -25,6 +24,7 @@ use crate::app::Recipient;
 use crate::http::counter::CounterDeps;
 use crate::http::{bad_request, error_response, parse_ulid};
 use crate::queue::QueueNumberAuthority;
+use pos_edge_app::store::EdgeStore;
 
 /// A delivery order's recipient as the till sends and reads it: each part optional.
 ///
@@ -83,7 +83,7 @@ pub(super) async fn read_recipient<S, Q>(
     Path(id): Path<String>,
 ) -> Response
 where
-    S: EventStore + SubjectStore + Send + Sync + 'static,
+    S: EdgeStore + SubjectStore + Send + Sync + 'static,
     Q: QueueNumberAuthority + 'static,
 {
     let Some(order_id) = parse_ulid(&id).map(OrderId::new) else {
@@ -132,7 +132,7 @@ pub(super) async fn write_recipient<S, Q>(
     Json(request): Json<RecipientBody>,
 ) -> Response
 where
-    S: EventStore + SubjectStore + Send + Sync + 'static,
+    S: EdgeStore + SubjectStore + Send + Sync + 'static,
     Q: QueueNumberAuthority + 'static,
 {
     let Some(order_id) = parse_ulid(&id).map(OrderId::new) else {

@@ -13,12 +13,12 @@ use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
 
 use pos_core::decision::Actor;
-use pos_ports::event_store::EventStore;
 use pos_proto::ids::{BillId, OrderLineId, ReasonCodeId};
 
 use crate::app::{Approval, Edge};
 use crate::http::check::CheckResponse;
 use crate::http::{bad_request, error_response, parse_ulid};
+use pos_edge_app::store::EdgeStore;
 
 /// A comp as a till asks for it: which line, why, and the badge and PIN of somebody who holds
 /// `billing.comp.apply` where the person acting needs one. No amount: what a comp takes off is the
@@ -86,7 +86,7 @@ pub(crate) async fn comp_line<S>(
     Json(request): Json<CompRequest>,
 ) -> Response
 where
-    S: EventStore + Send + Sync + 'static,
+    S: EdgeStore + Send + Sync + 'static,
 {
     let Some(bill_id) = parse_ulid(&id).map(BillId::new) else {
         return bad_request("a bill id is a ULID");

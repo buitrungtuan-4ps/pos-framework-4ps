@@ -32,7 +32,6 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use serde::Serialize;
 
-use pos_ports::event_store::EventStore;
 use pos_proto::WireEnum;
 use pos_proto::menu::{ComboComponentShare, ModifierChoice};
 use pos_proto::money::Money;
@@ -40,6 +39,7 @@ use pos_proto::quantity::Quantity;
 use pos_proto::time::Timestamp;
 
 use crate::app::Edge;
+use pos_edge_app::store::EdgeStore;
 
 /// One line of an open order, with everything a screen needs to draw it and act on it.
 #[derive(Debug, Serialize)]
@@ -208,7 +208,7 @@ struct LiveOrderResponse {
 /// (ADR-0263): it was never on the order for anyone, where a void stays listed as `VOIDED`.
 pub(crate) async fn live_orders<S>(State(edge): State<Arc<Edge<S>>>) -> Response
 where
-    S: EventStore + Send + Sync + 'static,
+    S: EdgeStore + Send + Sync + 'static,
 {
     respond(edge.live_orders())
 }
@@ -233,7 +233,7 @@ where
 /// day, which then leaves the board and has its notes forgotten.
 pub(crate) async fn kitchen_orders<S>(State(edge): State<Arc<Edge<S>>>) -> Response
 where
-    S: EventStore + Send + Sync + 'static,
+    S: EdgeStore + Send + Sync + 'static,
 {
     respond(edge.kitchen_orders())
 }

@@ -7,11 +7,11 @@
 //! decision 1). A store with no such binding prints none, and its answers carry no
 //! `order_check_print`.
 
-use pos_ports::event_store::EventStore;
 use pos_proto::ids::{DeviceId, EventId, OrderId};
 
 use crate::app::{Edge, LineView};
 use crate::printing::{FiredOrder, PrintOutcome, Printers, TillPrinting, short_reference};
+use pos_edge_app::store::EdgeStore;
 
 /// Prints an order check for each order among `views`' fired lines, at the till `device` is (the
 /// store's choices when no person's device fired them), and answers what came of each order's.
@@ -26,7 +26,7 @@ pub(crate) async fn print_order_checks<S>(
     views: &[LineView],
 ) -> Vec<(OrderId, PrintOutcome)>
 where
-    S: EventStore,
+    S: EdgeStore,
 {
     let session = edge.session();
     let till = match device {

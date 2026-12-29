@@ -50,7 +50,6 @@ use serde::{Deserialize, Serialize};
 use pos_core::business_date::StoreTimeZone;
 use pos_core::cash_count::CountBreakdown;
 use pos_core::decision::Actor;
-use pos_ports::event_store::EventStore;
 use pos_proto::WireEnum;
 use pos_proto::events::DenominationCount;
 use pos_proto::ids::{DeviceId, EmployeeId, EventId, ReasonCodeId, ShiftId};
@@ -63,6 +62,7 @@ use crate::app::{AppError, Approval, DrawersView, Edge, EdgeSession, ShiftView, 
 use crate::http::counter::wall_clock;
 use crate::http::{ERROR_REASON_HEADER, bad_request, error_response, parse_ulid};
 use crate::printing::{PrintOutcome, Printers, TillPrinting, published_terminals};
+use pos_edge_app::store::EdgeStore;
 
 /// The code and PIN of somebody approving an act the person acting holds only with approval: both
 /// halves, or no approval at all.
@@ -377,7 +377,7 @@ pub(crate) async fn open_shift<S>(
     Json(request): Json<OpenRequest>,
 ) -> Response
 where
-    S: EventStore + Send + Sync + 'static,
+    S: EdgeStore + Send + Sync + 'static,
 {
     let scope = match till_scope(
         &edge,
@@ -464,7 +464,7 @@ pub(crate) async fn list_drawers<S>(
     printers: Option<Extension<Arc<Printers>>>,
 ) -> Response
 where
-    S: EventStore + Send + Sync + 'static,
+    S: EdgeStore + Send + Sync + 'static,
 {
     match till_scope(&edge, printers.as_deref(), actor, None).await {
         Ok(scope) => Json(DrawersResponse::of(
@@ -562,7 +562,7 @@ pub(crate) async fn till_scope<S>(
     named: Option<DeviceId>,
 ) -> Result<TillScope, AppError>
 where
-    S: EventStore + Send + Sync + 'static,
+    S: EdgeStore + Send + Sync + 'static,
 {
     if edge.drawer_model() != DrawerModel::PerTerminal {
         return Ok(TillScope { own: None, named });
@@ -613,7 +613,7 @@ pub(crate) async fn current_shift<S>(
     printers: Option<Extension<Arc<Printers>>>,
 ) -> Response
 where
-    S: EventStore + Send + Sync + 'static,
+    S: EdgeStore + Send + Sync + 'static,
 {
     match till_scope(&edge, printers.as_deref(), actor, None).await {
         Ok(scope) => Json(edge.current_shift_at(scope).map(ShiftResponse::from)).into_response(),
@@ -664,7 +664,7 @@ pub(crate) async fn count_shift<S>(
     Json(request): Json<CountRequest>,
 ) -> Response
 where
-    S: EventStore + Send + Sync + 'static,
+    S: EdgeStore + Send + Sync + 'static,
 {
     let Some(shift_id) = parse_ulid(&id).map(ShiftId::new) else {
         return bad_request("a shift id is a ULID");
@@ -737,7 +737,7 @@ pub(crate) async fn close_shift<S>(
     body: Bytes,
 ) -> Response
 where
-    S: EventStore + Send + Sync + 'static,
+    S: EdgeStore + Send + Sync + 'static,
 {
     let Some(shift_id) = parse_ulid(&id).map(ShiftId::new) else {
         return bad_request("a shift id is a ULID");
@@ -819,7 +819,7 @@ pub(crate) async fn batch_close_shifts<S>(
     Json(request): Json<BatchCloseRequest>,
 ) -> Response
 where
-    S: EventStore + Send + Sync + 'static,
+    S: EdgeStore + Send + Sync + 'static,
 {
     if request.shift_ids.is_empty() {
         return bad_request("a batch close names the shifts it closes");
@@ -901,7 +901,7 @@ async fn print_report<S>(
     view: &ShiftView,
 ) -> Option<String>
 where
-    S: EventStore + Send + Sync + 'static,
+    S: EdgeStore + Send + Sync + 'static,
 {
     let report = view.report.as_ref().filter(|_| view.print_shift_report)?;
     let outcome = match printers {

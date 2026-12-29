@@ -16,7 +16,6 @@ use axum::{Extension, Json};
 use serde::{Deserialize, Serialize};
 
 use pos_core::decision::Actor;
-use pos_ports::event_store::EventStore;
 use pos_ports::subject_store::SubjectStore;
 use pos_proto::ids::{BillId, OrderId, ReasonCodeId};
 use pos_proto::money::Money;
@@ -26,6 +25,7 @@ use crate::app::TabLabel;
 use crate::http::counter::CounterDeps;
 use crate::http::{bad_request, error_response, parse_ulid};
 use crate::queue::QueueNumberAuthority;
+use pos_edge_app::store::EdgeStore;
 
 /// One open tab.
 #[derive(Debug, Serialize)]
@@ -69,7 +69,7 @@ struct TabResponse {
 /// `GET /api/tabs` — every open tab.
 pub(super) async fn open_tabs<S, Q>(State(deps): State<Arc<CounterDeps<S, Q>>>) -> Response
 where
-    S: EventStore + SubjectStore + Send + Sync + 'static,
+    S: EdgeStore + SubjectStore + Send + Sync + 'static,
     Q: QueueNumberAuthority + 'static,
 {
     let tabs = match deps.edge.open_tabs() {
@@ -150,7 +150,7 @@ pub(super) async fn label_tab<S, Q>(
     Json(request): Json<TabLabelRequest>,
 ) -> Response
 where
-    S: EventStore + SubjectStore + Send + Sync + 'static,
+    S: EdgeStore + SubjectStore + Send + Sync + 'static,
     Q: QueueNumberAuthority + 'static,
 {
     let Some(order_id) = parse_ulid(&id).map(OrderId::new) else {
@@ -221,7 +221,7 @@ pub(super) async fn close_order<S, Q>(
     body: Option<Json<CloseOrderRequest>>,
 ) -> Response
 where
-    S: EventStore + Send + Sync + 'static,
+    S: EdgeStore + Send + Sync + 'static,
     Q: QueueNumberAuthority + 'static,
 {
     let Some(order_id) = parse_ulid(&id).map(OrderId::new) else {

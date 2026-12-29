@@ -19,12 +19,12 @@ use std::collections::VecDeque;
 
 use pos_core::decision::Actor;
 use pos_core::permission::Permission;
-use pos_ports::event_store::EventStore;
 use pos_ports::subject_store::SubjectStore;
 use pos_proto::ids::CustomRecordId;
 use pos_proto::text::TranslationKey;
 
 use crate::app::{AppError, Edge, PersonalOnPaper};
+use crate::store::EdgeStore;
 
 /// The most people whose last saved record the edge remembers for its first slip.
 pub const FRESH_SLIPS_MAX: usize = 64;
@@ -68,7 +68,7 @@ pub struct RecordSlipCopy {
     pub personal: PersonalOnPaper,
 }
 
-impl<S: EventStore> Edge<S> {
+impl<S: EdgeStore> Edge<S> {
     pub(in crate::app) fn lock_fresh_slips(&self) -> std::sync::MutexGuard<'_, FreshSlips> {
         self.fresh_slips
             .lock()
@@ -76,7 +76,7 @@ impl<S: EventStore> Edge<S> {
     }
 }
 
-impl<S: EventStore + SubjectStore> Edge<S> {
+impl<S: EdgeStore + SubjectStore> Edge<S> {
     /// The slip `actor` asks to print of `custom_record_id`: the act's own the first time after
     /// they saved it, otherwise a reprint by them. Needs `data.record.write`, the permission the
     /// record is entered under.

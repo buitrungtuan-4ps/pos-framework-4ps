@@ -18,7 +18,7 @@ use pos_edge_app::app::{
     ReceiptCopy, ReceiptLine,
 };
 use pos_edge_app::labels::LabelGrid;
-use pos_ports::event_store::EventStore;
+use pos_edge_app::store::EdgeStore;
 use pos_ports::printer::{PrintBlock, PrintDocument, TextStyle};
 use pos_ports::subject_store::SubjectStore;
 use pos_proto::ids::BillId;
@@ -181,7 +181,7 @@ impl Printers {
         copy: Option<(PersonCopy, PersonalOnPaper)>,
     ) -> Option<TemplatePrint>
     where
-        S: EventStore + SubjectStore,
+        S: EdgeStore + SubjectStore,
     {
         let template = session
             .receipt
@@ -217,7 +217,7 @@ impl Printers {
         reprinted_by: Option<Actor>,
     ) -> Option<TemplatePrint>
     where
-        S: EventStore + SubjectStore,
+        S: EdgeStore + SubjectStore,
     {
         let personal = reprinted_by.map_or(PersonalOnPaper::Shown, PersonalOnPaper::Reprinted);
         self.template_for(
@@ -240,7 +240,7 @@ impl Printers {
         buyer: Option<&BuyerDetails>,
     ) -> PrintOutcome
     where
-        S: EventStore + SubjectStore,
+        S: EdgeStore + SubjectStore,
     {
         let session = edge.session();
         let till = self.till_for(&session, actor.device_id).await;

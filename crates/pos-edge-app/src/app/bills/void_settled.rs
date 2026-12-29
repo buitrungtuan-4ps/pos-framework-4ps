@@ -9,7 +9,6 @@ use pos_core::decision::{
     Actor, BillCommand, DecisionCtx, Effect, InvoicedVoid, SettledVoid, decide_bill,
 };
 use pos_core::permission::Permission;
-use pos_ports::event_store::EventStore;
 use pos_proto::ShiftState;
 use pos_proto::einvoice::DecidedCorrection;
 use pos_proto::events::BillingBillVoided;
@@ -20,6 +19,7 @@ use pos_proto::wire_enum::Open;
 use crate::app::{
     AppError, Approval, BillRecord, Edge, PaidBill, SettledReceipt, SettledVoidView, TillScope,
 };
+use crate::store::EdgeStore;
 
 /// What a void after payment reads of the bill before it decides: the bill, its receipt and what
 /// its tenders put on it.
@@ -30,7 +30,7 @@ pub(super) struct PaidRecord {
     taking_shift_open: bool,
 }
 
-impl<S: EventStore> Edge<S> {
+impl<S: EdgeStore> Edge<S> {
     /// Voids a bill that was paid, whole, citing a reason from the store's `VOID_BILL` list
     /// (ADR-0184 decisions 2–8).
     ///

@@ -51,9 +51,9 @@ use core::time::Duration;
 use std::sync::Arc;
 
 use crate::store_lan::devices::DeviceTransports;
+use pos_edge_app::store::EdgeStore;
 
 use pos_core::lease::LeaseGeneration;
-use pos_ports::event_store::EventStore;
 use pos_proto::ClockSource as _;
 use pos_proto::ids::DeviceId;
 
@@ -188,7 +188,7 @@ pub struct PackageReport {
 impl PackageReport {
     /// What the store's session and its refusal record say now.
     #[must_use]
-    pub fn of<S: EventStore>(edge: &Edge<S>) -> Self {
+    pub fn of<S: EdgeStore>(edge: &Edge<S>) -> Self {
         Self {
             package_version_id: edge
                 .session()
@@ -286,7 +286,7 @@ impl HeartbeatSource for NothingToReport {
 /// binary uses [`StoreReport`], which pairs it with the lease authority.
 impl<S> HeartbeatSource for Arc<Edge<S>>
 where
-    S: EventStore + Send + Sync,
+    S: EdgeStore + Send + Sync,
 {
     async fn report(&self) -> HeartbeatReport {
         HeartbeatReport {
@@ -352,7 +352,7 @@ impl<S, L, A> StoreReport<S, L, A> {
 
 impl<S, L, A> HeartbeatSource for StoreReport<S, L, A>
 where
-    S: EventStore + Send + Sync,
+    S: EdgeStore + Send + Sync,
     L: LeaseAuthority,
     A: PrintAgents,
 {
@@ -436,7 +436,7 @@ fn standings(backlogs: &[AgentBacklog], now_ms: i64) -> Vec<PrintAgentStanding> 
 /// is unreadable would report the healthiest possible state for the least healthy one.
 async fn outbox_depth<S>(edge: &Arc<Edge<S>>) -> Option<u64>
 where
-    S: EventStore + Send + Sync,
+    S: EdgeStore + Send + Sync,
 {
     match edge.store().outbox_depth(edge.store_id()).await {
         Ok(depth) => {

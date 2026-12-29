@@ -79,7 +79,6 @@ use serde::{Deserialize, Serialize};
 
 use pos_core::capability::Capability;
 use pos_core::decision::Actor;
-use pos_ports::event_store::EventStore;
 use pos_proto::campaign::PublishedSchedule;
 use pos_proto::ids::{CourseId, MenuItemId, ModifierGroupId, TaxClassId};
 use pos_proto::menu::{
@@ -90,6 +89,7 @@ use pos_proto::{SalesChannel, WireEnum as _, locale::TaxRateTable, text::Display
 
 use crate::app::Edge;
 use crate::http::{bad_request, error_response, parse_ulid};
+use pos_edge_app::store::EdgeStore;
 
 mod combo;
 mod offered;
@@ -563,7 +563,7 @@ pub(crate) async fn menu_catalog<S>(
     query: Result<Query<MenuQuery>, QueryRejection>,
 ) -> Response
 where
-    S: EventStore + Send + Sync + 'static,
+    S: EdgeStore + Send + Sync + 'static,
 {
     let session = edge.session();
     let named = match query {
@@ -689,7 +689,7 @@ pub(crate) async fn mark_sold_out<S>(
     Path(id): Path<String>,
 ) -> Response
 where
-    S: EventStore + Send + Sync + 'static,
+    S: EdgeStore + Send + Sync + 'static,
 {
     set_sold_out(&edge, actor, &id, true).await
 }
@@ -723,14 +723,14 @@ pub(crate) async fn restore_item<S>(
     Path(id): Path<String>,
 ) -> Response
 where
-    S: EventStore + Send + Sync + 'static,
+    S: EdgeStore + Send + Sync + 'static,
 {
     set_sold_out(&edge, actor, &id, false).await
 }
 
 async fn set_sold_out<S>(edge: &Arc<Edge<S>>, actor: Actor, id: &str, sold_out: bool) -> Response
 where
-    S: EventStore + Send + Sync + 'static,
+    S: EdgeStore + Send + Sync + 'static,
 {
     let Some(menu_item_id) = parse_ulid(id).map(MenuItemId::new) else {
         return bad_request("a menu item id is a ULID");

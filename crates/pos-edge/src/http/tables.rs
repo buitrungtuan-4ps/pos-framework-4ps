@@ -16,12 +16,12 @@ use axum::response::{IntoResponse, Response};
 use serde::{Deserialize, Serialize};
 
 use pos_core::decision::Actor;
-use pos_ports::event_store::EventStore;
 use pos_proto::WireEnum;
 use pos_proto::ids::TableId;
 
 use crate::app::{AppError, Edge, TableView, TransferView};
 use crate::http::{bad_request, error_response, parse_ulid};
+use pos_edge_app::store::EdgeStore;
 
 /// A table as returned to a device.
 #[derive(Debug, Serialize)]
@@ -98,7 +98,7 @@ pub(crate) async fn seat_table<S>(
     body: Bytes,
 ) -> Response
 where
-    S: EventStore + Send + Sync + 'static,
+    S: EdgeStore + Send + Sync + 'static,
 {
     let Some(table_id) = parse_table(&id) else {
         return bad_request("a table id is a ULID");
@@ -156,7 +156,7 @@ pub(crate) async fn count_guests<S>(
     body: Bytes,
 ) -> Response
 where
-    S: EventStore + Send + Sync + 'static,
+    S: EdgeStore + Send + Sync + 'static,
 {
     let Some(table_id) = parse_table(&id) else {
         return bad_request("a table id is a ULID");
@@ -201,7 +201,7 @@ pub(crate) async fn clean_table<S>(
     Path(id): Path<String>,
 ) -> Response
 where
-    S: EventStore + Send + Sync + 'static,
+    S: EdgeStore + Send + Sync + 'static,
 {
     let Some(table_id) = parse_table(&id) else {
         return bad_request("a table id is a ULID");
@@ -241,7 +241,7 @@ pub(crate) async fn release_table<S>(
     Path(id): Path<String>,
 ) -> Response
 where
-    S: EventStore + Send + Sync + 'static,
+    S: EdgeStore + Send + Sync + 'static,
 {
     let Some(table_id) = parse_table(&id) else {
         return bad_request("a table id is a ULID");
@@ -305,7 +305,7 @@ pub(crate) async fn transfer_table<S>(
     body: Bytes,
 ) -> Response
 where
-    S: EventStore + Send + Sync + 'static,
+    S: EdgeStore + Send + Sync + 'static,
 {
     let Some(from_table_id) = parse_table(&id) else {
         return bad_request("a table id is a ULID");
@@ -354,7 +354,7 @@ pub(crate) async fn table_state<S>(
     Path(id): Path<String>,
 ) -> Response
 where
-    S: EventStore + Send + Sync + 'static,
+    S: EdgeStore + Send + Sync + 'static,
 {
     let Some(table_id) = parse_table(&id) else {
         return bad_request("a table id is a ULID");

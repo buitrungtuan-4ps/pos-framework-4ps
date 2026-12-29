@@ -6,13 +6,13 @@
 
 use pos_core::decision::Actor;
 use pos_core::permission::Permission;
-use pos_ports::event_store::EventStore;
 use pos_proto::events::BillingCheckPrinted;
 use pos_proto::ids::{BillId, OrderId};
 use pos_proto::money::Money;
 use pos_proto::time::Timestamp;
 
 use crate::app::{AppError, Edge, PreBill};
+use crate::store::EdgeStore;
 
 /// The last check printed for an order or a part, as every till reads it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -27,7 +27,7 @@ pub struct CheckPrinted {
     pub stale: bool,
 }
 
-impl<S: EventStore> Edge<S> {
+impl<S: EdgeStore> Edge<S> {
     /// Records one `billing.check.printed` per check about to print, in one transaction, before
     /// anything goes to a printer (ADR-0218 decision 1). A printer that fails afterwards leaves
     /// the record standing: the check was asked for and shown on screen.

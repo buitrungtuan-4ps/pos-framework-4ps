@@ -53,7 +53,7 @@ fn store_id() -> StoreId {
     StoreId::new(Ulid::from_u128(1))
 }
 
-fn edge_over<S: EventStore>(store: S) -> Edge<S> {
+fn edge_over<S: pos_edge_app::store::EdgeStore>(store: S) -> Edge<S> {
     let session = EdgeSession::bootstrap().with_tax_rates(TaxRateTable::new().with(
         EdgeSession::standard_tax_class(),
         SalesChannel::DineIn,
@@ -69,7 +69,7 @@ fn edge_over<S: EventStore>(store: S) -> Edge<S> {
 }
 
 /// Seats table `n`, sells one 150,000 dish and opens its bill: 165,000 with tax.
-async fn a_bill<S: EventStore>(edge: &Edge<S>, n: u128) -> BillId {
+async fn a_bill<S: pos_edge_app::store::EdgeStore>(edge: &Edge<S>, n: u128) -> BillId {
     let table = TableId::new(Ulid::from_u128(100 + n));
     edge.seat_table(server(), table, None).await.expect("seats");
     let dish = pos_edge::LineDraft {
@@ -92,7 +92,10 @@ async fn a_bill<S: EventStore>(edge: &Edge<S>, n: u128) -> BillId {
         .bill_id
 }
 
-async fn pay<S: EventStore + SubjectStore>(edge: &Edge<S>, bill: BillId) -> bool {
+async fn pay<S: pos_edge_app::store::EdgeStore + SubjectStore>(
+    edge: &Edge<S>,
+    bill: BillId,
+) -> bool {
     let cash = Payment {
         method: PaymentMethod::Cash,
         tendered: vnd(165_000),
@@ -105,7 +108,10 @@ async fn pay<S: EventStore + SubjectStore>(edge: &Edge<S>, bill: BillId) -> bool
 }
 
 /// The cash the store's one shift expects, once counted and closed.
-async fn expected_cash<S: EventStore>(edge: &Edge<S>, shift: pos_proto::ids::ShiftId) -> Money {
+async fn expected_cash<S: pos_edge_app::store::EdgeStore>(
+    edge: &Edge<S>,
+    shift: pos_proto::ids::ShiftId,
+) -> Money {
     edge.count_shift(server(), shift, 0).await.expect("counts");
     let closed = edge.close_shift(server(), shift).await.expect("closes");
     closed.expected_amount.expect("an expected figure")

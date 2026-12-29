@@ -21,12 +21,12 @@ use core::future::Future;
 use core::pin::Pin;
 use std::sync::Arc;
 
-use pos_ports::event_store::EventStore;
 use pos_ports::subject_store::SubjectStore;
 use pos_proto::erasures::Erasures;
 use pos_proto::ids::{DeviceId, SubjectId};
 
 use crate::app::{AppError, Edge};
+use pos_edge_app::store::EdgeStore;
 
 use super::ConfigClient;
 
@@ -65,7 +65,7 @@ impl<S> core::fmt::Debug for EdgeErasures<S> {
 
 impl<S> SubjectErasure for EdgeErasures<S>
 where
-    S: EventStore + SubjectStore + Send + Sync + 'static,
+    S: EdgeStore + SubjectStore + Send + Sync + 'static,
 {
     fn erase<'a>(
         &'a self,

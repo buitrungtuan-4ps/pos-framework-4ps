@@ -25,10 +25,10 @@ use axum::{Json, http::StatusCode};
 use serde::{Deserialize, Serialize};
 
 use pos_core::decision::Actor;
-use pos_ports::event_store::EventStore;
 use pos_ports::subject_store::SubjectStore;
 
 use crate::delivery_answers::DeliveryAnswers;
+use pos_edge_app::store::EdgeStore;
 use pos_proto::ids::{OrderId, ReasonCodeId};
 use pos_proto::money::Money;
 use pos_proto::quantity::Quantity;
@@ -117,7 +117,7 @@ pub(crate) struct RejectRequest {
 /// `GET /api/orders/awaiting-confirmation` — the guest orders waiting, and the refusal reasons.
 pub(crate) async fn awaiting_confirmation<S>(State(edge): State<Arc<Edge<S>>>) -> Response
 where
-    S: EventStore + Send + Sync + 'static,
+    S: EdgeStore + Send + Sync + 'static,
 {
     let session = edge.session();
     let language = session.display_language.clone().unwrap_or_default();
@@ -210,7 +210,7 @@ pub(crate) async fn confirm_order<S>(
     Path(id): Path<String>,
 ) -> Response
 where
-    S: EventStore + SubjectStore + Send + Sync + 'static,
+    S: EdgeStore + SubjectStore + Send + Sync + 'static,
 {
     let Some(order_id) = parse_ulid(&id).map(OrderId::new) else {
         return bad_request("an order id is a ULID");
@@ -276,7 +276,7 @@ pub(crate) async fn reject_order<S>(
     Json(request): Json<RejectRequest>,
 ) -> Response
 where
-    S: EventStore + Send + Sync + 'static,
+    S: EdgeStore + Send + Sync + 'static,
 {
     let Some(order_id) = parse_ulid(&id).map(OrderId::new) else {
         return bad_request("an order id is a ULID");

@@ -7,12 +7,12 @@
 
 use pos_core::business_date::local_time;
 use pos_core::cash_count::CountBreakdown;
-use pos_ports::event_store::EventStore;
 use pos_proto::ids::ShiftId;
 
 use crate::app::{AppError, Edge, HandoverSlip};
+use crate::store::EdgeStore;
 
-impl<S: EventStore> Edge<S> {
+impl<S: EdgeStore> Edge<S> {
     /// The slip for the handover from `outgoing` to `incoming`, the shift just opened with
     /// `incoming_breakdown` as its float note by note: the till, when it was handed over in the
     /// store's time, each count with its notes, and the incoming float less the outgoing count.
