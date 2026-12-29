@@ -72,10 +72,6 @@ impl PostgresWebhooks {
     ///
     /// [`PortError::unavailable`] if the database cannot be reached or the insert fails (a duplicate
     /// id among them — a CSPRNG id makes that astronomically unlikely).
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "one argument per column of the row; a struct would repeat `WebhookRow`"
-    )]
     pub async fn create(
         &self,
         id: &str,
