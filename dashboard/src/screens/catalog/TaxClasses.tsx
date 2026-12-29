@@ -7,6 +7,8 @@ import { createSignal, Show } from "solid-js";
 
 import { api } from "../../api/client";
 import { t } from "../../i18n";
+import { ArchiveButton } from "../../components/archive-button";
+import { toggleArchived } from "../../lib/archive";
 import { createAdminResource, failureOf } from "../../lib/resource";
 import { tenantId } from "../../state/session";
 import { Banner, Button, Card, TextField } from "../../components/ui";
@@ -57,27 +59,27 @@ export function CatalogTaxClasses() {
   const applyFields = async (
     row: TaxClass,
     fields: { name?: string; status?: "active" | "archived" },
-  ): Promise<boolean> => {
+  ): Promise<TaxClass | null> => {
     const name = (fields.name ?? row.name).trim();
     if (!name) {
       toast.error(t("catalog.nameRequired"));
-      return false;
+      return null;
     }
     setBusy(true);
     try {
-      await api.updateTaxClass(row.tax_class_id, tenantId(), {
+      const saved = await api.updateTaxClass(row.tax_class_id, tenantId(), {
         name,
         status: fields.status ?? row.status,
       }, row.etag);
       await classes.refetch();
-      return true;
+      return saved;
     } catch (caught) {
       toast.error(errorMessage(caught));
       // A stale copy is recovered by reloading, so the reader sees what actually changed.
       if (isStale(caught)) {
         await classes.refetch();
       }
-      return false;
+      return null;
     } finally {
       setBusy(false);
     }
@@ -100,13 +102,11 @@ export function CatalogTaxClasses() {
     }
   };
 
-  const toggleArchive = async (row: TaxClass) => {
-    const archiving = row.status !== "archived";
-    const ok = await applyFields(row, { status: archiving ? "archived" : "active" });
-    if (ok) {
-      toast.ok(archiving ? t("catalog.taxClassArchived") : t("catalog.taxClassRestored"));
-    }
-  };
+  const toggleArchive = (row: TaxClass) =>
+    toggleArchived(row, (at, status) => applyFields(at, { status }), {
+      archived: t("catalog.taxClassArchived"),
+      restored: t("catalog.taxClassRestored"),
+    });
 
   const columns = (): Column<TaxClass>[] => [
     {
@@ -158,13 +158,7 @@ export function CatalogTaxClasses() {
                   <Button variant="secondary" disabled={busy()} onClick={() => openEdit(row)}>
                     {t("action.edit")}
                   </Button>
-                  <Button
-                    variant={row.status === "archived" ? "secondary" : "danger"}
-                    disabled={busy()}
-                    onClick={() => void toggleArchive(row)}
-                  >
-                    {row.status === "archived" ? t("catalog.restore") : t("catalog.archive")}
-                  </Button>
+                  <ArchiveButton row={row} busy={busy()} onToggle={() => void toggleArchive(row)} />
                 </div>
               )}
             />

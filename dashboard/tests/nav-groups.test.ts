@@ -86,6 +86,13 @@ describe("the grouping itself", () => {
     }
   });
 
+  it("files e-invoices with the work done every day in a store, not with opening one", () => {
+    // Three of its four cards are daily work: the invoice list, the requests to correct one and the
+    // history. Only the symbol belongs to opening a store, and the checklist links to it.
+    expect(groupNamed("nav.group.store").items).toContain("einvoices");
+    expect(groupNamed("nav.group.setup").items).not.toContain("einvoices");
+  });
+
   it("keeps a group readable at a glance", () => {
     // Six is the ceiling. "Master data" held eleven, which is the length that made an operator read
     // all thirty names to find one — the complaint this regrouping answers.

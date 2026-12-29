@@ -12,6 +12,8 @@ import { useSearchParams } from "@solidjs/router";
 import { api } from "../../api/client";
 import type { ItemSort } from "../../api/queries";
 import { LOCALES, localeName, t } from "../../i18n";
+import { ArchiveButton } from "../../components/archive-button";
+import { toggleArchived } from "../../lib/archive";
 import { createAdminResource, failureOf } from "../../lib/resource";
 import { actingAdmin, tenantId } from "../../state/session";
 import { screenHref } from "../../state/screens";
@@ -254,15 +256,15 @@ export function CatalogItems() {
   const applyItem = async (
     item: CatalogItem,
     fields: ItemFacets,
-  ): Promise<boolean> => {
+  ): Promise<CatalogItem | null> => {
     const name = (fields.name ?? item.name).trim();
     if (!name) {
       toast.error(t("catalog.nameRequired"));
-      return false;
+      return null;
     }
     setBusy(true);
     try {
-      await api.updateItem(item.menu_item_id, tenantId(), {
+      const saved = await api.updateItem(item.menu_item_id, tenantId(), {
         name,
         nameTranslations: cleanTranslations(fields.nameTranslations ?? item.name_translations),
         taxClassId: fields.taxClassId ?? item.tax_class_id,
@@ -272,14 +274,14 @@ export function CatalogItems() {
         status: fields.status ?? item.status, codes: fields.codes,
       }, item.etag);
       await show(offset());
-      return true;
+      return saved;
     } catch (caught) {
       toast.error(errorMessage(caught));
       // A stale copy is recovered by reloading, so the reader sees what actually changed.
       if (isStale(caught)) {
         await show(offset());
       }
-      return false;
+      return null;
     } finally {
       setBusy(false);
     }
@@ -292,13 +294,11 @@ export function CatalogItems() {
     }
   };
 
-  const toggleArchive = async (item: CatalogItem) => {
-    const archiving = item.status !== "archived";
-    const ok = await applyItem(item, { status: archiving ? "archived" : "active" });
-    if (ok) {
-      toast.ok(archiving ? t("catalog.itemArchived") : t("catalog.itemRestored"));
-    }
-  };
+  const toggleArchive = (item: CatalogItem) =>
+    toggleArchived(item, (at, status) => applyItem(at, { status }), {
+      archived: t("catalog.itemArchived"),
+      restored: t("catalog.itemRestored"),
+    });
 
   const setImage = async (item: CatalogItem, mediaId: string | null) => {
     const ok = await applyItem(item, { imageRef: mediaId });
@@ -511,13 +511,7 @@ export function CatalogItems() {
                   <Button variant="secondary" disabled={busy()} onClick={() => form.open(row)}>
                     {t("action.edit")}
                   </Button>
-                  <Button
-                    variant={row.status === "archived" ? "secondary" : "danger"}
-                    disabled={busy()}
-                    onClick={() => void toggleArchive(row)}
-                  >
-                    {row.status === "archived" ? t("catalog.restore") : t("catalog.archive")}
-                  </Button>
+                  <ArchiveButton row={row} busy={busy()} onToggle={() => void toggleArchive(row)} />
                 </div>
               )}
             />

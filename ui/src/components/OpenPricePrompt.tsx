@@ -26,6 +26,7 @@ export function OpenPricePrompt() {
       cancelPricing();
     }
   };
+  const sellAtPrice = () => done(true);
   return (
     <Show when={pricingItem()}>
       {(item) => (
@@ -41,7 +42,7 @@ export function OpenPricePrompt() {
           <p class="text-xl font-semibold tabular-nums">{typed() === "" ? "—" : typed()}</p>
           <Keypad value={typed()} onChange={setTyped} />
           <div class="mt-2 grid grid-cols-2 gap-2">
-            <button type="button" class="min-h-touch rounded-token bg-primary font-semibold text-primary-ink disabled:opacity-50" disabled={!within()} onClick={() => done(true)}>
+            <button type="button" class="min-h-touch rounded-token bg-primary font-semibold text-primary-ink disabled:opacity-50" disabled={!within()} data-step="sellAtPrice" onClick={() => sellAtPrice()}>
               {t("order.open_price_add")}
             </button>
             <button type="button" class="min-h-touch rounded-token border border-line" onClick={() => done(false)}>

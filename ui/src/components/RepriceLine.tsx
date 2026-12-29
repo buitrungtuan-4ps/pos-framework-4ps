@@ -34,6 +34,11 @@ export function RepriceLine(props: { readonly line: OrderLine; readonly billOpen
     setTyped("");
     approver.clear();
   };
+  const openMenu = (next: boolean) => (open() ? close() : setMenu(next));
+  const askReprice = () => {
+    setMenu(false);
+    setOpen(true);
+  };
   const act = useRepriceAct(close);
   const offered = () =>
     can("billing.price.override") &&
@@ -41,7 +46,7 @@ export function RepriceLine(props: { readonly line: OrderLine; readonly billOpen
     props.line.state !== "ORDER_LINE_STATE_VOIDED" &&
     !props.line.orderLineId.startsWith("PENDING") &&
     reasonsFor(PRICE_OVERRIDE).length > 0;
-  const send = (reasonCodeId: string) => {
+  const repriceReason = (reasonCodeId: string) => {
     const minor = price();
     if (minor !== null && minor > 0) {
       act.send({
@@ -61,16 +66,14 @@ export function RepriceLine(props: { readonly line: OrderLine; readonly billOpen
         label={t("order.line_menu", { item: props.line.name })}
         open={menu()}
         expanded={menu() || open()}
-        onOpenChange={(next) => (open() ? close() : setMenu(next))}
+        openStep="openMenu"
+        onOpenChange={(next) => openMenu(next)}
       >
         <button
           type="button"
           class="min-h-touch rounded-token border border-line px-3 text-sm text-ink-muted"
           data-step="askReprice"
-          onClick={() => {
-            setMenu(false);
-            setOpen(true);
-          }}
+          onClick={() => askReprice()}
         >
           {t("order.reprice")}
         </button>
@@ -102,7 +105,7 @@ export function RepriceLine(props: { readonly line: OrderLine; readonly billOpen
                   class="min-h-touch rounded-token border border-line bg-surface px-3 text-start disabled:opacity-50"
                   disabled={(price() ?? 0) <= 0 || (asks() && !approver.typed()) || act.phase() !== "idle"}
                   data-step="repriceReason"
-                  onClick={() => send(reason.reason_code_id)}
+                  onClick={() => repriceReason(reason.reason_code_id)}
                 >
                   {reason.display_name}
                 </button>
