@@ -67,6 +67,11 @@ impl ArchiveMonth {
     }
 }
 
+/// The months' tables that stand outside the log, as `c`: a run detached them and has not dropped them.
+pub(crate) const DETACHED_MONTHS: &str = "FROM pg_class c \
+     WHERE c.relkind = 'r' AND c.relname ~ '^events_p_[0-9]{4}_[0-9]{2}$' \
+       AND NOT EXISTS (SELECT 1 FROM pg_inherits i WHERE i.inhrelid = c.oid)";
+
 /// One scope's policy row.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RetentionPolicyRow {
@@ -380,11 +385,10 @@ impl PostgresStore {
         let connection = self.pool.get().await.map_err(pool_unavailable)?;
         let rows = connection
             .query(
-                "SELECT substr(c.relname, 10, 4)::int, substr(c.relname, 15, 2)::int \
-                 FROM pg_class c \
-                 WHERE c.relkind = 'r' AND c.relname ~ '^events_p_[0-9]{4}_[0-9]{2}$' \
-                   AND NOT EXISTS (SELECT 1 FROM pg_inherits i WHERE i.inhrelid = c.oid) \
-                 ORDER BY c.relname",
+                &format!(
+                    "SELECT substr(c.relname, 10, 4)::int, substr(c.relname, 15, 2)::int \
+                     {DETACHED_MONTHS} ORDER BY c.relname"
+                ),
                 &[],
             )
             .await
@@ -614,25 +618,43 @@ impl PostgresStore {
         Ok(())
     }
 
-    /// Keeps `month` hot until `hold_until` (`YYYY-MM-DD`), after a restore.
+    /// Keeps `month` hot until `hold_until` (`YYYY-MM-DD`), for a restore about to begin. The hold is not
+    /// yet stamped as restored ([`Self::stamp_restored`]).
     ///
     /// # Errors
     ///
     /// [`PortError::unavailable`] if the database cannot be reached.
-    pub async fn hold_month(
+    pub async fn hold_month(&self, month: ArchiveMonth, hold_until: &str) -> Result<(), PortError> {
+        let connection = self.pool.get().await.map_err(pool_unavailable)?;
+        connection
+            .execute(
+                "INSERT INTO event_archive_holds (month, hold_until) \
+                 VALUES (to_date($1, 'YYYY-MM-DD'), to_date($2, 'YYYY-MM-DD')) \
+                 ON CONFLICT (month) DO UPDATE SET hold_until = EXCLUDED.hold_until, \
+                     restored_time_ms = NULL",
+                &[&month.first_day(), &hold_until],
+            )
+            .await
+            .map_err(unavailable)?;
+        Ok(())
+    }
+
+    /// Stamps `month`'s hold: every event of its archive is back in the log (ADR-0357 decision 3).
+    ///
+    /// # Errors
+    ///
+    /// [`PortError::unavailable`] if the database cannot be reached.
+    pub async fn stamp_restored(
         &self,
         month: ArchiveMonth,
-        hold_until: &str,
         restored_time_ms: i64,
     ) -> Result<(), PortError> {
         let connection = self.pool.get().await.map_err(pool_unavailable)?;
         connection
             .execute(
-                "INSERT INTO event_archive_holds (month, hold_until, restored_time_ms) \
-                 VALUES (to_date($1, 'YYYY-MM-DD'), to_date($2, 'YYYY-MM-DD'), $3) \
-                 ON CONFLICT (month) DO UPDATE SET hold_until = EXCLUDED.hold_until, \
-                     restored_time_ms = EXCLUDED.restored_time_ms",
-                &[&month.first_day(), &hold_until, &restored_time_ms],
+                "UPDATE event_archive_holds SET restored_time_ms = $2 \
+                 WHERE month = to_date($1, 'YYYY-MM-DD')",
+                &[&month.first_day(), &restored_time_ms],
             )
             .await
             .map_err(unavailable)?;

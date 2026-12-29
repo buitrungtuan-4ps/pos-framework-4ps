@@ -45,6 +45,7 @@ const KIND_LABEL: Record<string, MessageKey> = {
   chain_broken: "alerts.kind.chainBroken",
   einvoice_overdue: "alerts.kind.einvoiceOverdue",
   store_disk_low: "alerts.kind.storeDiskLow",
+  events_arrived_late: "alerts.kind.eventsArrivedLate",
 };
 
 /** A chain break is read on the Chain integrity screen (ADR-0132); its alert links there, in the

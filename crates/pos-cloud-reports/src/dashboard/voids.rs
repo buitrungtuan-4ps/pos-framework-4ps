@@ -138,7 +138,14 @@ pub fn fold_voids(
         }
         "billing.bill.voided" => {
             if let Ok(voided) = event.data.decode::<BillingBillVoided>() {
-                fold_void(kept, revenue, cash, event, &voided.bill_id.to_string());
+                let shift = event.shift_id.map(|shift| shift.to_string());
+                void(
+                    kept,
+                    revenue,
+                    cash,
+                    (&event.business_date.to_string(), shift.as_deref()),
+                    &voided.bill_id.to_string(),
+                );
             }
         }
         _ => {}
@@ -201,21 +208,21 @@ fn fees_by_code(bill: &BillingBillSettled) -> Vec<(String, i64, i64)> {
 
 /// Takes a voided bill's figures back out of the day it settled on, counts it there as voided after
 /// payment, and adds its cash to what the void's drawer handed back on the void's day. A void of a
-/// bill the rollup kept no settle for — one voided before it was paid — changes nothing here.
-fn fold_void(
+/// bill the rollup kept no settle for — one voided before it was paid — gives back only the cash and the
+/// tenders it took. `today` and `shift` are the void's own.
+pub(super) fn void(
     kept: &mut KeptBills,
     revenue: &mut BTreeMap<String, DailyRevenue>,
     cash: &mut BTreeMap<String, DailyCash>,
-    event: &EventEnvelope<RawPayload>,
+    (today, shift): (&str, Option<&str>),
     bill_id: &str,
 ) {
     // Its own day first, which is where every void inside the business-date window finds it.
-    let today = event.business_date.to_string();
     let found = kept
         .days
-        .get_mut(&today)
+        .get_mut(today)
         .and_then(|bills| bills.remove(bill_id))
-        .map(|bill| (today.clone(), bill))
+        .map(|bill| (today.to_owned(), bill))
         .or_else(|| {
             kept.days
                 .iter_mut()
@@ -227,7 +234,7 @@ fn fold_void(
         // ([ADR-0220](../../../../docs/adr/0220-a-bill-takes-its-payments-one-at-a-time.md)
         // decision 4); it added no revenue, so there is none to take back.
         if let Some(paid) = kept.pending_cash.remove(bill_id) {
-            give_back_cash(kept, cash, event, paid);
+            give_back_cash(kept, cash, (today, shift), paid);
         }
         if let Some(tenders) = kept.pending_tenders.remove(bill_id) {
             take_back_tenders(revenue, &tenders);
@@ -239,7 +246,7 @@ fn fold_void(
         .entry(settled_on.clone())
         .or_insert_with(|| empty_revenue(&settled_on));
     take_back(day, &bill);
-    give_back_cash(kept, cash, event, bill.cash);
+    give_back_cash(kept, cash, (today, shift), bill.cash);
 }
 
 /// Takes each payment a voided bill took back out of its own day's tender totals: ADR-0184 decision
@@ -268,20 +275,18 @@ fn take_back_tenders(
 fn give_back_cash(
     kept: &KeptBills,
     cash: &mut BTreeMap<String, DailyCash>,
-    event: &EventEnvelope<RawPayload>,
+    (today, shift): (&str, Option<&str>),
     amount: i64,
 ) {
     if amount == 0 {
         return;
     }
-    let today = event.business_date.to_string();
-    let drawer = event
-        .shift_id
-        .and_then(|shift| kept.shift_drawers.get(&shift.to_string()).cloned())
+    let drawer = shift
+        .and_then(|shift| kept.shift_drawers.get(shift).cloned())
         .unwrap_or_else(|| STORE_DRAWER.to_owned());
     let day = cash
-        .entry(today.clone())
-        .or_insert_with(|| empty_cash(&today));
+        .entry(today.to_owned())
+        .or_insert_with(|| empty_cash(today));
     day.voided_cash = day.voided_cash.saturating_add(amount);
     let figures = day.by_drawer.entry(drawer).or_default();
     figures.voided_cash = figures.voided_cash.saturating_add(amount);

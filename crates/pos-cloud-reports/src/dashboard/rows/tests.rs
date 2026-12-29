@@ -11,14 +11,14 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Mutex;
 
 use pos_fakes::FakeStore;
-use pos_ports::event_store::EventStore as _;
+use pos_ports::event_store::{EventStore as _, LogPosition};
 use pos_ports::{Transactional as _, TxContext as _};
 use pos_proto::envelope::{EventEnvelope, RawPayload};
 use pos_proto::ids::{EventId, StoreId, TenantId};
 use pos_proto::ulid::Ulid;
 
 use super::pass::{PassSettings, project_rows};
-use super::store::{DayColumn, HeadCursor, KeptRows, RollupStore, RowChanges, Select};
+use super::store::{DayColumn, KeptRows, RollupStore, RowChanges, Select, WholeRollup};
 use super::{DayRow, RollupHead, RollupRows};
 use crate::dashboard::projection::{
     RollupError, StoredRollups, dashboard, fold_all, revenue, vendor_days, xz_report,
@@ -39,11 +39,9 @@ pub(crate) struct RowFake(Mutex<RowState>);
 
 #[derive(Debug, Default)]
 pub(crate) struct RowState {
-    pub(crate) blob: Option<StoredRollups>,
-    pub(crate) cursor: HeadCursor,
+    pub(crate) cursor: Option<LogPosition>,
     pub(crate) rows: RollupRows,
     pub(crate) conflicts: u32,
-    pub(crate) blob_loads: u32,
     pub(crate) pruned: Vec<u32>,
     /// The next keyed day load returns nothing, as a day the batch failed to name would.
     pub(crate) miss_next_day_load: bool,
@@ -74,24 +72,11 @@ fn created_exists<T>(rows: &BTreeMap<String, T>, inserted: &BTreeMap<String, T>)
 }
 
 impl RollupStore for RowFake {
-    async fn load(&self, _: TenantId, _: StoreId) -> Result<StoredRollups, RollupError> {
-        Ok(self.state(|state| {
-            state.blob_loads += 1;
-            state.blob.clone().unwrap_or_default()
-        }))
-    }
-
-    async fn save(
+    async fn head_cursor(
         &self,
         _: TenantId,
         _: StoreId,
-        rollups: &StoredRollups,
-    ) -> Result<(), RollupError> {
-        self.with(|state| state.blob = Some(rollups.clone()));
-        Ok(())
-    }
-
-    async fn head_cursor(&self, _: TenantId, _: StoreId) -> Result<HeadCursor, RollupError> {
+    ) -> Result<Option<LogPosition>, RollupError> {
         Ok(self.state(|state| state.cursor))
     }
 
@@ -148,9 +133,14 @@ impl RollupStore for RowFake {
             changes.bills.apply_to(&mut state.rows.bills);
             changes.orders.apply_to(&mut state.rows.orders);
             state.rows.head = changes.head.clone();
-            state.cursor = HeadCursor::At(changes.cursor);
+            state.cursor = Some(changes.cursor);
             Ok(())
         })
+    }
+
+    async fn reset(&self, _: TenantId, _: StoreId) -> Result<(), RollupError> {
+        self.with(|state| *state = RowState::default());
+        Ok(())
     }
 
     async fn read_days(
@@ -226,7 +216,6 @@ pub(crate) async fn projected(events: &[EventEnvelope<RawPayload>], page: u32) -
     log.append(&mut tx, &as_log(events)).await.expect("append");
     tx.commit().await.expect("commit");
     let rows = RowFake::default();
-    rows.with(|state| state.cursor = HeadCursor::At(None));
     let settings = PassSettings {
         page: NonZeroU32::new(page).expect("a page"),
         kept_days: None,
@@ -237,7 +226,7 @@ pub(crate) async fn projected(events: &[EventEnvelope<RawPayload>], page: u32) -
     rows
 }
 
-/// The fold of the whole log into one rollup, as the one-blob projector kept it.
+/// The fold of the whole log into one rollup.
 fn whole(events: &[EventEnvelope<RawPayload>]) -> StoredRollups {
     let mut state = StoredRollups::default();
     for event in events {
@@ -250,7 +239,7 @@ fn whole(events: &[EventEnvelope<RawPayload>]) -> StoredRollups {
 /// the same `events`, at page sizes from one event to the default; and no page conflicts, so the
 /// rows a page loads are every row it touches.
 pub(crate) fn assert_rows_agree(events: &[EventEnvelope<RawPayload>]) {
-    let expected = whole(events);
+    let expected = whole(&as_log(events));
     let window = RollupWindow::default();
     let expected_rows = RollupRows::from_stored(expected.clone());
     for page in [1, 2, 5, 512] {
@@ -297,20 +286,16 @@ pub(crate) fn assert_rows_agree(events: &[EventEnvelope<RawPayload>]) {
     }
 }
 
-/// The whole-log rollup as a one-blob store, whose reads are the one-blob reads.
+/// The whole-log rollup as a store.
 struct Whole(StoredRollups);
 
-impl RollupStore for Whole {
+impl WholeRollup for Whole {
     async fn load(&self, _: TenantId, _: StoreId) -> Result<StoredRollups, RollupError> {
         Ok(self.0.clone())
     }
 
     async fn save(&self, _: TenantId, _: StoreId, _: &StoredRollups) -> Result<(), RollupError> {
         Ok(())
-    }
-
-    async fn head_cursor(&self, _: TenantId, _: StoreId) -> Result<HeadCursor, RollupError> {
-        Ok(HeadCursor::NoRows)
     }
 }
 
