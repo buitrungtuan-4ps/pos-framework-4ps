@@ -358,7 +358,7 @@ async fn activating_a_box_allocates_an_automatic_store_its_symbol() {
             FakeActivations::with_issued(hash_code(&code), tenant(), store_id(), device),
             trees.clone(),
             clock(),
-            Arc::new(pos_cloud::audit::NoopAuditRecorder),
+            Arc::new(NoopAuditRecorder),
             Arc::new(InMemorySymbolLedger::default()),
         );
         let router = http::activation_router(

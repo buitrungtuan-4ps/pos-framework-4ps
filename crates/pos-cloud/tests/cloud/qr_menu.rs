@@ -636,7 +636,7 @@ struct ReadTogether {
     readers: tokio::sync::Barrier,
 }
 
-impl pos_cloud::qr_http::limit::WindowCounterStore for ReadTogether {
+impl WindowCounterStore for ReadTogether {
     fn read<'a>(
         &'a self,
         key: &'a pos_cloud::qr_http::limit::TableBudget,
