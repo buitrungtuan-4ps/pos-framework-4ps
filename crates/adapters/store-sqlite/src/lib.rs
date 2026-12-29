@@ -27,6 +27,7 @@
 mod chain_verify;
 mod outbox_count;
 mod page_size;
+mod prune;
 mod schema;
 mod snapshot;
 mod store;
