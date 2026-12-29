@@ -216,13 +216,7 @@ where
         "setting",
         &setting_audit_id(&request.setting_key, scope, &scope_id),
         before.map(|value| serde_json::json!({ "value": value })),
-        Some(held_marked(
-            lowering_marked(
-                settings_confirm::audit_after(&request.value, notice),
-                lowered.as_ref(),
-            ),
-            request.publish,
-        )),
+        Some(set_after(&request, notice, lowered.as_ref())),
     )
     .await;
     publish_results_response(&results)
@@ -313,6 +307,17 @@ where
     crate::settings::keeps_tokens(setting, before.as_ref(), value)
         .map_err(|refusal| setting_refusal_response(&refusal))?;
     Ok(before)
+}
+
+/// What the entry of a write records after it: the value, the notice confirmed for it or for a lowering, and
+/// that it was not published.
+fn set_after(
+    request: &PutSettingRequest,
+    notice: Option<&'static str>,
+    lowered: Option<&Lowered>,
+) -> serde_json::Value {
+    let after = settings_confirm::audit_after(&request.value, notice);
+    held_marked(lowering_marked(after, lowered), request.publish)
 }
 
 /// What the entry of a clear records after it, if anything: a confirmed lowering, and that it was not
