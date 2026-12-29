@@ -70,6 +70,7 @@ export {
   firedLines,
   orderTableLabel,
   type KitchenTicket,
+  bumpedTickets,
   kitchenTickets,
 } from "./slices/kitchen";
 export {

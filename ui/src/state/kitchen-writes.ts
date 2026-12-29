@@ -9,7 +9,7 @@ import { api } from "../api/client";
 import type { WaitingOrder } from "../api/schemas";
 import { errorMessage } from "../lib/errors";
 import { editWrite } from "./edge-write";
-import { loadLiveOrders, state, updateStore } from "./store";
+import { type BumpedTicket, loadLiveOrders, state, updateStore } from "./store";
 
 // A station marks a ticket's lines prepared. The edge records the durable `kitchen.ticket.bumped`
 // event and fans it out, so every KDS folds the same prepared set; the ticket leaves this board on
@@ -17,12 +17,12 @@ import { loadLiveOrders, state, updateStore } from "./store";
 // default station otherwise, which is what every bump sent before lines carried one.
 export async function bump(orderId: string, orderLineIds: readonly string[], stationId?: string): Promise<void> {
   // Only the lines this tap marks: one another station bumped already stays bumped on an undo.
-  const marked = orderLineIds.filter((id) => state.bumped[id] !== true);
+  const marked = orderLineIds.filter((id) => state.bumped[id] === undefined);
   await editWrite("sales.ticket.bump", {
     paint: () => {
       updateStore((draft) => {
         for (const id of marked) {
-          draft.bumped[id] = true;
+          draft.bumped[id] = "";
         }
       });
       return () =>
@@ -42,18 +42,50 @@ export async function bump(orderId: string, orderLineIds: readonly string[], sta
   });
 }
 
-/** A board's bump, and the sentence of the last one the edge refused or did not answer. */
+// A bump taken by mistake is brought back (ADR-0364): the ticket is on every board again on the tap.
+// It names the bump it undoes, so one made since, or by another board, is left alone.
+export async function recall(ticket: BumpedTicket): Promise<void> {
+  const { orderId, bumpedTime, lineIds } = ticket;
+  await editWrite("sales.ticket.recall", {
+    paint: () => {
+      updateStore((draft) => {
+        for (const id of lineIds) {
+          delete draft.bumped[id];
+        }
+      });
+      return () =>
+        updateStore((draft) => {
+          for (const id of lineIds) {
+            draft.bumped[id] ??= bumpedTime;
+          }
+        });
+    },
+    send: () =>
+      api.recallTicket({
+        order_id: orderId,
+        station_id: state.defaultStation,
+        order_line_ids: [...lineIds],
+        bumped_time: bumpedTime,
+      }),
+    reread: () => void loadLiveOrders(),
+  });
+}
+
+/** A board's bump and recall, and the sentence of the last one the edge refused or did not answer. */
 export function createBumper(): {
   readonly refused: () => string | null;
   readonly bump: (orderId: string, orderLineIds: readonly string[], stationId?: string) => void;
+  readonly recall: (ticket: BumpedTicket) => void;
 } {
   const [refused, setRefused] = createSignal<string | null>(null);
+  const run = (act: Promise<void>) => {
+    setRefused(null);
+    act.catch((caught: unknown) => setRefused(errorMessage(caught)));
+  };
   return {
     refused,
-    bump: (orderId, orderLineIds, stationId) => {
-      setRefused(null);
-      bump(orderId, orderLineIds, stationId).catch((caught: unknown) => setRefused(errorMessage(caught)));
-    },
+    bump: (orderId, orderLineIds, stationId) => run(bump(orderId, orderLineIds, stationId)),
+    recall: (ticket) => run(recall(ticket)),
   };
 }
 

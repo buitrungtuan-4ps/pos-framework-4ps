@@ -260,19 +260,45 @@ function onInventoryItemRestored(payload: Record<string, unknown>): void {
   }
 }
 
+// The frame names the time of the bump; a line already bumped keeps the time it holds.
 function onKitchenTicketBumped(payload: Record<string, unknown>): void {
   const ids = payload["order_line_ids"];
+  const at = str(payload, "bumped_time") ?? "";
   if (Array.isArray(ids)) {
     setState(
       produce((draft) => {
         for (const id of ids) {
           if (typeof id === "string") {
-            draft.bumped[id] = true;
+            draft.bumped[id] ||= at;
           }
         }
       }),
     );
   }
+}
+
+// A ticket brought back (ADR-0364): its lines are on every board again, with the guest notes the frame
+// carries, since a paid order's are on no read while it is bumped.
+function onKitchenTicketRecalled(payload: Record<string, unknown>): void {
+  const ids = payload["order_line_ids"];
+  const notes = record(payload["notes"]);
+  const order = str(payload, "order_id");
+  updateStore((draft) => {
+    for (const id of Array.isArray(ids) ? ids : []) {
+      if (typeof id !== "string") {
+        continue;
+      }
+      delete draft.bumped[id];
+      const line = draft.lines[id];
+      const note = notes?.[id];
+      if (line !== undefined && typeof note === "string") {
+        line.note = note;
+      }
+    }
+    if (order !== null && payload["told_ready"] === true) {
+      draft.toldReady[order] = true;
+    }
+  });
 }
 
 function onBillingBillOpened(payload: Record<string, unknown>): void {
@@ -406,6 +432,7 @@ const FOLDS: ReadonlyMap<string, (payload: Record<string, unknown>, eventType: s
   ["inventory.item.sold_out", onInventoryItemSoldOut],
   ["inventory.item.restored", onInventoryItemRestored],
   ["kitchen.ticket.bumped", onKitchenTicketBumped],
+  ["kitchen.ticket.recalled", onKitchenTicketRecalled],
   ["billing.bill.opened", onBillingBillOpened],
   ["billing.bill.split", onBillingBillSplit],
   ["billing.bill.merged", onBillingBillMerged],
