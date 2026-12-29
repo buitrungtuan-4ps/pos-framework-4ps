@@ -26,7 +26,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use pos_contract_tests::harness::{
     ConfigStoreHarness, DeviceRegistryHarness, EventStoreHarness, HarnessError,
-    IntakeLedgerHarness, Setup, SubjectStoreHarness,
+    IntakeLedgerHarness, RequestLedgerHarness, Setup, SubjectStoreHarness,
 };
 use pos_proto::{StoreId, Ulid};
 use store_sqlite::SqliteStore;
@@ -131,6 +131,18 @@ impl IntakeLedgerHarness for StoreHarness {
     }
 }
 
+impl RequestLedgerHarness for StoreHarness {
+    type Ledger = SqliteStore;
+
+    async fn fresh(&self) -> Setup<SqliteStore> {
+        Self::open(self.next_path())
+    }
+
+    fn store_id(&self) -> StoreId {
+        StoreId::new(Ulid::from_u128(0x0ADA))
+    }
+}
+
 impl SubjectStoreHarness for StoreHarness {
     type Store = SqliteStore;
 
@@ -173,6 +185,11 @@ mod config_store {
 mod intake_ledger {
     use super::{StoreHarness, block_on};
     pos_contract_tests::intake_ledger_suite!(StoreHarness::new(), block_on);
+}
+
+mod request_ledger {
+    use super::{StoreHarness, block_on};
+    pos_contract_tests::request_ledger_suite!(StoreHarness::new(), block_on);
 }
 
 mod subject_store {

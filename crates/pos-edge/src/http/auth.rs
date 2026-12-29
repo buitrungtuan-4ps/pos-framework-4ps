@@ -29,6 +29,7 @@
 //! not PII) and the outcome — see [`crate::telemetry`].
 
 use crate::store_lan::devices::{DeviceTransports, Transport};
+use pos_edge_app::store::EdgeStore;
 use std::sync::Arc;
 
 use axum::Json;
@@ -40,7 +41,6 @@ use serde::{Deserialize, Serialize};
 
 use pos_core::decision::Actor;
 use pos_core::permission::{Permission, PermissionSet};
-use pos_ports::event_store::EventStore;
 use pos_proto::ClockSource;
 use pos_proto::devices::{DeviceClass, PublishedDevice, PublishedDevices};
 use pos_proto::ids::DeviceId;
@@ -398,7 +398,7 @@ pub(crate) async fn sign_in<S>(
     Json(request): Json<SignInRequest>,
 ) -> Response
 where
-    S: EventStore + Send + Sync + 'static,
+    S: EdgeStore + Send + Sync + 'static,
 {
     let now = SystemClock.now();
     let session = deps.edge.session();
@@ -495,7 +495,7 @@ pub(crate) async fn sign_out<S>(
     Extension(device_id): Extension<DeviceId>,
 ) -> Response
 where
-    S: EventStore + Send + Sync + 'static,
+    S: EdgeStore + Send + Sync + 'static,
 {
     // Memory is cleared first and unconditionally (see `Sessions::sign_out`), so a registry that
     // cannot be written still leaves the device signed *out* on this box. Reporting the failure
@@ -528,7 +528,7 @@ pub(crate) async fn current_session<S>(
     printers: Option<Extension<Arc<Printers>>>,
 ) -> Response
 where
-    S: EventStore + Send + Sync + 'static,
+    S: EdgeStore + Send + Sync + 'static,
 {
     // The box's own standing rides the body as well as the `pos-lease-standing` header
     // (ADR-0123), so the state is answerable with `curl` and not only by a browser reading response

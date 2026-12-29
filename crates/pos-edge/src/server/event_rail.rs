@@ -8,7 +8,6 @@ use std::sync::Arc;
 
 use cloud_sync_http::HttpLink;
 use link_nats::{NatsConfig as StreamConfig, NatsLink, NatsStoreWake};
-use pos_ports::event_store::EventStore;
 use pos_ports::key_vault::{KeyVault, SecretName};
 use pos_proto::ids::StoreId;
 use tokio_rustls::rustls::pki_types::CertificateDer;
@@ -18,6 +17,7 @@ use crate::app::Edge;
 use crate::cloud_http::CloudHttpClient;
 use crate::config::NatsConfig;
 use crate::event_publish::EventPublisher;
+use pos_edge_app::store::EdgeStore;
 
 /// Spawns the event-publish loop for an activated store
 /// ([ADR-0087](../../../../docs/adr/0087-edge-relay-and-event-publish.md),
@@ -46,7 +46,7 @@ pub(super) async fn spawn_event_publish<S, V>(
     shutdown_rx: &tokio::sync::watch::Receiver<bool>,
 ) -> Option<tokio::task::JoinHandle<()>>
 where
-    S: EventStore + Send + Sync + 'static,
+    S: EdgeStore + Send + Sync + 'static,
     V: KeyVault,
 {
     if let Some(rail) = rail {
@@ -142,7 +142,7 @@ async fn spawn_https_publish<S, V>(
     shutdown_rx: &tokio::sync::watch::Receiver<bool>,
 ) -> Option<tokio::task::JoinHandle<()>>
 where
-    S: EventStore + Send + Sync + 'static,
+    S: EdgeStore + Send + Sync + 'static,
     V: KeyVault,
 {
     let Some(credential) = vault_text(vault, SecretName::DeviceCredential).await else {
@@ -177,7 +177,7 @@ fn spawn_publisher<S, L>(
     shutdown_rx: &tokio::sync::watch::Receiver<bool>,
 ) -> tokio::task::JoinHandle<()>
 where
-    S: EventStore + Send + Sync + 'static,
+    S: EdgeStore + Send + Sync + 'static,
     L: pos_ports::message_link::MessageLink + 'static,
 {
     // The release the store is running, stamped at build time (R1b). Was `CARGO_PKG_VERSION`,

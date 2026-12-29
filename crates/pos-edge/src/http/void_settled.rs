@@ -16,7 +16,6 @@ use serde::Serialize;
 
 use pos_core::business_date::local_time;
 use pos_core::decision::Actor;
-use pos_ports::event_store::EventStore;
 use pos_proto::WireEnum;
 use pos_proto::ids::BillId;
 use pos_proto::money::Money;
@@ -25,6 +24,7 @@ use crate::app::{Edge, SettledVoidView, TillScope};
 use crate::http::bills::VoidBillRequest;
 use crate::http::{bad_request, cash_movements, error_response, parse_ulid, shifts};
 use crate::printing::{PrintOutcome, Printers, VoidSlip};
+use pos_edge_app::store::EdgeStore;
 
 /// What a void after payment gives back, for the till to show (ADR-0184 decision 6).
 #[derive(Debug, Serialize)]
@@ -113,7 +113,7 @@ pub(crate) async fn void_settled_bill<S>(
     Json(request): Json<VoidBillRequest>,
 ) -> Response
 where
-    S: EventStore + Send + Sync + 'static,
+    S: EdgeStore + Send + Sync + 'static,
 {
     let Some(bill_id) = parse_ulid(&id).map(BillId::new) else {
         return bad_request("a bill id is a ULID");
@@ -163,7 +163,7 @@ async fn print_slip<S>(
     view: &SettledVoidView,
 ) -> PrintOutcome
 where
-    S: EventStore + Send + Sync + 'static,
+    S: EdgeStore + Send + Sync + 'static,
 {
     let session = edge.session();
     let till = printers.till_for(&session, actor.device_id).await;
@@ -248,7 +248,7 @@ pub(crate) async fn void_bill<S>(
     Json(request): Json<VoidBillRequest>,
 ) -> Response
 where
-    S: EventStore + Send + Sync + 'static,
+    S: EdgeStore + Send + Sync + 'static,
 {
     let Some(bill_id) = parse_ulid(&id).map(BillId::new) else {
         return bad_request("a bill id is a ULID");

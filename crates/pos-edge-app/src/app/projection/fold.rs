@@ -7,7 +7,7 @@
 use std::num::NonZeroU32;
 
 use pos_core::billing;
-use pos_ports::event_store::{EventStore, LogPosition};
+use pos_ports::event_store::LogPosition;
 use pos_proto::envelope::{EventEnvelope, RawPayload};
 use pos_proto::events::{
     BillingBillMerged, BillingBillOpened, BillingBillSettled, BillingBillSplit, BillingBillVoided,
@@ -30,8 +30,9 @@ use crate::app::{
     AppError, BillRecord, CashMovement, Edge, LineRecord, Projection, ShiftRecord, StaffDecision,
     TakenPayment,
 };
+use crate::store::EdgeStore;
 
-impl<S: EventStore> Edge<S> {
+impl<S: EdgeStore> Edge<S> {
     /// The instant before which retention may delete a synced event
     /// ([ADR-0145](../../../../../docs/adr/0145-the-edge-keeps-events-until-synced-and-n-days-old.md)):
     /// the store's [`EdgeSession::event_log_days`](crate::app::EdgeSession::event_log_days) ago, or a day before the oldest business still

@@ -6,15 +6,15 @@
 
 use pos_core::capability::Capability;
 use pos_core::decision::{Actor, DecisionCtx, LineCommand, LineDecision, decide_line};
-use pos_ports::event_store::EventStore;
 use pos_proto::envelope::{EventEnvelope, RawPayload};
 use pos_proto::events::SalesOrderLineFired;
 use pos_proto::ids::{CourseId, OrderId, OrderLineId, StationId};
 
 use crate::app::{AppError, Edge, FiredLine, LineRecord, LineView, StaffStanding};
 use crate::fanout::ServerMessage;
+use crate::store::EdgeStore;
 
-impl<S: EventStore> Edge<S> {
+impl<S: EdgeStore> Edge<S> {
     /// Fires a line to the kitchen (`sales.order_line.fired`), consuming its recipe (§8).
     ///
     /// The consumption `pos-core` computes is a stock-ledger concern applied by the projection (a

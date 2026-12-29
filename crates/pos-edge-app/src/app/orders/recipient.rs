@@ -17,7 +17,6 @@ use std::fmt;
 use pos_core::decision::Actor;
 use pos_core::permission::Permission;
 use pos_ports::TxContext;
-use pos_ports::event_store::EventStore;
 use pos_ports::subject_store::{SubjectRecord, SubjectStore};
 use pos_proto::counter::{
     DeliveryRecipient, RECIPIENT_ADDRESS_MAX_CHARS, RECIPIENT_NAME_MAX_CHARS,
@@ -27,6 +26,7 @@ use pos_proto::ids::{OrderId, SubjectId};
 use pos_proto::time::Timestamp;
 
 use crate::app::{AppError, Edge, MILLISECONDS_PER_DAY};
+use crate::store::EdgeStore;
 
 /// The subject record's fields, one per part of the recipient.
 const NAME_FIELD: &str = "recipient_name";
@@ -134,7 +134,7 @@ fn recipient_subject(order_id: OrderId) -> SubjectId {
     SubjectId::new(order_id.as_ulid())
 }
 
-impl<S: EventStore + SubjectStore> Edge<S> {
+impl<S: EdgeStore + SubjectStore> Edge<S> {
     /// Writes, or with an empty recipient clears, an open delivery order's recipient, in the subject
     /// store only.
     ///

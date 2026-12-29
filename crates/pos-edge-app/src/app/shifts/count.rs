@@ -6,15 +6,15 @@
 use pos_core::cash_count::CountBreakdown;
 use pos_core::decision::{Actor, ShiftCommand, decide_shift};
 use pos_core::permission::Permission;
-use pos_ports::event_store::EventStore;
 use pos_proto::events::CashShiftCounted;
 use pos_proto::ids::ShiftId;
 use pos_proto::money::Money;
 
 use crate::app::records::another_till;
 use crate::app::{AppError, Approval, Edge, ShiftRecord, ShiftView, TillScope};
+use crate::store::EdgeStore;
 
-impl<S: EventStore> Edge<S> {
+impl<S: EdgeStore> Edge<S> {
     /// Records the blind count on a shift (`cash.shift.counted`).
     ///
     /// The counted cash is entered **before** the system reveals what it expected, so this returns

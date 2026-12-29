@@ -43,7 +43,7 @@ use core::num::NonZeroU32;
 use core::time::Duration;
 use std::sync::Arc;
 
-use pos_ports::event_store::{EventStore, OutboxPosition, OutboxRecord};
+use pos_ports::event_store::{OutboxPosition, OutboxRecord};
 use pos_ports::message_link::MessageLink;
 use pos_proto::ClockSource;
 use pos_proto::protocol::{Hello, HelloOutcome};
@@ -51,6 +51,7 @@ use pos_proto::text::ReleaseTag;
 
 use crate::app::Edge;
 use crate::clock::SystemClock;
+use pos_edge_app::store::EdgeStore;
 
 /// How long to wait after draining everything before looking again. The outbox is local, so this is
 /// a cheap query; the interval keeps an idle store from spinning.
@@ -160,7 +161,7 @@ pub struct EventPublisher<S, L> {
 
 impl<S, L> EventPublisher<S, L>
 where
-    S: EventStore,
+    S: EdgeStore,
     L: MessageLink,
 {
     /// Builds a publisher over the `edge`'s own log and `link`, advertising `release` at handshake.

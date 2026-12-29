@@ -16,11 +16,11 @@ use axum::response::{IntoResponse, Response};
 use serde::{Deserialize, Serialize};
 
 use pos_core::decision::Actor;
-use pos_ports::event_store::EventStore;
 use pos_proto::ids::{OrderId, OrderLineId, StationId};
 
 use crate::app::{BumpView, Edge};
 use crate::http::{bad_request, error_response, parse_ulid};
+use pos_edge_app::store::EdgeStore;
 
 /// A bump as a KDS asks for it: the order, the station, and the lines it made.
 #[derive(Debug, Deserialize)]
@@ -85,7 +85,7 @@ pub(crate) async fn bump_ticket<S>(
     Json(request): Json<BumpRequest>,
 ) -> Response
 where
-    S: EventStore + Send + Sync + 'static,
+    S: EdgeStore + Send + Sync + 'static,
 {
     let Some(order_id) = parse_ulid(&request.order_id).map(OrderId::new) else {
         return bad_request("an order id is a ULID");

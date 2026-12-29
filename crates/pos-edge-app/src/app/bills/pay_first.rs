@@ -9,13 +9,13 @@
 
 use pos_core::capability::Capability;
 use pos_core::decision::DecisionCtx;
-use pos_ports::event_store::EventStore;
 use pos_proto::ids::BillId;
 
 use crate::app::kitchen::PreparedFires;
 use crate::app::{AppError, Edge, StaffStanding};
+use crate::store::EdgeStore;
 
-impl<S: EventStore> Edge<S> {
+impl<S: EdgeStore> Edge<S> {
     /// The fires a settle of `bill_id` carries: on a pay-first store, for a bill with no table,
     /// every unsent line it covers that the published plan routes to a station. A line no station
     /// takes stays unsent, as it would on a store with no kitchen screen, and the settle goes ahead;

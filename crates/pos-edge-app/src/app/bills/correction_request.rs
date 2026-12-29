@@ -12,7 +12,6 @@
 use pos_core::decision::settled_void::decide_correction_request;
 use pos_core::decision::{Actor, DecisionCtx};
 use pos_core::permission::Permission;
-use pos_ports::event_store::EventStore;
 use pos_proto::einvoice::{CorrectionRequest, EInvoiceKind};
 use pos_proto::events::{FiscalCorrectionDecided, FiscalCorrectionRequested};
 use pos_proto::ids::{BillId, ReasonCodeId};
@@ -22,6 +21,7 @@ use pos_proto::time::Timestamp;
 use pos_proto::wire_enum::Open;
 
 use crate::app::{AppError, Approval, Edge};
+use crate::store::EdgeStore;
 
 /// A correction request as it was recorded, for the till to show.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -36,7 +36,7 @@ pub struct CorrectionRequested {
     pub requested_time: Timestamp,
 }
 
-impl<S: EventStore> Edge<S> {
+impl<S: EdgeStore> Edge<S> {
     /// Records a manager's request that HQ correct a paid bill's issued invoice (ADR-0250
     /// decision 3), under `billing.bill.void_settled` held directly or approved with a code and PIN.
     ///
@@ -110,7 +110,7 @@ impl<S: EventStore> Edge<S> {
     }
 }
 
-impl<S: EventStore> Edge<S> {
+impl<S: EdgeStore> Edge<S> {
     /// Records `fiscal.correction.decided` for each decision the store's `einvoice` node holds on a
     /// bill this store asked about and has not recorded yet (ADR-0250 decision 3), stamped by the
     /// box; answers how many it recorded. Folded from the log, so a restart records none twice.

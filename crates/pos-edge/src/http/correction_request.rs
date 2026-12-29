@@ -13,7 +13,6 @@ use axum::response::{IntoResponse, Response};
 use serde::{Deserialize, Serialize};
 
 use pos_core::decision::Actor;
-use pos_ports::event_store::EventStore;
 use pos_proto::WireEnum;
 use pos_proto::ids::{BillId, ReasonCodeId};
 use pos_proto::money::Money;
@@ -21,6 +20,7 @@ use pos_proto::time::Timestamp;
 
 use crate::app::{Approval, CorrectionRequested, Edge};
 use crate::http::{bad_request, error_response, parse_ulid};
+use pos_edge_app::store::EdgeStore;
 
 /// A correction request as a till sends it: the reason, and the approver's code and PIN where the
 /// person acting does not hold `billing.bill.void_settled` directly. Both are secrets and are
@@ -102,7 +102,7 @@ pub(crate) async fn request_correction<S>(
     Json(request): Json<CorrectionRequestBody>,
 ) -> Response
 where
-    S: EventStore + Send + Sync + 'static,
+    S: EdgeStore + Send + Sync + 'static,
 {
     let Some(bill_id) = parse_ulid(&id).map(BillId::new) else {
         return bad_request("a bill id is a ULID");

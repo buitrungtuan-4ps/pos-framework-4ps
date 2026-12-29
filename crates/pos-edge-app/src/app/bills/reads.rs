@@ -7,14 +7,14 @@
 use pos_core::billing;
 use pos_core::billing::BillTotals;
 use pos_core::error::DomainError;
-use pos_ports::event_store::EventStore;
 use pos_proto::BillState;
 use pos_proto::ids::{BillId, OrderId, TableId};
 use pos_proto::money::{CurrencyCode, Money};
 
 use crate::app::{AppError, BillCheckView, Edge, PreBill};
+use crate::store::EdgeStore;
 
-impl<S: EventStore> Edge<S> {
+impl<S: EdgeStore> Edge<S> {
     /// The running check on a table: what the guest owes **right now**, assembled from the order's
     /// captured line totals against the store's own tax table (roadmap-v3 slice E5).
     ///

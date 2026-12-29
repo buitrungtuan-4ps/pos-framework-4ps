@@ -10,7 +10,6 @@
 use pos_core::business_date::{CutoffHour, derive_business_date};
 use pos_core::decision::{Actor, DecisionCtx};
 use pos_core::einvoice::{IssueSchedule, due_time};
-use pos_ports::event_store::EventStore;
 use pos_proto::ClockSource;
 use pos_proto::einvoice::{
     EInvoiceKind, EInvoiceNumberSource, FiscalInvoice, InvoiceSchedule, InvoiceSymbol, VendorNumber,
@@ -26,6 +25,7 @@ use pos_proto::ulid::Ulid;
 use pos_proto::wire_enum::Open;
 
 use crate::app::{AppError, Edge, IssuedInvoiceRef};
+use crate::store::EdgeStore;
 
 /// How long after the outbox drain last reached the cloud a `HYBRID` store counts as offline (ADR-0251
 /// decision 6): two minutes, a technical threshold rather than a business choice.
@@ -52,7 +52,7 @@ pub(in crate::app) enum SettleInvoice {
     Scheduled(FiscalInvoiceScheduled),
 }
 
-impl<S: EventStore> Edge<S> {
+impl<S: EdgeStore> Edge<S> {
     /// The invoice record `plan` asks of the settle of `settled`, if any.
     ///
     /// # Errors
@@ -267,7 +267,7 @@ impl<S: EventStore> Edge<S> {
     }
 }
 
-impl<S: EventStore> Edge<S> {
+impl<S: EdgeStore> Edge<S> {
     /// Folds the invoice a settle committed, recorded by the event `invoice_id`, and answers the
     /// number and lookup code of one issued there and then (ADR-0242 decisions 1 to 3).
     pub(in crate::app) fn fold_settle_invoice(
@@ -303,7 +303,7 @@ fn calendar_date(
         .map_err(|_clock| AppError::Clock)
 }
 
-impl<S: EventStore> Edge<S> {
+impl<S: EdgeStore> Edge<S> {
     /// Records `fiscal.invoice.numbered` for each number the store's `einvoice` node holds for a bill
     /// whose invoice still waits for one (ADR-0251 decision 4), stamped by the box; answers how many
     /// it recorded. Folded from the log, so a restart records none twice.

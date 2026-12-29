@@ -9,7 +9,6 @@ use std::sync::{Arc, Mutex, RwLock};
 
 use pos_core::business_date::derive_business_date;
 use pos_ports::PortError;
-use pos_ports::event_store::EventStore;
 use pos_proto::ClockSource;
 use pos_proto::envelope::{EventEnvelope, EventPayload, EventTypeRef, RawPayload};
 use pos_proto::events::{
@@ -28,6 +27,7 @@ use crate::lease_state::CurrentStanding;
 use crate::line_notes::LineNotes;
 use crate::receipt::ReceiptAuthority;
 use crate::sntp::ClockStatus;
+use crate::store::EdgeStore;
 use crate::sync_status::{OUTBOX_PLANNED_DEPTH, OutboxLevel, SyncReport, SyncStatus};
 
 impl<S> Edge<S> {
@@ -139,7 +139,7 @@ impl<S> Edge<S> {
     }
 }
 
-impl<S: EventStore> Edge<S> {
+impl<S: EdgeStore> Edge<S> {
     /// Composes an edge over `store` for a given identity and session, allocating receipt numbers
     /// from `receipts`.
     ///

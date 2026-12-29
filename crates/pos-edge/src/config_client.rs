@@ -31,6 +31,7 @@
 use crate::config_changes::AppliedDocument;
 use core::future::Future;
 use core::time::Duration;
+use pos_edge_app::store::EdgeStore;
 use std::sync::{Arc, Mutex};
 
 use pos_core::business_date::{CutoffHour, StoreTimeZone};
@@ -43,7 +44,6 @@ use pos_core::ota::{DeviceOtaConfig, FleetUpdateConfig};
 use pos_core::permission::{Permission, PermissionSet};
 use pos_ports::config_store::{ConfigDocument, ConfigSnapshot, ConfigStore, ConfigUpdate};
 use pos_ports::error::PortError;
-use pos_ports::event_store::EventStore;
 use pos_ports::tx::TxContext;
 use pos_proto::SalesChannel;
 use pos_proto::backup::PublishedBackup;
@@ -217,7 +217,7 @@ pub fn receipt_floor(document: &serde_json::Value) -> Option<u64> {
 /// the event log opening, so the caller treats it as one.
 pub async fn restore_session_from_store<S>(edge: &Edge<S>) -> Result<Option<String>, PortError>
 where
-    S: EventStore + ConfigStore,
+    S: EdgeStore + ConfigStore,
 {
     let Some((version, document)) = stored_document(edge).await? else {
         return Ok(None);
@@ -243,7 +243,7 @@ async fn stored_document<S>(
     edge: &Edge<S>,
 ) -> Result<Option<(String, serde_json::Value)>, PortError>
 where
-    S: EventStore + ConfigStore,
+    S: EdgeStore + ConfigStore,
 {
     let store_id = edge.store_id();
     let store = edge.store();
@@ -304,7 +304,7 @@ pub async fn restore_device_revocations<S>(
     revocations: &DeviceRevocations,
 ) -> Result<usize, PortError>
 where
-    S: EventStore + ConfigStore,
+    S: EdgeStore + ConfigStore,
 {
     let Some((version, document)) = stored_document(edge).await? else {
         return Ok(0);
@@ -393,7 +393,7 @@ pub struct ConfigClient<T, S> {
 impl<T, S> ConfigClient<T, S>
 where
     T: ConfigTransport,
-    S: EventStore + ConfigStore,
+    S: EdgeStore + ConfigStore,
 {
     /// Builds a client over a transport and the edge whose session it keeps current.
     ///

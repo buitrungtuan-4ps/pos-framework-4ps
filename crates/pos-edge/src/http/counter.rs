@@ -29,7 +29,6 @@ use serde::{Deserialize, Serialize};
 
 use pos_core::business_date::{StoreTimeZone, local_time};
 use pos_core::decision::Actor;
-use pos_ports::event_store::EventStore;
 use pos_proto::ids::{BillId, CourseId, MenuItemId, OrderId, TableId};
 use pos_proto::money::Money;
 use pos_proto::quantity::Quantity;
@@ -41,6 +40,7 @@ use crate::http::lines::{ChoiceRequest, LineResponse, requested_choices};
 use crate::http::{bad_request, error_response, parse_ulid};
 use crate::line_notes::NoteText;
 use crate::queue::QueueNumberAuthority;
+use pos_edge_app::store::EdgeStore;
 
 /// The edge and the queue-number authority, together — this router's state.
 ///
@@ -106,7 +106,7 @@ struct CounterOrderResponse {
 /// `GET /api/orders/open` — every counter order still owing money.
 pub(super) async fn open_orders<S, Q>(State(deps): State<Arc<CounterDeps<S, Q>>>) -> Response
 where
-    S: EventStore + Send + Sync + 'static,
+    S: EdgeStore + Send + Sync + 'static,
     Q: QueueNumberAuthority + 'static,
 {
     match deps.edge.open_counter_orders(&deps.queue).await {
@@ -197,7 +197,7 @@ pub(super) fn wall_clock(instant: Timestamp, zone: &StoreTimeZone) -> Option<Str
 /// holds.
 pub(super) async fn settled_bills<S, Q>(State(deps): State<Arc<CounterDeps<S, Q>>>) -> Response
 where
-    S: EventStore + Send + Sync + 'static,
+    S: EdgeStore + Send + Sync + 'static,
     Q: QueueNumberAuthority + 'static,
 {
     let bills = match deps.edge.settled_bills() {
@@ -399,7 +399,7 @@ pub(super) async fn open_order<S, Q>(
     body: Option<Json<OpenOrderRequest>>,
 ) -> Response
 where
-    S: EventStore + Send + Sync + 'static,
+    S: EdgeStore + Send + Sync + 'static,
     Q: QueueNumberAuthority + 'static,
 {
     let request = body.map(|Json(request)| request).unwrap_or_default();
@@ -524,7 +524,7 @@ pub(super) async fn add_order_line<S, Q>(
     Json(request): Json<OrderLineRequest>,
 ) -> Response
 where
-    S: EventStore + Send + Sync + 'static,
+    S: EdgeStore + Send + Sync + 'static,
     Q: QueueNumberAuthority + 'static,
 {
     let Some(order_id) = parse_ulid(&id).map(OrderId::new) else {
@@ -558,7 +558,7 @@ where
 /// The counter's sub-router, to be merged behind the same gates as the rest of the domain surface.
 pub(crate) fn router<S, Q>(edge: Arc<Edge<S>>, queue: Q) -> Router
 where
-    S: EventStore + pos_ports::subject_store::SubjectStore + Send + Sync + 'static,
+    S: EdgeStore + pos_ports::subject_store::SubjectStore + Send + Sync + 'static,
     Q: QueueNumberAuthority + 'static,
 {
     Router::new()

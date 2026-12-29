@@ -6,7 +6,6 @@
 use pos_core::business_date::derive_business_date;
 use pos_core::decision::Actor;
 use pos_core::permission::Permission;
-use pos_ports::event_store::EventStore;
 use pos_proto::ClockSource;
 use pos_proto::events::KitchenTicketBumped;
 use pos_proto::ids::{OrderId, OrderLineId, StationId};
@@ -15,8 +14,9 @@ use pos_proto::text::DisplayName;
 use crate::app::{
     AppError, BumpView, Edge, LiveOrderLine, LiveOrderView, LiveSnapshot, Projection,
 };
+use crate::store::EdgeStore;
 
-impl<S: EventStore> Edge<S> {
+impl<S: EdgeStore> Edge<S> {
     /// Bumps a kitchen ticket — a station marks lines prepared (`kitchen.ticket.bumped`,
     /// [ADR-0026](../../../../../docs/adr/0026-port-shapes.md) event catalogue §18). Durable and fanned out,
     /// so a second KDS agrees the ticket is done rather than each screen holding a private, divergent

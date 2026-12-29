@@ -15,7 +15,6 @@ use axum::{Extension, Json};
 use serde::{Deserialize, Serialize};
 
 use pos_core::decision::Actor;
-use pos_ports::event_store::EventStore;
 use pos_ports::scale::ScaleReading;
 use pos_proto::ids::{MenuItemId, OrderId};
 use pos_proto::weighing::{ScaleState, WeightSource};
@@ -26,6 +25,7 @@ use crate::http::counter::CounterDeps;
 use crate::http::lines::LineResponse;
 use crate::http::{bad_request, error_response, parse_ulid};
 use crate::queue::QueueNumberAuthority;
+use pos_edge_app::store::EdgeStore;
 
 /// What to weigh, and from where.
 #[derive(Debug, Deserialize)]
@@ -87,7 +87,7 @@ pub(super) async fn weigh_line<S, Q>(
     Json(request): Json<WeighRequest>,
 ) -> Response
 where
-    S: EventStore + Send + Sync + 'static,
+    S: EdgeStore + Send + Sync + 'static,
     Q: QueueNumberAuthority + 'static,
 {
     let Some(order_id) = parse_ulid(&id).map(OrderId::new) else {
@@ -128,7 +128,7 @@ where
 /// `GET /api/scale` — what the scale says now.
 pub(super) async fn read_scale<S, Q>(State(deps): State<Arc<CounterDeps<S, Q>>>) -> Response
 where
-    S: EventStore + Send + Sync + 'static,
+    S: EdgeStore + Send + Sync + 'static,
     Q: QueueNumberAuthority + 'static,
 {
     let reading = match deps.edge.read_scale().await {

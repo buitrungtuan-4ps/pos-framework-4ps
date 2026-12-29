@@ -8,7 +8,6 @@
 
 use pos_core::decision::{Actor, DecisionCtx};
 use pos_core::permission::Permission;
-use pos_ports::event_store::EventStore;
 use pos_proto::envelope::EventPayload;
 use pos_proto::ids::{DeviceId, EmployeeId, ShiftId};
 use pos_proto::money::Money;
@@ -19,8 +18,9 @@ use crate::app::{
     AppError, Approval, DrawerView, DrawersView, Edge, ShiftRecord, TillScope, another_till,
     is_till,
 };
+use crate::store::EdgeStore;
 
-impl<S: EventStore> Edge<S> {
+impl<S: EdgeStore> Edge<S> {
     /// The drawer model this edge runs ([ADR-0167](../../../../../docs/adr/0167-a-till-has-its-own-cash-drawer.md) decisions 1 and
     /// 8): the model its open shifts were opened under while any is open, and the store's published
     /// `shift.drawer_model` once none is, so a change of model waits for every drawer to close.

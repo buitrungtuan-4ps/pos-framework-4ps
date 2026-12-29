@@ -42,7 +42,6 @@ use pos_edge::{
 };
 use pos_fakes::FakeStore;
 use pos_ports::SubjectStore;
-use pos_ports::event_store::EventStore;
 use pos_proto::ClockSource;
 use pos_proto::CurrencyCode;
 use pos_proto::ids::{EmployeeId, MenuItemId, StationId, StoreId, TableId};
@@ -77,7 +76,7 @@ fn hash_of(pin: &str) -> String {
 
 async fn app_over<S>(store: S) -> (Router, String)
 where
-    S: EventStore + SubjectStore + Clone + Send + Sync + 'static,
+    S: pos_edge_app::store::EdgeStore + SubjectStore + Clone + Send + Sync + 'static,
 {
     let mut roster = StaffRoster::new();
     roster.insert(
@@ -319,7 +318,7 @@ async fn add_lines(app: &Router, token: &str, table: TableId, gap: Duration) -> 
 
 async fn measure<S>(store: S, history: usize)
 where
-    S: EventStore + SubjectStore + Clone + Send + Sync + 'static,
+    S: pos_edge_app::store::EdgeStore + SubjectStore + Clone + Send + Sync + 'static,
 {
     let (app, token) = app_over(store).await;
     let (live, seed_time) = seed(&app, &token, history).await;
