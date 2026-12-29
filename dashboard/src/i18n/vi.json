@@ -3516,7 +3516,7 @@
   "webhooks.eventTypesLabel": "Sự kiện được gửi",
   "webhooks.eventTypesHint": "Các loại sự kiện như sales.order.opened, phân cách bằng dấu phẩy hoặc xuống dòng. Để trống để gửi mọi sự kiện.",
   "webhooks.includePast": "Gửi cả các sự kiện đã qua của cửa hàng",
-  "webhooks.includePastHint": "Gửi mọi sự kiện của cửa hàng này mà máy chủ còn lưu, từ cũ nhất, rồi mới đến sự kiện mới: toàn bộ đơn hàng, hóa đơn và thanh toán trước đây. Nếu không chọn, chỉ gửi những gì xảy ra từ bây giờ.",
+  "webhooks.includePastHint": "Gửi mọi sự kiện của cửa hàng này mà POS Cloud còn lưu, từ cũ nhất, rồi mới đến sự kiện mới: toàn bộ đơn hàng, hóa đơn và thanh toán trước đây. Nếu không chọn, chỉ gửi những gì xảy ra từ bây giờ.",
   "webhooks.events": "Sự kiện",
   "webhooks.eventsAll": "Mọi sự kiện",
   "scope.call_gateway": "Gọi dịch vụ bên ngoài qua POS Cloud",
