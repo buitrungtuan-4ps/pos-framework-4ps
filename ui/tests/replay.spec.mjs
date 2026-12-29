@@ -1837,6 +1837,47 @@ test("a kitchen board that drops its link gets the food fired meanwhile, without
   }
 });
 
+// The path dies and nothing closes the socket, as when an access point loses its power: the board used
+// to go on saying "Store connected" over an old board. Now no heartbeat arrives either, and the board
+// connects again by itself and is sent what it missed (ADR-0365).
+test("a kitchen board whose link dies without closing notices it and gets the food fired meanwhile", async ({
+  context,
+}) => {
+  const edge = await startEdge();
+  try {
+    const till = await context.newPage();
+    await pair(till, edge);
+    await signIn(till, edge);
+
+    const board = await context.newPage();
+    const sockets = [];
+    let dead = null;
+    await board.routeWebSocket(
+      (url) => url.pathname === "/ws",
+      (socket) => {
+        sockets.push(socket);
+        socket.connectToServer().onMessage((message) => {
+          if (socket !== dead) {
+            socket.send(message);
+          }
+        });
+      },
+    );
+    await board.goto(`${edge.baseURL}/kds`);
+    await expect(board.getByText("Store connected")).toBeVisible();
+    await seatTable(till);
+    await addItem(till);
+
+    dead = sockets.at(-1);
+    await sendOrder(till);
+    await expect(board.locator('[data-outcome="ticket-waiting"]').first()).toBeVisible({ timeout: 20_000 });
+    expect(sockets.at(-1)).not.toBe(dead);
+    await expect(board.getByText("Store connected")).toBeVisible();
+  } finally {
+    await edge.stop();
+  }
+});
+
 // A board whose link drops before it has seen a single change has no position to name. It must not
 // trust the live stream alone, so it reloads, and the food fired while it was gone is still there.
 //
