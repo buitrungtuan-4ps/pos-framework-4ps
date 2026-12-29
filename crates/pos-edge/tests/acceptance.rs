@@ -336,7 +336,6 @@ fn a_line_body() -> Value {
         "line_total": vnd(UNIT_PRICE),
         "tax_class_id": EdgeSession::standard_tax_class(),
         "tax_rate": ten_percent(),
-        "note_present": false,
     })
 }
 

@@ -317,7 +317,6 @@ function tableLine(
     seat: line.seat,
     course_id: line.courseId,
     modifier_menu_item_ids: line.modifierMenuItemIds,
-    note_present: line.notePresent === true,
     note: line.note,
   };
 }
@@ -332,7 +331,6 @@ function counterLine(item: MenuItemResponse, line: OrderLine): OrderLineRequest 
     quantity: { milli: 1000 },
     course_id: line.courseId,
     modifier_menu_item_ids: line.modifierMenuItemIds,
-    note_present: line.notePresent === true,
     note: line.note,
   };
 }

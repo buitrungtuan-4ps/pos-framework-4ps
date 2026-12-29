@@ -99,7 +99,6 @@ fn one(menu_item_id: MenuItemId, typed_unit_price: Option<Money>) -> OrderLineCh
         modifier_menu_item_ids: Vec::new(),
         seat: None,
         course_id: None,
-        note_present: false,
         typed_unit_price,
         weight_source: None,
     }

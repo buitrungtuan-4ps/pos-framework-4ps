@@ -81,7 +81,6 @@ fn draft(item: MenuItemId, modifiers: Vec<MenuItemId>, unit: i64, rate_bps: i64)
         seat: None,
         course_id: None,
         modifier_menu_item_ids: modifiers,
-        note_present: false,
     }
 }
 

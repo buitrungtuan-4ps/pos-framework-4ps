@@ -482,9 +482,6 @@ pub(super) struct OrderLineRequest {
     seat: Option<u16>,
     #[serde(default)]
     course_id: Option<CourseId>,
-    /// Deprecated by `note`: a device that sends only the flag still records that a note exists.
-    #[serde(default)]
-    note_present: bool,
     /// The guest's note for the kitchen, held in memory and never logged (ADR-0157).
     #[serde(default)]
     note: Option<String>,
@@ -553,7 +550,6 @@ where
         modifier_menu_item_ids: request.modifier_menu_item_ids,
         seat: request.seat,
         course_id: request.course_id,
-        note_present: request.note_present,
         typed_unit_price: request.typed_unit_price,
         weight_source: None,
     };

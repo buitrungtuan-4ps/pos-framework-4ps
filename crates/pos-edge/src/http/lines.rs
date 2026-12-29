@@ -68,9 +68,6 @@ pub(crate) struct LineRequest {
     /// line that omits them is a line whose extras are never taken off the shelf.
     #[serde(default)]
     modifier_menu_item_ids: Vec<MenuItemId>,
-    /// Deprecated by `note`: a device that sends only the flag still records that a note exists.
-    #[serde(default)]
-    note_present: bool,
     /// The guest's note for the kitchen: at most 200 characters, one line (ADR-0157).
     #[serde(default)]
     note: Option<String>,
@@ -131,7 +128,6 @@ impl From<LineRequest> for LineDraft {
             seat: request.seat,
             course_id: request.course_id,
             modifier_menu_item_ids: request.modifier_menu_item_ids,
-            note_present: request.note_present,
         }
     }
 }

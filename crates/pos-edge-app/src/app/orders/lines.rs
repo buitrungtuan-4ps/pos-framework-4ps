@@ -332,7 +332,6 @@ impl<S: EdgeStore> Edge<S> {
             seat: choice.seat,
             course_id: choice.course_id,
             modifier_menu_item_ids: priced.modifier_menu_item_ids,
-            note_present: choice.note_present,
         };
         // Choices were checked as they were priced (`reprice_line`).
         if choices.is_empty() {
@@ -385,9 +384,6 @@ impl<S: EdgeStore> Edge<S> {
     ) -> Result<LineView, AppError> {
         let (modifier_display_names, modifier_choices) = names;
         let order_line_id = OrderLineId::new(self.next_ulid());
-        // A device that still sends only the flag keeps working; a note implies it.
-        let note_present = draft.note_present || note.is_some();
-
         let mut payload = SalesOrderLineAdded {
             order_id,
             order_line_id,
@@ -402,7 +398,7 @@ impl<S: EdgeStore> Edge<S> {
             course_id: draft.course_id,
             modifier_menu_item_ids: draft.modifier_menu_item_ids.clone(),
             modifier_display_names,
-            note_present,
+            note_present: note.is_some(),
             weight_source: weight_source.map(Open::from),
             modifier_choices,
             combo_tax_mode: Open::default(),

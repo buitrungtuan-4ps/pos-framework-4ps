@@ -54,7 +54,6 @@ fn a_pizza() -> LineDraft {
         seat: None,
         course_id: None,
         modifier_menu_item_ids: Vec::new(),
-        note_present: false,
     }
 }
 
@@ -254,7 +253,6 @@ fn a_choice() -> OrderLineChoice {
         modifier_menu_item_ids: Vec::new(),
         seat: None,
         course_id: None,
-        note_present: false,
         typed_unit_price: None,
         weight_source: None,
     }

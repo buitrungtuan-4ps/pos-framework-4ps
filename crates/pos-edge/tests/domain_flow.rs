@@ -8,6 +8,9 @@
 //! cash shift opens, counts blind, and closes with a variance, all through the same router the
 //! shipped binary serves.
 
+#[path = "domain_flow/notes.rs"]
+mod notes;
+
 use std::sync::Arc;
 
 use axum::Router;
@@ -230,7 +233,6 @@ fn a_line_body() -> Value {
         "line_total": vnd(150_000),
         "tax_class_id": EdgeSession::standard_tax_class(),
         "tax_rate": Ratio::basis_points(1_000).expect("a valid rate"),
-        "note_present": false,
     })
 }
 

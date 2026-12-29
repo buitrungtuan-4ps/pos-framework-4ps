@@ -84,7 +84,6 @@ async fn sold(edge: &Edge<FakeStore>, table: TableId, count: usize) -> Vec<Order
             seat: None,
             course_id: None,
             modifier_menu_item_ids: Vec::new(),
-            note_present: false,
         };
         let added = edge.add_line(server(), table, line).await.expect("adds");
         lines.push(added.order_line_id);
