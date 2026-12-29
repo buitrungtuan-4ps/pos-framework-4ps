@@ -3741,6 +3741,8 @@
   "einvoices.colRequestedAt": "依頼日時",
   "einvoices.colDecision": "判断",
   "einvoices.decidedBy": "ユーザー {user} による",
+  "settings.item.billing.card_answer_wait_seconds.title": "決済端末の応答を待つ時間",
+  "settings.item.billing.card_answer_wait_seconds.help": "カード決済を依頼してから決済端末の応答を待つ秒数です。過ぎると伝票は保留され、スタッフが照会、確認、または取り消しを行います。",
   "settings.item.billing.card_confirm_approval.title": "不明なカードの手動確認",
   "settings.item.billing.card_confirm_approval.help": "決済端末が結果不明とした決済を、決済端末の控えから支払済みとして記録する前に、誰の同意が必要か。初期値の「責任者」は、取消と同様にバッジとPINを入力します。「他の人は不要」はレジ担当者だけで確認できます。どちらの場合も、決済端末のバッチとの毎日の照合をお勧めします。",
   "settings.value.CARD_CONFIRM_APPROVAL_MANAGER": "責任者",

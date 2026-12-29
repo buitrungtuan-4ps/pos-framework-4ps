@@ -2,17 +2,20 @@
 // and the till shows what the terminal concluded. A decline says so and charges nothing. A result the
 // terminal could not give parks the bill amber with its three exits — ask the terminal again, confirm
 // it from the terminal's own slip, or cancel it on the terminal — and the card button gives way to
-// them until one answers. A till that reloads reads the park back from the edge. An edge with no
+// them until one answers. A till that reloads reads the park back from the edge, and one that finds the
+// terminal still being asked, by itself or another till, waits for it (ADR-0353). An edge with no
 // terminal says so, and the card is recorded by hand as before (`onByHand`).
 
-import { type Accessor, Show, createEffect, createSignal, on } from "solid-js";
+import { type Accessor, Show, createEffect, createSignal, on, onCleanup } from "solid-js";
 
 import { ApiError, api } from "../api/client";
 import type { CardResponse } from "../api/schemas";
 import { t } from "../i18n";
 import { errorMessage } from "../lib/errors";
 import { money } from "../lib/money";
+import { watchCard } from "../state/card-watch";
 import { isRefusal } from "../state/money-act";
+import { recheckSettle } from "../state/settle-act";
 import { ApproverFields } from "./ApproverFields";
 
 type Resolution = "LOOK_UP" | "CONFIRM" | "CANCEL";
@@ -24,14 +27,16 @@ export interface CardTerminalOptions {
   readonly amount: Accessor<number>;
   readonly tip: Accessor<number>;
   readonly ways: Accessor<number | null>;
-  /** The terminal took it: the edge's answer, which names the settled bill when it covered it. */
-  readonly onCaptured: (answer: CardResponse) => void;
+  /** The bill changed: the settled bill when the card covered it, and otherwise the bill to read again. */
+  readonly onChanged: (bill: Pick<CardResponse, "bill_id" | "settled">) => void;
   /** The edge has no terminal: the card is recorded by hand. */
   readonly onByHand: () => void;
 }
 
 export interface CardTerminal {
   readonly busy: Accessor<boolean>;
+  /** Whether the terminal is being asked for a card on this bill, by this till or another. */
+  readonly asking: Accessor<boolean>;
   /** The attempt the bill is parked on, or null. */
   readonly parked: Accessor<string | null>;
   readonly note: Accessor<string | null>;
@@ -43,12 +48,56 @@ export interface CardTerminal {
   readonly confirmWith: (code: string, pin: string) => void;
 }
 
+/** What became of a card this till has no answer for: whether it is still being asked for, and its end. */
+function useCardWatch(
+  options: CardTerminalOptions,
+  held: (paymentId: string) => void,
+  say: (note: string) => void,
+) {
+  const [asking, setAsking] = createSignal(false);
+  let mounted = true;
+  onCleanup(() => {
+    mounted = false;
+  });
+
+  // `sent` says this till sent the card, so it owes the cashier a word whatever it reads.
+  const watch = async (billId: string, sent: boolean) => {
+    let seen = false;
+    const fate = await watchCard(
+      billId,
+      () => {
+        seen = true;
+        setAsking(true);
+      },
+      () => mounted && options.billId() === billId,
+    );
+    if (fate === null) return;
+    setAsking(false);
+    if (typeof fate === "object") {
+      held(fate.held);
+    } else if (seen || (sent && fate === "ended")) {
+      // Taken or declined while nobody here was told, or never asked for: the bill says which.
+      const bill = await recheckSettle(billId).catch(() => null);
+      if (bill !== null && "committed" in bill) {
+        options.onChanged({ bill_id: billId, settled: bill.committed });
+      } else {
+        say(t(seen ? "card.ended" : "card.unanswered"));
+        options.onChanged({ bill_id: billId });
+      }
+    } else if (sent) {
+      say(t("card.unanswered"));
+    }
+  };
+  return { asking, watch, settle: () => setAsking(false) };
+}
+
 /** The card terminal's half of a pay screen: taking a card, and the park it may leave. */
 export function useCardTerminal(options: CardTerminalOptions): CardTerminal {
   const [busy, setBusy] = createSignal(false);
   const [parked, setParked] = createSignal<string | null>(null);
   const [note, setNote] = createSignal<string | null>(null);
   const [needsApprover, setNeedsApprover] = createSignal(false);
+  const { asking, watch, settle } = useCardWatch(options, setParked, setNote);
 
   // The park is the edge's: read it whenever the bill on screen changes, so a reload shows it.
   createEffect(
@@ -56,11 +105,9 @@ export function useCardTerminal(options: CardTerminalOptions): CardTerminal {
       setParked(null);
       setNote(null);
       setNeedsApprover(false);
+      settle();
       if (billId !== "") {
-        api.parkedCard(billId).then(
-          (card) => setParked(card.payment_id),
-          () => undefined,
-        );
+        void watch(billId, false);
       }
     }),
   );
@@ -69,7 +116,7 @@ export function useCardTerminal(options: CardTerminalOptions): CardTerminal {
     setNeedsApprover(false);
     if (answer.outcome === "PAYMENT_OUTCOME_CAPTURED") {
       setParked(null);
-      options.onCaptured(answer);
+      options.onChanged(answer);
     } else if (answer.outcome === "PAYMENT_OUTCOME_DECLINED") {
       setParked(null);
       setNote(t("card.declined"));
@@ -94,11 +141,7 @@ export function useCardTerminal(options: CardTerminalOptions): CardTerminal {
       }
       return;
     }
-    try {
-      setParked((await api.parkedCard(options.billId())).payment_id);
-    } catch {
-      setNote(t("card.unanswered"));
-    }
+    await watch(options.billId(), true);
   };
 
   const run = async (act: () => Promise<CardResponse>) => {
@@ -142,7 +185,7 @@ export function useCardTerminal(options: CardTerminalOptions): CardTerminal {
     }
   };
 
-  return { busy, parked, note, take, resolve, needsApprover, confirmWith };
+  return { busy: () => busy() || asking(), asking, parked, note, take, resolve, needsApprover, confirmWith };
 }
 
 /** The manager's badge and PIN a confirm by hand waits for (ADR-0243). */
@@ -179,6 +222,11 @@ const EXIT = "min-h-touch rounded-token border border-line bg-surface disabled:o
 export function CardParked(props: { readonly card: CardTerminal }) {
   return (
     <>
+      <Show when={props.card.asking()}>
+        <p class="rounded-token border-2 border-awaiting bg-surface p-3 font-semibold" role="status" data-outcome="card-asking">
+          {t("card.asking")}
+        </p>
+      </Show>
       <Show when={props.card.parked() !== null}>
         <div class="rounded-token border-2 border-awaiting bg-surface p-3" role="alert" data-outcome="card-unknown">
           <p class="font-semibold">{t("card.unknown")}</p>
