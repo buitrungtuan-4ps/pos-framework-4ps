@@ -230,6 +230,7 @@
   "error.request_in_progress": "This is still being done. Wait a moment.",
   "error.request_done_answer_not_kept": "This was already done, but its result was lost. Check the bill or table before going on.",
   "error.idempotency_key_reused": "This was not done. Start it again.",
+  "error.idempotency_key_required": "This screen is out of date. Reload it and try again.",
   "error.superseded": "This machine has been replaced. Finish what is open here and take new orders on the new machine.",
   "error.tax_rate_not_configured": "This item has no tax rate set up. Ask a manager to check the menu.",
   "error.transition_refused": "That is not possible right now — the table or bill may have changed. Reload and try again.",

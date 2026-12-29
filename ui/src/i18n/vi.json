@@ -230,6 +230,7 @@
   "error.request_in_progress": "Thao tác này vẫn đang được thực hiện. Hãy đợi một chút.",
   "error.request_done_answer_not_kept": "Thao tác này đã được thực hiện nhưng không còn kết quả. Hãy kiểm tra hóa đơn hoặc bàn trước khi làm tiếp.",
   "error.idempotency_key_reused": "Thao tác này chưa được thực hiện. Hãy làm lại.",
+  "error.idempotency_key_required": "Màn hình này đã cũ. Hãy tải lại rồi thử lại.",
   "error.superseded": "Máy này đã được thay thế. Hãy hoàn tất các bàn đang mở và nhập đơn mới ở máy mới.",
   "error.tax_rate_not_configured": "Món này chưa có thuế suất. Nhờ quản lý kiểm tra thực đơn.",
   "error.transition_refused": "Không thực hiện được lúc này — bàn hoặc hóa đơn có thể đã thay đổi. Hãy tải lại và thử lại.",

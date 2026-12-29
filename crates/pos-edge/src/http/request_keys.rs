@@ -40,7 +40,51 @@ const ANSWERS_WITH_PERSONAL_VALUES: [&str; 4] = [
     "/api/gateway/calls",
 ];
 
-/// Honours the key of a request that has one.
+/// The routes a request must send a key on: every money act's, and the ones that create a record a second
+/// send would make twice (ADR-0354 decision 2).
+pub(super) const KEYED_ROUTES: &[&str] = &[
+    "POST /api/bills/{id}/card",
+    "POST /api/bills/{id}/card/{payment_id}/resolve",
+    "POST /api/bills/{id}/comp",
+    "POST /api/bills/{id}/discount",
+    "POST /api/bills/{id}/fees/{fee_id}/waive",
+    "POST /api/bills/{id}/merge",
+    "POST /api/bills/{id}/payments",
+    "POST /api/bills/{id}/settle",
+    "POST /api/bills/{id}/split",
+    "POST /api/bills/{id}/void",
+    "POST /api/bills/{id}/void_settled",
+    "POST /api/custom-records",
+    "POST /api/drawer/open",
+    "POST /api/gateway/calls",
+    "POST /api/lines/{id}/price",
+    "POST /api/orders",
+    "POST /api/orders/{id}/bill",
+    "POST /api/orders/{id}/lines",
+    "POST /api/orders/{id}/scan",
+    "POST /api/orders/{id}/weigh",
+    "POST /api/shifts",
+    "POST /api/shifts/{id}/close",
+    "POST /api/shifts/{id}/count",
+    "POST /api/shifts/{id}/paid-in",
+    "POST /api/shifts/{id}/paid-out",
+    "POST /api/shifts/{id}/safe-drop",
+    "POST /api/shifts:batch_close",
+    "POST /api/tables/{id}/bill",
+    "POST /api/tables/{id}/lines",
+];
+
+/// Whether a request must send a key.
+fn needs_key(request: &Request) -> bool {
+    let Some(path) = request.extensions().get::<MatchedPath>() else {
+        return false;
+    };
+    KEYED_ROUTES
+        .iter()
+        .any(|route| route.split_once(' ') == Some((request.method().as_str(), path.as_str())))
+}
+
+/// Honours the key of a request that has one, and refuses a request that must have one and does not.
 pub(crate) async fn honour_key<S>(
     State(edge): State<Arc<Edge<S>>>,
     request: Request,
@@ -54,6 +98,13 @@ where
         Method::GET | Method::HEAD | Method::OPTIONS
     );
     let (Some(sent), false) = (request.headers().get(&IDEMPOTENCY_KEY_HEADER), reads) else {
+        if needs_key(&request) {
+            return refusal(
+                StatusCode::BAD_REQUEST,
+                "IDEMPOTENCY_KEY_REQUIRED",
+                "this request needs an idempotency-key".to_owned(),
+            );
+        }
         return next.run(request).await;
     };
     let Some(key) = sent.to_str().ok().and_then(RequestKey::parse) else {

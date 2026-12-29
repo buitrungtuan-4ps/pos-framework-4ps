@@ -23,6 +23,7 @@ const REASONS: Readonly<Record<string, MessageKey>> = {
   REQUEST_IN_PROGRESS: "error.request_in_progress",
   REQUEST_DONE_ANSWER_NOT_KEPT: "error.request_done_answer_not_kept",
   IDEMPOTENCY_KEY_REUSED: "error.idempotency_key_reused",
+  IDEMPOTENCY_KEY_REQUIRED: "error.idempotency_key_required",
   SHIFT_ALREADY_OPEN: "error.shift_already_open",
   OPEN_SHIFT_REQUIRED: "error.open_shift_required",
   UNKNOWN_SHIFT: "error.unknown_shift",

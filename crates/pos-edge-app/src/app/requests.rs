@@ -20,6 +20,7 @@ use pos_ports::request_ledger::{
     RequestAnswer, RequestFingerprint, RequestKey, RequestRecord, UsedKey,
 };
 use pos_proto::ClockSource as _;
+use pos_proto::time::Timestamp;
 use sha2::Sha256;
 
 use super::{AppError, Edge};
@@ -27,6 +28,11 @@ use crate::store::EdgeStore;
 
 /// How many bytes the secret of the fingerprints has: one block of the hash.
 pub const REQUEST_SECRET_BYTES: usize = 64;
+
+/// How long a used key and its answer are kept: a day.
+const KEPT_FOR_MS: i64 = 24 * 60 * 60 * 1_000;
+/// How many keys one step of the sweep forgets.
+const SWEEP_BATCH: u32 = 500;
 
 tokio::task_local! {
     /// The keyed request this task carries out.
@@ -213,6 +219,32 @@ impl<S: EdgeStore> Edge<S> {
         })
     }
 
+    /// Forgets the keys used more than a day ago, a batch at a time so a sale waits for one batch at most
+    /// (ADR-0354 decision 8). How many went.
+    ///
+    /// # Errors
+    ///
+    /// [`AppError::Port`] if the store cannot be reached. What went before stays gone.
+    pub async fn forget_old_requests(&self, now: Timestamp) -> Result<u64, AppError> {
+        let before = now
+            .as_milliseconds_since_epoch()
+            .saturating_sub(KEPT_FOR_MS);
+        let Ok(before) = Timestamp::from_milliseconds_since_epoch(before) else {
+            return Ok(0);
+        };
+        let mut total: u64 = 0;
+        loop {
+            let gone = self
+                .store
+                .forget_keys(self.identity.store_id, before, SWEEP_BATCH)
+                .await?;
+            total = total.saturating_add(gone);
+            if gone < u64::from(SWEEP_BATCH) {
+                return Ok(total);
+            }
+        }
+    }
+
     /// Whether `new`'s work used its key, so its answer is to be kept.
     ///
     /// # Errors
@@ -251,11 +283,14 @@ fn same(used: &UsedKey, request: &RequestRecord) -> bool {
 #[cfg(test)]
 mod tests {
     use pos_ports::request_ledger::RequestKey;
+    use pos_proto::ClockSource as _;
     use pos_proto::ids::TableId;
+    use pos_proto::time::Timestamp;
     use pos_proto::ulid::Ulid;
 
     use super::{AskedFor, Received};
     use crate::app::tests::{actor, edge};
+    use crate::clock::SystemClock;
 
     const ASKED: AskedFor<'static> = AskedFor {
         method: "POST",
@@ -289,6 +324,36 @@ mod tests {
                 edge.receive(key(), actor(), &ASKED).await,
                 Ok(Received::AnswerNotKept)
             ));
+        });
+    }
+
+    #[test]
+    fn a_key_is_forgotten_after_a_day_and_not_before() {
+        pos_fakes::executor::run_ready(async {
+            let edge = edge();
+            for n in 0..3 {
+                let key = RequestKey::parse(&format!("one-act-00000000{n}")).expect("a key");
+                let Ok(Received::New(new)) = edge.receive(key, actor(), &ASKED).await else {
+                    panic!("a free key");
+                };
+                let table = TableId::new(Ulid::from_u128(n + 1));
+                new.carry_out(edge.seat_table(actor(), table, None))
+                    .await
+                    .expect("seats");
+            }
+            let after = |hours: i64| {
+                let now = SystemClock.now().as_milliseconds_since_epoch();
+                Timestamp::from_milliseconds_since_epoch(now + hours * 3_600_000).expect("a time")
+            };
+            let mut forgotten = Vec::new();
+            for hours in [23, 25, 25] {
+                forgotten.push(
+                    edge.forget_old_requests(after(hours))
+                        .await
+                        .expect("sweeps"),
+                );
+            }
+            assert_eq!(forgotten, [0, 3, 0]);
         });
     }
 }

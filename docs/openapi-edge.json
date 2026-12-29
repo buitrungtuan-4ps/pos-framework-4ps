@@ -194,6 +194,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "idempotency-key",
+            "in": "header",
+            "description": "16 to 64 letters, digits, hyphens or underscores, minted once for each act a person starts. The same request sent again with it is answered as the first was.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -263,6 +272,15 @@
             "name": "payment_id",
             "in": "path",
             "description": "The parked attempt's id, a ULID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "idempotency-key",
+            "in": "header",
+            "description": "16 to 64 letters, digits, hyphens or underscores, minted once for each act a person starts. The same request sent again with it is answered as the first was.",
             "required": true,
             "schema": {
               "type": "string"
@@ -433,6 +451,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "idempotency-key",
+            "in": "header",
+            "description": "16 to 64 letters, digits, hyphens or underscores, minted once for each act a person starts. The same request sent again with it is answered as the first was.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -567,6 +594,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "idempotency-key",
+            "in": "header",
+            "description": "16 to 64 letters, digits, hyphens or underscores, minted once for each act a person starts. The same request sent again with it is answered as the first was.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -647,6 +683,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "idempotency-key",
+            "in": "header",
+            "description": "16 to 64 letters, digits, hyphens or underscores, minted once for each act a person starts. The same request sent again with it is answered as the first was.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -715,6 +760,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "idempotency-key",
+            "in": "header",
+            "description": "16 to 64 letters, digits, hyphens or underscores, minted once for each act a person starts. The same request sent again with it is answered as the first was.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -778,6 +832,15 @@
             "name": "id",
             "in": "path",
             "description": "The bill's id, a ULID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "idempotency-key",
+            "in": "header",
+            "description": "16 to 64 letters, digits, hyphens or underscores, minted once for each act a person starts. The same request sent again with it is answered as the first was.",
             "required": true,
             "schema": {
               "type": "string"
@@ -909,6 +972,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "idempotency-key",
+            "in": "header",
+            "description": "16 to 64 letters, digits, hyphens or underscores, minted once for each act a person starts. The same request sent again with it is answered as the first was.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -976,6 +1048,15 @@
             "name": "id",
             "in": "path",
             "description": "The bill's id, a ULID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "idempotency-key",
+            "in": "header",
+            "description": "16 to 64 letters, digits, hyphens or underscores, minted once for each act a person starts. The same request sent again with it is answered as the first was.",
             "required": true,
             "schema": {
               "type": "string"
@@ -1048,6 +1129,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "idempotency-key",
+            "in": "header",
+            "description": "16 to 64 letters, digits, hyphens or underscores, minted once for each act a person starts. The same request sent again with it is answered as the first was.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -1112,6 +1202,15 @@
             "name": "id",
             "in": "path",
             "description": "The bill's id, a ULID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "idempotency-key",
+            "in": "header",
+            "description": "16 to 64 letters, digits, hyphens or underscores, minted once for each act a person starts. The same request sent again with it is answered as the first was.",
             "required": true,
             "schema": {
               "type": "string"
@@ -1363,6 +1462,17 @@
         ],
         "summary": "`POST /api/custom-records` — creates a record of a package's object type.",
         "operationId": "create_custom_record",
+        "parameters": [
+          {
+            "name": "idempotency-key",
+            "in": "header",
+            "description": "16 to 64 letters, digits, hyphens or underscores, minted once for each act a person starts. The same request sent again with it is answered as the first was.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "description": "The object type, its values and the consents given. A `text` value is personal and never logged",
           "content": {
@@ -1586,6 +1696,17 @@
         ],
         "summary": "`POST /api/drawer/open` — open the drawer outside a sale, with a manager's PIN and a reason\n(ADR-0165 decision 3). The opening is recorded first, and the drawer opens after.",
         "operationId": "open_drawer",
+        "parameters": [
+          {
+            "name": "idempotency-key",
+            "in": "header",
+            "description": "16 to 64 letters, digits, hyphens or underscores, minted once for each act a person starts. The same request sent again with it is answered as the first was.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "description": "`reason_code_id`, with `approver_code` and `approver_pin` of the manager allowing the opening. Both are secrets and are never logged",
           "content": {
@@ -1692,6 +1813,17 @@
         ],
         "summary": "`POST /api/gateway/calls` — runs one lookup through the cloud gateway.",
         "operationId": "gateway_call",
+        "parameters": [
+          {
+            "name": "idempotency-key",
+            "in": "header",
+            "description": "16 to 64 letters, digits, hyphens or underscores, minted once for each act a person starts. The same request sent again with it is answered as the first was.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "description": "The endpoint, the act's key on a retry, and the endpoint's request fields as `values`. No value is logged",
           "content": {
@@ -2044,6 +2176,15 @@
             "name": "id",
             "in": "path",
             "description": "The order line's id, a ULID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "idempotency-key",
+            "in": "header",
+            "description": "16 to 64 letters, digits, hyphens or underscores, minted once for each act a person starts. The same request sent again with it is answered as the first was.",
             "required": true,
             "schema": {
               "type": "string"
@@ -2531,6 +2672,17 @@
         "summary": "`POST /api/orders` — the counter opens a tableless order and gives it the day's next queue\nnumber, as a relayed takeaway order gets one (ADR-0146).",
         "description": "The channel the till names wins. A till that names none gets the store's walk-in channel, which\nis takeaway under `WALK_IN_CHANNEL_ASK` too: there the till names the guest's answer, so only a\ntill from before the setting names none, and it gets the takeaway order it always opened.",
         "operationId": "open_order",
+        "parameters": [
+          {
+            "name": "idempotency-key",
+            "in": "header",
+            "description": "16 to 64 letters, digits, hyphens or underscores, minted once for each act a person starts. The same request sent again with it is answered as the first was.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "description": "Optional `channel`, a `SALES_CHANNEL_*` token. Without one the order takes the store's walk-in channel. `tab: true` opens a bar tab, whose queue number is its tab number. Optional `order_type`, an active type of the store's `order_channels` list, whose base kind sets the channel, and `sale_source`, `SALE_SOURCE_POS` or an active source the store lists (ADR-0260); a kiosk's order records `SALE_SOURCE_KIOSK`. The body may be left out",
           "content": {
@@ -2742,6 +2894,15 @@
             "name": "id",
             "in": "path",
             "description": "The order's id, a ULID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "idempotency-key",
+            "in": "header",
+            "description": "16 to 64 letters, digits, hyphens or underscores, minted once for each act a person starts. The same request sent again with it is answered as the first was.",
             "required": true,
             "schema": {
               "type": "string"
@@ -3170,6 +3331,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "idempotency-key",
+            "in": "header",
+            "description": "16 to 64 letters, digits, hyphens or underscores, minted once for each act a person starts. The same request sent again with it is answered as the first was.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -3408,6 +3578,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "idempotency-key",
+            "in": "header",
+            "description": "16 to 64 letters, digits, hyphens or underscores, minted once for each act a person starts. The same request sent again with it is answered as the first was.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -3471,6 +3650,15 @@
             "name": "id",
             "in": "path",
             "description": "The order's id, a ULID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "idempotency-key",
+            "in": "header",
+            "description": "16 to 64 letters, digits, hyphens or underscores, minted once for each act a person starts. The same request sent again with it is answered as the first was.",
             "required": true,
             "schema": {
               "type": "string"
@@ -4423,6 +4611,17 @@
         ],
         "summary": "`POST /api/shifts` — open a shift with a starting float, on the device's own till's drawer or\nthe one the request names.",
         "operationId": "open_shift",
+        "parameters": [
+          {
+            "name": "idempotency-key",
+            "in": "header",
+            "description": "16 to 64 letters, digits, hyphens or underscores, minted once for each act a person starts. The same request sent again with it is answered as the first was.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "description": "`opening_float`, with optional `terminal_device_id` for another till's drawer, `assigned_employee_id` or `assigned_staff_code` for whom it is for, and `approver_code` and `approver_pin`. Both are secrets and are never logged. Optionally `denomination_counts` and `uncounted_amount`, the float note by note, which must add up to `opening_float` (ADR-0186). At a handover, `handed_over_from_shift_id`, the shift just closed on that drawer (ADR-0187)",
           "content": {
@@ -4536,6 +4735,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "idempotency-key",
+            "in": "header",
+            "description": "16 to 64 letters, digits, hyphens or underscores, minted once for each act a person starts. The same request sent again with it is answered as the first was.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -4603,6 +4811,15 @@
             "name": "id",
             "in": "path",
             "description": "The shift's id, a ULID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "idempotency-key",
+            "in": "header",
+            "description": "16 to 64 letters, digits, hyphens or underscores, minted once for each act a person starts. The same request sent again with it is answered as the first was.",
             "required": true,
             "schema": {
               "type": "string"
@@ -4734,6 +4951,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "idempotency-key",
+            "in": "header",
+            "description": "16 to 64 letters, digits, hyphens or underscores, minted once for each act a person starts. The same request sent again with it is answered as the first was.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -4804,6 +5030,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "idempotency-key",
+            "in": "header",
+            "description": "16 to 64 letters, digits, hyphens or underscores, minted once for each act a person starts. The same request sent again with it is answered as the first was.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -4870,6 +5105,15 @@
             "name": "id",
             "in": "path",
             "description": "The shift's id, a ULID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "idempotency-key",
+            "in": "header",
+            "description": "16 to 64 letters, digits, hyphens or underscores, minted once for each act a person starts. The same request sent again with it is answered as the first was.",
             "required": true,
             "schema": {
               "type": "string"
@@ -4991,6 +5235,17 @@
         ],
         "summary": "`POST /api/shifts:batch_close` — close several counted drawers in one act, every one or none,\nand print what the store's `shift.close_report` asks for: one slip for them all, each drawer's\nreport, or nothing (ADR-0167 decision 10). One approver covers every other till's drawer named.",
         "operationId": "batch_close_shifts",
+        "parameters": [
+          {
+            "name": "idempotency-key",
+            "in": "header",
+            "description": "16 to 64 letters, digits, hyphens or underscores, minted once for each act a person starts. The same request sent again with it is answered as the first was.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "description": "`shift_ids` to close, every one or none, with optional `variance_reasons` (each a `shift_id` and `reason_code_id`) and one `approver_code` and `approver_pin` for the other tills' drawers. Both are secrets and are never logged",
           "content": {
@@ -5288,6 +5543,15 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "idempotency-key",
+            "in": "header",
+            "description": "16 to 64 letters, digits, hyphens or underscores, minted once for each act a person starts. The same request sent again with it is answered as the first was.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -5563,6 +5827,15 @@
             "name": "id",
             "in": "path",
             "description": "The table's id, a ULID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "idempotency-key",
+            "in": "header",
+            "description": "16 to 64 letters, digits, hyphens or underscores, minted once for each act a person starts. The same request sent again with it is answered as the first was.",
             "required": true,
             "schema": {
               "type": "string"

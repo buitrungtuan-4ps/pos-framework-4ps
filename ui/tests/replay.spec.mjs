@@ -9913,7 +9913,7 @@ test("cash into a counted drawer is refused before sending, and the edge refuses
       const due = check.total_due;
       const response = await fetch(`/api/bills/${id}/settle`, {
         method: "POST",
-        headers,
+        headers: { ...headers, "idempotency-key": crypto.randomUUID() },
         body: JSON.stringify({
           payments: [{ method: "PAYMENT_METHOD_CASH", tendered: due, applied_to_bill: due }],
         }),
@@ -10056,6 +10056,7 @@ async function postAsTill(page, path, body) {
         headers: {
           authorization: `Bearer ${localStorage.getItem("pos-edge.device-token")}`,
           "content-type": "application/json",
+          "idempotency-key": crypto.randomUUID(),
         },
         body: JSON.stringify(payload),
       });

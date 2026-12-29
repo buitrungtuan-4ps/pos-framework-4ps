@@ -230,6 +230,7 @@
   "error.request_in_progress": "この操作はまだ処理中です。少しお待ちください。",
   "error.request_done_answer_not_kept": "この操作は完了していますが、結果が残っていません。続ける前に会計またはテーブルを確認してください。",
   "error.idempotency_key_reused": "この操作は実行されていません。もう一度行ってください。",
+  "error.idempotency_key_required": "この画面は古くなっています。再読み込みしてからもう一度お試しください。",
   "error.superseded": "このマシンは置き換えられました。ここで開いているものを終え、新しい注文は新しいマシンで受けてください。",
   "error.tax_rate_not_configured": "この商品には税率が設定されていません。メニューを確認するよう責任者に依頼してください。",
   "error.transition_refused": "現在それはできません。テーブルまたは伝票が変更された可能性があります。再読み込みして、もう一度お試しください。",

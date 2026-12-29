@@ -18,7 +18,7 @@ use pos_edge::{
     Edge, EdgeSession, InMemoryQueueNumbers, InMemoryReceipts, Pairing, Sessions, StaffAuth,
     StaffRoster, StoreIdentity, SystemClock,
 };
-use pos_fakes::{FakePaymentTerminal, FakeStore};
+use pos_fakes::{FakePaymentTerminal, FakeStore, fresh_request_key};
 use pos_ports::event_store::{EventQuery, EventStore as _};
 use pos_proto::ClockSource as _;
 use pos_proto::SalesChannel;
@@ -177,11 +177,15 @@ impl Store {
         });
         for (path, body) in [("seat", json!({})), ("lines", line)] {
             let path = format!("/api/tables/{table}/{path}");
-            let answer = self.post(token, &path, None, &body).await;
+            let answer = self
+                .post(token, &path, Some(&fresh_request_key()), &body)
+                .await;
             assert!(answer.0.is_success(), "{path}: {}", reason(&answer));
         }
         let path = format!("/api/tables/{table}/bill");
-        let answer = self.post(token, &path, None, &json!({})).await;
+        let answer = self
+            .post(token, &path, Some(&fresh_request_key()), &json!({}))
+            .await;
         let bill = json_of(&answer);
         bill["bill_id"].as_str().expect("a bill").to_owned()
     }
@@ -307,5 +311,21 @@ async fn a_key_that_is_not_one_is_refused() {
     let written = store.events().await;
     let answer = store.post(&till, &seat, Some("short"), &json!({})).await;
     assert_eq!(answer.0, StatusCode::BAD_REQUEST);
+    assert_eq!(store.events().await, written);
+}
+
+#[tokio::test]
+async fn a_money_or_create_request_with_no_key_is_refused_and_writes_nothing() {
+    let store = Store::open();
+    let till = store.device("C01", "2468").await;
+    let bill = store.a_bill(&till, 1).await;
+    let written = store.events().await;
+    let settle = format!("/api/bills/{bill}/settle");
+    let answer = store.post(&till, &settle, None, &cash(165_000)).await;
+    assert_eq!(answer.0, StatusCode::BAD_REQUEST);
+    assert_eq!(reason(&answer), "IDEMPOTENCY_KEY_REQUIRED");
+    let line = format!("/api/tables/{}/lines", table(1));
+    let answer = store.post(&till, &line, None, &json!({})).await;
+    assert_eq!(reason(&answer), "IDEMPOTENCY_KEY_REQUIRED");
     assert_eq!(store.events().await, written);
 }
