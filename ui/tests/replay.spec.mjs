@@ -7153,6 +7153,50 @@ test("a drop says why if the cashier picks a reason, and the shift shows what it
   }
 });
 
+// The till reads its shift again when it hears of a drop and when the screen opens. Such a read can answer
+// after the close, with no shift open, and it took the closed shift's figures off the screen. Here the one
+// the screen makes is held until the close has answered.
+test("a read of the shift that answers after its close leaves the closed shift's figures", async ({ page }) => {
+  const edge = await startEdge();
+  try {
+    await pair(page, edge);
+    await signIn(page, edge);
+    await openShift(page);
+    await page.getByRole("button", { name: "Drop to safe" }).click();
+    await page.locator("#drop-amount").fill("50000");
+    await page.locator('[data-step="dropToSafe"]').click();
+    await expect(page.locator('[data-outcome="cash-dropped"]')).toHaveText("Dropped to safe VND 50,000");
+    await navigateTo(page, "/today");
+    let release = () => {};
+    const closing = new Promise((resolve) => (release = resolve));
+    const late = [];
+    await page.route("**/api/shifts/current", async (route) => {
+      await closing;
+      const response = await fetchWhole(route);
+      late.push(await response.text());
+      await route.fulfill({ response });
+    });
+    const asked = page.waitForRequest("**/api/shifts/current");
+    await navigateTo(page, "/shift");
+    await asked;
+    await pickShiftCard(page, "showCount");
+    await page.locator("#count").fill("50000");
+    await page.locator('[data-step="countShift"]').click();
+    await page.locator('[data-step="closeShift"]').click();
+    const dropped = page.locator('[data-outcome="shift-closed"] [data-outcome="shift-dropped"]');
+    await expect(dropped).toContainText("VND 50,000");
+    const applied = page.waitForResponse("**/api/shifts/current");
+    release();
+    await applied;
+    expect(late[0]).toBe("null");
+    // Long enough for the late answer to be applied.
+    await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 200)));
+    await expect(dropped).toContainText("VND 50,000");
+  } finally {
+    await edge.stop();
+  }
+});
+
 // A shift starts on a terminal with no keyboard of any kind.
 //
 // The float keypad above closed this for cash. It did not close it for the screen that comes first.
