@@ -13,6 +13,7 @@ import {
   createUniqueId,
   For,
   type JSX,
+  on,
   onCleanup,
   type ParentProps,
   Show,
@@ -23,6 +24,7 @@ import { useDialog } from "../lib/dialog";
 import { useClickOutside } from "../lib/dismiss";
 import type { EntityCrud } from "../lib/entity-crud";
 import { useEscape } from "../lib/escape";
+import { useUnsaved } from "../lib/unsaved";
 import { Banner, Button, TextField } from "./ui";
 import { PanelRefusal } from "./panel-parts";
 import { useTechnicalColumns } from "./technical-column";
@@ -534,7 +536,49 @@ type OverlayProps = ParentProps<{
   footer?: JSX.Element;
   /** Why the form was refused, drawn above the footer, where the person pressing Save looks. */
   error?: string;
+  /**
+   * Whether Escape, the scrim and ✕ ask first once something was typed in it: yes, unless the caller
+   * says no. For a panel whose inputs are not a form (a search, a typed confirmation) or that asks
+   * for itself.
+   */
+  asks?: boolean;
 }>;
+
+/**
+ * The question before typed input is thrown away. `dirty` says whether there is any, `close` closes
+ * for good. It is asked in the footer: a dialog over the form would hide what it is about.
+ */
+function useDiscard(dirty: () => boolean, close: () => void) {
+  const [asking, setAsking] = createSignal(false);
+  return {
+    asking,
+    keep: () => setAsking(false),
+    discard: () => {
+      setAsking(false);
+      close();
+    },
+    /** A close the operator did not ask for by name. */
+    request: () => (dirty() ? void setAsking(true) : close()),
+  };
+}
+
+/** The footer while `useDiscard` asks. */
+function DiscardPrompt(props: { onKeep: () => void; onDiscard: () => void }) {
+  return (
+    <div class="flex w-full items-center justify-between gap-4">
+      <p class="text-sm text-ink">{t("form.discardPrompt")}</p>
+      <div class="flex gap-2">
+        {/* The button that asked is gone, and the focus with it. */}
+        <Button variant="secondary" ref={(button) => queueMicrotask(() => button.focus())} onClick={() => props.onKeep()}>
+          {t("form.keepEditing")}
+        </Button>
+        <Button variant="danger" onClick={() => props.onDiscard()}>
+          {t("form.discard")}
+        </Button>
+      </div>
+    </div>
+  );
+}
 
 /** Where a panel sits in the `<dialog>`, which fills the window and is the scrim itself. */
 const OVERLAY = {
@@ -548,10 +592,15 @@ const OVERLAY = {
  */
 function Overlay(props: OverlayProps & { place: keyof typeof OVERLAY }) {
   const titleId = createUniqueId();
-  const dialog = useDialog(() => props.onClose());
+  const [touched, setTouched] = createSignal(false);
+  const typed = () => props.asks !== false && touched();
+  const discard = useDiscard(typed, () => props.onClose());
+  useUnsaved(typed);
+  const dialog = useDialog(discard.request);
   return (
     <dialog
       {...dialog}
+      onInput={() => setTouched(true)}
       role="dialog"
       aria-modal="true"
       aria-labelledby={titleId}
@@ -566,15 +615,19 @@ function Overlay(props: OverlayProps & { place: keyof typeof OVERLAY }) {
             type="button"
             aria-label={props.closeLabel}
             class="rounded-token text-ink-muted transition-colors hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
-            onClick={() => props.onClose()}
+            onClick={discard.request}
           >
             <span aria-hidden="true">✕</span>
           </button>
         </header>
         <div class="min-h-0 flex-1 overflow-y-auto p-4">{props.children}</div>
         <PanelRefusal message={props.error} />
-        <Show when={props.footer}>
-          <footer class="flex shrink-0 justify-end gap-2 border-t border-line px-4 py-3">{props.footer}</footer>
+        <Show when={props.footer || discard.asking()}>
+          <footer class="flex shrink-0 justify-end gap-2 border-t border-line px-4 py-3">
+            <Show when={discard.asking()} fallback={props.footer}>
+              <DiscardPrompt onKeep={discard.keep} onDiscard={discard.discard} />
+            </Show>
+          </footer>
         </Show>
       </div>
     </dialog>
@@ -615,8 +668,8 @@ export function Drawer(props: OverlayProps & { open: boolean }) {
  * Renders as a drawer by default. `as="modal"` suits a form of about three fields or fewer; a longer
  * one wants the drawer's height.
  *
- * `dirty` is optional and, when given, is asked before any close the operator did not ask for by
- * name — Escape, the backdrop, Cancel. The prompt replaces the footer rather than stacking a second
+ * Any close the operator did not ask for by name — Escape, the backdrop, Cancel — asks first when the
+ * form holds unsaved input. The prompt replaces the footer rather than stacking a second
  * dialog: a nested `role="dialog"` inside an `aria-modal` one is a focus-trap argument nobody wins,
  * and the question is small enough to ask in place.
  */
@@ -628,37 +681,32 @@ export function FormPanel<T>(
     submitLabel: string;
     onSubmit: () => void;
     as?: "drawer" | "modal";
-    /** Whether the form holds unsaved input. Omitted means closing never asks. */
+    /** Whether the form holds unsaved input. Omitted means: anything was typed or picked since it opened. */
     dirty?: () => boolean;
   }>,
 ) {
-  const [confirmingDiscard, setConfirmingDiscard] = createSignal(false);
-
   // Open for `creating` and `editing` only. `confirming` is the same lifecycle in a different shape
   // and belongs to `ConfirmDialog`, so a panel must not appear over it.
   const open = () => props.crud.mode() === "creating" || props.crud.mode() === "editing";
 
-  const finish = () => {
-    setConfirmingDiscard(false);
-    props.crud.close();
-  };
+  const [touched, setTouched] = createSignal(false);
+  createEffect(on(open, () => setTouched(false)));
+  const dirty = () => (props.dirty === undefined ? touched() : props.dirty());
+  useUnsaved(() => open() && dirty());
+  const discard = useDiscard(dirty, () => props.crud.close());
 
   // Every close the operator did not spell out goes through here. A save in flight ignores it: the
   // write is already gone to the server, and closing would leave them unable to see how it landed.
   const requestClose = () => {
-    if (props.crud.saving()) {
-      return;
+    if (!props.crud.saving()) {
+      discard.request();
     }
-    if (props.dirty?.()) {
-      setConfirmingDiscard(true);
-      return;
-    }
-    finish();
   };
 
   const body = (
     <form
       class="flex flex-col gap-4"
+      onInput={() => setTouched(true)}
       onSubmit={(event) => {
         event.preventDefault();
         props.onSubmit();
@@ -673,7 +721,7 @@ export function FormPanel<T>(
 
   const footer = (
     <Show
-      when={confirmingDiscard()}
+      when={discard.asking()}
       fallback={
         <>
           <Button variant="secondary" onClick={requestClose} disabled={props.crud.saving()}>
@@ -685,18 +733,7 @@ export function FormPanel<T>(
         </>
       }
     >
-      <div class="flex w-full items-center justify-between gap-4">
-        <p class="text-sm text-ink">{t("form.discardPrompt")}</p>
-        <div class="flex gap-2">
-          {/* The button that asked is gone, and the focus with it. */}
-          <Button variant="secondary" ref={(button) => queueMicrotask(() => button.focus())} onClick={() => setConfirmingDiscard(false)}>
-            {t("form.keepEditing")}
-          </Button>
-          <Button variant="danger" onClick={finish}>
-            {t("form.discard")}
-          </Button>
-        </div>
-      </div>
+      <DiscardPrompt onKeep={discard.keep} onDiscard={discard.discard} />
     </Show>
   );
 
@@ -711,6 +748,7 @@ export function FormPanel<T>(
           title={title()}
           closeLabel={t("action.close")}
           onClose={requestClose}
+          asks={false}
           footer={footer}
           error={props.crud.error()}
         >
@@ -723,6 +761,7 @@ export function FormPanel<T>(
         title={title()}
         closeLabel={t("action.close")}
         onClose={requestClose}
+        asks={false}
         footer={footer}
         error={props.crud.error()}
       >
@@ -785,6 +824,7 @@ export function ConfirmDialog(props: {
       title={props.title}
       closeLabel={props.closeLabel}
       onClose={props.onCancel}
+      asks={false}
       error={props.error}
       footer={
         <>

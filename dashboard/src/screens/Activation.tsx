@@ -101,11 +101,11 @@ export function ActivationPanel() {
   const conditional = <T,>(write: () => Promise<T>) =>
     withStaleReload(write, form.reload(roster.refetch, devices, (row) => row.device_id), t("activation.stale"));
 
-  const openCreate = () => {
-    setName("");
-    setKind("pos");
-    editor.create();
-  };
+  const openCreate = () =>
+    form.create(() => {
+      setName("");
+      setKind("pos");
+    });
 
   const save = () => {
     const trimmed = name().trim();
@@ -350,7 +350,7 @@ export function ActivationPanel() {
           editTitle={t("activation.editDevice")}
           submitLabel={t("action.save")}
           onSubmit={save}
-          dirty={() => name() !== "" && editor.mode() === "creating"}
+          dirty={form.dirty}
         >
           <TextField
             label={t("activation.deviceName")}

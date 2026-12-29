@@ -93,6 +93,7 @@ function navItemVisible(id: ScreenId): boolean {
 // inversion: a label nobody needs on twenty entries.
 // The pending-changes bar (ADR-0262) uses the kit's drawer, so it loads on demand: a static import
 // here would pull the whole kit into the first paint (`tests/shell-bundle.test.ts`).
+const LeaveGuard = lazy(() => import("./LeaveGuard").then((module) => ({ default: module.LeaveGuard })));
 const PendingBar = lazy(() => import("./PendingBar").then((module) => ({ default: module.PendingBar })));
 
 type NavGroup = (typeof NAV_GROUPS)[number];
@@ -502,7 +503,7 @@ export function Shell(props: ParentProps) {
         </div>
       </div>
       <ToastHost />
-      <CommandPalette />
+      <CommandPalette /><LeaveGuard />
     </div>
   );
 }

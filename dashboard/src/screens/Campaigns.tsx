@@ -797,6 +797,7 @@ export function Campaigns() {
           title={t("campaigns.vouchersTitle")}
           closeLabel={t("action.close")}
           onClose={() => setVoucherCampaign(null)}
+          asks={false}
           error={panelError()}
         >
           <Show when={voucherCampaign()}>

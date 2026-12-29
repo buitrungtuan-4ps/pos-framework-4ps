@@ -88,6 +88,22 @@ describe("a modal", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
+  it("asks before Escape, the scrim or ✕ throws away what was typed", () => {
+    const drawer = openDrawer();
+    fireEvent.input(within(drawer).getByLabelText("Name"), { target: { value: "Oven" } });
+    escape();
+    expect(within(drawer).getByText("Discard your unsaved changes?")).toBeTruthy();
+    fireEvent.click(within(drawer).getByRole("button", { name: "Keep editing" }));
+    fireEvent.click(within(drawer).getByRole("button", { name: "Close" }));
+    fireEvent.click(within(drawer).getByRole("button", { name: "Discard" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    // Opened again, it has nothing to lose.
+    fireEvent.click(screen.getByRole("button", { name: "Actions" }));
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    escape();
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
   it("holds the toasts raised while it is open, which the page behind it would hide", () => {
     const drawer = openDrawer();
     toast.ok("Saved it");

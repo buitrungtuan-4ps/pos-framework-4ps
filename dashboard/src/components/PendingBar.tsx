@@ -241,6 +241,7 @@ export function PendingBar() {
         title={t("pending.title")}
         closeLabel={t("action.close")}
         onClose={() => setOpen(false)}
+        asks={false}
         footer={
           <>
             <Button variant="secondary" onClick={() => setOpen(false)}>
