@@ -4,7 +4,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { api, ApiError, READ_LIMIT_MS, revalidate, SLOW_WRITE_LIMIT_MS, WRITE_LIMIT_MS } from "../src/api/client";
+import { ACTIVATION_LIMIT_MS, api, ApiError, CARD_LIMIT_MS, READ_LIMIT_MS, revalidate, WRITE_LIMIT_MS } from "../src/api/client";
 import { readStoreTrust } from "../src/lib/store-lan-tls";
 import { isRefusal } from "../src/state/money-act";
 
@@ -47,7 +47,7 @@ describe("a request to a store server that is gone", () => {
     ["a write", WRITE_LIMIT_MS, () => api.cleanTable("t1")],
     ["a sign-in", WRITE_LIMIT_MS, () => api.signIn("1", "2")],
     ["a sign-out", WRITE_LIMIT_MS, () => api.signOut()],
-    ["an activation", SLOW_WRITE_LIMIT_MS, () => api.activate("code")],
+    ["an activation", ACTIVATION_LIMIT_MS, () => api.activate("code")],
     ["a look at a parked card", READ_LIMIT_MS, () => api.parkedCard("b1")],
   ])("gives up %s at its limit, as no answer", async (_name, limit, request) => {
     const caught = await outcome(request);
@@ -62,9 +62,9 @@ describe("a request to a store server that is gone", () => {
     expect(limits).toEqual([READ_LIMIT_MS]);
   });
 
-  it("waits for a card's guest for longer than the edge itself does", async () => {
+  it("waits for a card's guest for longer than the terminal is given", async () => {
     await outcome(() => api.takeCard("b1", {} as never));
-    expect(limits).toEqual([SLOW_WRITE_LIMIT_MS]);
-    expect(SLOW_WRITE_LIMIT_MS).toBeGreaterThan(60_000);
+    expect(limits).toEqual([CARD_LIMIT_MS]);
+    expect(CARD_LIMIT_MS).toBeGreaterThan(120_000);
   });
 });
