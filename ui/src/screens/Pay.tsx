@@ -9,6 +9,7 @@ import { BillEnded } from "../components/BillEnded";
 import { useCardTerminal } from "../components/CardTerminal";
 import { CompPanel } from "../components/CompPanel";
 import { PendingSettle } from "../components/PendingSettle";
+import { BillRefusal } from "../components/BillRefusal";
 import { RefusalPanel } from "../components/RefusalPanel";
 import { ObjectFields } from "../components/ObjectFields";
 import { PrintedCheck } from "../components/PrintedCheck";
@@ -572,7 +573,7 @@ export function Pay() {
           </Show>
           <PrintedCheck printed={check()?.check_printed} class="mt-1" />
           <ObjectFields object="DATA_OBJECT_BILL" objectId={billId() ?? undefined} />
-          <RefusalPanel message={voiding.open() ? null : acts.refusal()} onDismiss={acts.dismiss} />
+          <BillRefusal billId={billId()} message={voiding.open() ? null : acts.refusal()} onDismiss={acts.dismiss} onRetaxed={() => void showBill()} />
           <Show when={shape.pending()}>
             {(out) => <PendingSettle act={out().act} phase={out().phase} amount="" onLeave={() => navigate("/")} />}
           </Show>

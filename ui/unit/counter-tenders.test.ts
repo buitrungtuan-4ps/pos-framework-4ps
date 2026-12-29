@@ -1,5 +1,5 @@
-// The counter's tenders (`src/screens/Takeaway.tsx`): Take cash, Card and QR each wait for the settle
-// already out, as Exact does, so a double tap sends one settle (`docs/ui-ux.md`, the counter).
+// The counter's tenders (`src/screens/Takeaway.tsx`): Take cash, Card and QR each wait for the payment
+// already out, as Exact does, so a double tap sends one: a settle, or a card to the terminal (`docs/ui-ux.md`, the counter).
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -18,6 +18,14 @@ vi.mock("../src/api/client", async (actual) => ({
   api: {
     openOrders: async () => [order],
     billCheck: async () => ({ bill_id: order.bill_id, state: "BILL_STATE_OPEN", total_due: order.total_due }),
+    // No card holds the bill: the edge answers 404, and the mock an error the till reads as nothing known.
+    parkedCard: () => Promise.reject(new Error("no card on this bill")),
+    takeCard: (_billId: string, body: unknown) => {
+      settles.push(body);
+      return new Promise((resolve) => {
+        release = () => resolve({ bill_id: order.bill_id, payment_id: "", outcome: "PAYMENT_OUTCOME_DECLINED" });
+      });
+    },
     settleBill: (_billId: string, body: unknown) => {
       settles.push(body);
       return new Promise((resolve) => {
@@ -57,7 +65,7 @@ async function padOpen() {
 }
 
 describe("a counter tender", () => {
-  it.each(["payCash", "payCard", "payQr"])("%s sends one settle for a double tap, and takes no tap while it is out", async (step) => {
+  it.each(["payCash", "payCard", "payQr"])("%s sends one payment for a double tap, and takes no tap while it is out", async (step) => {
     const find = await padOpen();
     const button = find(step);
     button?.click();

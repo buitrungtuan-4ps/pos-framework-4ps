@@ -257,6 +257,8 @@ where
             "/api/bills/{id}/fees/{fee_id}/waive",
             post(bills::waive_fee::<S>),
         )
+        // Taking the store's current tax rates on an unpaid bill (ADR-0355 decision 6).
+        .route("/api/bills/{id}/retax", post(super::retax::retax_bill::<S>))
         // Split and merge (ADR-0128). Both need `billing.bill.split` (ADR-0158) and neither asks
         // for a PIN: both move amounts that are already captured, and a prompt here would be paid
         // for on every table.

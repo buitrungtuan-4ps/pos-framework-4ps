@@ -415,8 +415,8 @@ run again. Notes that matter when you are reading it:
   the disk it would otherwise fill is the one holding `store.sqlite`.
 * **`-Tail`, not Notepad.** `tracing` writes LF-only lines, which Notepad before Windows 10 1809
   renders as one long line, and the file can be megabytes.
-* **The pairing code is deliberately not in it.** Neither is the per-employee sign-in, wrong-PIN and
-  lockout stream, and neither becomes durable if you raise `RUST_LOG` — the writer excludes those
+* **The pairing code is deliberately not in it.** Neither is the sign-in, wrong-PIN and
+  lockout stream (which names the device and never the person, here and in journald), and neither becomes durable if you raise `RUST_LOG` — the writer excludes those
   targets and pins the file at `info` ([ADR-0117](../../docs/adr/0117-a-headless-store-keeps-a-log.md)).
   The pairing URL goes to its own file instead:
 
