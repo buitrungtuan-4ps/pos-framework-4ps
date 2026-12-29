@@ -305,7 +305,7 @@ use pos_core::activation::{ActivationCode, CodeStatus};
 use pos_fakes::vendors::{known_menu_item, unknown_menu_item};
 use pos_fakes::{FakeClock, FakeIntake, FakeStore};
 use pos_ports::PortError;
-use pos_ports::event_store::{EventQuery, EventStore};
+use pos_ports::event_store::{EventQuery, EventStore, LogPosition};
 use pos_proto::BusinessDate;
 use pos_proto::campaign::PublishedCampaign;
 use pos_proto::devices::{DeviceConnection, PaperWidth};
@@ -1639,7 +1639,7 @@ impl WebhookEndpointStore for FakeWebhooks {
                 id: row.id.to_string(),
                 store_id: row.store_id.to_string(),
                 url: row.url.clone(),
-                cursor: row.cursor.as_ref().map(ToString::to_string),
+                cursor: row.cursor.map(|at| at.event_id.to_string()),
                 disabled: row.disabled,
                 event_types: row.event_types.clone(),
             })
@@ -1671,7 +1671,7 @@ impl WebhookEndpointStore for FakeWebhooks {
     async fn save_cursor(
         &self,
         id: WebhookEndpointId,
-        cursor: EventId,
+        cursor: LogPosition,
     ) -> Result<(), WebhookStoreError> {
         for row in self.rows.lock().expect("lock").iter_mut() {
             if row.id == id {

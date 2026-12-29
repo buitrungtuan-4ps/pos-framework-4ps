@@ -46793,7 +46793,7 @@
               "string",
               "null"
             ],
-            "description": "The cursor position (an event-id ULID string), or `null` if nothing has been delivered."
+            "description": "The id of the last event delivered (a ULID string), or `null` if nothing has been delivered."
           },
           "disabled": {
             "type": "boolean",
