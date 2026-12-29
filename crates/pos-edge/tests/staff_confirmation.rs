@@ -15,6 +15,7 @@
 use std::sync::Arc;
 
 use pos_core::decision::Actor;
+use pos_edge::line_notes::NoteText;
 use pos_edge::{AppError, Edge, EdgeSession, InMemoryReceipts, StoreIdentity};
 use pos_fakes::FakeStore;
 use pos_fakes::executor::run_ready;
@@ -363,7 +364,7 @@ fn a_waiting_line_carries_its_options_and_its_note() {
         let mut line = a_priced_line();
         let size = MenuItemId::new(Ulid::from_u128(0x512E));
         line.modifier_menu_item_ids = vec![size];
-        let note = pos_edge::line_notes::NoteText::lenient("No peanuts");
+        let note = NoteText::lenient("No peanuts");
         let opened = edge
             .open_inbound_order(
                 actor().device_id,
@@ -378,12 +379,7 @@ fn a_waiting_line_carries_its_options_and_its_note() {
         let (lines, _) = edge.waiting_order_view(opened.order_id);
         let said: Vec<_> = lines
             .iter()
-            .map(|line| {
-                (
-                    line.note.as_ref().map(|note| note.as_str()),
-                    line.note_present,
-                )
-            })
+            .map(|line| (line.note.as_ref().map(NoteText::as_str), line.note_present))
             .collect();
         assert_eq!(said, [(Some("No peanuts"), true), (None, false)]);
         assert_eq!(lines[0].modifier_menu_item_ids, [size]);
