@@ -533,6 +533,7 @@ impl<S: EdgeStore + SubjectStore> Edge<S> {
             .bill(bill_id)
             .ok_or(AppError::UnknownBill)?;
         Bill::step(bill.state, BillTrigger::Settle).map_err(DomainError::from)?;
+        self.refuse_changed_rates(bill_id)?;
         let session = self.session();
         let due = self.bill_totals(bill_id)?.total_due;
         let paid = self.paid_total(bill_id, due.currency_code)?;

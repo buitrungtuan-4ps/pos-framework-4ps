@@ -98,6 +98,7 @@ impl<S: EdgeStore> Edge<S> {
     {
         let _turn = self.turn().await?;
         self.refuse_parked(bill_id)?;
+        self.refuse_changed_rates(bill_id)?;
         self.take_tender(actor, scope, bill_id, (payment, None), split_ways, approval)
             .await
     }

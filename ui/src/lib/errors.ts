@@ -42,6 +42,7 @@ const REASONS: Readonly<Record<string, MessageKey>> = {
   // The till merges only to undo a split, so it never asks for this; a direct caller can.
   BILLS_ON_DIFFERENT_ORDERS: "error.bills_on_different_orders",
   BILL_TERMS_DIFFER: "error.bill_terms_differ",
+  BILL_RATES_CHANGED: "error.bill_rates_changed",
   UNROUTABLE_LINE: "error.unroutable_line",
   AWAITING_STAFF_CONFIRMATION: "error.awaiting_staff_confirmation",
   NOT_AWAITING_STAFF_CONFIRMATION: "error.not_awaiting_staff_confirmation",

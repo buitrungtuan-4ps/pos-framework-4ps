@@ -327,7 +327,7 @@ bump.
 ```
 sales.order.closed · sales.order_line.held
 sales.table.opened / .closed
-billing.bill.opened · billing.receipt.reprinted · billing.fee.waived
+billing.bill.opened · billing.receipt.reprinted · billing.fee.waived · billing.bill.retaxed
 cash.shift.counted · cash.drawer.dropped
 inventory.stock.received / .wasted
 promotion.voucher.reserved
@@ -346,6 +346,7 @@ config.version.activated
 | `billing.bill.opened` | Split, merged, settled and voided all presuppose a bill that nothing created |
 | `billing.receipt.reprinted` | §11.4 counts every reprint and §11.3 puts each employee's reprint rate on the dashboard. A copy printed with no event could be counted by nothing |
 | `billing.fee.waived` | §5 makes waiving a fee an act on one bill, with a reason and a permission ([ADR-0159](adr/0159-a-fee-is-configuration.md) decision 5). A fee left off a bill with no event would be money forgiven that nothing records. It carries `bill_id`, `fee_id` and `reason_code_id`, ids only |
+| `billing.bill.retaxed` | A bill keeps the tax rates it opened with, and where the store taxes a bill when it is paid somebody takes the current ones first ([ADR-0355](adr/0355-a-bill-keeps-the-terms-it-opened-with.md) decision 6). The new total a guest was shown had no record of why it changed |
 | `sales.order.closed`, `sales.order_line.held` | §3 requires hold; the order lifecycle had no terminal event distinct from settlement |
 | `sales.table.opened`, `sales.table.closed` | §2's table cycles through five states; only two transitions had events |
 | `config.version.activated` | Published is not the same as running. The fleet view needs to know which store is actually on which version |

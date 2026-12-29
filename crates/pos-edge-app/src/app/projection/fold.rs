@@ -10,11 +10,11 @@ use pos_core::billing;
 use pos_ports::event_store::LogPosition;
 use pos_proto::envelope::{EventEnvelope, RawPayload};
 use pos_proto::events::{
-    BillingBillMerged, BillingBillOpened, BillingBillSettled, BillingBillSplit, BillingBillVoided,
-    BillingCheckPrinted, BillingCompApplied, BillingDiscountApplied, BillingFeeWaived,
-    BillingPaymentCaptured, BillingReceiptReprinted, CashDrawerDropped, CashDrawerPaidIn,
-    CashDrawerPaidOut, CashShiftClosed, CashShiftCounted, CashShiftOpened, DataCustomFieldSet,
-    DataCustomRecordChanged, DataSubjectMasked, EventType, FiscalInvoiceIssued,
+    BillingBillMerged, BillingBillOpened, BillingBillRetaxed, BillingBillSettled, BillingBillSplit,
+    BillingBillVoided, BillingCheckPrinted, BillingCompApplied, BillingDiscountApplied,
+    BillingFeeWaived, BillingPaymentCaptured, BillingReceiptReprinted, CashDrawerDropped,
+    CashDrawerPaidIn, CashDrawerPaidOut, CashShiftClosed, CashShiftCounted, CashShiftOpened,
+    DataCustomFieldSet, DataCustomRecordChanged, DataSubjectMasked, EventType, FiscalInvoiceIssued,
     FiscalInvoiceScheduled, InventoryItemRestored, InventoryItemSoldOut, KitchenTicketBumped,
     SalesOrderClosed, SalesOrderConfirmedByStaff, SalesOrderGuestsCounted, SalesOrderLineAdded,
     SalesOrderLineComponentVoided, SalesOrderLineFired, SalesOrderLineRemoved,
@@ -184,6 +184,10 @@ impl<S: EdgeStore> Edge<S> {
                 projection
                     .add_reduction(event.bill_id, event.kind.known(), event.amount)
                     .map_err(AppError::Domain)?;
+            }
+            EventType::BillingBillRetaxed => {
+                let event: BillingBillRetaxed = envelope.data.decode().map_err(AppError::Encode)?;
+                projection.set_bill_rates(event.bill_id, event.tax_rates);
             }
             EventType::BillingFeeWaived => {
                 let event: BillingFeeWaived = envelope.data.decode().map_err(AppError::Encode)?;
@@ -464,6 +468,7 @@ impl<S: EdgeStore> Edge<S> {
             | EventType::BillingBillSettled
             | EventType::BillingReceiptReprinted
             | EventType::BillingDiscountApplied
+            | EventType::BillingBillRetaxed
             | EventType::BillingFeeWaived => {
                 if !Self::pays_a_bill_not_open(projection, envelope, known)? {
                     Self::fold_billing(projection, envelope, known)?;

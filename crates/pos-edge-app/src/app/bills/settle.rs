@@ -109,6 +109,7 @@ impl<S: EdgeStore> Edge<S> {
     {
         let _turn = self.turn().await?;
         self.refuse_parked(bill_id)?;
+        self.refuse_changed_rates(bill_id)?;
         self.settle_shares(
             actor,
             scope,
