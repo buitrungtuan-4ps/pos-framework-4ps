@@ -79,7 +79,7 @@ function unread(what) {
   throw new Error(`perf/guest-first-load.mjs cannot read ${what} in ${PAGE_RS}; update its reader`);
 }
 
-/** `page.rs`'s tables: the scripts, the other files by `PAGE` index, and the strings' names. */
+/** `page.rs`'s tables: the scripts, the shell and stylesheet by the static that holds each, and the languages. */
 function pageTables(source) {
   const block = (head) => {
     const start = source.indexOf(head);
@@ -91,19 +91,21 @@ function pageTables(source) {
   const scriptType = /PageFile::new\("([^"]+)",\s*SCRIPTS\[index\]\.1\)/.exec(source)?.[1] ?? unread("the scripts' content type");
   return {
     scripts: [...block("const SCRIPTS:").matchAll(/\(\s*"([^"]+)",\s*include_str!\("([^"]+)"\),?\s*\)/g)].map(([, name, path]) => ({ name, file: [fromPageRs(path), scriptType] })),
-    page: [...block("static PAGE:").matchAll(/PageFile::new\("([^"]+)",\s*(\w+)\)/g)].map(([, type, name]) => [consts.get(name) ?? unread(name), type]),
-    strings: [...source.matchAll(/"([\w.]+)" => file\(&headers, &PAGE\[(\d+)\]\)/g)].map(([, name, index]) => [name, Number(index)]),
+    // The shell is served through `index()`, which writes the languages into `INDEX`.
+    page: new Map([...source.matchAll(/static (\w+_FILE):[^;]*?PageFile::new\("([^"]+)",\s*(\w+(?:\(\))?)\)/g)].map(([, held, type, name]) => [held, [consts.get(name === "index()" ? "INDEX" : name) ?? unread(name), type]])),
+    languages: (/languages!\[([^\]$]+)\]/.exec(source)?.[1] ?? unread("the languages")).split(",").map((tag) => tag.trim().replaceAll('"', "")),
+    stringsType: /PageFile::new\(\s*"([^"]+)",\s*include_str!\(concat!\("\.\.\/\.\.\/\.\.\/\.\.\/guest\/i18n\/"/.exec(source)?.[1] ?? unread("the strings' content type"),
   };
 }
 
 /** `list[index]`, or a stop naming `what`. */
-const entry = (list, index, what) => list[Number(index)] ?? unread(what);
+const entry = (list, index, what) => (list instanceof Map ? list.get(index) : list[Number(index)]) ?? unread(what);
 
 /** One `.route(...)` of `routes()`: the paths it answers and the file behind each. */
-function routeFiles(route, { scripts, page, strings }) {
+function routeFiles(route, { scripts, page, languages, stringsType }) {
   const path = /^\s*"([^"]+)"/.exec(route)?.[1] ?? unread("a route's path");
-  const pageIndex = /&PAGE\[(\d+)\]/.exec(route)?.[1];
-  if (pageIndex !== undefined) return [[path, entry(page, pageIndex, `${path}'s file`)]];
+  const held = /&(\w+_FILE)\b/.exec(route)?.[1];
+  if (held !== undefined) return [[path, entry(page, held, `${path}'s file`)]];
   const scriptIndex = /script\(&\w+, (\d+)\)/.exec(route)?.[1];
   if (scriptIndex !== undefined) {
     const script = entry(scripts, scriptIndex, `${path}'s script`);
@@ -111,7 +113,7 @@ function routeFiles(route, { scripts, page, strings }) {
     return [[path, script.file]];
   }
   if (!/get\(strings\)/.test(route) || !path.endsWith("{file}")) unread(`the route ${path}`);
-  return strings.map(([name, index]) => [path.replace("{file}", name), entry(page, index, `${name}'s file`)]);
+  return languages.map((tag) => [path.replace("{file}", `${tag}.json`), [join(ROOT, "guest/i18n", `${tag}.json`), stringsType]]);
 }
 
 /**
