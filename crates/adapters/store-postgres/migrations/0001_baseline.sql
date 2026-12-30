@@ -823,8 +823,9 @@ ALTER TABLE einvoice_feed_cursors ENABLE ROW LEVEL SECURITY;
 CREATE POLICY einvoice_feed_cursors_tenant_isolation ON einvoice_feed_cursors USING ((tenant_id = current_setting('app.tenant_id'::text, true)));
 GRANT SELECT,INSERT,UPDATE ON TABLE einvoice_feed_cursors TO app_tenant;
 
--- One row per voided bill whose invoice has not arrived: the void is applied when it does.
--- ADR-0349. No personal data.
+-- One row per voided bill whose invoice has not arrived, or waits for the vendor's number: the void is
+-- applied when it does, or has it.
+-- ADR-0349, ADR-0251. No personal data.
 CREATE TABLE einvoice_held_voids (
     tenant_id text NOT NULL,
     store_id text NOT NULL,
@@ -832,11 +833,13 @@ CREATE TABLE einvoice_held_voids (
     void_event_id text NOT NULL,
     applied_kind text,
     held_at_ms bigint NOT NULL,
+    waits_for_number boolean NOT NULL,
     CONSTRAINT einvoice_held_voids_pkey PRIMARY KEY (tenant_id, store_id, bill_id)
 );
+CREATE INDEX einvoice_held_voids_waiting ON einvoice_held_voids USING btree (tenant_id, store_id, held_at_ms) WHERE (waits_for_number);
 ALTER TABLE einvoice_held_voids ENABLE ROW LEVEL SECURITY;
 CREATE POLICY einvoice_held_voids_tenant_isolation ON einvoice_held_voids USING ((tenant_id = current_setting('app.tenant_id'::text, true)));
-GRANT SELECT,INSERT,DELETE ON TABLE einvoice_held_voids TO app_tenant;
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE einvoice_held_voids TO app_tenant;
 
 -- One row per e-invoice a store issued or the cloud recorded as a correction, with its submission
 -- state.
