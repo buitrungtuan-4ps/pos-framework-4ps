@@ -112,6 +112,18 @@ pub trait AlertStore {
         limit: u32,
     ) -> impl Future<Output = Result<Vec<AlertRecord>, AlertStoreError>> + Send;
 
+    /// The name of each of `ids` that is a tenant or a store, as `(id, name)`. The default knows none.
+    ///
+    /// # Errors
+    ///
+    /// [`AlertStoreError`] if the rows could not be read.
+    fn names(
+        &self,
+        _ids: &[String],
+    ) -> impl Future<Output = Result<Vec<(String, String)>, AlertStoreError>> + Send {
+        async { Ok(Vec::new()) }
+    }
+
     /// For each `(tenant_id, dedup_key)` that has one, the most recently resolved alert of `kind`.
     ///
     /// What a kind that never [clears itself](AlertKind::clears_itself) needs to tell "a person has

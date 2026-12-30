@@ -311,6 +311,27 @@ pub trait FleetStore {
         tenant: TenantId,
     ) -> impl Future<Output = Result<Vec<FleetRow>, FleetStoreError>> + Send;
 
+    /// The release each of a tenant's stores last reported; a store that has reported none is left out.
+    /// The default reads it from the whole fleet.
+    ///
+    /// # Errors
+    ///
+    /// [`FleetStoreError`] if the underlying store could not be read.
+    fn reported_releases(
+        &self,
+        tenant: TenantId,
+    ) -> impl Future<Output = Result<Vec<(StoreId, String)>, FleetStoreError>> + Send
+    where
+        Self: Sync,
+    {
+        async move {
+            let fleet = self.list_fleet(tenant).await?.into_iter();
+            Ok(fleet
+                .filter_map(|row| Some((row.store_id, row.installed_version?)))
+                .collect())
+        }
+    }
+
     /// One page of a tenant's fleet whose store name holds the search, with how many matched
     /// (ADR-0098).
     ///

@@ -83,6 +83,7 @@ pub mod campaigns;
 mod catalogues;
 pub mod cell;
 pub mod chain_audit;
+pub mod change_checks;
 pub mod clock;
 pub mod cloud;
 pub mod config;

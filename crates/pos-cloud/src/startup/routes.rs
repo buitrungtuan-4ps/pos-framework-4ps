@@ -88,6 +88,39 @@ pub(crate) fn api_routes(app: App, deps: &RouteDeps<'_>) -> Router {
         .merge(order_routes(deps))
 }
 
+/// The nodes a batch, a release, a preview and a check of the pending changes compile, over the stores
+/// the single-store publish routes use.
+fn batch_nodes(store: &PostgresStore) -> Vec<Arc<dyn http::BatchNode>> {
+    http::batch_nodes(
+        (
+            store.catalog(),
+            pos_cloud::fleet::FleetReleases(store.fleet()),
+        ),
+        store.tax_rates(),
+        store.campaigns(),
+        store.inventory(),
+        store.reason_codes(),
+        (store.people(), store.config_trees()),
+        store.floor(),
+        store.fee_rules(),
+        store.registry(),
+    )
+}
+
+/// What a check of a chain's pending changes compares its stores through: the preview's own compiles
+/// (ADR-0382 decision 1).
+pub(super) fn change_reader(
+    store: &PostgresStore,
+    audit: &Arc<dyn AuditRecorder>,
+) -> http::ChangeReader<store_postgres::PostgresConfigTrees> {
+    http::ChangeReader::new(
+        store.config_trees(),
+        batch_nodes(store),
+        super::packages::settings_compile(store, audit),
+        draft_nodes(store, audit),
+    )
+}
+
 /// What a store reaches beside its own sync: the chain the console reads, reconciliation, and OTA
 /// reports.
 /// A store's saved, unpublished node bodies and their compiles (ADR-0331), one handle per router
@@ -294,20 +327,7 @@ fn store_group_routes(deps: &RouteDeps<'_>) -> Router {
             store.store_groups(),
             store.registry(),
             store.config_trees(),
-            http::batch_nodes(
-                (
-                    store.catalog(),
-                    pos_cloud::fleet::FleetReleases(store.fleet()),
-                ),
-                store.tax_rates(),
-                store.campaigns(),
-                store.inventory(),
-                store.reason_codes(),
-                (store.people(), store.config_trees()),
-                store.floor(),
-                store.fee_rules(),
-                store.registry(),
-            ),
+            batch_nodes(store),
             store.people(),
             store.admin(),
             SystemClock,
@@ -332,20 +352,17 @@ fn config_release_routes(deps: &RouteDeps<'_>) -> Router {
             store.store_groups(),
             store.registry(),
             store.config_trees(),
-            http::batch_nodes(
-                (
-                    store.catalog(),
-                    pos_cloud::fleet::FleetReleases(store.fleet()),
-                ),
-                store.tax_rates(),
-                store.campaigns(),
-                store.inventory(),
-                store.reason_codes(),
-                (store.people(), store.config_trees()),
-                store.floor(),
-                store.fee_rules(),
-                store.registry(),
-            ),
+            batch_nodes(store),
+            store.admin(),
+            SystemClock,
+            Arc::clone(audit),
+        ))
+        // A check of a scope's pending changes, started and read (ADR-0382). The scheduled-publish loop
+        // makes it, comparing each store through the preview's own compiles (`change_reader`).
+        .merge(http::config_check_router(
+            store.change_checks(),
+            store.registry(),
+            store.store_groups(),
             store.admin(),
             SystemClock,
             Arc::clone(audit),
@@ -357,20 +374,7 @@ fn config_release_routes(deps: &RouteDeps<'_>) -> Router {
         // because it writes nothing.
         .merge(http::config_preview_router(
             store.config_trees(),
-            http::batch_nodes(
-                (
-                    store.catalog(),
-                    pos_cloud::fleet::FleetReleases(store.fleet()),
-                ),
-                store.tax_rates(),
-                store.campaigns(),
-                store.inventory(),
-                store.reason_codes(),
-                (store.people(), store.config_trees()),
-                store.floor(),
-                store.fee_rules(),
-                store.registry(),
-            ),
+            batch_nodes(store),
             // The `settings` node, compiled by the settings publish's own code (ADR-0323).
             super::packages::settings_compile(store, audit),
             draft_nodes(store, audit),

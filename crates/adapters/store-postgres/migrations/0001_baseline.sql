@@ -1459,13 +1459,33 @@ CREATE TABLE releases (
     created_by text NOT NULL,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    kind text DEFAULT 'RELEASE'::text NOT NULL,
+    target_brand_id text,
+    target_store_id text,
+    checked_nodes text[],
     CONSTRAINT releases_pkey PRIMARY KEY (tenant_id, id)
 );
 CREATE INDEX releases_by_tenant ON releases USING btree (tenant_id, created_at DESC);
 CREATE INDEX releases_in_flight ON releases USING btree (status) WHERE (status = ANY (ARRAY['SCHEDULED'::text, 'APPLYING'::text]));
+-- One job for the pending changes at work in a chain at a time (ADR-0382 decision 5).
+CREATE UNIQUE INDEX releases_changes_at_work ON releases USING btree (tenant_id) WHERE ((kind = 'CHANGES'::text) AND (status = ANY (ARRAY['CHECKING'::text, 'APPLYING'::text])));
 ALTER TABLE releases ENABLE ROW LEVEL SECURITY;
 CREATE POLICY releases_tenant_isolation ON releases USING ((tenant_id = current_setting('app.tenant_id'::text, true)));
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE releases TO app_tenant;
+
+-- One row per store a check of the pending changes covers, and when that store was checked.
+-- ADR-0382.
+CREATE TABLE release_stores (
+    tenant_id text NOT NULL,
+    release_id text NOT NULL,
+    store_id text NOT NULL,
+    checked_at timestamp with time zone,
+    refusal text,
+    CONSTRAINT release_stores_pkey PRIMARY KEY (tenant_id, release_id, store_id)
+);
+ALTER TABLE release_stores ENABLE ROW LEVEL SECURITY;
+CREATE POLICY release_stores_tenant_isolation ON release_stores USING ((tenant_id = current_setting('app.tenant_id'::text, true)));
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE release_stores TO app_tenant;
 
 -- One row per named staff role: permissions granted directly or with approval, and discount ceilings;
 -- archived, never deleted.
@@ -1547,7 +1567,7 @@ CREATE TABLE scheduled_publishes (
     tenant_id text NOT NULL,
     store_id text NOT NULL,
     node_key text NOT NULL,
-    node_value jsonb NOT NULL,
+    node_value jsonb,
     effective_at timestamp with time zone NOT NULL,
     status text DEFAULT 'PENDING'::text NOT NULL,
     created_by text NOT NULL,
@@ -1556,9 +1576,12 @@ CREATE TABLE scheduled_publishes (
     release_id text,
     failure text,
     resolved_timezone text,
+    value_digest text,
+    field_count integer,
+    CONSTRAINT scheduled_publishes_value CHECK (((node_value IS NOT NULL) OR (status <> 'PENDING'::text))),
     CONSTRAINT scheduled_publishes_pkey PRIMARY KEY (tenant_id, id)
 );
-CREATE INDEX scheduled_publishes_by_release ON scheduled_publishes USING btree (tenant_id, release_id) WHERE (release_id IS NOT NULL);
+CREATE INDEX scheduled_publishes_by_release ON scheduled_publishes USING btree (tenant_id, release_id, node_key, store_id) WHERE (release_id IS NOT NULL);
 CREATE INDEX scheduled_publishes_by_store ON scheduled_publishes USING btree (tenant_id, store_id);
 CREATE INDEX scheduled_publishes_due ON scheduled_publishes USING btree (effective_at) WHERE (status = 'PENDING'::text);
 ALTER TABLE scheduled_publishes ENABLE ROW LEVEL SECURITY;

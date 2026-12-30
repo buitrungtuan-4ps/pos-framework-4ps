@@ -8,66 +8,40 @@
 // landed; once someone has changed a policy, a later read (a drafts re-read) does not seed over it
 // until it is saved or the store changes (`lib/seeded-form.ts`).
 
-import { createSignal, For, Show } from "solid-js";
+import { For, Show } from "solid-js";
 
 import { api } from "../../api/client";
-import { saveNodeDraft } from "../../api/config-drafts";
-import type { ConfigDraft, VendorPolicy } from "../../api/schemas";
-import { toast } from "../../components/Toast";
+import type { VendorPolicy } from "../../api/schemas";
 import { Banner, Button, Card, CheckboxField, SelectField, TextField } from "../../components/ui";
 import { t } from "../../i18n";
-import { apiMessage } from "../../lib/errors";
 import { draftOf } from "../../lib/node-groups";
-import { createAdminResource } from "../../lib/resource";
-import { createSeededForm } from "../../lib/seeded-form";
 import { AVAILABILITY_LABEL, newVendorPolicy, policiesIn, VENDOR_AVAILABILITIES, vendorPoliciesBody } from "../../lib/vendors";
-import { storeId, storeName, tenantId } from "../../state/session";
+import { createDraftEditor, type DraftEditorProps, DraftRefusals, SaveDraft } from "./draft-editor";
 
-export function VendorsEditor(props: { drafts: readonly ConfigDraft[]; onSaved: () => void }) {
-  // A store with no policies reads `null`. A read that fails fails the resource, and the form stays shut.
-  const read = createAdminResource((tenant, store) => api.readVendorPolicies(tenant, store), { scope: "store" });
-  const [busy, setBusy] = createSignal(false);
-  const [failure, setFailure] = createSignal("");
-  // Read-only until what the store runs is known, and for good when it could not be read: a form
-  // seeded from nothing would save "no restriction" over what the store runs.
-  const unread = () => read.state().state === "failed";
-  const loading = () => read.state().state !== "ready" || read.loading();
-  const found = () => policiesIn(draftOf(props.drafts, "vendors")?.body) ?? policiesIn(read.value());
+export function VendorsEditor(props: DraftEditorProps) {
+  // A store with no policies reads `null`.
+  const editor = createDraftEditor(props, (tenant, store) => api.readVendorPolicies(tenant, store));
+  const { loading } = editor;
+  const found = () => policiesIn(draftOf(props.drafts, "vendors")?.body) ?? policiesIn(editor.value());
   // Whose node it is follows the reads; only the policies are the person's to edit.
   const integrations = () => found() === "integrations";
-  const form = createSeededForm<readonly VendorPolicy[]>(() => {
+  const form = editor.form<readonly VendorPolicy[]>(() => {
     const policies = found();
     return Array.isArray(policies) ? policies.map((policy) => ({ ...policy })) : [];
-  }, () => !loading());
+  });
   const vendors = form.value;
   const update = (index: number, patch: Partial<VendorPolicy>) =>
     form.set(vendors().map((policy, at) => (at === index ? { ...policy, ...patch } : policy)));
-  const save = async () => {
-    setFailure("");
+  const save = () => {
     const policies = vendorPoliciesBody(vendors());
-    if (typeof policies === "string") {
-      setFailure(t(policies));
-      return;
-    }
-    setBusy(true);
-    try {
-      await saveNodeDraft(tenantId(), storeId(), "vendors", { policies });
-      // Saved: the drafts re-read that follows seeds the form with what was just saved.
-      form.saved();
-      toast.ok(t("settings.nodes.saved", { store: storeName() }));
-      props.onSaved();
-    } catch (caught) {
-      setFailure(apiMessage(caught));
-    } finally {
-      setBusy(false);
-    }
+    return editor.saveNode(form, "vendors", typeof policies === "string" ? policies : { policies });
   };
   return (
     <div data-node-editor="vendors">
       <Card
         title={t("channels.vendorsTitle")}
         actions={
-          <Button variant="secondary" disabled={busy() || loading() || integrations()} onClick={() => form.set([...vendors(), newVendorPolicy()])}>
+          <Button variant="secondary" disabled={editor.locked() || integrations()} onClick={() => form.set([...vendors(), newVendorPolicy()])}>
             {t("channels.vendorAdd")}
           </Button>
         }
@@ -77,10 +51,7 @@ export function VendorsEditor(props: { drafts: readonly ConfigDraft[]; onSaved: 
           <Show when={integrations()}>
             <Banner tone="danger" message={t("channels.vendorsFromIntegrations")} />
           </Show>
-          <Show when={unread()}>
-            <Banner tone="danger" message={t("settings.nodes.unread")} />
-          </Show>
-          <Show when={failure()}>{(message) => <Banner tone="danger" message={message()} />}</Show>
+          <DraftRefusals of={editor} />
           <Show when={vendors().length > 0} fallback={<p class="text-sm text-ink-muted">{t("channels.vendorsEmpty")}</p>}>
             <For each={vendors()}>
               {(policy, index) => (
@@ -101,16 +72,14 @@ export function VendorsEditor(props: { drafts: readonly ConfigDraft[]; onSaved: 
                     onInput={(value) => update(index(), { prep_minutes: Number(value) })}
                   />
                   <CheckboxField label={t("channels.vendorEnabled")} checked={policy.enabled ?? false} disabled={loading()} onChange={(enabled) => update(index(), { enabled })} />
-                  <Button variant="secondary" disabled={busy() || loading()} onClick={() => form.set(vendors().filter((_, at) => at !== index()))}>
+                  <Button variant="secondary" disabled={editor.locked()} onClick={() => form.set(vendors().filter((_, at) => at !== index()))}>
                     {t("channels.vendorRemove")}
                   </Button>
                 </div>
               )}
             </For>
           </Show>
-          <Button class="self-start" disabled={busy() || loading() || integrations()} onClick={() => void save()} data-step="saveDraft-vendors">
-            {t("settings.nodes.saveDraft")}
-          </Button>
+          <SaveDraft of={editor} onSave={save} step="saveDraft-vendors" disabled={integrations()} />
         </div>
       </Card>
     </div>

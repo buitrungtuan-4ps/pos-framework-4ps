@@ -30,6 +30,7 @@ const putSetting = vi.fn();
 const effectiveSettings = vi.fn();
 const applyCountryDefaults = vi.fn();
 
+vi.mock("../src/api/fleet-releases", () => ({ fleetReleases: () => Promise.resolve({ releases: [] }) }));
 vi.mock("../src/api/client", () => ({
   api: {
     settingsCatalogue: () => Promise.resolve([NO_SHIFT_SELLING]),
@@ -39,7 +40,6 @@ vi.mock("../src/api/client", () => ({
     listStores: () => Promise.resolve([HANOI, TOKYO]),
     listBrands: () => Promise.resolve([]),
     listStoreGroups: () => Promise.resolve([]),
-    listFleet: () => Promise.resolve([]),
   },
   ApiError: class ApiError extends Error {},
 }));

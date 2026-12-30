@@ -7,6 +7,7 @@
 
 import { For, Show, createEffect, createSignal, on } from "solid-js";
 
+import { Button } from "../../../packages/ui-kit/src/Button";
 import { api } from "../api/client";
 import type { StoreXResponse, XFigures } from "../api/schemas";
 import { t, type MessageKey } from "../i18n";
@@ -213,13 +214,13 @@ export function ShiftXButton() {
               <h2 class="font-semibold">{t("x.title")}</h2>
               <XFiguresList figures={x().figures} />
               <PrintX shiftId={x().shiftId} />
-              <button
-                type="button"
-                class="mt-2 min-h-touch rounded-token border border-line px-3 text-sm"
+              <Button
+                kind="quiet"
+                class="mt-2"
                 onClick={() => setRead(null)}
               >
                 {t("common.cancel")}
-              </button>
+              </Button>
             </div>
           )}
         </Show>

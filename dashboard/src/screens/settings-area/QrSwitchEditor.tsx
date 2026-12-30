@@ -13,70 +13,45 @@
 // the store's document does not set it, whatever `qr.enabled` says), and stays shut until that read
 // lands, or for good if it fails: a switch seeded from nothing would save "off".
 
-import { createSignal, Show } from "solid-js";
+import { Show } from "solid-js";
 
 import { api } from "../../api/client";
-import type { ConfigDraft } from "../../api/schemas";
 import { QR_ORDERING_SWITCH } from "../../api/types";
-import { toast } from "../../components/Toast";
-import { Banner, Button, Card, SwitchField } from "../../components/ui";
+import { Banner, Card, SwitchField } from "../../components/ui";
 import { t } from "../../i18n";
 import { draftFlags, saveCapabilityFlags } from "../../lib/capability-draft";
-import { apiMessage } from "../../lib/errors";
 import { draftOf } from "../../lib/node-groups";
 import { qrPriced, qrSwitchOf } from "../../lib/qr-guardrails";
-import { createAdminResource } from "../../lib/resource";
-import { createSeededForm } from "../../lib/seeded-form";
-import { storeId, storeName, tenantId } from "../../state/session";
+import { storeId, tenantId } from "../../state/session";
+import { createDraftEditor, type DraftEditorProps, DraftRefusals, SaveDraft } from "./draft-editor";
 
-export function QrSwitchEditor(props: { drafts: readonly ConfigDraft[]; onSaved: () => void }) {
-  const read = createAdminResource((tenant, store) => api.effectiveConfig(tenant, store), { scope: "store" });
-  const [busy, setBusy] = createSignal(false);
-  const [failure, setFailure] = createSignal("");
-  const unread = () => read.state().state === "failed";
-  const loading = () => read.state().state !== "ready" || read.loading();
-  const form = createSeededForm(
-    () => draftFlags(draftOf(props.drafts, "capabilities"))?.[QR_ORDERING_SWITCH] ?? qrSwitchOf(read.value() ?? null),
-    () => !loading(),
+export function QrSwitchEditor(props: DraftEditorProps) {
+  const editor = createDraftEditor(props, (tenant, store) => api.effectiveConfig(tenant, store));
+  const { loading } = editor;
+  const form = editor.form(
+    () => draftFlags(draftOf(props.drafts, "capabilities"))?.[QR_ORDERING_SWITCH] ?? qrSwitchOf(editor.value() ?? null),
   );
-  const saveQrSwitch = async () => {
-    setFailure("");
-    setBusy(true);
-    try {
-      await saveCapabilityFlags(tenantId(), storeId(), { [QR_ORDERING_SWITCH]: form.value() });
-      form.saved();
-      toast.ok(t("settings.nodes.saved", { store: storeName() }));
-      props.onSaved();
-    } catch (caught) {
-      setFailure(apiMessage(caught));
-    } finally {
-      setBusy(false);
-    }
-  };
+  const saveQrSwitch = () =>
+    editor.save(form, () => saveCapabilityFlags(tenantId(), storeId(), { [QR_ORDERING_SWITCH]: form.value() }));
   return (
     <div data-node-editor="qr-switch">
       <Card title={t("channels.qrSwitchTitle")}>
         <div class="flex flex-col gap-3">
           <p class="text-sm text-ink-muted">{t("channels.qrSwitchHint")}</p>
           <p class="text-sm text-ink-muted">{t("settings.nodes.qrSwitchDraft")}</p>
-          <Show when={unread()}>
-            <Banner tone="danger" message={t("channels.readFailed")} />
-          </Show>
-          <Show when={failure()}>{(message) => <Banner tone="danger" message={message()} />}</Show>
+          <DraftRefusals of={editor} unread="channels.readFailed" />
           <SwitchField
             label={t("channels.qrSwitch")}
             checked={form.value()}
             onChange={form.set}
             onLabel={t("channels.qrSwitchOn")}
             offLabel={t("channels.qrSwitchOff")}
-            disabled={busy() || loading()}
+            disabled={editor.locked()}
           />
-          <Show when={form.value() && !loading() && !qrPriced(read.value() ?? null)}>
+          <Show when={form.value() && !loading() && !qrPriced(editor.value() ?? null)}>
             <Banner tone="danger" message={t("channels.qrNoPrices")} />
           </Show>
-          <Button class="self-start" disabled={busy() || loading()} onClick={() => void saveQrSwitch()} data-step="saveQrSwitch">
-            {t("settings.nodes.saveDraft")}
-          </Button>
+          <SaveDraft of={editor} onSave={saveQrSwitch} step="saveQrSwitch" />
         </div>
       </Card>
     </div>
