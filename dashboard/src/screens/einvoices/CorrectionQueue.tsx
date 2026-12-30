@@ -100,7 +100,7 @@ export function CorrectionQueue() {
         {(rows) => (
           <DataTable
             rows={rows().rows}
-            empty={<p class="text-sm text-ink-muted">{t("einvoices.queueEmpty")}</p>}
+            empty={<p data-outcome="correction-queue-clear" class="text-sm text-ink-muted">{t("einvoices.queueEmpty")}</p>}
             pageSize={25}
             searchText={(row) => `${read.value()?.stores.get(row.store_id) ?? row.store_id} ${row.bill_id}`}
             columns={[
@@ -127,7 +127,7 @@ export function CorrectionQueue() {
             actions={(row) => (
               <Show when={row.status === "PENDING"}>
                 <div class="flex gap-2">
-                  <Button onClick={() => void decide(row, "approve")} disabled={busy() !== null}>
+                  <Button data-step="decide" data-step-value="approve" onClick={() => void decide(row, "approve")} disabled={busy() !== null}>
                     {t("einvoices.queueApprove")}
                   </Button>
                   <Button variant="secondary" onClick={() => void decide(row, "decline")} disabled={busy() !== null}>

@@ -17,9 +17,11 @@ export function RoleStatusButton(props: {
 }) {
   const [asking, setAsking] = createSignal(false);
   const archived = () => props.role.status === "archived";
+  const askArchive = () => setAsking(true);
+  const archiveRole = () => props.change(props.role).then(() => setAsking(false));
   return (
     <>
-      <Button variant="secondary" disabled={props.busy} onClick={() => (archived() ? void props.change(props.role) : setAsking(true))}>
+      <Button data-step="askArchive" variant="secondary" disabled={props.busy} onClick={() => (archived() ? void props.change(props.role) : askArchive())}>
         {t(archived() ? "people.restore" : "people.archive")}
       </Button>
       <ConfirmDialog
@@ -31,7 +33,8 @@ export function RoleStatusButton(props: {
         closeLabel={t("action.close")}
         danger
         busy={props.busy}
-        onConfirm={() => void props.change(props.role).then(() => setAsking(false))}
+        data-step="archiveRole"
+        onConfirm={() => void archiveRole()}
         onCancel={() => setAsking(false)}
       />
     </>

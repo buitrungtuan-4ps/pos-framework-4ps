@@ -67,7 +67,7 @@ function CorrectionForm(props: { invoice: EInvoiceView; onDone: () => Promise<vo
     return newUlid();
   });
   const amount = () => formatAmount({ currency_code: props.invoice.currency, amount_minor: total() ?? 0 });
-  const ask = () => {
+  const askCorrection = () => {
     const typed = total();
     if (typed === null || (typed === 0 && way() !== "REPLACE")) {
       setError(t("einvoices.correctAmountRequired"));
@@ -76,7 +76,7 @@ function CorrectionForm(props: { invoice: EInvoiceView; onDone: () => Promise<vo
     setError("");
     setAsking(true);
   };
-  const send = async () => {
+  const sendCorrection = async () => {
     const { kind, totalMinor } = correctionOf(way(), total() ?? 0);
     setAsking(false);
     setBusy(true);
@@ -111,10 +111,11 @@ function CorrectionForm(props: { invoice: EInvoiceView; onDone: () => Promise<vo
         currencyCode={props.invoice.currency}
         value={total()}
         onChange={setTotal}
+        data-step="setTotal"
       />
       <Show when={error()}>{(message) => <Banner tone="danger" message={message()} />}</Show>
       <div>
-        <Button onClick={ask} disabled={busy()}>
+        <Button data-step="askCorrection" onClick={askCorrection} disabled={busy()}>
           {t("einvoices.correctSend")}
         </Button>
       </div>
@@ -127,10 +128,21 @@ function CorrectionForm(props: { invoice: EInvoiceView; onDone: () => Promise<vo
         cancelLabel={t("action.cancel")}
         closeLabel={t("action.close")}
         busy={busy()}
-        onConfirm={() => void send()}
+        data-step="sendCorrection"
+        onConfirm={() => void sendCorrection()}
         onCancel={() => setAsking(false)}
       />
     </div>
+  );
+}
+
+/** What the invoice is. A correction is marked for the step gate, whose flow ends on one. */
+function InvoiceKind(props: { row: EInvoiceView }) {
+  const kind = () => t(`einvoices.kind.${props.row.kind}` as never);
+  return (
+    <Show when={props.row.corrects_invoice_number} fallback={kind()}>
+      <span data-outcome="invoice-corrected">{kind()}</span>
+    </Show>
   );
 }
 
@@ -139,6 +151,7 @@ export function InvoiceList() {
     scope: "tenant",
   });
   const [open, setOpen] = createSignal<EInvoiceView | null>(null);
+  const openCorrection = (row: EInvoiceView) => setOpen(row);
   return (
     <>
       <Region of={read}>
@@ -151,14 +164,14 @@ export function InvoiceList() {
             columns={[
               { key: "number", header: t("einvoices.colNumber"), cell: (row) => <span class="font-mono">{numberText(row)}</span>, sortValue: (row) => row.invoice_number },
               { key: "date", header: t("einvoices.colDate"), cell: (row) => <>{row.issued_on}</>, sortValue: (row) => row.issued_on },
-              { key: "kind", header: t("einvoices.colKind"), cell: (row) => <>{t(`einvoices.kind.${row.kind}` as never)}</> },
+              { key: "kind", header: t("einvoices.colKind"), cell: (row) => <InvoiceKind row={row} /> },
               { key: "total", header: t("einvoices.colTotal"), cell: (row) => <>{formatMinor(row.total_minor, exponentFor(row.currency))} {row.currency}</> },
               { key: "state", header: t("einvoices.colState"), cell: (row) => <StatusBadge tone={stateTone(row.state)} label={t(`einvoices.state.${row.state}` as never)} /> },
               { key: "detail", header: t("einvoices.colDetail"), cell: (row) => <span class="text-sm text-ink-muted">{row.refusal ?? row.authority_reference ?? row.corrects_invoice_number ?? ""}</span> },
             ]}
             actions={(row) => (
               <Show when={!numberPending(row.invoice_number) && !row.number_taken}>
-                <Button variant="ghost" onClick={() => setOpen(row)}>{t("einvoices.correct")}</Button>
+                <Button data-step="openCorrection" variant="ghost" onClick={() => openCorrection(row)}>{t("einvoices.correct")}</Button>
               </Show>
             )}
             actionsHeader={t("einvoices.colActions")}

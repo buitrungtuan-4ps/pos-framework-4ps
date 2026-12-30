@@ -41,11 +41,14 @@ on the lines, so the split is one tap, and the rest is the guests. Each note say
 
 **The console is measured too, and ruled.**
 `dashboard/scripts/step-budget.mjs` (roadmap-v3 **Q7**, the second half) does the same resolution for
-the back-office flows declared in `dashboard/scripts/step-tasks.mjs` (nineteen today): a click is a
-sidebar entry, an in-app link, or a handler on a screen, and each is checked against `SCREENS`,
+the back-office flows declared in `dashboard/scripts/step-tasks.mjs` (twenty-four today): a click is a
+menu heading, a sidebar entry, a row's action menu, an in-app link, or a handler on a screen
+([ADR-0378](adr/0378-the-console-click-gate-counts-menu-headings-and-row-menus.md)), and each is checked against `SCREENS`,
 `NAV_GROUPS`, `COMPONENTS` and the screen's own source. It runs from `pnpm build`, so the `dashboard`
 CI job fails on drift and on a flow over its budget. `dashboard/tests/replay.spec.mjs` clicks the same
-steps in a browser against a real `pos_cloud` (the `console-replay` CI job); a flow it cannot walk
+steps in a browser against a real `pos_cloud` (the `console-replay` CI job), from the store overview
+with the menu as a first visit finds it, and opens nothing that is not declared, so a screen moved under
+a closed heading fails; a flow it cannot walk
 says why in its `unreplayable` sentence.
 
 The two-and-three-tap ceiling above is about a till in service, and applying it unchanged to a
@@ -56,16 +59,21 @@ the new number is argued into the task's note. Some of them:
 
 | Console flow | Clicks |
 | --- | --- |
-| Change an item's price on a menu **and publish it** | **7** |
-| Provision a new store and get its installer | 6 |
-| Turn a capability off for a store and publish it | 5 (from the Features group, ADR-0342) |
-| Change one setting in the Settings area and make it live | 5 |
+| Change an item's price on a menu **and publish it** | **8** |
+| Provision a new store and get its installer | 7 |
+| Turn a capability off for a store and publish it | 6 (from the Features group, ADR-0342) |
+| Change one setting in the Settings area and make it live | 6 |
+| Correct an issued e-invoice | 6 |
+| Add a person, give them a role and publish it to the store | 9 |
+| Archive a role | 4 |
+| Approve a store's correction request | 3 |
+| Apply everything that is pending | 2 |
 | Acknowledge a firing alert | 2 |
 | Check whether a shop is online | 1 |
 
-The price flow is the one to argue about. Six of the clicks author the change and the last publishes
+The price flow is the one to argue about. Seven of the clicks open the menu and author the change and the last publishes
 it — and a price saved without that step leaves the till charging the old one, with nothing on either
-screen saying so. **Shortening this should shorten the first six, not merge the publish into the
+screen saying so. **Shortening this should shorten the first seven, not merge the publish into the
 save**: the two-step shape is what makes "change a price in the office at 11am, effective at the
 counter when you say so" possible at all.
 
