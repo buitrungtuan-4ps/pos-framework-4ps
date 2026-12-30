@@ -1,5 +1,6 @@
 import { For } from "solid-js";
 
+import { Button } from "../../../packages/ui-kit/src/Button";
 import { t } from "../i18n";
 import { Notice } from "../kit/Notice";
 import { rootDownloadUrl } from "../lib/store-lan-tls";
@@ -44,14 +45,14 @@ export function TrustStep(props: {
         </section>
       </div>
       <Notice message={props.error} class="mt-3" />
-      <button
+      <Button
         id="pair-trust-check"
-        type="button"
-        class="mt-3 min-h-touch w-full rounded-token bg-primary font-semibold text-primary-ink"
+        kind="primary"
+        class="mt-3 w-full"
         onClick={() => props.onCheck(false)}
       >
         {t("pair.trust.installed")}
-      </button>
+      </Button>
       <button
         id="pair-trust-managed"
         type="button"

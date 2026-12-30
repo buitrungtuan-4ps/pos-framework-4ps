@@ -1,6 +1,7 @@
 import { Show, createEffect, createSignal, onCleanup, onMount } from "solid-js";
 import { A, useLocation } from "@solidjs/router";
 
+import { Button } from "../../../packages/ui-kit/src/Button";
 import { api, deviceToken } from "../api/client";
 import { customData } from "../state/custom-data";
 import { type MessageKey, t } from "../i18n";
@@ -237,13 +238,12 @@ function SignOut(props: { readonly onStillIn: (stillIn: boolean) => void }) {
     window.location.replace("/signin");
   };
   return (
-    <button
-      type="button"
-      class="min-h-touch shrink-0 whitespace-nowrap rounded-token border border-line px-3 text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+    <Button
+      class="shrink-0"
       onClick={() => void signOut()}
     >
       {t("nav.signout")}
-    </button>
+    </Button>
   );
 }
 

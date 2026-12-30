@@ -1,5 +1,6 @@
 import { Show, createEffect, createMemo } from "solid-js";
 
+import { Button } from "../../../packages/ui-kit/src/Button";
 import { t } from "../i18n";
 import { ticketName } from "../lib/ticket-name";
 import { useDarkTakeover } from "../lib/screen";
@@ -39,14 +40,14 @@ function PassTicket(props: { group: TableGroup; runAway: (lines: KitchenLine[]) 
       }
       foot={
         <Show when={can("sales.ticket.bump")}>
-          <button
-            type="button"
-            class="mt-2 min-h-touch w-full rounded-token bg-primary font-semibold text-primary-ink"
+          <Button
+            kind="primary"
+            class="mt-2 w-full"
             data-step="runAway"
             onClick={() => props.runAway(props.group.lines)}
           >
             {t("expo.all_away")}
-          </button>
+          </Button>
         </Show>
       }
     >

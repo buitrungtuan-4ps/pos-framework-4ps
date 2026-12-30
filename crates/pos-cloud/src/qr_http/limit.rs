@@ -89,6 +89,34 @@ pub trait TableLimiter: Send + Sync + Debug {
         window: Duration,
         limit: u32,
     ) -> BoxFuture<'a, bool>;
+
+    /// In how many whole seconds the `window` has room for a request of `key` again, if nothing more
+    /// is counted: what a refusal's `Retry-After` says. At least one.
+    fn free_in_secs<'a>(
+        &'a self,
+        key: &'a TableBudget,
+        now_ms: i64,
+        window: Duration,
+        limit: u32,
+    ) -> BoxFuture<'a, u64>;
+}
+
+/// The first whole second from `now_ms` at which `count` is under `limit`, at least one and at most two
+/// windows, when a shared row has aged out. By halves, as a count with nothing added only falls.
+fn first_free_second(now_ms: i64, window: Duration, limit: u32, count: impl Fn(i64) -> u32) -> u64 {
+    let (mut low, mut high) = (1, window.as_secs().saturating_add(1).saturating_mul(2));
+    while low < high {
+        let middle = low + (high - low) / 2;
+        let later = i64::try_from(middle)
+            .unwrap_or(i64::MAX)
+            .saturating_mul(1_000);
+        if count(now_ms.saturating_add(later)) < limit {
+            high = middle;
+        } else {
+            low = middle + 1;
+        }
+    }
+    low
 }
 
 /// The exact sliding windows in this process: one [`TableRateLimiter`] per budget.
@@ -137,6 +165,23 @@ impl TableLimiter for ProcessLimits {
             .of(key.budget)
             .take(key.store, key.table, now_ms, window, limit);
         Box::pin(async move { taken })
+    }
+
+    fn free_in_secs<'a>(
+        &'a self,
+        key: &'a TableBudget,
+        now_ms: i64,
+        window: Duration,
+        limit: u32,
+    ) -> BoxFuture<'a, u64> {
+        let times = self.of(key.budget).times(key.store, key.table);
+        let held = window_ms(window);
+        let seconds = first_free_second(now_ms, window, limit, |at| {
+            let cutoff = at.saturating_sub(held);
+            let counted = times.iter().filter(|&&time| time >= cutoff).count();
+            u32::try_from(counted).unwrap_or(u32::MAX)
+        });
+        Box::pin(async move { seconds })
     }
 }
 
@@ -280,6 +325,22 @@ impl<S: WindowCounterStore> TableLimiter for SharedLimits<S> {
             })
         })
     }
+
+    fn free_in_secs<'a>(
+        &'a self,
+        key: &'a TableBudget,
+        now_ms: i64,
+        window: Duration,
+        limit: u32,
+    ) -> BoxFuture<'a, u64> {
+        Box::pin(async move {
+            // A row that cannot be read counts nothing, as in `count`: one second.
+            let row = self.store.read(key).await.ok().flatten();
+            first_free_second(now_ms, window, limit, |at| {
+                row.map_or(0, |row| estimate(&row, at, window_ms(window)))
+            })
+        })
+    }
 }
 
 /// The same rolling rows as the shared table, in memory: for a test of what several replicas
@@ -412,6 +473,16 @@ impl TableRateLimiter {
         u32::try_from(count).unwrap_or(u32::MAX)
     }
 
+    /// When each request of this table still counted was made.
+    fn times(&self, store: StoreId, table: TableId) -> Vec<i64> {
+        self.hits
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(&(store, table))
+            .cloned()
+            .unwrap_or_default()
+    }
+
     /// How many tables the counters hold.
     #[cfg(test)]
     fn tracked(&self) -> usize {
@@ -455,8 +526,8 @@ mod tests {
     use pos_proto::ulid::Ulid;
 
     use super::{
-        Budget, MemoryWindowCounters, SWEEP_HORIZON_MS, SWEEP_TABLES, SharedLimits, TableBudget,
-        TableLimiter, TableRateLimiter, WindowCounts, estimate, roll,
+        Budget, MemoryWindowCounters, ProcessLimits, SWEEP_HORIZON_MS, SWEEP_TABLES, SharedLimits,
+        TableBudget, TableLimiter, TableRateLimiter, WindowCounts, estimate, roll,
     };
 
     fn store() -> StoreId {
@@ -614,6 +685,33 @@ mod tests {
             0,
             "a budget of its own"
         );
+    }
+
+    /// A refusal says when to come back, and a request made then is let through, one a second earlier
+    /// is not: exactly where this process counts, and as the shared rows estimate it.
+    #[tokio::test]
+    async fn a_refused_table_is_told_when_its_window_has_room() {
+        let key = TableBudget {
+            tenant: TenantId::new(Ulid::from_u128(9)),
+            store: store(),
+            table: table(),
+            budget: Budget::Orders,
+        };
+        let window = Duration::from_secs(60);
+        let process: Box<dyn TableLimiter> = Box::new(ProcessLimits::new());
+        let shared: Box<dyn TableLimiter> =
+            Box::new(SharedLimits::new(MemoryWindowCounters::default()));
+        for (limiter, expected) in [(process, 41), (shared, 70)] {
+            assert_eq!(limiter.free_in_secs(&key, 0, window, 2).await, 1, "free");
+            assert!(limiter.take(&key, 0, window, 2).await);
+            assert!(limiter.take(&key, 10_000, window, 2).await);
+            assert!(!limiter.take(&key, 20_000, window, 2).await);
+            let wait = limiter.free_in_secs(&key, 20_000, window, 2).await;
+            assert_eq!(wait, expected);
+            let then = 20_000 + i64::try_from(wait).expect("small") * 1_000;
+            assert!(limiter.count(&key, then - 1_000, window).await >= 2);
+            assert!(limiter.take(&key, then, window, 2).await);
+        }
     }
 
     /// Requests at one moment take what is left of the limit and no more, and a refused one is not
