@@ -3,14 +3,16 @@
 // the fields; the edge re-checks every value and is the authority. A personal value is typed here, sent
 // only with its consent ticked, and never shown again: the edge answers that one is held.
 
-import { For, Show, createResource, createSignal } from "solid-js";
+import { For, Show, batch, createEffect, createSignal, on } from "solid-js";
 
-import { api } from "../api/client";
-import type { CustomField } from "../api/schemas";
+import { ApiError, api } from "../api/client";
+import type { CustomDataResponse, CustomField } from "../api/schemas";
 import { t, type MessageKey } from "../i18n";
 import { drafted, wire, type Drafted } from "../lib/custom-values";
 import { ConsentBoxes, FieldInput, refusalKey } from "./FieldInputs";
 import { customData, fieldsOn } from "../state/custom-data";
+import { createScreenRead } from "../state/screen-read";
+import { ReadFailed } from "./StoreData";
 
 /** The consents the typed personal values need, each purpose once. */
 export function purposesFor(fields: readonly CustomField[], draft: Readonly<Record<string, Drafted>>): string[] {
@@ -18,36 +20,67 @@ export function purposesFor(fields: readonly CustomField[], draft: Readonly<Reco
   return [...new Set(typed.flatMap((field) => (field.consent_purpose_key === undefined ? [] : [field.consent_purpose_key])))];
 }
 
-/** The object's Details: its fields, typed and saved. Draws nothing where the package declares none. */
-export function ObjectFields(props: { object: string; objectId: string | undefined }) {
+/** The object's Details, typed and saved: what the edge holds, the draft over it, and the save. */
+function createDetails(props: { object: string; objectId: string | undefined }) {
   const fields = () => fieldsOn(customData().custom_fields ?? [], props.object);
-  const [held] = createResource(
-    () => (fields().length > 0 && props.objectId ? props.objectId : undefined),
-    (objectId) => api.objectCustomFields(props.object, objectId).catch(() => null),
-  );
+  // `null` until the edge has said what it holds, so an empty field is never mistaken for one with
+  // nothing in it.
+  const [held, setHeld] = createSignal<CustomDataResponse["values"] | null>(null);
   const [draft, setDraft] = createSignal<Readonly<Record<string, Drafted>>>({});
   const [consented, setConsented] = createSignal<ReadonlySet<string>>(new Set());
   const [outcome, setOutcome] = createSignal<MessageKey | null>(null);
+  const read = createScreenRead(
+    () => api.objectCustomFields(props.object, props.objectId ?? ""),
+    (answer) => setHeld(answer.values),
+    // The edge knows no custom data on this object yet: nothing is held.
+    { handled: (error) => error instanceof ApiError && error.reason === "UNKNOWN_OBJECT" && (setHeld([]), true) },
+  );
+  // Another object (the next bill of a split table) starts empty: nothing typed for the last one.
+  createEffect(
+    on([() => fields().length > 0, () => props.objectId], ([any, objectId]) => {
+      batch(() => (setHeld(null), setDraft({}), setConsented(new Set<string>()), setOutcome(null)));
+      if (any && objectId !== undefined) void read.run();
+    }),
+  );
   const valueOf = (field: CustomField) =>
-    draft()[field.custom_field_id] ?? (field.personal === true ? "" : drafted(field, held()?.values.find((value) => value.custom_field_id === field.custom_field_id)));
+    draft()[field.custom_field_id] ?? (field.personal === true ? "" : drafted(field, held()?.find((value) => value.custom_field_id === field.custom_field_id)));
+  const purposes = () => purposesFor(fields(), draft());
   const save = async () => {
-    const typed = fields().filter((field) => draft()[field.custom_field_id] !== undefined);
-    const values = typed.map((field) => wire(field, draft()[field.custom_field_id] ?? ""));
-    if (props.objectId === undefined || values.some((value) => value === "invalid")) return setOutcome("records.invalid_value");
-    const body = { object: props.object, object_id: props.objectId, values: values.filter((value) => value !== "invalid"), consented_purpose_keys: purposesFor(fields(), draft()) };
-    await api.setCustomFields(body).then(() => (setDraft({}), setOutcome("details.saved")), (caught: unknown) => setOutcome(refusalKey(caught)));
+    const [objectId, sent] = [props.objectId, draft()];
+    const values = fields().filter((field) => sent[field.custom_field_id] !== undefined).map((field) => wire(field, sent[field.custom_field_id] ?? ""));
+    if (objectId === undefined || values.some((value) => value === "invalid")) return setOutcome("records.invalid_value");
+    const body = { object: props.object, object_id: objectId, values: values.filter((value) => value !== "invalid"), consented_purpose_keys: purposes() };
+    const settled = await api.setCustomFields(body).then((answer) => () => {
+      setHeld(answer.values);
+      // What was typed while the save was out is kept.
+      setDraft((now) => Object.fromEntries(Object.entries(now).filter(([id, value]) => value !== sent[id])));
+      setOutcome("details.saved");
+    }, (caught: unknown) => () => void setOutcome(refusalKey(caught)));
+    if (props.objectId === objectId) batch(settled);
   };
+  const enter = (field: CustomField, value: Drafted) => setDraft((was) => ({ ...was, [field.custom_field_id]: value }));
+  const tick = (purpose: string, ticked: boolean) => setConsented((was) => new Set(ticked ? [...was, purpose] : [...was].filter((key) => key !== purpose)));
+  const ready = () => Object.keys(draft()).length > 0 && purposes().every((purpose) => consented().has(purpose));
+  return { fields, held, read, valueOf, purposes, consented, tick, enter, outcome, ready, save };
+}
+
+/** The object's Details: its fields, typed and saved. Draws nothing where the package declares none. */
+export function ObjectFields(props: { object: string; objectId: string | undefined }) {
+  const form = createDetails(props);
   return (
-    <Show when={fields().length > 0 && props.objectId}>
+    <Show when={form.fields().length > 0 && props.objectId}>
       <details class="mt-2 rounded-token border border-line px-3 py-2" data-outcome="object-fields">
         <summary class="min-h-touch content-center cursor-pointer font-semibold">{t("details.title")}</summary>
-        <For each={fields()}>{(field) => <FieldInput field={field} value={valueOf(field)} onInput={(value) => setDraft((was) => ({ ...was, [field.custom_field_id]: value }))} />}</For>
-        <ConsentBoxes purposes={purposesFor(fields(), draft())} given={consented()} onTick={(purpose, ticked) => setConsented((was) => new Set(ticked ? [...was, purpose] : [...was].filter((key) => key !== purpose)))} />
-        <Show when={outcome()}>{(key) => <p class="mt-2 text-sm" role="status" data-outcome="object-fields-outcome">{t(key())}</p>}</Show>
-        <button type="button" class="mt-3 min-h-touch rounded-token bg-primary px-4 font-semibold text-primary-ink disabled:opacity-50" data-step="saveDetails"
-          disabled={Object.keys(draft()).length === 0 || purposesFor(fields(), draft()).some((purpose) => !consented().has(purpose))} onClick={() => void save()}>
-          {t("records.save")}
-        </button>
+        <ReadFailed read={form.read} />
+        <Show when={form.held() !== null}>
+          <For each={form.fields()}>{(field) => <FieldInput field={field} value={form.valueOf(field)} onInput={(value) => form.enter(field, value)} />}</For>
+          <ConsentBoxes purposes={form.purposes()} given={form.consented()} onTick={form.tick} />
+          <Show when={form.outcome()}>{(key) => <p class="mt-2 text-sm" role="status" data-outcome="object-fields-outcome">{t(key())}</p>}</Show>
+          <button type="button" class="mt-3 min-h-touch rounded-token bg-primary px-4 font-semibold text-primary-ink disabled:opacity-50" data-step="saveDetails"
+            disabled={!form.ready()} onClick={() => void form.save()}>
+            {t("records.save")}
+          </button>
+        </Show>
       </details>
     </Show>
   );

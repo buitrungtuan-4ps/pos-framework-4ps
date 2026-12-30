@@ -4,18 +4,24 @@
 
 import { For, Show, type JSX } from "solid-js";
 
-import { ApiError } from "../api/client";
 import type { CustomField } from "../api/schemas";
 import { t, type MessageKey } from "../i18n";
 import type { Drafted } from "../lib/custom-values";
 import { packageLabel } from "../package/words";
 import { customData } from "../state/custom-data";
+import { isRefusal } from "../state/money-act";
 
 const INPUT = "mt-1 block min-h-touch w-full rounded-token border border-line bg-surface px-3";
 
-/** Why a save or a read was refused, as the operator reads it. */
+/**
+ * Why a save or a read was refused, as the operator reads it. No answer is not a refusal (nor is the
+ * edge's own time limit, `isRefusal`): the edge may have saved it, so saying "could not be saved" had a reservation entered twice.
+ */
 export function refusalKey(caught: unknown): MessageKey {
-  const reason = caught instanceof ApiError ? caught.reason : null;
+  if (!isRefusal(caught)) {
+    return "records.unconfirmed";
+  }
+  const reason = caught.reason;
   if (reason === "CUSTOM_ENTRY_REFUSED") {
     return "records.refused_entry";
   }
@@ -61,7 +67,7 @@ const INPUTS: Readonly<Record<string, (props: InputProps) => JSX.Element>> = {
     <input
       id={props.id}
       type="checkbox"
-      class="ml-3 h-6 w-6 align-middle"
+      class="ms-3 h-6 w-6 align-middle"
       checked={props.value === true}
       onChange={(event) => props.onInput(event.currentTarget.checked)}
     />

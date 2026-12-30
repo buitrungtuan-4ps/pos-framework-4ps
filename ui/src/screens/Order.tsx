@@ -9,6 +9,7 @@ import { BillBar } from "../kit/BillBar";
 import { Money } from "../kit/Money";
 import { MenuTile } from "../kit/MenuTile";
 import { ListRow } from "../kit/ListRow";
+import { Notice } from "../kit/Notice";
 import { Stepper } from "../kit/Stepper";
 import { ScrollRegion } from "../kit/ScrollRegion";
 import { UnavailableWords } from "../components/UnavailableWords";
@@ -607,7 +608,7 @@ export function Order() {
         <Show when={movable()}>
           <button
             type="button"
-            class="ml-auto min-h-touch whitespace-nowrap rounded-token border border-line px-3 text-sm text-ink-muted"
+            class="ms-auto min-h-touch whitespace-nowrap rounded-token border border-line px-3 text-sm text-ink-muted"
             aria-expanded={moving()}
             data-step="openMove"
             onClick={() => openMove()}
@@ -619,7 +620,7 @@ export function Order() {
           <button
             type="button"
             class="min-h-touch whitespace-nowrap rounded-token border border-line px-3 text-sm text-ink-muted"
-            classList={{ "ml-auto": !movable() }}
+            classList={{ "ms-auto": !movable() }}
             data-step="printPreBill"
             disabled={print.printing()}
             onClick={() => void printPreBill()}
@@ -675,13 +676,7 @@ export function Order() {
             above it is not drawn. A tablet draws it under the bar, so it is seen whether the bill
             is open or closed: the open bill covers the top of a tablet's screen. While a sheet is
             open (a dish's choices, a void's reasons) it shows in the sheet instead. */}
-        <Show when={choosing() || voiding() ? null : error()}>
-          {(message) => (
-            <p class="mb-3 rounded-token border border-danger px-3 py-2 text-danger" role="alert">
-              {message()}
-            </p>
-          )}
-        </Show>
+        <Notice message={choosing() || voiding() ? null : error()} class="mb-3" />
         <ul class="flex flex-col gap-2" classList={{ "bill-bar:hidden": !billOpen() }}>
           <For
             each={linesForTable(key())}

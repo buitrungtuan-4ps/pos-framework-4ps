@@ -52,7 +52,7 @@ export function TillScreenFrame(props: NodeProps): JSX.Element {
       <Show
         when={bounded()}
         fallback={
-          <ScrollRegion body>
+          <ScrollRegion body focusable>
             <section class={`${width()} px-4 pb-4`}>{drawn(false)}</section>
           </ScrollRegion>
         }

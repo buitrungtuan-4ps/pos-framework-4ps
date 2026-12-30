@@ -25,12 +25,18 @@ export function WeightDisplay() {
   const [refusal, setRefusal] = createSignal<string | null>(null);
   // A weight is out: a second tap would sell the item twice.
   const [sending, setSending] = createSignal(false);
+  // One read at a time: on a slow network they piled up, and an older weight could land last.
+  let out = false;
   const read = () => {
-    if (weighingItem() === null) return;
-    api.readScale().then(
-      (answer) => setReading(answer),
-      () => setReading(null),
-    );
+    if (weighingItem() === null || out) return;
+    out = true;
+    api
+      .readScale()
+      .then(
+        (answer) => setReading(answer),
+        () => setReading(null),
+      )
+      .finally(() => (out = false));
   };
   const timer = setInterval(read, READ_EVERY_MS);
   onCleanup(() => clearInterval(timer));

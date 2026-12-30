@@ -34,7 +34,7 @@ export function SeatPicker(props: {
           {(seat) => (
             <button
               type="button"
-              class={`min-h-touch w-11 rounded-token border border-line tabular-nums ${props.chosen === seat ? "bg-primary text-primary-ink" : "text-ink"}`}
+              class={`min-h-touch min-w-touch rounded-token border border-line tabular-nums ${props.chosen === seat ? "bg-primary text-primary-ink" : "text-ink"}`}
               aria-pressed={props.chosen === seat}
               data-step="chooseSeat"
               onClick={() => props.chooseSeat(seat)}

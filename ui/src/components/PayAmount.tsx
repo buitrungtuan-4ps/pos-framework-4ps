@@ -35,9 +35,11 @@ export function PayAmount(props: {
   );
   if (props.part === "figure") {
     return (
-      <div class="flex items-center justify-between gap-2 py-2">
-        <p class="min-w-0 text-sm text-ink-muted">{t("pay.amount_due")}</p>
-        <div class="shrink-0 whitespace-nowrap">
+      // Side by side where both fit; where they do not (Japanese at the largest text on a phone) the
+      // label goes above the figure, never down its side a character at a time.
+      <div class="flex flex-wrap items-center justify-between gap-x-2 py-2">
+        <p class="max-w-full text-sm text-ink-muted">{t("pay.amount_due")}</p>
+        <div class="ms-auto whitespace-nowrap">
           <Show when={props.check} fallback={loading()}>
             {(totals) => figure(totals)}
           </Show>
