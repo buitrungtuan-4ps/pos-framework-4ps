@@ -189,9 +189,9 @@ function NavGroupView(props: NavGroupProps) {
               };
               // Read from the same table the router reads, rather than from the
               // link's own `activeClass`: that matches on a path *prefix*, so the
-              // wizard at `/stores/new` used to light Stores up as well. `<A>` still
-              // sets `aria-current` itself, on an exact match, which is the half a
-              // screen reader needs and the half this cannot get wrong.
+              // wizard at `/stores/new` used to light Stores up as well. `aria-current`
+              // is said from it too: `<A>` marks only a link whose query is the address's,
+              // and a screen keeps its filters and its open group there.
               const here = () => props.openScreen() === id;
               return (
                 <li>
@@ -207,6 +207,7 @@ function NavGroupView(props: NavGroupProps) {
                     // tenant.
                     href={screenHref(id, tenantId(), storeId())}
                     end={specOf(id).path === "/"}
+                    aria-current={here() ? "page" : undefined}
                     // One class per state rather than a base plus an `activeClass`:
                     // the two would set the same properties under different
                     // variants, and which of `hover:bg-canvas` and an active

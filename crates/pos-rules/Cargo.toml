@@ -11,7 +11,7 @@ repository.workspace   = true
 [dependencies]
 # The CEL evaluator (ADR-0193 decision 1). No default features: no regex, chrono or base64, so the
 # dialect has no `matches()` and no time library, and the till's wasm32 build stays small.
-cel = { version = "0.15.0", default-features = false }
+cel = { version = "0.16.1", default-features = false }
 thiserror.workspace = true
 
 [lints]
