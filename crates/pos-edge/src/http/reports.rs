@@ -25,12 +25,12 @@ use serde::Serialize;
 
 use pos_core::decision::Actor;
 use pos_core::permission::Permission;
-use pos_ports::event_store::EventStore;
 use pos_proto::BusinessDate;
 use pos_proto::money::Money;
 
 use crate::app::Edge;
 use crate::http::{error_response, permission_refusal};
+use pos_edge_app::store::EdgeStore;
 
 /// What the store has taken today, as the Today screen's tile shows it.
 #[derive(Debug, Serialize)]
@@ -68,7 +68,7 @@ pub(crate) async fn takings<S>(
     Extension(actor): Extension<Actor>,
 ) -> Response
 where
-    S: EventStore + Send + Sync + 'static,
+    S: EdgeStore + Send + Sync + 'static,
 {
     if !edge
         .session()

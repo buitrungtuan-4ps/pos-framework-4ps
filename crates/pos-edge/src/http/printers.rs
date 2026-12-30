@@ -23,7 +23,6 @@ use serde::Serialize;
 use pos_core::business_date::{StoreTimeZone, local_time};
 use pos_core::decision::Actor;
 use pos_core::permission::Permission;
-use pos_ports::event_store::EventStore;
 use pos_proto::ClockSource;
 use pos_proto::ids::DeviceId;
 use pos_proto::time::Timestamp;
@@ -32,6 +31,7 @@ use crate::app::Edge;
 use crate::clock::SystemClock;
 use crate::http::{bad_request, parse_ulid};
 use crate::printing::{Printers, published_printers};
+use pos_edge_app::store::EdgeStore;
 
 /// One published printer, as the Devices screen lists it.
 #[derive(Debug, Serialize)]
@@ -68,7 +68,7 @@ pub(crate) struct TestPrintResponse {
 /// `GET /api/printers` — the printers this store published, in publication order.
 pub(crate) async fn list_printers<S>(State(edge): State<Arc<Edge<S>>>) -> Response
 where
-    S: EventStore + Send + Sync + 'static,
+    S: EdgeStore + Send + Sync + 'static,
 {
     let session = edge.session();
     let printers: Vec<PrinterResponse> = published_printers(&session.devices)
@@ -107,7 +107,7 @@ pub(crate) async fn test_printer<S>(
     Path(id): Path<String>,
 ) -> Response
 where
-    S: EventStore + Send + Sync + 'static,
+    S: EdgeStore + Send + Sync + 'static,
 {
     let Some(device_id) = parse_ulid(&id).map(DeviceId::new) else {
         return bad_request("a printer id is a ULID");

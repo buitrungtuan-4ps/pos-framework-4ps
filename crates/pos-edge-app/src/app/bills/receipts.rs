@@ -8,7 +8,6 @@ use pos_core::billing;
 use pos_core::business_date::derive_business_date;
 use pos_core::decision::Actor;
 use pos_core::permission::Permission;
-use pos_ports::event_store::EventStore;
 use pos_ports::subject_store::SubjectStore;
 use pos_proto::events::BillingReceiptReprinted;
 use pos_proto::ids::{BillId, SubjectId};
@@ -19,8 +18,9 @@ use crate::app::{
     AppError, BuyerDetails, Edge, MAX_SETTLED_LISTED, MILLISECONDS_PER_DAY, ReceiptCopy,
     SettledBillView, Takings,
 };
+use crate::store::EdgeStore;
 
-impl<S: EventStore> Edge<S> {
+impl<S: EdgeStore> Edge<S> {
     /// The bills this store settled in the current business day, newest first, at most
     /// [`MAX_SETTLED_LISTED`] of them: what the till lists to reprint a receipt from
     /// ([ADR-0164](../../../../../docs/adr/0164-a-receipt-is-reprinted-as-a-marked-copy-and-every-reprint-is-counted.md)).

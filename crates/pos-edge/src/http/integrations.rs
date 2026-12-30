@@ -17,10 +17,10 @@ use axum::extract::State;
 use axum::response::{IntoResponse, Response};
 use serde::Serialize;
 
-use pos_ports::event_store::EventStore;
 use pos_proto::WireEnum;
 
 use crate::app::Edge;
+use pos_edge_app::store::EdgeStore;
 
 /// One connection, as the Devices screen lists it.
 #[derive(Debug, Serialize)]
@@ -49,7 +49,7 @@ pub(crate) struct IntegrationResponse {
 /// `GET /api/integrations` — the connections that serve this store, most specific first.
 pub(crate) async fn list_integrations<S>(State(edge): State<Arc<Edge<S>>>) -> Response
 where
-    S: EventStore + Send + Sync + 'static,
+    S: EdgeStore + Send + Sync + 'static,
 {
     let session = edge.session();
     let integrations: Vec<IntegrationResponse> = session

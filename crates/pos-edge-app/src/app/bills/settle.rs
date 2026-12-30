@@ -12,7 +12,6 @@ use pos_core::decision::{
 use pos_core::error::DomainError;
 use pos_core::permission::Permission;
 use pos_ports::TxContext;
-use pos_ports::event_store::EventStore;
 use pos_ports::subject_store::{SubjectRecord, SubjectStore};
 use pos_proto::envelope::{EventEnvelope, RawPayload};
 use pos_proto::events::{BillingBillSettled, BillingPaymentCaptured};
@@ -27,8 +26,9 @@ use crate::app::{
     AppError, Approval, BillView, BuyerDetails, Edge, OrderSnapshot, TillScope, fee_records,
 };
 use crate::fanout::ServerMessage;
+use crate::store::EdgeStore;
 
-impl<S: EventStore> Edge<S> {
+impl<S: EdgeStore> Edge<S> {
     /// Settles a bill at the store's one drawer: [`Self::settle_bill_at`] from a device that is no
     /// till, which is what every device is where the store keeps one drawer.
     ///

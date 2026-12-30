@@ -13,15 +13,15 @@
 
 use pos_core::business_date::derive_business_date;
 use pos_ports::TxContext;
-use pos_ports::event_store::EventStore;
 use pos_ports::subject_store::SubjectStore;
 use pos_proto::ClockSource;
 use pos_proto::events::DataSubjectMasked;
 use pos_proto::ids::{DeviceId, SubjectId};
 
 use crate::app::{AppError, Edge};
+use crate::store::EdgeStore;
 
-impl<S: EventStore + SubjectStore> Edge<S> {
+impl<S: EdgeStore + SubjectStore> Edge<S> {
     /// Masks each subject in `subject_ids` that this store has not yet confirmed, and returns how
     /// many it confirmed. `device_id` is the box's own: no employee is behind an erasure.
     ///

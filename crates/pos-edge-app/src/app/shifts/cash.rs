@@ -6,7 +6,6 @@
 use pos_core::cash_count::CountBreakdown;
 use pos_core::decision::Actor;
 use pos_core::permission::Permission;
-use pos_ports::event_store::EventStore;
 use pos_proto::ShiftState;
 use pos_proto::events::{CashDrawerDropped, CashDrawerOpened, CashDrawerPaidIn, CashDrawerPaidOut};
 use pos_proto::ids::{DeviceId, ReasonCodeId, ShiftId};
@@ -14,8 +13,9 @@ use pos_proto::money::Money;
 use pos_proto::reason_codes::ReasonAction;
 
 use crate::app::{AppError, Approval, CashMovement, Edge, ShiftView, TillScope};
+use crate::store::EdgeStore;
 
-impl<S: EventStore> Edge<S> {
+impl<S: EdgeStore> Edge<S> {
     /// Records cash paid into or out of the drawer outside a sale, against the shift trading now
     /// (`cash.drawer.paid_in` or `cash.drawer.paid_out`,
     /// [ADR-0165](../../../../../docs/adr/0165-cash-paid-in-and-out-is-counted-in-the-drawer-and-a-no-sale-opening-needs-a-manager.md) decision 1).

@@ -5,7 +5,6 @@
 //! moving its guests to another table, and the order a table holds.
 
 use pos_core::decision::{Actor, TableCommand, decide_table};
-use pos_ports::event_store::EventStore;
 use pos_proto::events::{
     SalesOrderClosed, SalesOrderGuestsCounted, SalesOrderOpened, SalesTableClosed,
     SalesTableOpened, SalesTableTransferred,
@@ -15,11 +14,12 @@ use pos_proto::time::Timestamp;
 use pos_proto::{BillState, Open, SalesChannel, TableState};
 
 use crate::app::{AppError, Edge, TableView, TransferView};
+use crate::store::EdgeStore;
 
 /// The catalogue act whose route seats a table and opens its order (ADR-0244).
 const SEAT_ACT: &str = "sales.table.seat";
 
-impl<S: EventStore> Edge<S> {
+impl<S: EdgeStore> Edge<S> {
     /// When the guests at a table sat down, or `None` when nobody is sitting there.
     ///
     /// Read from the id of the order the table holds — a ULID minted at the moment it was seated,

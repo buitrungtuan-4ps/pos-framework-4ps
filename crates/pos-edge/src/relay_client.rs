@@ -257,7 +257,7 @@ pub trait RelayIntake: Send + Sync {
 
 impl<S, Q> RelayIntake for crate::order_in::EdgeOrderIn<S, Q>
 where
-    S: pos_ports::event_store::EventStore
+    S: pos_edge_app::store::EdgeStore
         + pos_ports::intake_ledger::IntakeLedger
         + pos_ports::subject_store::SubjectStore
         + Send

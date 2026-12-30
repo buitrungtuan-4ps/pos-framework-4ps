@@ -13,7 +13,6 @@ use pos_core::decision::{Actor, DecisionCtx};
 use pos_core::error::DomainError;
 use pos_core::machines::{Bill, BillTrigger};
 use pos_core::permission::Permission;
-use pos_ports::event_store::EventStore;
 use pos_ports::subject_store::SubjectStore;
 use pos_proto::events::BillingPaymentCaptured;
 use pos_proto::ids::{BillId, DeviceId, EmployeeId, FeeId, OrderId, PaymentId, ShiftId};
@@ -23,6 +22,7 @@ use pos_proto::{Open, PaymentMethod, PaymentOutcome};
 
 use super::card::CardMark;
 use crate::app::{AppError, Approval, BillRecord, BillView, Edge, TillScope};
+use crate::store::EdgeStore;
 
 /// What came of one payment towards a bill.
 #[derive(Debug, Clone)]
@@ -65,7 +65,7 @@ impl TakenPayment {
     }
 }
 
-impl<S: EventStore> Edge<S> {
+impl<S: EdgeStore> Edge<S> {
     /// Takes one payment towards an open bill (ADR-0220 decisions 1 and 2).
     ///
     /// A payment that covers what remains settles the bill, as [`Self::settle_bill_at`] does, in

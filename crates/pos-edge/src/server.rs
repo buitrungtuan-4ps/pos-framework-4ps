@@ -15,7 +15,6 @@ use key_vault_keyring::OsVault;
 use pos_core::activation::ActivationStanding;
 use pos_ports::config_store::ConfigStore;
 use pos_ports::device_registry::DeviceRegistry;
-use pos_ports::event_store::EventStore;
 use pos_ports::intake_ledger::IntakeLedger;
 use pos_ports::key_vault::{KeyVault, SecretName};
 use pos_ports::subject_store::SubjectStore;
@@ -47,6 +46,7 @@ use crate::ota_state::OtaStateAuthority;
 use crate::pairing::{ANNOUNCE_TARGET, Minter, Pairing, hosted_pairing_url, pairing_url};
 use crate::queue::QueueNumberAuthority;
 use crate::state::AppState;
+use pos_edge_app::store::EdgeStore;
 
 /// The environment variable carrying the store's scoped `read_config` API key
 /// ([ADR-0085](../../../docs/adr/0085-edge-cloud-sync-transport.md)). Supplied by the service unit
@@ -210,7 +210,7 @@ pub async fn serve<S, Q, A, L, P, J>(
     print_queue: J,
 ) -> Result<ServeOutcome, EdgeError>
 where
-    S: EventStore
+    S: EdgeStore
         + IntakeLedger
         + DeviceRegistry
         + ConfigStore
@@ -331,7 +331,7 @@ pub async fn serve_until<S, Q, A, L, P, J, F>(
     stop: F,
 ) -> Result<ServeOutcome, EdgeError>
 where
-    S: EventStore
+    S: EdgeStore
         + IntakeLedger
         + DeviceRegistry
         + ConfigStore
@@ -402,7 +402,7 @@ struct Starting<S> {
 
 impl<S> Starting<S>
 where
-    S: EventStore + Send + Sync + 'static,
+    S: EdgeStore + Send + Sync + 'static,
 {
     /// Reads what binding and the startup banner need, says whether the store's data is closed to
     /// other local accounts (ADR-0174), and settles the boot marker.
@@ -573,7 +573,7 @@ async fn last_drain<S>(
     path: std::path::PathBuf,
 ) -> Option<crate::drain_status::DrainStatus>
 where
-    S: EventStore + Send + Sync + 'static,
+    S: EdgeStore + Send + Sync + 'static,
 {
     // Nothing publishes on a LAN-only or unactivated box, so there was no drain to report and
     // its outbox waiting is its ordinary state, not an unfinished stop.
@@ -624,7 +624,7 @@ async fn report_drain<S>(
     path: std::path::PathBuf,
 ) -> crate::drain_status::DrainStatus
 where
-    S: EventStore + Send + Sync + 'static,
+    S: EdgeStore + Send + Sync + 'static,
 {
     let outbox_depth = match edge.store().outbox_depth(store_id).await {
         Ok(depth) => Some(depth),
@@ -794,7 +794,7 @@ pub async fn compose<S, Q, L, P, J>(
     restart: Option<Arc<dyn RestartRequest>>,
 ) -> Result<Composed, EdgeError>
 where
-    S: EventStore
+    S: EdgeStore
         + IntakeLedger
         + DeviceRegistry
         + ConfigStore
@@ -1082,7 +1082,7 @@ async fn revocations_at_boot<S>(
     registry: Arc<dyn DurableAuth>,
 ) -> Arc<DeviceRevocations>
 where
-    S: EventStore + ConfigStore,
+    S: EdgeStore + ConfigStore,
 {
     let revocations = Arc::new(DeviceRevocations::new(Arc::clone(pairing), registry));
     if let Err(error) = restore_device_revocations(edge, &revocations).await {
@@ -1178,7 +1178,7 @@ async fn compose_cloud_surface<S, Q, L, P, V>(
     lifecycle: Lifecycle<'_, V>,
 ) -> CloudSurface
 where
-    S: EventStore + IntakeLedger + ConfigStore + SubjectStore + Send + Sync + 'static,
+    S: EdgeStore + IntakeLedger + ConfigStore + SubjectStore + Send + Sync + 'static,
     Q: QueueNumberAuthority + 'static,
     L: LeaseAuthority + 'static,
     P: crate::print_agent::PrintAgents + 'static,
@@ -1269,7 +1269,7 @@ async fn start_cloud_sync<S, Q, L, P, V>(
     (grid_file, state_dir): (std::path::PathBuf, &std::path::Path),
 ) -> CloudSurface
 where
-    S: EventStore + IntakeLedger + ConfigStore + SubjectStore + Send + Sync + 'static,
+    S: EdgeStore + IntakeLedger + ConfigStore + SubjectStore + Send + Sync + 'static,
     Q: QueueNumberAuthority + 'static,
     L: LeaseAuthority + 'static,
     P: crate::print_agent::PrintAgents + 'static,
@@ -1386,7 +1386,7 @@ where
 /// one indexed query.
 fn spawn_retention_sweep<S>(edge: &Arc<Edge<S>>, shutdown_rx: &tokio::sync::watch::Receiver<bool>)
 where
-    S: EventStore + SubjectStore + Send + Sync + 'static,
+    S: EdgeStore + SubjectStore + Send + Sync + 'static,
 {
     // The store's other duty on its own clock, online or not: its deferred e-invoices (ADR-0229).
     crate::invoice_loop::spawn_invoice_issuing(edge, shutdown_rx);
@@ -1756,7 +1756,7 @@ fn spawn_ota<A, L, S>(wiring: OtaWiring<A, L, S>, shutdown_rx: &tokio::sync::wat
 where
     A: OtaStateAuthority + 'static,
     L: LeaseAuthority + 'static,
-    S: EventStore + Send + Sync + 'static,
+    S: EdgeStore + Send + Sync + 'static,
 {
     let Some(client) = wiring.client else {
         return;

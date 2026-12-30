@@ -35,4 +35,5 @@ pub mod line_notes;
 pub mod queue;
 pub mod receipt;
 pub mod sntp;
+pub mod store;
 pub mod sync_status;

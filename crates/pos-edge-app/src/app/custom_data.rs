@@ -22,7 +22,6 @@ use pos_core::decision::{Actor, DecisionCtx};
 use pos_core::package::{CheckedEntry, Entry, EntryFault, EntryRefusal, EntryTarget, check_entry};
 use pos_core::permission::Permission;
 use pos_ports::TxContext;
-use pos_ports::event_store::EventStore;
 use pos_ports::subject_store::{SubjectRecord, SubjectStore};
 use pos_proto::events::{CustomFieldValue, DataCustomFieldSet, DataCustomRecordChanged};
 use pos_proto::ids::{
@@ -37,6 +36,7 @@ use pos_proto::{Open, envelope::EventPayload};
 
 use crate::app::projection::HeldValues;
 use crate::app::{AppError, Edge, MILLISECONDS_PER_DAY};
+use crate::store::EdgeStore;
 
 /// The prefix of a subject field that records when a consent was given (ADR-0206 decision 6).
 pub const CONSENT_FIELD_PREFIX: &str = "consent.";
@@ -72,7 +72,7 @@ impl CustomDataView {
 /// What a personal write commits beside its event: the subject and its record.
 type SubjectWrite = Option<(SubjectId, SubjectRecord)>;
 
-impl<S: EventStore + SubjectStore> Edge<S> {
+impl<S: EdgeStore + SubjectStore> Edge<S> {
     /// Sets custom fields on an existing object: an order, a line, a bill, a table or a shift.
     ///
     /// Needs `data.record.write` and the object's own permission (ADR-0206 decision 7): an order's
