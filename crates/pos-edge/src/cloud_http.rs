@@ -40,12 +40,10 @@ use tokio_rustls::TlsConnector;
 use tokio_rustls::rustls::ClientConfig;
 use tokio_rustls::rustls::pki_types::{CertificateDer, ServerName};
 
-use pos_ports::subject_store::SubjectRecord;
-use pos_proto::ids::{StoreId, SubjectId};
+use pos_proto::ids::StoreId;
 
 use crate::config_client::{ConfigTransport, ConfigTransportError, SyncedConfig};
 use crate::heartbeat_client::{HeartbeatError, HeartbeatReport, HeartbeatTransport};
-use crate::relay_client::{PendingOrderDto, RelayTransport, RelayTransportError, StoreOutcome};
 
 /// How long any one request may take, end to end (resolve → connect → handshake → send → read). A
 /// black-hole cloud must never wedge a loop; a timeout is an ordinary transport failure the loop
@@ -76,7 +74,7 @@ impl CloudHttpError {
 /// One response from the store's cloud: the status, the body, and the headers as `(name, value)`
 /// with names lowercased.
 ///
-/// Private, because only [`OtaHttpTransport`] needs the headers and it converts straight into
+/// Private: [`RelayHttpTransport`] reads one header, and [`OtaHttpTransport`] converts straight into
 /// `cloud-sync-http`'s own `HttpResponse` — which is the type the artifact parser reads them
 /// through.
 #[derive(Debug)]
@@ -640,90 +638,10 @@ impl HeartbeatTransport for HeartbeatHttpTransport {
     }
 }
 
-// -------------------------------------------------------------------------------------------------
-// Order-relay transport
-// -------------------------------------------------------------------------------------------------
-
-/// The field [`RelayTransport`]: pulls the store's parked orders and acks each outcome over HTTPS
-/// ([ADR-0061](../../../docs/adr/0061-order-relay.md), [ADR-0087](../../../docs/adr/0087-edge-relay-and-event-publish.md)).
-///
-/// Outbound-only, like every other rail the store runs: the cloud never dials the shop. The pull is a
-/// long-poll — the cloud holds it open until an order arrives or its cap elapses — so this transport
-/// carries [`RELAY_REQUEST_TIMEOUT`] rather than the client's ordinary one. Both routes require the
-/// store key to hold the `relay_orders` scope alongside `read_config`; a key without it is answered
-/// `403`, which surfaces here as an ordinary transport failure the loop backs off from (ADR-0087).
-#[derive(Debug, Clone)]
-pub struct RelayHttpTransport {
-    client: CloudHttpClient,
-    store_id: StoreId,
-}
-
-impl RelayHttpTransport {
-    /// Builds a relay transport over `client` for `store_id`, lengthening the client's timeout to
-    /// outlast the cloud's park.
-    #[must_use]
-    pub fn new(client: CloudHttpClient, store_id: StoreId) -> Self {
-        Self {
-            client: client.with_timeout(RELAY_REQUEST_TIMEOUT),
-            store_id,
-        }
-    }
-}
-
-impl RelayTransport for RelayHttpTransport {
-    async fn pull(&self) -> Result<Vec<PendingOrderDto>, RelayTransportError> {
-        let path = relay_pull_path(self.store_id);
-        let (status, body) = self
-            .client
-            .request(&hyper::Method::GET, &path, None, Vec::new())
-            .await
-            .map_err(|error| RelayTransportError::new(error.to_string()))?;
-        match status {
-            200 => serde_json::from_slice::<Vec<PendingOrderDto>>(&body).map_err(|error| {
-                RelayTransportError::new(format!("the pull response did not parse: {error}"))
-            }),
-            other => Err(RelayTransportError::new(format!(
-                "the cloud refused the order pull with status {other}"
-            ))),
-        }
-    }
-
-    async fn ack(
-        &self,
-        queued_id: &str,
-        outcome: &StoreOutcome,
-    ) -> Result<(), RelayTransportError> {
-        let path = relay_ack_path(self.store_id, queued_id);
-        let body = serde_json::to_vec(outcome).map_err(|error| {
-            RelayTransportError::new(format!("the ack body could not be encoded: {error}"))
-        })?;
-        let (status, _body) = self
-            .client
-            .request(&hyper::Method::POST, &path, None, body)
-            .await
-            .map_err(|error| RelayTransportError::new(error.to_string()))?;
-        match status {
-            // The cloud answers 204 whether or not the row was still pending: acking twice is not an
-            // error, which is what makes at-least-once redelivery safe.
-            204 => Ok(()),
-            other => Err(RelayTransportError::new(format!(
-                "the cloud refused the order ack with status {other}"
-            ))),
-        }
-    }
-
-    async fn recipient(
-        &self,
-        subject_id: SubjectId,
-    ) -> Result<Option<SubjectRecord>, RelayTransportError> {
-        relay::fetch_recipient(&self.client, self.store_id, subject_id).await
-    }
-}
-
 mod gateway;
 mod relay;
 pub use gateway::GatewayHttpTransport;
-use relay::{relay_ack_path, relay_pull_path};
+pub use relay::RelayHttpTransport;
 
 // -------------------------------------------------------------------------------------------------
 // OTA transport
@@ -838,10 +756,10 @@ mod tests {
     use pos_proto::ids::StoreId;
     use pos_proto::ulid::Ulid;
 
+    use super::relay::{relay_ack_path, relay_pull_path};
     use super::{
         ARTIFACT_REQUEST_TIMEOUT, CloudHttpClient, ConfigPull, ConfigSyncWire, OtaHttpTransport,
-        RELAY_REQUEST_TIMEOUT, REQUEST_TIMEOUT, RelayHttpTransport, interpret, relay_ack_path,
-        relay_pull_path, request_line,
+        RELAY_REQUEST_TIMEOUT, REQUEST_TIMEOUT, RelayHttpTransport, interpret, request_line,
     };
     use crate::relay_client::StoreOutcome;
 
@@ -952,7 +870,11 @@ mod tests {
         // The regression this guards: the ordinary 15s timeout is shorter than the cloud's 20s park,
         // so a relay built on an unmodified client would time out every poll on a quiet store and
         // never see an order (ADR-0087).
-        let transport = RelayHttpTransport::new(client(), StoreId::new(Ulid::from_u128(1)));
+        let transport = RelayHttpTransport::new(
+            client(),
+            StoreId::new(Ulid::from_u128(1)),
+            crate::held_request::HeldRequest::default(),
+        );
         assert_eq!(transport.client.timeout, RELAY_REQUEST_TIMEOUT);
         assert!(
             RELAY_REQUEST_TIMEOUT > Duration::from_secs(20),

@@ -1,13 +1,14 @@
 // A package version published through the console is running on a store within about a second
-// (roadmap-v4 phase 1; ADR-0189, ADR-0195 decision 6).
+// (roadmap-v4 phase 1; ADR-0189, ADR-0195 decision 6, ADR-0376).
 //
-// Every piece is the real one: the `pos_cloud` binary over its own PostgreSQL database, a NATS
-// server, and the `pos-edge` binary dialling the cloud over https with a store's own `read_config`
-// key, exactly as a provisioned box does. The console's calls are the `/admin` routes its screens
+// Every piece is the real one: the `pos_cloud` binary over its own PostgreSQL database, and
+// the `pos-edge` binary dialling the cloud over https with its own device credential, exactly as an
+// activated box does. There is no broker. The console's calls are the `/admin` routes its screens
 // make, signed in with a password and a second factor.
 //
 // What is timed is the whole chain: from the moment the console sends the settings write that pins
-// a version, through the publish, the wake on `pos.store.<store_id>.config`, the store's pull, to
+// a version, through the publish, the answer to the order request the store holds open, the random
+// wait of up to 300 ms before its pull, the pull itself, to
 // the edge saying it applied the configuration that wake announced. The edge says so only once the
 // document, package included, has been applied as a whole (ADR-0189 decision 6), so that line is
 // "running", not "received".
@@ -15,14 +16,10 @@
 // Run from `dashboard/` after building both binaries (`cargo build -p pos-cloud -p pos-edge`, the
 // edge stamped with a release that runs packages):
 //
-//   POS_E2E_POSTGRES=postgres://pos:pos@127.0.0.1:5432 NATS_URL=127.0.0.1:4222 \
-//     node tests/publish-to-edge.mjs
+//   POS_E2E_POSTGRES=postgres://pos:pos@127.0.0.1:5432 node tests/publish-to-edge.mjs
 //
 // It exits non-zero, saying why, if any publish took longer than the budget or reached the store
 // by any path but the wake.
-//
-// The cloud starts first, on a broker no store has used, so this also proves a cloud creates the
-// fleet stream itself rather than refusing to start (`link-nats`'s cursor, #1224).
 
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
@@ -38,9 +35,6 @@ import { startCloud, totp } from "./cloud.mjs";
 const EDGE_BINARY =
   process.env["POS_EDGE_BIN"] ??
   fileURLToPath(new URL("../../target/debug/pos-edge", import.meta.url));
-
-/** The broker both ends use, as `link-nats` takes it. */
-const NATS = process.env["NATS_URL"];
 
 /**
  * The budget: ADR-0195 decision 6's one second, from the console's write to the store running it.
@@ -136,10 +130,6 @@ async function storeBox(cloud, store) {
       `bind = "127.0.0.1:${port}"`,
       `store_path = "${join(directory, "store.sqlite")}"`,
       "",
-      "[nats]",
-      'stream = "POS_FLEET"',
-      'subject = "pos.fleet.events"',
-      "",
     ].join("\n"),
   );
   const lines = [];
@@ -151,7 +141,6 @@ async function storeBox(cloud, store) {
         POS_EDGE_CONFIG: config,
         POS_EDGE_VAULT_KEY: vaultKey,
         POS_EDGE_VAULT_DIR: vaultDir,
-        POS_EDGE_NATS_URL: NATS,
         RUST_LOG: "info",
         NO_COLOR: "1",
       },
@@ -203,18 +192,7 @@ function percentile(values, p) {
 }
 
 async function main() {
-  if (NATS === undefined) {
-    throw new Error("NATS_URL is unset. Point it at a NATS server with JetStream, e.g. `127.0.0.1:4222`");
-  }
-  const cloud = await startCloud({
-    extraConfig: [
-      "[nats]",
-      `url = "${NATS}"`,
-      'stream = "POS_FLEET"',
-      `durable = "e2e_${randomBytes(4).toString("hex")}"`,
-      'filter_subject = "pos.fleet.events"',
-    ],
-  });
+  const cloud = await startCloud({});
   let edge = null;
   try {
     cloud.useSession(await signIn(cloud));
@@ -283,13 +261,13 @@ async function main() {
     await until("the edge to stop for its restart", () => (edge.exited() !== null ? true : undefined));
     edge.start();
     // The store's boot report tells the cloud its release, which decides whether a version may
-    // reach it (ADR-0189 decision 5), and its wake rides the broker connection it opens. The
-    // untimed first publish below is delivered by the poll if the subscription is not up yet, so
-    // nothing here waits on a guess; every timed one after it must arrive by the wake.
-    await until("the edge to connect to the broker with its wake on", () =>
+    // reach it (ADR-0189 decision 5), and its wake rides the order request it holds open. The
+    // first of those is answered by the untimed publish below, or by the end of its hold, so nothing
+    // here waits on a guess; every timed one after it must arrive by the wake.
+    await until("the edge to start its cloud loops", () =>
       edge.exited() !== null
         ? Promise.reject(new Error(`pos-edge exited with ${edge.exited()}:\n${edge.log()}`))
-        : edge.said("config wake enabled over NATS") && edge.said("event: connected")
+        : edge.said("event publish enabled over HTTPS")
           ? true
           : undefined,
     );
@@ -306,6 +284,9 @@ async function main() {
       edge.lines.some((line) => line.text.includes(`version=${first}`) || line.text.includes(`config_version_id=${first}`))
         ? true
         : undefined,
+    );
+    await until("the cloud to name the store's version on its order request", () =>
+      edge.said("names this store's newest configuration on its order request") ? true : undefined,
     );
     await sleep(GAP_MS);
 

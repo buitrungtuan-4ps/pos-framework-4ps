@@ -56,6 +56,7 @@ pub mod error;
 pub mod event_publish;
 pub mod grid_client;
 pub mod heartbeat_client;
+pub mod held_request;
 pub mod http;
 pub mod installer;
 pub mod invoice_loop;

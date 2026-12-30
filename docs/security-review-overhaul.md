@@ -184,7 +184,7 @@ condition in a package is compiled under §8's limits before the version is appl
 
 | # | Finding | Severity | Status |
 |---|---|---|---|
-| N1 | **One fleet token on the bus.** Until per-store mTLS ([ADR-0089](adr/0089-edge-event-bus-transport.md)), any box can subscribe to every store's wake subject, which shows when a store publishes, and can forge a wake, which costs that store one pull | Low | Tracked with gate **H12**, until per-store mTLS lands as [ADR-0195](adr/0195-the-cloud-wakes-a-store-to-pull-its-config.md) decision 5 describes |
+| N1 | **One fleet token on the bus.** Until per-store mTLS ([ADR-0089](adr/0089-edge-event-bus-transport.md)), any box can subscribe to every store's wake subject, which shows when a store publishes, and can forge a wake, which costs that store one pull | Low | Open until the security maintainers close it. Changed by [ADR-0376](adr/0376-the-configuration-wake-travels-on-the-order-request-a-store-holds-open.md): the wake no longer travels on the bus. A store hears it on its own order request, under a credential that reaches only its own store |
 
 ## 8. CEL evaluation limits (ADR-0193, ADR-0202)
 

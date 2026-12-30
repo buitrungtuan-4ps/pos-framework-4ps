@@ -477,8 +477,8 @@ From [`docs/openapi-device.json`](../openapi-device.json).
 | POST | `/sync/stores/{store_id}/events/hello` | `edge_events_hello` | `device_credential` (publish_events) | — | [`crates/pos-cloud/src/http/sync.rs`](../../crates/pos-cloud/src/http/sync.rs) |
 | POST | `/sync/stores/{store_id}/gateway/calls` | `store_gateway_call` | `device_credential` (call_gateway) | — | [`crates/pos-cloud/src/gateway/sync.rs`](../../crates/pos-cloud/src/gateway/sync.rs) |
 | POST | `/sync/stores/{store_id}/heartbeat` | `edge_heartbeat` | `device_credential` (read_config) | — | [`crates/pos-cloud/src/http/sync.rs`](../../crates/pos-cloud/src/http/sync.rs) |
-| GET | `/sync/stores/{store_id}/orders` | `pull_orders` | `device_credential` (relay_orders) | — | [`crates/pos-cloud/src/relay.rs`](../../crates/pos-cloud/src/relay.rs) |
-| POST | `/sync/stores/{store_id}/orders/{queued_id}/ack` | `ack_order` | `device_credential` (relay_orders) | — | [`crates/pos-cloud/src/relay.rs`](../../crates/pos-cloud/src/relay.rs) |
+| GET | `/sync/stores/{store_id}/orders` | `pull_orders` | `device_credential` (relay_orders) | — | [`crates/pos-cloud/src/relay/sync.rs`](../../crates/pos-cloud/src/relay/sync.rs) |
+| POST | `/sync/stores/{store_id}/orders/{queued_id}/ack` | `ack_order` | `device_credential` (relay_orders) | — | [`crates/pos-cloud/src/relay/sync.rs`](../../crates/pos-cloud/src/relay/sync.rs) |
 | POST | `/sync/stores/{store_id}/reconcile` | `store_reconcile` | `device_credential` (read_config) | — | [`crates/pos-cloud/src/http/reconcile.rs`](../../crates/pos-cloud/src/http/reconcile.rs) |
 | POST | `/sync/stores/{store_id}/report` | `receive_store_report` | `device_credential` (read_config) | — | [`crates/pos-cloud/src/http/ota/report.rs`](../../crates/pos-cloud/src/http/ota/report.rs) |
 | POST | `/sync/stores/{store_id}/store-lan-intermediate` | `renew_store_lan_intermediate` | `device_credential` (read_config) | — | [`crates/pos-cloud/src/http/store_lan.rs`](../../crates/pos-cloud/src/http/store_lan.rs) |

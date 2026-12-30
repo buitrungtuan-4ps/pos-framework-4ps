@@ -80,7 +80,8 @@ pub trait RelayWake: Send + Sync {
     /// Begins listening for the next outcome against `queued_id`, before reading.
     fn subscribe_reported(&self, tenant: TenantId, queued_id: OrderQueueId) -> Self::ReportedWait;
 
-    /// Signals that `store` has at least one newly queued order. Called after the write commits.
+    /// Signals that the request `store` holds open has something to answer: a newly queued order, or a
+    /// new configuration version (ADR-0376). Called after the write commits.
     fn queued(&self, tenant: TenantId, store: StoreId);
 
     /// Signals that a store reported an outcome for `queued_id`. Called after the write commits.

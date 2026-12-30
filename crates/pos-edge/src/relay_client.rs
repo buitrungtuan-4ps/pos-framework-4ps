@@ -336,15 +336,22 @@ const RETRY_JITTER_DIVISOR: u32 = 2;
 /// Entropy comes from the OS. A failure to read it falls back to the un-jittered backoff, because a
 /// reconnect that is merely synchronised is far better than one that does not happen.
 fn jittered(backoff: Duration) -> Duration {
+    let half = backoff / RETRY_JITTER_DIVISOR;
+    random_up_to(half.saturating_mul(2)).map_or(backoff, |offset| {
+        backoff.saturating_sub(half).saturating_add(offset)
+    })
+}
+
+/// A random time from nothing to `most`, so stores told of the same thing at the same moment do not
+/// all act on it at once. `None` when the OS gives no entropy.
+pub(crate) fn random_up_to(most: Duration) -> Option<Duration> {
     let mut bytes = [0u8; 8];
-    if getrandom::fill(&mut bytes).is_err() {
-        return backoff;
-    }
-    let half = backoff.as_nanos() / u128::from(RETRY_JITTER_DIVISOR);
-    let width = half.saturating_mul(2).saturating_add(1);
-    let low = backoff.as_nanos().saturating_sub(half);
+    getrandom::fill(&mut bytes).ok()?;
+    let width = most.as_nanos().saturating_add(1);
     let offset = u128::from(u64::from_le_bytes(bytes)) % width;
-    Duration::from_nanos(u64::try_from(low.saturating_add(offset)).unwrap_or(u64::MAX))
+    Some(Duration::from_nanos(
+        u64::try_from(offset).unwrap_or(u64::MAX),
+    ))
 }
 
 /// The relay client: a transport to the cloud queue and the local [`RelayIntake`] each pulled order is

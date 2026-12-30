@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Pizza 4P's. All rights reserved.
 // Proprietary and confidential. Internal use only. See LICENSE.
 
-//! The order relay's routes, and the recipient a relayed delivery order names, read from the
+//! The order relay's transport and its routes, and the recipient a relayed delivery order names, read from the
 //! store's own `GET /sync/stores/{store_id}/subjects/{subject_id}`
 //! ([ADR-0215](../../../../docs/adr/0215-a-delivery-order-names-its-vendor.md) decision 3). The
 //! answer is personal data: it becomes a [`SubjectRecord`] and nothing of it reaches a log.
@@ -13,9 +13,106 @@ use pos_proto::ids::{StoreId, SubjectId};
 use pos_proto::time::Timestamp;
 use serde::Deserialize;
 
-use super::CloudHttpClient;
+use super::{CloudHttpClient, CloudResponse, RELAY_REQUEST_TIMEOUT};
 use crate::delivery_answers::{AnswerBody, AnswerTransport, Posted};
-use crate::relay_client::RelayTransportError;
+use crate::held_request::{CONFIG_VERSION_HEADER, HeldRequest};
+use crate::relay_client::{PendingOrderDto, RelayTransport, RelayTransportError, StoreOutcome};
+
+/// The field [`RelayTransport`]: pulls the store's parked orders and acks each outcome over HTTPS
+/// ([ADR-0061](../../../../docs/adr/0061-order-relay.md), [ADR-0087](../../../../docs/adr/0087-edge-relay-and-event-publish.md)).
+///
+/// Outbound-only, like every other rail the store runs: the cloud never dials the shop. The pull is a
+/// long-poll — the cloud holds it open until an order arrives or its cap elapses — so this transport
+/// carries [`RELAY_REQUEST_TIMEOUT`] rather than the client's ordinary one. Both routes require the
+/// store key to hold the `relay_orders` scope alongside `read_config`; a key without it is answered
+/// `403`, which surfaces here as an ordinary transport failure the loop backs off from (ADR-0087).
+#[derive(Debug, Clone)]
+pub struct RelayHttpTransport {
+    pub(super) client: CloudHttpClient,
+    store_id: StoreId,
+    /// What each pull says of the configuration, and who hears its answer (ADR-0376).
+    held: HeldRequest,
+}
+
+impl RelayHttpTransport {
+    /// Builds a relay transport over `client` for `store_id`, lengthening the client's timeout to
+    /// outlast the cloud's park. `held` hears what each pull's answer says of the configuration.
+    #[must_use]
+    pub fn new(client: CloudHttpClient, store_id: StoreId, held: HeldRequest) -> Self {
+        Self {
+            client: client.with_timeout(RELAY_REQUEST_TIMEOUT),
+            store_id,
+            held,
+        }
+    }
+
+    /// One pull, whatever it says of the configuration.
+    async fn pull_once(&self) -> Result<CloudResponse, RelayTransportError> {
+        let path = relay_pull_path(self.store_id);
+        let query = self.held.query();
+        let response = self
+            .client
+            .request_full(&hyper::Method::GET, &path, Some(&query), Vec::new())
+            .await
+            .map_err(|error| RelayTransportError::new(error.to_string()))?;
+        match response.status {
+            200 => Ok(response),
+            other => Err(RelayTransportError::new(format!(
+                "the cloud refused the order pull with status {other}"
+            ))),
+        }
+    }
+}
+
+impl RelayTransport for RelayHttpTransport {
+    async fn pull(&self) -> Result<Vec<PendingOrderDto>, RelayTransportError> {
+        let response = self
+            .pull_once()
+            .await
+            .inspect_err(|_error| self.held.lost())?;
+        self.held.answered(
+            response
+                .headers
+                .iter()
+                .find(|(name, _)| name == CONFIG_VERSION_HEADER)
+                .map(|(_, value)| value.as_str()),
+        );
+        serde_json::from_slice::<Vec<PendingOrderDto>>(&response.body).map_err(|error| {
+            RelayTransportError::new(format!("the pull response did not parse: {error}"))
+        })
+    }
+
+    async fn ack(
+        &self,
+        queued_id: &str,
+        outcome: &StoreOutcome,
+    ) -> Result<(), RelayTransportError> {
+        let path = relay_ack_path(self.store_id, queued_id);
+        let body = serde_json::to_vec(outcome).map_err(|error| {
+            RelayTransportError::new(format!("the ack body could not be encoded: {error}"))
+        })?;
+        let (status, _body) = self
+            .client
+            .request(&hyper::Method::POST, &path, None, body)
+            .await
+            .map_err(|error| RelayTransportError::new(error.to_string()))?;
+        match status {
+            // The cloud answers 204 whether or not the row was still pending: acking twice is not an
+            // error, which is what makes at-least-once redelivery safe.
+            204 => Ok(()),
+            other => Err(RelayTransportError::new(format!(
+                "the cloud refused the order ack with status {other}"
+            ))),
+        }
+    }
+
+    async fn recipient(
+        &self,
+        subject_id: SubjectId,
+    ) -> Result<Option<SubjectRecord>, RelayTransportError> {
+        fetch_recipient(&self.client, self.store_id, subject_id).await
+    }
+}
 
 /// The cloud's answer. Mirrors `pos_cloud::connectors::recipient`'s; no `Debug`, so no value can be
 /// printed.
@@ -86,7 +183,7 @@ fn answers_path(store_id: StoreId) -> String {
     format!("/sync/stores/{store_id}/delivery/answers")
 }
 
-impl AnswerTransport for super::RelayHttpTransport {
+impl AnswerTransport for RelayHttpTransport {
     async fn post(&self, body: &AnswerBody) -> Result<Posted, RelayTransportError> {
         let bytes = serde_json::to_vec(body)
             .map_err(|_| RelayTransportError::new("the answer could not be encoded"))?;

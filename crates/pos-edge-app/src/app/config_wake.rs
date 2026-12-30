@@ -15,7 +15,7 @@ pub const WAKE_SAMPLES_MAX: usize = 128;
 /// How a published change reaches the store.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ConfigDelivery {
-    /// On the 30-second poll alone: no bus, or the bus is down.
+    /// On the 30-second poll alone: the order request that carries the wake is not being answered.
     #[default]
     Poll,
     /// On the cloud's wake, with the poll behind it.
