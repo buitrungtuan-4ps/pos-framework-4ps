@@ -11,7 +11,7 @@ use pos_proto::ulid::Ulid;
 use pos_proto::wire_enum::WireEnum;
 use store_postgres::FleetStoreRow;
 
-use super::fleet_row;
+use super::fleet::fleet_row;
 use crate::lease::{Region, StorePlacement};
 use crate::registry::EntityStatus;
 
