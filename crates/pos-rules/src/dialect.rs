@@ -62,38 +62,6 @@ pub const FUNCTIONS: [&str; 21] = [
 /// fraction.
 const DOUBLE: &str = "double";
 
-/// The deepest the brackets of `source` nest, outside string literals, checked before parsing.
-///
-/// The parser descends once per bracket, and its frames are large: an unoptimised build overflows a
-/// 2 MiB thread stack at about 16 nested parentheses, before any walk of the tree could refuse
-/// them, and an overflow aborts the process rather than unwinding. Counting the brackets in the
-/// text first keeps the parser's recursion within [`DEPTH_MAX`] whatever the source.
-pub(crate) fn bracket_depth(source: &str) -> usize {
-    let chars: Vec<char> = source.chars().collect();
-    let mut depth: usize = 0;
-    let mut deepest = 0;
-    let mut at = 0;
-    while let Some(&c) = chars.get(at) {
-        match c {
-            '(' | '[' | '{' => {
-                depth += 1;
-                deepest = deepest.max(depth);
-                at += 1;
-            }
-            ')' | ']' | '}' => {
-                depth = depth.saturating_sub(1);
-                at += 1;
-            }
-            '\'' | '"' => {
-                let raw = at > 0 && matches!(chars.get(at - 1), Some('r' | 'R'));
-                at = past_string(&chars, at, c, raw);
-            }
-            _ => at += 1,
-        }
-    }
-    deepest
-}
-
 /// The start of what the parser says of a chain, such as `a.a.a`, longer than it will follow. It has
 /// no kind of its own to match on; `tests.rs` holds the wording.
 const PARSER_TOO_DEEP: &str = "Recursion limit of";
@@ -109,23 +77,6 @@ pub(crate) fn unparsed(refused: &ParseErrors) -> RuleError {
     } else {
         RuleError::Syntax(refused.to_string())
     }
-}
-
-/// The index just past the string literal opening at `at` with `quote`, triple-quoted or not.
-fn past_string(chars: &[char], at: usize, quote: char, raw: bool) -> usize {
-    let triple = chars.get(at + 1) == Some(&quote) && chars.get(at + 2) == Some(&quote);
-    let width = if triple { 3 } else { 1 };
-    let mut at = at + width;
-    while let Some(&c) = chars.get(at) {
-        if c == '\\' && !raw {
-            at += 2;
-        } else if c == quote && (0..width).all(|k| chars.get(at + k) == Some(&quote)) {
-            return at + width;
-        } else {
-            at += 1;
-        }
-    }
-    at
 }
 
 /// Checks every node of `expr` against the dialect.
