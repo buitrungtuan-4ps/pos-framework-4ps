@@ -153,6 +153,13 @@ where
 
     // The real edge stores events in SQLite (ADR-0015); the example uses the in-memory fakes.
     let store = SqliteStore::open(&config.store_path).map_err(EdgeError::Store)?;
+    // Said and not acted on: a fault in a record never closes a shop (ADR-0350 decision 5).
+    if let Ok(Some(file)) = store_sqlite::built_from_another_text(&config.store_path) {
+        tracing::error!(
+            file,
+            "this store's database was built from another text of a schema file"
+        );
+    }
     let identity = StoreIdentity::for_store(config.store_id);
     let authorities = Authorities::of(&store);
     let edge = Arc::new(
