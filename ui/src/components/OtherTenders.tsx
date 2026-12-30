@@ -5,6 +5,7 @@
 
 import { Show } from "solid-js";
 
+import { Button } from "../../../packages/ui-kit/src/Button";
 import { t } from "../i18n";
 import { tenderAccepted } from "../state/store";
 import { CardParked, type CardTerminal } from "./CardTerminal";
@@ -24,31 +25,27 @@ export function OtherTenders(props: {
       <Show when={tenderAccepted("PAYMENT_METHOD_CARD")}>
         <CardParked card={props.card} />
         <Show when={props.card.parked() === null}>
-        <button
-          type="button"
-          class="min-h-touch rounded-token border border-line bg-surface disabled:opacity-50"
-          disabled={props.waiting || props.busy !== null || props.card.busy()}
-          aria-busy={props.busy !== null || props.card.busy()}
+        <Button
+          disabled={props.waiting}
+          busy={props.busy !== null || props.card.busy()}
           data-step="payCard"
           onClick={() => props.payCard()}
         >
           {t(props.busy === "PAYMENT_METHOD_CARD" || props.card.busy() ? "pay.paying" : "pay.card")}
-        </button>
+        </Button>
         </Show>
       </Show>
       {/* Nothing here reaches a bank, which is why the button says the money *arrived*: the cashier
           records it once they have seen it land. */}
       <Show when={tenderAccepted("PAYMENT_METHOD_QR")}>
-        <button
-          type="button"
-          class="min-h-touch rounded-token border border-line bg-surface disabled:opacity-50"
-          disabled={props.waiting || props.busy !== null}
-          aria-busy={props.busy !== null}
+        <Button
+          disabled={props.waiting}
+          busy={props.busy !== null}
           data-step="payQr"
           onClick={() => props.payQr()}
         >
           {t(props.busy === "PAYMENT_METHOD_QR" ? "pay.paying" : "pay.qr")}
-        </button>
+        </Button>
         <p class="text-sm text-ink-muted">{t("pay.qr_hint")}</p>
       </Show>
     </div>

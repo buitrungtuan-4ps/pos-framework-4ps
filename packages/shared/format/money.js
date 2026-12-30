@@ -17,8 +17,7 @@ function digitsOf(amountMinor) {
     return { digits: (negative ? -amountMinor : amountMinor).toString(), negative };
   }
   if (!Number.isSafeInteger(amountMinor)) {
-    // A fraction or an unsafe integer here is a bug upstream, and drawing it would print a figure
-    // that is not the one on the bill.
+    // A bug upstream: drawing it would print a figure that is not the bill's.
     throw new RangeError(`amount_minor must be a safe integer, got ${String(amountMinor)}`);
   }
   const negative = amountMinor < 0;
@@ -32,8 +31,7 @@ function digitsOf(amountMinor) {
  * @returns {string}
  */
 function group(digits, format) {
-  // A group of no digits would never end; the edge refuses to publish one, and the guard is written
-  // rather than assumed, as the receipt's `group_digits` writes it.
+  // A group of no digits would never end.
   const size = Math.max(1, Math.trunc(format.digits_per_group));
   let grouped = "";
   for (let index = 0; index < digits.length; index += 1) {
@@ -92,7 +90,6 @@ export function formatMoney(money, style) {
         break;
     }
   }
-  // The never-blank fallback (ADR-0322 decision 3): what an older cloud, an older edge, or a pack
-  // that chose no symbol leaves the store with.
+  // A store that publishes no symbol (ADR-0322 decision 3).
   return `${sign}${money.currency_code} ${body}`;
 }

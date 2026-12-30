@@ -51,6 +51,33 @@ describe("the device's theme", () => {
     expect(root.dataset["theme"]).toBe("light");
   });
 
+  it("is the kitchen screens' own where one chose it there, and stays so across a reload", async () => {
+    /** Shows a kitchen screen over the modules just read, and says how to leave it. */
+    const showKitchen = async () => {
+      const { render } = await import("solid-js/web");
+      const { useDarkTakeover } = await import("../src/lib/screen");
+      return render(() => (useDarkTakeover(), null), document.body);
+    };
+    const first = await reload();
+    let leave = await showKitchen();
+    expect(root.dataset["theme"]).toBe("dark");
+    first.chooseTheme("light");
+    leave();
+    // The device's other screens keep following the system.
+    expect(root.dataset["theme"]).toBeUndefined();
+
+    await reload();
+    expect(root.dataset["theme"]).toBeUndefined();
+    leave = await showKitchen();
+    expect(root.dataset["theme"]).toBe("light");
+    // From the board to the pass, whichever of the two is taken down or put up first.
+    const next = await showKitchen();
+    leave();
+    expect(root.dataset["theme"]).toBe("light");
+    next();
+    expect(root.dataset["theme"]).toBeUndefined();
+  });
+
   it("is what the device menu's button switches", async () => {
     await reload();
     const { render } = await import("solid-js/web");

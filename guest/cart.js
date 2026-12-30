@@ -6,7 +6,7 @@
 
 import { follow } from "./status.js";
 import { get, set, watch } from "./store.js";
-import { SEND_REFUSALS, el, flash, land, limit, lineAvailable, lineTotal, listOf, nameOf, own, paint, price, refusalOf, t, token } from "./ui.js";
+import { SEND_REFUSALS, askedToWait, el, flash, land, limit, lineAvailable, lineTotal, listOf, nameOf, own, paint, price, refusalOf, t, token } from "./ui.js";
 
 // What the last send came to no longer applies.
 const change = (cart) => set({ cart, notice: null });
@@ -68,7 +68,7 @@ export function mountCart(region, reread) {
   const notice = el("div", { class: "notice" });
   paint(region, [el("div", { class: "bar" }, [sheet, notice, el("div", {}, [count, total, send])])]);
   let counted = 0;
-  watch(["cart", "menu", "strings", "notice", "sending", "view"], () => {
+  watch(["cart", "menu", "strings", "notice", "sending", "busy", "view"], () => {
     region.hidden = !get("menu") || get("view") === "sent";
     if (region.hidden) return open(false);
     const cart = get("cart");
@@ -83,12 +83,13 @@ export function mountCart(region, reread) {
     total.textContent = currency ? `${t("guest.estimated_total")}: ${price({ currency_code: currency, amount_minor: sum })}` : "";
     send.textContent = get("sending") ? t("guest.sending") : t("guest.send");
     // Only marked while sending, so a refusal finds the focus where it was.
-    send.setAttribute("aria-disabled", String(get("sending")));
+    send.setAttribute("aria-disabled", String(get("sending") || get("busy")));
     const held = document.activeElement === send;
     send.disabled = cart.length === 0 || blocked;
     if (held && send.disabled) count.focus();
     paint(notice, [
-      said ? el("p", { class: "error", role: "alert", text: t(said.key, said.values) })
+      get("busy") ? el("p", { class: "muted", role: "status", text: t("guest.too_many") })
+        : said ? el("p", { class: "error", role: "alert", text: t(said.key, said.values) })
         : blocked ? el("p", { class: "error", role: "status", text: t("guest.cart_sold_out") }) : null,
     ]);
     paint(sheet, [
@@ -119,7 +120,7 @@ function noticeOf(key) {
 
 async function submit() {
   const cart = get("cart");
-  if (get("sending") || cart.length === 0) return;
+  if (get("sending") || get("busy") || cart.length === 0) return;
   const reference = get("reference") || newReference();
   set({ sending: true, reference, notice: null });
   const response = await fetch("/v1/qr/orders", {
@@ -136,6 +137,12 @@ async function submit() {
       placed_at_ms: Date.now(),
     }),
   }).catch(() => null);
+  const wait = askedToWait(response);
+  if (wait) {
+    // The store never saw it: the guest sends it after the wait, under the same reference.
+    window.setTimeout(() => set({ busy: false }), wait * 1000);
+    return set({ sending: false, busy: true });
+  }
   if (response && !response.ok && response.status < 500) {
     const key = await refusalOf(response, SEND_REFUSALS);
     // Most likely a dish the till just ran out of: read again to show which.
