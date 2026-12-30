@@ -40,7 +40,6 @@ const TITLE: Record<ScreenId, string> = {
   settings: "settings.title",
   settingsArea: "settings.area.title",
   settingsHistory: "settingsHistory.title",
-  storeSettings: "storeSettings.title",
   einvoices: "einvoices.title",
   taxRates: "taxRates.title",
   fees: "fees.title",

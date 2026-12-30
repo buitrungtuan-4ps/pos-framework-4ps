@@ -544,13 +544,14 @@ async fn locale_store_profile_and_capabilities_save_and_publish_drafts() {
 }
 
 /// An archived store publishes nothing more, so archiving it deletes its drafts (ADR-0331
-/// decision 7); another store's stay.
+/// decision 7); another store's stay. Its people are settled in the same act (ADR-0362, amendment 1).
 #[tokio::test]
 async fn archiving_a_store_deletes_its_drafts() {
     use pos_cloud::starting_roles::RoleSeeder;
     use pos_cloud_config::config_drafts::{ConfigDraft, ConfigDrafts};
 
     let drafts = Arc::new(InMemoryConfigDrafts::new());
+    let settled = crate::registry_apps::SettledStores::default();
     let registry = FakeRegistry::default();
     let trees = FakeConfigTrees::default();
     let admin = provisioned_admin();
@@ -569,7 +570,7 @@ async fn archiving_a_store_deletes_its_drafts() {
         Arc::new(pos_cloud::audit::NoopAuditRecorder),
         Arc::new(RoleSeeder::new(FakePeople::default())),
         crate::registry_apps::starting_settings_over(&registry, &trees),
-        drafts.clone(),
+        (drafts.clone(), Arc::new(settled.clone())),
     ));
     let cookie = admin_cookie(&router).await;
     let (tenant_status, tenant_body) = send(
@@ -637,6 +638,12 @@ async fn archiving_a_store_deletes_its_drafts() {
         .await
         .expect("route archive");
     assert_eq!(archived.status(), StatusCode::OK);
+    let settled = settled.0.lock().expect("lock").clone();
+    assert_eq!(
+        settled,
+        [store_ulid(&stores[0])],
+        "and its people are published again"
+    );
     let left = |store| drafts.list(tenant_ulid, store_ulid(store));
     assert!(left(&stores[0]).await.expect("listed").is_empty());
     assert_eq!(left(&stores[1]).await.expect("listed").len(), 1);

@@ -270,7 +270,7 @@ function editable(setting: SettingDefinition): boolean {
     case CHOICE:
       return (setting.values ?? []).length > 0;
     case INT:
-      return boundsOf(setting) !== null;
+      return boundsOf(setting) !== null && !setting.confirm?.lowered;
     case BOOL:
     case RECEIPT:
       return !ownRouteNote(setting.setting_key);
@@ -952,7 +952,7 @@ export function Settings() {
                       : t("settings.notSet")}
                   </p>
                   <Show when={!editable(setting())}>
-                    <p class="text-sm text-ink-muted">{t(ownRouteNote(setting().setting_key) ?? "settings.kindUnsupported")}</p>
+                    <p class="text-sm text-ink-muted">{t(ownRouteNote(setting().setting_key) ?? (setting().confirm?.lowered ? "settings.lowering.inArea" : "settings.kindUnsupported"))}</p>
                   </Show>
                 </div>
               }

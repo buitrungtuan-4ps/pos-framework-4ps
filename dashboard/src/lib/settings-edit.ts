@@ -109,6 +109,11 @@ export async function revertSetting(
     return;
   }
   const scope = from.scope as SettingScope;
+  if (setting.confirm?.lowered) {
+    // Clearing first could lower it at another store for a moment, which the cloud asks a person to confirm.
+    await calls.saveSetting(tenant, key, scope, from.scopeId, runs);
+    return;
+  }
   await calls.unsaveSetting(tenant, key, scope, from.scopeId);
   const below = (await calls.effectiveSettings(tenant, store)).find((row) => row.setting_key === key);
   if (!sameValue(below?.value ?? setting.default ?? null, runs)) {

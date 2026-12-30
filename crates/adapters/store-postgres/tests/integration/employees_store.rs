@@ -733,3 +733,47 @@ fn one_archived_person_is_masked_at_once_and_an_active_one_is_not() {
         );
     });
 }
+
+/// ADR-0362, amendment 1: archiving and restoring a store each queue its people in the same write, and a
+/// rename or a write that lost its race queues nothing.
+#[test]
+fn a_change_of_a_stores_status_queues_its_people_with_it() {
+    block_on(async {
+        let (store, admin) = prepared().await.expect("prepare the database");
+        let (registry, people) = (store.registry(), store.people());
+        let mut at = registry
+            .insert_store("ST1", "tenant-a", None, "Store")
+            .await
+            .expect("insert");
+        let first = at.clone();
+        for (status, queued, archived) in [
+            ("active", None, false),
+            ("archived", Some("store_archived"), true),
+            ("active", Some("store_active"), false),
+        ] {
+            admin
+                .execute("DELETE FROM people_republishes", &[])
+                .await
+                .expect("empty the queue");
+            let set = registry
+                .set_store("tenant-a", "ST1", None, "Renamed", status, &at)
+                .await;
+            let Ok(RowUpdate::Updated(version)) = set else {
+                panic!("the write applies: {set:?}");
+            };
+            at = version;
+            let lost = registry
+                .set_store("tenant-a", "ST1", None, "Lost", "archived", &first)
+                .await;
+            assert!(matches!(lost, Ok(RowUpdate::VersionMismatch)), "{lost:?}");
+            let rows = admin
+                .query("SELECT reason FROM people_republishes", &[])
+                .await
+                .expect("the queue");
+            let reasons: Vec<String> = rows.iter().map(|row| row.get(0)).collect();
+            assert_eq!(reasons, queued.into_iter().collect::<Vec<_>>());
+            let is = people.store_is_archived("tenant-a", "ST1").await;
+            assert_eq!(is.expect("answers"), archived);
+        }
+    });
+}

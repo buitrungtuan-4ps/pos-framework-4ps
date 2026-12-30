@@ -6,21 +6,29 @@
 //! what the settings catalogue tells the console about it, and what the audit trail records when
 //! one is written.
 
-use pos_proto::settings::Confirm;
+use pos_proto::settings::{Confirm, ConfirmWhen};
 use serde_json::{Value, json};
 
-/// A catalogue entry's `confirm`: the value that needs confirming, and the translation key of the
-/// notice the Settings screen shows beside it.
+/// A catalogue entry's `confirm`: the value that needs confirming, or that lowering the number does, and
+/// the translation key of the notice the Settings screen shows beside it.
 #[derive(Debug, Clone, serde::Serialize, utoipa::ToSchema)]
 pub(super) struct CatalogueConfirm {
-    value: &'static str,
+    /// The value written only with the notice confirmed. Absent when it is a change that needs it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(nullable = false)]
+    value: Option<&'static str>,
+    /// `true` when it is lowering the number, to any value, that needs the notice confirmed (ADR-0374).
+    #[serde(skip_serializing_if = "core::ops::Not::not")]
+    #[schema(default = false)]
+    lowered: bool,
     notice: &'static str,
 }
 
 impl From<Confirm> for CatalogueConfirm {
     fn from(confirm: Confirm) -> Self {
         Self {
-            value: confirm.value,
+            value: confirm.when.value(),
+            lowered: confirm.when == ConfirmWhen::Lowered,
             notice: confirm.notice,
         }
     }
@@ -40,7 +48,7 @@ pub(super) fn audit_after(value: &Value, notice: Option<&'static str>) -> Value 
 mod tests {
     use axum::body::to_bytes;
     use axum::http::StatusCode;
-    use pos_proto::settings::{Confirm, Setting, SettingScope, SettingShape};
+    use pos_proto::settings::{Confirm, ConfirmWhen, Setting, SettingScope, SettingShape};
     use serde_json::json;
 
     use super::super::setting_refusal::setting_refusal_response;
@@ -68,7 +76,7 @@ mod tests {
     #[test]
     fn a_value_that_needs_confirming_is_named_with_its_notice() {
         let entry = drawer_owner(Some(Confirm {
-            value: "OWNER_ONE_PERSON",
+            when: ConfirmWhen::Value("OWNER_ONE_PERSON"),
             notice: "settings.item.example.drawer_owner.confirm",
         }));
         assert_eq!(

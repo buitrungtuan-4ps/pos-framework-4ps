@@ -49,7 +49,7 @@ describe("the grouping itself", () => {
     // Every other screen must be reachable from the nav.
     const unfiled = (Object.keys(SCREENS) as ScreenId[]).filter((id) => !filed.includes(id));
     expect(unfiled.sort()).toEqual(
-      ["activation", "config", "inventory", "media", "newStore", "settings", "settingsHistory", "storeSettings", "storeTechnician", "wording"].sort(),
+      ["activation", "config", "inventory", "media", "newStore", "settings", "settingsHistory", "storeTechnician", "wording"].sort(),
     );
     expect((Object.keys(OPENED_FROM) as ScreenId[]).sort()).toEqual(unfiled);
   });
@@ -72,7 +72,7 @@ describe("the grouping itself", () => {
     expect(screensOpenedFrom("catalog")).toEqual(["media", "inventory"]);
     // Settings live in one place (step 4.9): every other screen a store's settings are on is listed
     // under the Settings area.
-    expect(screensOpenedFrom("settingsArea")).toEqual(["settingsHistory", "wording", "settings", "storeSettings", "config"]);
+    expect(screensOpenedFrom("settingsArea")).toEqual(["settingsHistory", "wording", "settings", "config"]);
     // The raw configuration too, once the capability flow stopped needing it in Kỹ thuật (ADR-0342).
     expect(navScreenOf("config")).toBe("settingsArea");
   });

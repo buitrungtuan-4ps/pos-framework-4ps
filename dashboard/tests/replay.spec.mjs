@@ -916,16 +916,13 @@ test("a setting edited in the Settings area is pending, reverts, and applies fro
 });
 
 // A node group in the Settings area (step 4.3; ADR-0331): the store profile edited there is saved
-// as the store's draft, said with who saved it, and nothing reaches the store until Apply. The old
-// Store settings screen links to the group. Its name is fake and unique to this replay.
+// as the store's draft, said with who saved it, and nothing reaches the store until Apply. Its name is fake and unique to this replay.
 test("a store profile saved as a draft in Settings applies from its group", async ({ browser }) => {
   const tenant = fixtures.tenant.tenant_id;
   const store = fixtures.store.store_id;
   const { context, page } = await openConsole(browser);
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto(`${cloud.consoleURL}/t/${tenant}/store-settings?store=${store}`);
-  await page.locator('[data-moved-to-settings="store"] a').click();
-  await expect(page).toHaveURL(/node=store/);
+  await page.goto(`${cloud.consoleURL}/t/${tenant}/settings?store=${store}&node=store`);
   const detail = page.locator('[data-node-detail="store"]');
   await detail.getByLabel(/^(Registered name|Tên đăng ký)/).fill("Replay Pizza Co. (fake)");
   await detail.getByRole("button", { name: /^(Save draft|Lưu bản nháp)$/ }).nth(1).click();

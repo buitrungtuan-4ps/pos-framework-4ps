@@ -226,7 +226,9 @@ pub(crate) struct CreatedStore {
     ),
     responses(
         (status = 200, body = Versioned<StoreRecord>, description = "Updated. The body is the record and the ETag carries its new \
-                                      version"),
+                                      version. Archiving takes the staff out of the store's \
+                                      configuration, so nobody signs in there; restoring publishes \
+                                      the live staff list"),
         (status = 400, description = "store_id, tenant_id or brand_id is not a ULID, status is not \
                                       `active` or `archived`, or If-Match is absent, malformed, or a \
                                       wildcard", body = crate::openapi_admin::ErrorResponse),
@@ -238,7 +240,9 @@ pub(crate) struct CreatedStore {
     ),
     tag = "registry",
 )]
-/// A super-admin renames a store, (re)assigns or clears its brand, and/or sets its status.
+/// A super-admin renames a store, (re)assigns or clears its brand, and/or sets its status. An archived
+/// store's configuration names no staff, so nobody signs in at its tills, and restoring it publishes the
+/// live staff list (ADR-0362, amendment 1).
 pub(super) async fn admin_update_store<Rg, A, C>(
     State(state): State<RegistryState<Rg, A, C>>,
     headers: HeaderMap,
@@ -291,6 +295,11 @@ where
                 && let Err(error) = state.drafts.delete_store(tenant_id, store_id).await
             {
                 tracing::warn!(%store_id, %error, "an archived store's config drafts were not deleted");
+            }
+            // Nobody works at an archived store, and a restored one gets its people back (ADR-0362,
+            // amendment 1). A rename changes nothing here. The queue the write left has a failure.
+            if !state.people.settle(tenant_id, store_id).await {
+                tracing::warn!(%store_id, "a store's people were not published on its change; the republisher will");
             }
             let after = serde_json::to_value(&record).ok();
             audit_action(

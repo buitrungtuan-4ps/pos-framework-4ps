@@ -329,7 +329,7 @@ describe("a release to a group or a list of stores", () => {
     fireEvent.click(screen.getByRole("button", { name: messages["releases.new"]! }));
     const offered = screen.getAllByRole("checkbox").map((node) => node.textContent);
     expect(offered).toHaveLength(12);
-    expect(offered).not.toContain(messages["storeSettings.title"]);
+    expect(offered).not.toContain(messages["settings.area.group.retention"]);
     expect(offered).not.toContain(messages["nav.config"]);
   });
 

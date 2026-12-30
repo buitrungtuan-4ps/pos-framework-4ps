@@ -150,9 +150,6 @@ const SettingsArea = lazy(() =>
 const SettingsHistory = lazy(() =>
   import("./screens/SettingsHistory").then((module) => ({ default: module.SettingsHistory })),
 );
-const StoreSettings = lazy(() =>
-  import("./screens/StoreSettings").then((module) => ({ default: module.StoreSettings })),
-);
 const EInvoices = lazy(() =>
   import("./screens/EInvoices").then((module) => ({ default: module.EInvoices })),
 );
@@ -232,7 +229,6 @@ const COMPONENTS: Record<ScreenId, Component> = {
   settings: Settings,
   settingsArea: SettingsArea,
   settingsHistory: SettingsHistory,
-  storeSettings: StoreSettings,
   einvoices: EInvoices,
   taxRates: TaxRates,
   fees: Fees,

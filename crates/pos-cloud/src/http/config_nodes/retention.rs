@@ -1,7 +1,8 @@
 // Copyright (c) 2026 Pizza 4P's. All rights reserved.
 // Proprietary and confidential. Internal use only. See LICENSE.
 
-//! `/admin/config/retention`: how long a store keeps what it holds, read and publish.
+//! `/admin/config/retention`: how long a store keeps what it holds, read as the store runs it. It is written as the
+//! setting `retention.event_log_days` (ADR-0374).
 
 use axum::extract::{Query, State};
 use axum::http::{HeaderMap, StatusCode};
@@ -11,14 +12,13 @@ use pos_cloud_api::response::{api_error_with_details, parse_ulid_fields};
 use pos_proto::ErrorStatus;
 use pos_proto::determinism::ClockSource;
 use pos_proto::ids::{StoreId, TenantId};
-use pos_proto::retention::EVENT_LOG_DAYS;
 use serde::Deserialize;
 
-use super::{ConfigChannelsState, ConfigNodeQuery, publish_store_settings_node};
+use super::{ConfigChannelsState, ConfigNodeQuery};
 use crate::auth::admin::AdminStore;
 use crate::auth::console_rbac::ConsolePermission;
 use crate::config_tree::ConfigTreeStore;
-use crate::http::{Json, read_store_node_as_run};
+use crate::http::{Json, config_store_error_response};
 use pos_proto::retention::PublishedRetention;
 
 /// A `PUT /admin/config/retention` body: how many days a store's edge keeps a synced event
@@ -27,6 +27,11 @@ use pos_proto::retention::PublishedRetention;
 pub(super) struct PublishRetentionRequest {
     tenant_id: String,
     store_id: String,
+    #[expect(
+        dead_code,
+        reason = "the body is described and still parsed, and the figure is written on Settings \
+                  (ADR-0374)"
+    )]
     event_log_days: u32,
 }
 
@@ -77,9 +82,21 @@ where
         Ok([tenant_id, store_id]) => (TenantId::new(tenant_id), StoreId::new(store_id)),
         Err(refusal) => return refusal,
     };
-    match read_store_node_as_run(&state.config_trees, tenant_id, store_id, "retention").await {
-        Ok(value) => (StatusCode::OK, Json(value)).into_response(),
-        Err(response) => response,
+    // The value is a setting, which the shared node read leaves out of what it answers.
+    let field = (PublishedRetention::NODE, "event_log_days");
+    let running = state
+        .config_trees
+        .running_field(tenant_id, &[store_id], field)
+        .await;
+    match running {
+        Ok(running) => {
+            let days = running.into_iter().find_map(|(_, days)| days?.as_u64());
+            let node = days.map(|days| PublishedRetention {
+                event_log_days: Some(days),
+            });
+            (StatusCode::OK, Json(node)).into_response()
+        }
+        Err(error) => config_store_error_response(&error),
     }
 }
 
@@ -93,23 +110,17 @@ where
         content_type = "application/json",
     ),
     responses(
-        (status = 200, body = pos_cloud_config::route::PublishedConfig, description = "Published as the store's `retention` node on its Store layer. \
-                                      The body carries `config_version_id`, which the store pulls on \
-                                      its next sync. Audited with the node's value"),
-        (status = 400, description = "tenant_id or store_id is not a ULID, event_log_days is out of range, or a value needs \
-                                      a recorded confirmation first (ADR-0169)", body = crate::openapi_admin::ErrorResponse),
+        (status = 400, description = "tenant_id or store_id is not a ULID", body = crate::openapi_admin::ErrorResponse),
         (status = 401, description = "No session", body = crate::openapi_admin::ErrorResponse),
         (status = 403, description = "The role lacks console.config.publish", body = crate::openapi_admin::ErrorResponse),
-        (status = 412, description = "Every attempt to write the store's configuration lost a race \
-                                      with another publish: try again", body = crate::openapi_admin::ErrorResponse),
-        (status = 422, description = "The store's configuration would not validate with the node", body = crate::openapi_admin::ErrorResponse),
-        (status = 503, description = "The configuration store is unreachable", body = crate::openapi_admin::ErrorResponse),
+        (status = 409, description = "Always: the value is the setting retention.event_log_days, written with \
+                                      PUT /admin/settings and edited in the Settings area (ADR-0374). \
+                                      Nothing is written", body = crate::openapi_admin::ErrorResponse),
     ),
     tag = "config nodes",
 )]
-/// A super-admin publishes how many days a store keeps a synced event, as its `retention` node
-/// (ADR-0145). Outside [`EVENT_LOG_DAYS`] is refused, naming the field: a store whose log would
-/// age out in a week, or never, is a typo rather than a policy.
+/// Writes nothing, and says where the value is written: how long a store keeps its events is the setting
+/// `retention.event_log_days` (ADR-0374). The route stays until its removal is decided.
 pub(super) async fn admin_publish_retention<Cfg, A, C>(
     State(state): State<ConfigChannelsState<Cfg, A, C>>,
     headers: HeaderMap,
@@ -120,7 +131,7 @@ where
     A: AdminStore + Clone + Send + Sync + 'static,
     C: ClockSource + Clone + Send + Sync + 'static,
 {
-    let context = match require_permission(
+    if let Err(denied) = require_permission(
         &state.admin,
         &state.clock,
         &headers,
@@ -128,32 +139,18 @@ where
     )
     .await
     {
-        Ok(context) => context,
-        Err(denied) => return denied,
-    };
-    let (tenant_id, store_id) = match parse_ulid_fields([
+        return denied;
+    }
+    if let Err(refusal) = parse_ulid_fields([
         ("tenant_id", &request.tenant_id),
         ("store_id", &request.store_id),
     ]) {
-        Ok([tenant_id, store_id]) => (TenantId::new(tenant_id), StoreId::new(store_id)),
-        Err(refusal) => return refusal,
-    };
-    if !u16::try_from(request.event_log_days).is_ok_and(|days| EVENT_LOG_DAYS.contains(&days)) {
-        return api_error_with_details(
-            ErrorStatus::InvalidArgument,
-            "event_log_days must be between 30 and 3650",
-            &[("event_log_days", "OUT_OF_RANGE")],
-        );
+        return refusal;
     }
-    publish_store_settings_node(
-        &state,
-        &context,
-        tenant_id,
-        store_id,
-        "retention",
-        "config.retention.publish",
-        serde_json::json!({ "event_log_days": request.event_log_days }),
-        None,
+    api_error_with_details(
+        ErrorStatus::FailedPrecondition,
+        "how long a store keeps its events is a setting now: set retention.event_log_days in the \
+         Settings area, for every store or for one",
+        &[("event_log_days", "WRITTEN_ON_SETTINGS")],
     )
-    .await
 }

@@ -32,7 +32,7 @@ use pos_proto::config_history::PublishedConfigHistory;
 
 use crate::config_tree::{
     ConfigStoreError, ConfigTreeState, ConfigTreeStore, PrintAgentStanding, PublishedVersion,
-    TreeHead, VersionLookup, published_country_of,
+    TreeHead, VersionLookup, merge::merge_layers, published_country_of, store::field_of,
 };
 use crate::registry::{
     BrandId, BrandRecord, DeviceRecord, EntityStatus, RegistryStore, RegistryStoreError,
@@ -106,6 +106,29 @@ impl ConfigTreeStore for PostgresConfigTrees {
                 published_country_of(&layers).map(|country| (*store, country))
             })
             .collect())
+    }
+
+    async fn running_field(
+        &self,
+        tenant: TenantId,
+        stores: &[StoreId],
+        (node, field): (&str, &str),
+    ) -> Result<Vec<(StoreId, Option<serde_json::Value>)>, ConfigStoreError> {
+        let rows: BTreeMap<String, String> = self
+            .load_layers(tenant)
+            .await
+            .map_err(|error| store_error(&error))?
+            .into_iter()
+            .collect();
+        let mut running = Vec::with_capacity(stores.len());
+        for store in stores {
+            if let Some(layers) = rows.get(&store.to_string()) {
+                let [tenant, brand, own, device]: [serde_json::Value; 4] = decode(layers)?;
+                let runs = merge_layers(&[&tenant, &brand, &own, &device]);
+                running.push((*store, field_of(&runs, node, field)));
+            }
+        }
+        Ok(running)
     }
 
     async fn load(

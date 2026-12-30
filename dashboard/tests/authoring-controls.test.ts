@@ -76,7 +76,7 @@ const RAW_CONTROL = /<(select|input|textarea)[\s>/]/;
  *
  * The "list screen" clause is load-bearing. Without it the check flags eight screens that are
  * fields on a page *by design* — Login and Setup and AcceptInvite (the form **is** the page, there
- * is nothing to ask for), Reports (a date range that filters what is shown), StoreSettings and
+ * is nothing to ask for), Reports (a date range that filters what is shown),
  * Channels (settings, edited in place and published), NewStore (a wizard step), StoreHub (one
  * acknowledgement beside the store it is about). A gate that fails on those is a gate somebody
  * switches off, and then it protects nothing.

@@ -450,6 +450,16 @@ impl AssignmentStore for PostgresPeople {
         )
     }
 
+    async fn store_is_archived(
+        &self,
+        tenant: TenantId,
+        store_id: StoreId,
+    ) -> Result<bool, AssignmentStoreError> {
+        PostgresPeople::store_is_archived(self, &tenant.to_string(), &store_id.to_string())
+            .await
+            .map_err(|error| AssignmentStoreError::new(error.to_string()))
+    }
+
     async fn list_for_group(
         &self,
         tenant: TenantId,

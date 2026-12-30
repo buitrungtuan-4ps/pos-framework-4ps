@@ -25,7 +25,7 @@ export function createTick(picked: () => Json | undefined): [Accessor<boolean>, 
 
 /** Whether `value` is the one the setting writes only with a recorded confirmation. */
 export function needsConfirming(setting: SettingDefinition, value: Json | undefined): boolean {
-  return setting.confirm !== undefined && value === setting.confirm.value;
+  return setting.confirm?.value !== undefined && value === setting.confirm.value;
 }
 
 /**

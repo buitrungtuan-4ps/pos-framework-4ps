@@ -11,6 +11,10 @@
 //! grant migration follows), and this module drains the queue: at start-up, and then every
 //! [`DRAIN_INTERVAL`].
 //!
+//! Archiving or restoring a store queues it too, in the transaction that changes its status (ADR-0362,
+//! amendment 1). The route publishes at once and leaves the row, so this drain makes good a publish that
+//! failed, and one that another write overtook.
+//!
 //! Each queued store's people are published again the way **Publish** on People publishes them
 //! ([`crate::routes::republish_people`]): the same compile, the same validation, the same node,
 //! recorded as `permissions.publish` under the system actor with the queue's reason beside the
@@ -45,10 +49,9 @@ use crate::people::{AssignmentStore, EmployeeStore, RoleTemplateStore};
 /// The canonical name of the people republisher loop, for task-health reporting.
 pub const PEOPLE_REPUBLISHER: &str = "people_republisher";
 
-/// How long the republisher waits between drains after the one at start-up. Only a migration
-/// queues a store, and migrations run at start-up before the first drain, so a later drain mostly
-/// retries the stores an earlier one could not publish: every five minutes is soon enough for that,
-/// and costs one read when the queue is empty.
+/// How long the republisher waits between drains after the one at start-up. A migration queues a store
+/// before the first drain, and an archive or a restore publishes at once by itself, so a later drain
+/// mostly retries the stores that could not be published: every five minutes is soon enough for that, and costs one read when the queue is empty.
 pub const DRAIN_INTERVAL: Duration = Duration::from_secs(5 * 60);
 
 /// How many queued stores one read of the queue hands the drain.
@@ -64,7 +67,7 @@ pub struct PeopleRepublish {
     pub tenant_id: TenantId,
     /// The store.
     pub store_id: StoreId,
-    /// The migration that queued it, by its file's name, which the publish records as its cause.
+    /// What queued it, a migration by its file's name or a store's new status, which the publish records as its cause.
     pub reason: String,
     /// When it was queued, to the millisecond. A clear removes the row only while it still
     /// carries this time.
