@@ -261,7 +261,7 @@ pub struct Corrector {
     pub ledger: Arc<dyn SymbolLedger>,
     /// The correction requests waiting for HQ.
     pub requests: Arc<dyn super::requests::CorrectionRequests>,
-    /// The voids whose bill's invoice has not arrived (ADR-0349).
+    /// The voids whose bill's invoice has not arrived (ADR-0349), or has no number yet.
     pub voids: Arc<dyn super::held_voids::HeldVoids>,
     /// Where a vendor's number for a pending invoice is written for the store (ADR-0251).
     pub numbers: Arc<dyn super::vendor_numbers::VendorNumbers>,
@@ -273,8 +273,46 @@ impl core::fmt::Debug for Corrector {
     }
 }
 
+/// What came of a voided bill's invoice.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VoidOutcome {
+    /// A correction was recorded.
+    Corrected,
+    /// There is nothing to correct, or nothing more the feed can do.
+    Nothing,
+    /// The void is held until the invoice arrives or the vendor numbers it.
+    Held,
+}
+
+/// Applies the voids of `store` that waited for the vendor's number of their invoice, now that it is
+/// known, and answers how many corrections that recorded. One that cannot be applied stays held for the
+/// next pass and stops no other.
+///
+/// # Errors
+///
+/// The held voids could not be read.
+pub async fn apply_numbered_voids(
+    corrector: &Corrector,
+    submissions: &dyn SubmissionStore,
+    tenant: TenantId,
+    store: StoreId,
+    now: Timestamp,
+) -> Result<u32, String> {
+    let mut corrected = 0_u32;
+    for held in corrector.voids.numbered(tenant, store).await? {
+        match apply_held_void(corrector, submissions, tenant, store, held.bill_id, now).await {
+            Ok(one) => corrected = corrected.saturating_add(u32::from(one)),
+            Err(error) => {
+                tracing::warn!(%error, %store, "a held void could not be applied; it is tried again");
+            }
+        }
+    }
+    Ok(corrected)
+}
+
 /// Applies the void held for a bill whose invoice has now been recorded, if there is one, and lets go of
-/// it. `true` when a correction was recorded. Read again after a failure, it records nothing twice.
+/// it unless it waits for the vendor's number. `true` when a correction was recorded. Read again after a
+/// failure, it records nothing twice.
 ///
 /// # Errors
 ///
@@ -299,7 +337,7 @@ pub async fn apply_held_void(
         Some("REPLACEMENT") => Some(EInvoiceKind::Replacement),
         _ => None,
     };
-    let corrected = correct_voided_bill(
+    let outcome = correct_voided_bill(
         corrector,
         submissions,
         tenant,
@@ -309,14 +347,17 @@ pub async fn apply_held_void(
         now,
     )
     .await?;
-    corrector.voids.release(tenant, store, bill_id).await?;
-    Ok(corrected)
+    if outcome != VoidOutcome::Held {
+        corrector.voids.release(tenant, store, bill_id).await?;
+    }
+    Ok(outcome == VoidOutcome::Corrected)
 }
 
 /// Corrects the invoice of a bill the store voided at the till (ADR-0245): a correction to zero,
-/// recorded as the void event's id so a void read twice is recorded once. `false` when the invoice
-/// already stands at zero, or when the bill has none: the void is then held, for the invoice may still
-/// arrive ([`super::held_voids`]).
+/// recorded as the void event's id so a void read twice is recorded once. The void is held
+/// ([`super::held_voids`]) when the bill has no invoice, which may still arrive, and when the vendor has
+/// not numbered it yet: a correction names the number it corrects (ADR-0251 decision 3), and only this
+/// bill waits for it.
 ///
 /// Its kind is the one the store applied
 /// ([ADR-0256](../../../../docs/adr/0256-a-voided-bills-invoice-is-corrected-by-the-kind-the-store-applied.md)
@@ -336,32 +377,32 @@ pub async fn correct_voided_bill(
     bill_id: String,
     (void_event, applied): (Ulid, Option<EInvoiceKind>),
     now: Timestamp,
-) -> Result<bool, String> {
+) -> Result<VoidOutcome, String> {
+    let held = |waits_for_number| HeldVoidRow {
+        tenant_id: tenant.to_string(),
+        store_id: store.to_string(),
+        bill_id: bill_id.clone(),
+        void_event_id: void_event.to_string(),
+        applied_kind: applied.map(|kind| kind_token(kind).to_owned()),
+        held_at_ms: now.as_milliseconds_since_epoch(),
+        waits_for_number,
+    };
     let Some(original) = submissions
         .original_for_bill(tenant, store, bill_id.clone())
         .await?
     else {
-        let held = HeldVoidRow {
-            tenant_id: tenant.to_string(),
-            store_id: store.to_string(),
-            bill_id,
-            void_event_id: void_event.to_string(),
-            applied_kind: applied.map(|kind| kind_token(kind).to_owned()),
-            held_at_ms: now.as_milliseconds_since_epoch(),
-        };
-        corrector.voids.hold(held).await?;
-        return Ok(false);
+        corrector.voids.hold(held(false)).await?;
+        return Ok(VoidOutcome::Held);
     };
     let pending = super::vendor_numbers::is_pending(&original.invoice_number);
     if is_taken(&original.invoice_number) || (pending && original.state == STATE_REJECTED) {
         // It has no number of its own and never will, so there is nothing a correction could name.
         tracing::error!(store = %store, invoice_id = %original.invoice_id, "a voided bill's invoice was refused before it had a number; HQ settles it with the provider");
-        return Ok(false);
+        return Ok(VoidOutcome::Nothing);
     }
     if pending {
-        // A correction names the number it corrects, so it waits for the vendor's (ADR-0251
-        // decision 3): the feed keeps its cursor, and the submitter numbers the original first.
-        return Err("the voided bill's invoice waits for the vendor's number".to_owned());
+        corrector.voids.hold(held(true)).await?;
+        return Ok(VoidOutcome::Held);
     }
     let earlier = submissions
         .corrections_of(tenant, original.invoice_number.clone())
@@ -380,7 +421,7 @@ pub async fn correct_voided_bill(
         },
     };
     let Some(correction) = void_correction(kind, standing_total(&original, &earlier)) else {
-        return Ok(false);
+        return Ok(VoidOutcome::Nothing);
     };
     let countries = crate::countries::registry();
     let country = country.and_then(|code| countries.get(code));
@@ -395,11 +436,11 @@ pub async fn correct_voided_bill(
     )
     .await
     {
-        Ok(_) => Ok(true),
+        Ok(_) => Ok(VoidOutcome::Corrected),
         Err(CorrectionError::Unavailable(what)) => Err(format!("{what} unreachable")),
         Err(error) => {
             tracing::error!(?error, store = %store, "a voided bill's invoice could not be corrected; HQ corrects it in the console");
-            Ok(false)
+            Ok(VoidOutcome::Nothing)
         }
     }
 }
