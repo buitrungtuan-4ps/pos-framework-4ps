@@ -10,7 +10,8 @@ use tokio_postgres::NoTls;
 use tokio_postgres::error::SqlState;
 
 use pos_ports::event_store::{
-    AppendOutcome, ChainAnchor, EventQuery, EventStore, OutboxPosition, OutboxRecord,
+    AppendOutcome, ChainAnchor, CommittedEvent, EventQuery, EventStore, LogPosition,
+    OutboxPosition, OutboxRecord,
 };
 use pos_ports::{PortError, PortName, Transactional, TxContext};
 use pos_proto::envelope::{EventEnvelope, RawPayload};
@@ -679,6 +680,50 @@ impl EventStore for PostgresStore {
             events.push(serde_json::from_str(&envelope).map_err(encode)?);
         }
         Ok(events)
+    }
+
+    async fn read_committed(
+        &self,
+        store_id: StoreId,
+        after: Option<LogPosition>,
+        limit: NonZeroU32,
+    ) -> Result<Vec<CommittedEvent>, PortError> {
+        // Below every stored row, whose position is 0 or more and whose id is not empty.
+        let (position, event_id) = after.map_or((0, String::new()), |after| {
+            (
+                i64::try_from(after.position).unwrap_or(i64::MAX),
+                after.event_id.to_string(),
+            )
+        });
+        let rows = self
+            .connection()
+            .await?
+            .query(
+                "SELECT position, envelope::text FROM events \
+                 WHERE store_id = $1 AND (position, event_id) > ($2, $3) \
+                 ORDER BY position, event_id LIMIT $4",
+                &[
+                    &store_id.to_string(),
+                    &position,
+                    &event_id,
+                    &i64::from(limit.get()),
+                ],
+            )
+            .await
+            .map_err(unavailable)?;
+        rows.iter()
+            .map(|row| {
+                let envelope: EventEnvelope<RawPayload> =
+                    serde_json::from_str(row.get(1)).map_err(encode)?;
+                Ok(CommittedEvent {
+                    position: LogPosition {
+                        position: u64::try_from(row.get::<_, i64>(0)).unwrap_or(0),
+                        event_id: envelope.event_id,
+                    },
+                    envelope,
+                })
+            })
+            .collect()
     }
 
     /// `None`: the cloud's copy of the log is not chained (ADR-0131). The chain is a property of
