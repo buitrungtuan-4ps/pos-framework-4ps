@@ -1970,6 +1970,7 @@
   "people.roleName": "Role name",
   "people.roleNamePlaceholder": "e.g. Cashier",
   "people.roleNameRequired": "A role name is required.",
+  "people.roleNameTaken": "Another role already has this name. Choose another. Archived roles keep their names.",
   "people.roleUpdated": "Role updated.",
   "people.roles": "Roles",
   "people.rolesEmpty": "No roles yet.",

@@ -174,6 +174,58 @@ async fn a_preview_taken_after_the_publish_says_nothing_would_change() {
     );
 }
 
+/// A tenant with no reason codes of its own has none waiting: the store stays on the framework's set,
+/// and the preview says nothing would change rather than refusing. A store that still holds a list
+/// the tenant has since emptied keeps the publish's refusal, because nothing can be applied there.
+#[tokio::test]
+async fn a_tenant_with_no_reason_codes_has_nothing_waiting_at_a_store_that_holds_none() {
+    let tenant_id = TenantId::new(Ulid::from_u128(4));
+    let (plain, holding) = (
+        StoreId::new(Ulid::from_u128(41)),
+        StoreId::new(Ulid::from_u128(42)),
+    );
+    let registry = FakeRegistry::default();
+    seed_store(&registry, tenant_id, plain, true);
+    seed_store(&registry, tenant_id, holding, true);
+    let config_trees = FakeConfigTrees::default();
+    config_trees.seed_store_layer(
+        tenant_id,
+        holding,
+        serde_json::json!({ "reason_codes": { "codes": [] } }),
+    );
+    let router = store_group_app(
+        provisioned_admin(),
+        FakeStoreGroups::default(),
+        registry,
+        config_trees,
+        FakeCatalog::default(),
+    );
+    let cookie = admin_cookie(&router).await;
+    let preview = |store_id: StoreId| {
+        let body = serde_json::json!({
+            "tenant_id": tenant_id.as_ulid().to_string(),
+            "store_id": store_id.as_ulid().to_string(),
+            "node": "reason_codes",
+        });
+        router
+            .clone()
+            .oneshot(post_with_cookie("/admin/config/preview", &body, &cookie))
+    };
+
+    let answered = preview(plain).await.expect("route the preview");
+    assert_eq!(answered.status(), StatusCode::OK);
+    let answered = json_body(answered).await;
+    assert_eq!(answered["unchanged"], true, "{answered}");
+    assert_eq!(answered["diff"], serde_json::json!({}));
+
+    let refused = preview(holding).await.expect("route the preview");
+    assert_eq!(refused.status(), StatusCode::CONFLICT);
+    assert_eq!(
+        json_body(refused).await["error"]["details"][0]["reason"],
+        "EMPTY_NOT_ALLOWED"
+    );
+}
+
 /// A node the registry does not carry is the request's own mistake, and the refusal names the ones
 /// that are carried rather than leaving the caller to guess.
 #[tokio::test]

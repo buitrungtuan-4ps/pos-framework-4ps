@@ -1970,6 +1970,7 @@
   "people.roleName": "Tên vai trò",
   "people.roleNamePlaceholder": "ví dụ: Thu ngân",
   "people.roleNameRequired": "Cần nhập tên vai trò.",
+  "people.roleNameTaken": "Tên này đã dùng cho một vai trò khác. Hãy chọn tên khác. Vai trò đã lưu trữ vẫn giữ tên.",
   "people.roleUpdated": "Đã cập nhật vai trò.",
   "people.roles": "Vai trò",
   "people.rolesEmpty": "Chưa có vai trò nào.",

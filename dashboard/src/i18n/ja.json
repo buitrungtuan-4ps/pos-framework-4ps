@@ -1970,6 +1970,7 @@
   "people.roleName": "ロール名",
   "people.roleNamePlaceholder": "例: レジ担当",
   "people.roleNameRequired": "ロール名は必須です。",
+  "people.roleNameTaken": "この名前はほかのロールで使われています。別の名前にしてください。アーカイブしたロールの名前も使えません。",
   "people.roleUpdated": "ロールを更新しました。",
   "people.roles": "ロール",
   "people.rolesEmpty": "まだロールはありません。",
