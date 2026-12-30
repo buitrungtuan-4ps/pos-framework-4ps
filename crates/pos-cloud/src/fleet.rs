@@ -109,8 +109,8 @@ pub struct FleetRow {
     /// it. That distinction exists because "no lease row" and "a token this binary cannot read"
     /// carry *opposite* severities for a quiet store, and a reader that collapsed them would page
     /// one level too low. A region has no such asymmetry: nothing scores urgency by it, nothing
-    /// routes by it here, and every way of not having one — never bumped, in-store, a row written
-    /// before migration `0058` — means the same thing to every reader: there is nothing to show.
+    /// routes by it here, and every way of not having one — never bumped, in-store, a row no
+    /// bump has given one — means the same thing to every reader: there is nothing to show.
     pub region: Option<Region>,
     /// The print-agent standings the store last reported, or `None` if it never has — an older edge,
     /// or one whose record could not be read ([ADR-0112](../../../docs/adr/0112-print-agents.md)).
@@ -167,7 +167,7 @@ pub struct ReportedDisk {
 }
 
 impl ReportedDisk {
-    /// The reading as the liveness row stores it (migration 0111), or `None` when no heartbeat
+    /// The reading as the liveness row stores it, or `None` when no heartbeat
     /// reported one, or a stored value cannot be read.
     #[must_use]
     pub fn from_row(row: &store_postgres::FleetStoreRow) -> Option<Self> {
@@ -194,7 +194,7 @@ pub struct ReportedDevices {
 }
 
 impl ReportedDevices {
-    /// The reads as the liveness row stores them (migration 0094), or `None` when no heartbeat
+    /// The reads as the liveness row stores them, or `None` when no heartbeat
     /// reported them, or the instant or the stored array cannot be read.
     #[must_use]
     pub fn from_row(row: &store_postgres::FleetStoreRow) -> Option<Self> {
@@ -215,7 +215,7 @@ pub struct ReportedConfigWake {
 }
 
 impl ReportedConfigWake {
-    /// The report as the liveness row stores it (migration 0091), or `None` when no heartbeat
+    /// The report as the liveness row stores it, or `None` when no heartbeat
     /// reported one or its instant cannot be read.
     #[must_use]
     pub fn from_row(row: &store_postgres::FleetStoreRow) -> Option<Self> {
@@ -247,7 +247,7 @@ pub struct ReportedPackage {
 }
 
 impl ReportedPackage {
-    /// The package as the liveness row stores it (migration 0090), or `None` when no heartbeat
+    /// The package as the liveness row stores it, or `None` when no heartbeat
     /// reported one or its instant cannot be read. It borrows the row, so the fleet mapping reads
     /// it before moving the row's other fields out.
     #[must_use]

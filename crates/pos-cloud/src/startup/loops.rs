@@ -522,7 +522,7 @@ pub(crate) fn people_republisher(
     audit: &Arc<dyn AuditRecorder>,
 ) -> LeasedJob {
     // The people republisher (ADR-0158): a migration that changes what roles grant queues the stores
-    // whose people have been published (`people_republishes`, migration 0083), and this drains the
+    // whose people have been published (`people_republishes`), and this drains the
     // queue, at once and then every few minutes, publishing each store's people again exactly as
     // **Publish** on People does, under the system actor. A store whose node is already current is
     // given no new version; one that cannot be published keeps its row for the next drain.

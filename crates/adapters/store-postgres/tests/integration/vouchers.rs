@@ -188,7 +188,7 @@ fn the_paged_read_agrees_with_the_unpaged_one_on_order_and_scope() {
     });
 }
 
-/// The index migration 0040 added covers this query's `ORDER BY`, so `LIMIT` stops the scan
+/// `vouchers_by_campaign_newest` covers this query's `ORDER BY`, so `LIMIT` stops the scan
 /// instead of truncating a sort of every matching row.
 ///
 /// Asserted through `EXPLAIN` rather than by timing, because a timing test on 25 rows would pass

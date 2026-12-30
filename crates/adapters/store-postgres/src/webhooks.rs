@@ -30,7 +30,7 @@ pub struct WebhookSummaryRow {
     pub cursor: Option<String>,
     /// Whether the endpoint is auto-disabled.
     pub disabled: bool,
-    /// The event types the endpoint is sent, sorted; empty for every event (migration 0097).
+    /// The event types the endpoint is sent, sorted; empty for every event.
     pub event_types: Vec<String>,
 }
 
@@ -49,7 +49,7 @@ pub struct WebhookRow {
     pub secret: String,
     /// Where the last event delivered stands in the log, or `None` if nothing has been.
     pub cursor: Option<LogPosition>,
-    /// The event types the endpoint is sent, sorted; empty for every event (migration 0097).
+    /// The event types the endpoint is sent, sorted; empty for every event.
     pub event_types: Vec<String>,
 }
 

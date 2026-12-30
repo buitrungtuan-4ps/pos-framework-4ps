@@ -10,15 +10,16 @@ use axum::Router;
 use axum::http::StatusCode;
 use pos_cloud::audit::{AuditEntry, AuditSink};
 use pos_cloud::auth::admin::AdminRole;
-use pos_cloud::http;
+use pos_cloud::{Cloud, http};
+use pos_fakes::FakeStore;
 use pos_proto::ids::DeviceId;
 use pos_proto::ulid::Ulid;
 use tower::ServiceExt;
 
 use crate::{
-    ADMIN_PASSWORD, Cloud, FakeActivations, FakeAdmin, FakeAudit, FakeKeys, FakeRollups, FakeStore,
-    app_with_admin, clock, delete_with_cookie, get_with_cookie, json_body, post_json,
-    post_with_cookie, provisioned_admin_as, role_session_cookie, store_id, tenant,
+    ADMIN_PASSWORD, FakeActivations, FakeAdmin, FakeAudit, FakeKeys, FakeRollups, app_with_admin,
+    clock, delete_with_cookie, get_with_cookie, json_body, post_json, post_with_cookie,
+    provisioned_admin_as, role_session_cookie, store_id, tenant,
 };
 
 const SETUP_TOKEN: &str = "a-setup-token-for-this-test-only";

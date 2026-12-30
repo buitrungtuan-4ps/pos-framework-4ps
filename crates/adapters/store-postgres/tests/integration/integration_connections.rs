@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Pizza 4P's. All rights reserved.
 // Proprietary and confidential. Internal use only. See LICENSE.
 
-//! A tenant's vendor connections (ADR-0153, migration 0070).
+//! A tenant's vendor connections (ADR-0153).
 
 use super::{TENANT_A, TENANT_B, block_on, prepared};
 

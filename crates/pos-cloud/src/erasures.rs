@@ -49,8 +49,8 @@ pub struct SubjectHolder {
     pub answer_time: Option<Timestamp>,
 }
 
-/// Which stores hold a subject, read from the `custom_subjects` table (store-postgres migration
-/// 0093). One subject at a time, never a list.
+/// Which stores hold a subject, read from the `custom_subjects` table.
+/// One subject at a time, never a list.
 pub trait SubjectHolders {
     /// The stores whose events name `subject_id` or that were asked to erase it, at most 64.
     fn holders(

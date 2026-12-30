@@ -3,7 +3,7 @@
 
 //! The stores whose people the cloud publishes again by itself, over PostgreSQL.
 //!
-//! One row per store (`people_republishes`, migration 0083), naming the migration that queued it
+//! One row per store (`people_republishes`), naming the migration that queued it
 //! and when. A migration that changes what roles grant queues the stores in SQL; this adapter is
 //! what the cloud's drain reads and clears, and keeps only the SQL, returning plain rows:
 //! `pos-cloud` implements its `PeopleRepublishStore` seam over this type. The reads and the clear

@@ -178,7 +178,7 @@ pub(crate) struct PairedDeviceRow {
     pub(crate) device_id: String,
     pub(crate) token_digest: String,
     pub(crate) paired_at_ms: i64,
-    /// The employee who minted the code this device redeemed (migration 0011, ADR-0118 §5).
+    /// The employee who minted the code this device redeemed (ADR-0118 §5).
     /// `None` for the code a boot announces, and for every row written before that migration.
     pub(crate) admitted_by: Option<String>,
 }
@@ -317,7 +317,7 @@ pub(crate) enum Command {
         external_reference: String,
         reply: oneshot::Sender<Result<Option<String>, PortError>>,
     },
-    /// Record the store's latest OTA self-test, replacing any earlier one (migration 0006).
+    /// Record the store's latest OTA self-test, replacing any earlier one.
     RecordSelfTest {
         store_id: StoreId,
         row: SelfTestRow,
@@ -329,7 +329,7 @@ pub(crate) enum Command {
         reply: oneshot::Sender<Result<Option<SelfTestRow>, PortError>>,
     },
     /// Take the store's lease generation if it holds none yet, and report the one it holds either
-    /// way (migration 0008, ADR-0108). **Take-once**: an existing row is never overwritten, so a
+    /// way (ADR-0108). **Take-once**: an existing row is never overwritten, so a
     /// superseded box cannot re-promote itself by adopting the newer generation it just read.
     TakeLease {
         store_id: StoreId,
@@ -426,7 +426,7 @@ pub(crate) enum Command {
     Registry(RegistryCommand),
 }
 
-/// The store's last self-test as it sits in `ota_self_test` (migration 0006): the release that was
+/// The store's last self-test as it sits in `ota_self_test`: the release that was
 /// tested and whether it passed. The version travels as its wire string, so this row stays a plain
 /// data carrier and `pos-edge` owns the parse back into a `ReleaseVersion`.
 #[derive(Debug, Clone)]
@@ -457,7 +457,7 @@ pub(crate) enum RegistryCommand {
         device_id: Option<String>,
         reply: oneshot::Sender<Result<(), PortError>>,
     },
-    /// Record that the cloud's revocation of one device has been carried out (migration 0012).
+    /// Record that the cloud's revocation of one device has been carried out.
     RecordRevocationApplied {
         device_id: String,
         reply: oneshot::Sender<Result<(), PortError>>,
@@ -1402,7 +1402,7 @@ fn allocate_receipt(
 /// delivering at once are handed distinct numbers. Idempotency is the `queue_allocations` row: an
 /// order that already has a number gets it back without advancing the counter, so a retry after a
 /// crash shouts the same number rather than burning a second one.
-/// Records the store's latest self-test, replacing any earlier one (migration 0006).
+/// Records the store's latest self-test, replacing any earlier one.
 ///
 /// An upsert rather than an append: the rollback rule reads only the most recent verdict, and the
 /// fleet's history is the cloud's through `CloudSync::report` (ADR-0078). Reported under
@@ -1446,7 +1446,7 @@ fn last_self_test(conn: &Connection, store_id: StoreId) -> Result<Option<SelfTes
 }
 
 /// Takes the store's lease generation if it holds none, and returns the one it holds either way
-/// (migration 0008, [ADR-0108](../../../../docs/adr/0108-the-lease-generation-is-authority.md)).
+/// ([ADR-0108](../../../../docs/adr/0108-the-lease-generation-is-authority.md)).
 ///
 /// `ON CONFLICT DO NOTHING` is the whole mechanism, and it is deliberately not an upsert: a box that
 /// already holds a generation keeps it, so the value that comes back from a superseded box is the
@@ -1875,7 +1875,7 @@ fn held_lease(conn: &Connection, store_id: StoreId) -> Result<Option<i64>, PortE
 /// The queue number an order already holds, or `None` if it was never given one.
 ///
 /// Read-only, and keyed by `(store, order)` alone — `queue_allocations` carries no business date
-/// (migration 0003 records "an order id already names its store"), so a counter order left unpaid
+/// (an order id already names its store), so a counter order left unpaid
 /// past the cutoff is still found the next morning. Asking
 /// [`allocate_queue_number`] instead would answer too, since it is idempotent by order, but it
 /// would *mint* a number for an order that has none — a write on a read path.
@@ -2046,7 +2046,7 @@ fn paired_devices(conn: &Connection) -> Result<Vec<PairedDeviceRow>, PortError> 
 
 /// Retires one device, or every device when `device_id` is `None`.
 ///
-/// Both tables, in one transaction. `ON DELETE CASCADE` in migration 0005 says the same thing, and
+/// Both tables, in one transaction. `ON DELETE CASCADE` in the schema says the same thing, and
 /// the session delete is issued explicitly anyway: a session belonging to no paired device is
 /// unreachable state a later feature could read as live, and that must not depend on a `PRAGMA`
 /// being set. The transaction is what makes the pair atomic — a crash between them would leave
@@ -2068,7 +2068,7 @@ fn revoke_devices(conn: &mut Connection, device_id: Option<&str>) -> Result<(), 
     tx.commit().map_err(|error| db_error(REGISTRY, error))
 }
 
-/// Records that the cloud's revocation of one device has been carried out (migration 0012).
+/// Records that the cloud's revocation of one device has been carried out.
 ///
 /// `DO NOTHING` rather than `DO UPDATE`: the row's meaning is "this happened", and the first time
 /// it happened is the truthful timestamp. The store re-reads the deny-list on every config pull, so

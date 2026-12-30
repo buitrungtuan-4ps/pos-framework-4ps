@@ -3,7 +3,7 @@
 
 //! Scheduled config publishes over PostgreSQL (Track M3, [ADR-0077](../../../../docs/adr/0077-campaigns-and-scheduling.md)).
 //!
-//! One row per scheduled publish (`scheduled_publishes`, migration 0034). This adapter keeps only the
+//! One row per scheduled publish (`scheduled_publishes`). This adapter keeps only the
 //! SQL and returns plain rows; `pos-cloud` implements its `ScheduledPublishStore` seam over this type.
 //! The activator's `due` read spans all tenants as the trusted pool owner (RLS bypassed, like the
 //! rollup projector's fleet scan); the per-store read and the schedule/cancel/mark writes name the

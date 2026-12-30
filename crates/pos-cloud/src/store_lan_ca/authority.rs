@@ -58,7 +58,7 @@ pub enum AuthorityError {
     Store(String),
 }
 
-/// Where the CA keeps its rows: `store-postgres` migration 0112, or memory for tests.
+/// Where the CA keeps its rows: `store-postgres`, or memory for tests.
 pub trait StoreLanCaStore: Send + Sync {
     /// The newest root, if the deployment has made one.
     fn newest_root(

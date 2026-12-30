@@ -206,7 +206,7 @@ impl PostgresPeople {
     /// exposes, and this does not touch it).
     ///
     /// `count(*) OVER()` rides on the windowed `SELECT`: one round trip, one snapshot, so the count
-    /// cannot disagree with the page it labels. `employees_by_tenant_newest` (migration 0045) carries
+    /// cannot disagree with the page it labels. `employees_by_tenant_newest` carries
     /// the whole order, so neither the window nor the count needs a sort above the scan.
     ///
     /// The one case that needs a second statement is an *empty* window — a page past the end, or a
@@ -220,8 +220,8 @@ impl PostgresPeople {
     /// either way, so only *which* page they land on changes.
     ///
     /// `order`/`descending` pick one of [`employee_order`]'s literals. `employees_by_tenant_newest`
-    /// (0045) covers the default and `employees_by_tenant_name` (0046) the name order; the code
-    /// order rides `employees_code_key` (0023). Every one of them is walked rather than sorted, in
+    /// covers the default and `employees_by_tenant_name` the name order; the code
+    /// order rides `employees_code_key`. Every one of them is walked rather than sorted, in
     /// both directions, because a btree scans backwards as cheaply as forwards.
     ///
     /// # Errors
@@ -406,7 +406,7 @@ pub struct RoleTemplateRow {
     /// The permission ids the role grants only with another person's approval, as the JSON array
     /// text stored in the `jsonb` column — never one also in [`Self::permissions_json`]
     /// ([ADR-0158](../../../../docs/adr/0158-the-till-enforces-each-persons-own-permissions.md)
-    /// decision 4, migration 0074).
+    /// decision 4).
     pub permissions_with_approval_json: String,
     /// `active` or `archived`.
     pub status: String,
@@ -416,8 +416,7 @@ pub struct RoleTemplateRow {
     /// policy, and a console that could not tell them apart would have to invent a number.
     pub discount_ceiling_minor: Option<i64>,
     /// The role's ceilings by currency, as the JSON array text of `{currency_code, amount_minor}`
-    /// stored in the `jsonb` column (migration 0123,
-    /// [ADR-0303](../../../../docs/adr/0303-a-roles-discount-ceiling-is-set-per-currency.md)).
+    /// stored in the `jsonb` column ([ADR-0303](../../../../docs/adr/0303-a-roles-discount-ceiling-is-set-per-currency.md)).
     pub discount_ceilings_json: String,
     /// The version the row was read at, for a conditional write
     /// ([ADR-0094](../../../../docs/adr/0094-console-optimistic-concurrency.md)). Opaque: this is
@@ -440,7 +439,7 @@ pub struct AssignmentRow {
     /// The assigned employee.
     pub employee_id: String,
     /// What the assignment reaches: `STORE`, a row of `employee_store_assignments`, or `STORE_GROUP`
-    /// or `TENANT`, a row of `employee_scope_assignments` (migration 0077).
+    /// or `TENANT`, a row of `employee_scope_assignments`.
     pub scope_kind: String,
     /// The store, for a `STORE` row; `None` otherwise.
     pub store_id: Option<String>,
@@ -463,9 +462,9 @@ const ASSIGNMENT_COLUMNS: &str = "a.id, a.tenant_id, a.employee_id, a.scope_kind
 /// The `FROM` every assignment read uses: the grants of every scope, with the assigned person
 /// joined in.
 ///
-/// **Both tables, as one.** A one-store grant is a row of `employee_store_assignments` (0024) and a
-/// wider one a row of `employee_scope_assignments` (0077,
-/// [ADR-0158](../../../../docs/adr/0158-the-till-enforces-each-persons-own-permissions.md) decision 3).
+/// **Both tables, as one.** A one-store grant is a row of `employee_store_assignments` and a
+/// wider one a row of `employee_scope_assignments`
+/// ([ADR-0158](../../../../docs/adr/0158-the-till-enforces-each-persons-own-permissions.md) decision 3).
 /// The `UNION ALL` gives every read the same columns from either, with `scope_kind` saying which, so
 /// a filter on `a.tenant_id` or `a.employee_id` reaches both tables in one statement. An id names one
 /// row in one table: both are ULIDs minted per assignment.
@@ -477,8 +476,8 @@ const ASSIGNMENT_COLUMNS: &str = "a.id, a.tenant_id, a.employee_id, a.scope_kind
 /// rows and the join is on the employees' primary key, so this costs an index lookup per row and no
 /// second query.
 ///
-/// **`LEFT`, not `INNER`.** Neither assignment table declares a foreign key to `employees`
-/// (migrations 0024 and 0077 have none, and nothing since adds one), so nothing in the schema stops
+/// **`LEFT`, not `INNER`.** Neither assignment table declares a foreign key to `employees`,
+/// so nothing in the schema stops
 /// an assignment outliving the row it points at. An inner join would drop such a row from the list —
 /// turning a data problem into an invisible one, and quietly removing a grant the operator can still
 /// see the effects of. A left join surfaces it with no name, which the console renders as the raw id,
@@ -935,7 +934,7 @@ mod tests {
     /// The roster order is *total*, because it ends in the primary key.
     ///
     /// This test exists because nothing else in the tree can see it. The integration suite's
-    /// `EXPLAIN` guard asserts the plan of a query *it* writes, so it catches migration 0045 being
+    /// `EXPLAIN` guard asserts the plan of a query *it* writes, so it catches the index being
     /// dropped — but if this adapter's `ORDER BY` lost its tiebreaker the guard would keep passing,
     /// and so would the page-partition tests: with the index present, the index walk supplies the
     /// missing order for free. The same blind spot was found by mutation on the catalog fragments.

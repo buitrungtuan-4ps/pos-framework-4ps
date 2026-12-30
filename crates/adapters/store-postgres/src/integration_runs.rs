@@ -2,8 +2,8 @@
 // Proprietary and confidential. Internal use only. See LICENSE.
 
 //! What each integration connection last did, over PostgreSQL
-//! ([ADR-0270](../../../../docs/adr/0270-each-integration-shows-its-health-and-can-be-tested.md),
-//! migration 0110). The adapter keeps only the SQL and hands back tokens and times; `pos-cloud`
+//! ([ADR-0270](../../../../docs/adr/0270-each-integration-shows-its-health-and-can-be-tested.md)).
+//! The adapter keeps only the SQL and hands back tokens and times; `pos-cloud`
 //! owns the run types and reads health from them. Tenant scoping is an explicit
 //! `WHERE tenant_id = $1`, the migration's policy the second line.
 
@@ -105,7 +105,7 @@ impl PostgresIntegrationRuns {
 }
 
 impl crate::PostgresStore {
-    /// The integration run store over this pool (ADR-0270, migration 0110).
+    /// The integration run store over this pool (ADR-0270).
     #[must_use]
     pub fn integration_runs(&self) -> PostgresIntegrationRuns {
         PostgresIntegrationRuns {

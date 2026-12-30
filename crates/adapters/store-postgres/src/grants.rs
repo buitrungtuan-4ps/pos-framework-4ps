@@ -1,8 +1,7 @@
 // Copyright (c) 2026 Pizza 4P's. All rights reserved.
 // Proprietary and confidential. Internal use only. See LICENSE.
 
-//! Scoped grants and a tenant's grant resolution over PostgreSQL (migration 0118,
-//! [ADR-0296](../../../../docs/adr/0296-how-a-persons-grants-combine-at-a-store-is-a-tenant-setting-union-by-default.md)).
+//! Scoped grants and a tenant's grant resolution over PostgreSQL ([ADR-0296](../../../../docs/adr/0296-how-a-persons-grants-combine-at-a-store-is-a-tenant-setting-union-by-default.md)).
 //!
 //! SQL only, returning plain rows; `pos-cloud-people` implements its seam over these. Tenant scoping
 //! is the explicit `WHERE tenant_id = $1` every cloud adapter carries, RLS the second line.

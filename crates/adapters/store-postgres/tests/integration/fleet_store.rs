@@ -201,7 +201,7 @@ fn a_store_on_its_first_lease_has_no_previous_machine_to_retire() {
     });
 }
 
-/// Retiring by hand, and the clear a bump performs in the same `SET` clause (migration `0054`).
+/// Retiring by hand, and the clear a bump performs in the same `SET` clause.
 ///
 /// The last assertion is the one only a database can make: a new bump *removes* the previous
 /// retirement rather than leaving it, so a machine still in the shop never reads as decided
@@ -657,7 +657,7 @@ fn joins_identity_liveness_drift_and_backlog() {
 }
 
 /// A heartbeat's config delivery report lands on the liveness row and comes back out of the fleet
-/// read at its columns, 30 to 34 (migration 0091, ADR-0195); the next report replaces it.
+/// read at its columns, 30 to 34 (ADR-0195); the next report replaces it.
 #[test]
 fn a_config_delivery_report_reaches_the_fleet_row_and_the_next_replaces_it() {
     block_on(async {
@@ -737,7 +737,7 @@ fn a_config_delivery_report_reaches_the_fleet_row_and_the_next_replaces_it() {
 }
 
 /// A heartbeat's tills report lands on the liveness row as JSON and comes back out of the fleet read
-/// at its columns, 35 and 36 (migration 0094, B7.3); the next report replaces it.
+/// at its columns, 35 and 36 (B7.3); the next report replaces it.
 #[test]
 fn a_tills_report_reaches_the_fleet_row_and_the_next_replaces_it() {
     block_on(async {
@@ -787,7 +787,7 @@ fn a_tills_report_reaches_the_fleet_row_and_the_next_replaces_it() {
 }
 
 /// A heartbeat's disk reading lands on the liveness row and comes back out of the fleet read at its
-/// columns, 37 to 39 (migration 0111, ADR-0284); the next report replaces it.
+/// columns, 37 to 39 (ADR-0284); the next report replaces it.
 #[test]
 fn a_disk_report_reaches_the_fleet_row_and_the_next_replaces_it() {
     block_on(async {
@@ -835,7 +835,7 @@ fn a_disk_report_reaches_the_fleet_row_and_the_next_replaces_it() {
 }
 
 /// A heartbeat's store-LAN device counts land on the liveness row and come back per tenant
-/// (migration 0113, ADR-0281); the next report replaces them, and a store that never reported is
+/// (ADR-0281); the next report replaces them, and a store that never reported is
 /// not listed.
 #[test]
 fn store_lan_device_counts_reach_the_liveness_row_and_the_next_replaces_them() {

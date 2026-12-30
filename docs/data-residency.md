@@ -65,8 +65,8 @@ does, as input to the tenant's data protection impact assessment; it is not that
   the vendor's own notice is where the person was told. The tenant confirms it, and whether the
   vendor's agreement covers it, before a live store takes delivery orders (gate L1/L2 in
   [`gate-register.md`](gate-register.md)).
-- **Where it rests.** The cell's `subjects` table (store-postgres migration 0101 adds the store and
-  the expiry), never the order relay's queue, an event, a log, a `Debug` print or a webhook. The
+- **Where it rests.** The cell's `subjects` table, with the store and the
+  expiry, never the order relay's queue, an event, a log, a `Debug` print or a webhook. The
   relayed order carries only the `subject_id`. The id is derived from the tenant and the order's
   key, so a vendor's retry keeps no second copy.
 - **Who reads it.** The store the order is for, with its `relay_orders` credential, one subject at a

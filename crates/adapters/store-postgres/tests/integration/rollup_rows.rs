@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Pizza 4P's. All rights reserved.
 // Proprietary and confidential. Internal use only. See LICENSE.
 
-//! The rollup kept in rows (ADR-0305, migration 0124).
+//! The rollup kept in rows (ADR-0305).
 
 use pos_ports::event_store::LogPosition;
 use pos_proto::ids::{StoreId, TenantId};

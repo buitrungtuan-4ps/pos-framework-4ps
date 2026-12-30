@@ -470,11 +470,11 @@ fn the_roster_page_orders_by_name_or_code_and_reverses_exactly() {
     });
 }
 
-/// The name order rides `employees_by_tenant_name` (migration 0046) rather than sorting.
+/// The name order rides `employees_by_tenant_name` rather than sorting.
 ///
 /// The same reasoning as the default order's plan test, applied to the order a query parameter
 /// introduced: `?sort=name` that fell back to a sort of the tenant's whole roster would
-/// reintroduce, through a parameter, exactly the cost migration 0045 exists to avoid.
+/// reintroduce, through a parameter, exactly the cost the default order's index exists to avoid.
 #[test]
 fn the_name_ordered_roster_page_is_served_by_its_own_index() {
     block_on(async {
@@ -531,7 +531,7 @@ fn the_name_ordered_roster_page_is_served_by_its_own_index() {
     });
 }
 
-/// The index migration 0045 added covers this query's `ORDER BY`, so `LIMIT` stops the scan
+/// `employees_by_tenant_newest` covers this query's `ORDER BY`, so `LIMIT` stops the scan
 /// instead of truncating a completed sort of the tenant's whole roster.
 ///
 /// Asserted through `EXPLAIN` rather than by timing: on 30 rows a timing test would pass either

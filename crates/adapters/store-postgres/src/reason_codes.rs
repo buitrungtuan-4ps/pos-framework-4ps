@@ -5,8 +5,8 @@
 //! ([ADR-0115](../../../../docs/adr/0115-reason-codes-are-a-managed-list.md), roadmap B2.2).
 //!
 //! One row per `(tenant, entity_id)`; the `doc` column is the whole authored record (a wire
-//! `PublishedReasonCode`, `active` and `applies_to` included) held as `jsonb` (`reason_codes`,
-//! migration 0060). This adapter keeps only the SQL and hands back the raw JSON text; `pos-cloud`
+//! `PublishedReasonCode`, `active` and `applies_to` included) held as `jsonb` (`reason_codes`).
+//! This adapter keeps only the SQL and hands back the raw JSON text; `pos-cloud`
 //! implements its `ReasonCodeStore` seam over this type and does the (de)serialisation, so no
 //! cloud-domain type leaks into the adapter — the same split `inventory` and the config-tree tables
 //! use. Tenant scoping is an explicit `WHERE tenant_id = $1` (the cloud connects as the trusted pool
@@ -34,7 +34,7 @@ pub struct ReasonCodeRow {
     pub version: String,
     /// When the row was last written, in Unix milliseconds.
     ///
-    /// The column has been on the table since migration 0060 and no read ever returned it, so the
+    /// The column has always been on the table and no read ever returned it, so the
     /// console could not tell an operator whether what is on their screen is newer than what the
     /// shop is running — the question the publish bar asks (Wave 4 · PR-5b, F13).
     pub updated_at_ms: i64,
@@ -86,7 +86,7 @@ impl PostgresReasonCodes {
 
     /// One reason code by id, or `None` if the tenant has none.
     ///
-    /// `(tenant_id, entity_id)` is the table's primary key (migration 0060), so this is an index
+    /// `(tenant_id, entity_id)` is the table's primary key, so this is an index
     /// lookup of one row rather than a list read the cloud then scans.
     ///
     /// # Errors

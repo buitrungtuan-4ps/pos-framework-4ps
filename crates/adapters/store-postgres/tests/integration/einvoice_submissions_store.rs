@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Pizza 4P's. All rights reserved.
 // Proprietary and confidential. Internal use only. See LICENSE.
 
-//! The e-invoice submissions and the feed's cursors (ADR-0241, migration 0106).
+//! The e-invoice submissions and the feed's cursors (ADR-0241).
 
 use super::{TENANT_A, TENANT_B, block_on, prepared};
 
@@ -191,7 +191,7 @@ fn the_corrections_of_an_invoice_are_read_in_order() {
 }
 
 /// A bill's original invoice is found by its bill, never a correction of it, and in its store only
-/// (ADR-0245, migration 0108).
+/// (ADR-0245).
 #[test]
 fn a_bills_original_invoice_is_found_by_its_bill() {
     // Its own store and late due times, since the other tests here read the same table.

@@ -331,7 +331,7 @@ async fn seed_two_logins(admin: &store_postgres::PostgresAdmin) {
 /// ([ADR-0119](../../../../../docs/adr/0119-each-admin-signs-in-as-themselves.md)).
 ///
 /// Against the real database deliberately: `password_phc`, `totp_secret` and
-/// `last_used_totp_step` have existed on `admin_users` since migration 0018 and nothing has
+/// `last_used_totp_step` have existed on `admin_users` since the table did and nothing has
 /// ever read them, so the first read of those columns happens here rather than in production.
 #[test]
 fn a_login_reads_one_admins_own_credential_by_email() {

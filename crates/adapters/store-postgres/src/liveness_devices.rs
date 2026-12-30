@@ -2,7 +2,7 @@
 // Proprietary and confidential. Internal use only. See LICENSE.
 
 //! Which package version each paired till last read, as a store's heartbeat says, on its liveness
-//! row (roadmap-v3 B7.3, migration 0094).
+//! row (roadmap-v3 B7.3).
 
 use pos_ports::PortError;
 use pos_proto::ids::{StoreId, TenantId};
