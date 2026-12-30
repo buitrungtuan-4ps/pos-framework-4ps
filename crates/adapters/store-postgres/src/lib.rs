@@ -39,6 +39,7 @@ mod custom_values;
 mod data_migrations;
 mod devices;
 mod einvoice_correction_requests;
+mod einvoice_held_voids;
 mod einvoice_submissions;
 mod einvoice_symbols;
 mod event_archive;
@@ -120,6 +121,7 @@ pub use custom_values::{
 pub use data_migrations::PostgresDataMigrations;
 pub use devices::{DeviceProposalRow, PostgresDeviceProposals};
 pub use einvoice_correction_requests::{CorrectionRequestRow, PostgresCorrectionRequests};
+pub use einvoice_held_voids::{HeldVoidRow, PostgresHeldVoids};
 pub use einvoice_submissions::{PostgresEInvoiceSubmissions, SubmissionRow};
 pub use einvoice_symbols::{EInvoiceSymbolRow, PostgresEInvoiceSymbols, SYMBOL_LIST_LIMIT};
 pub use event_archive::{
