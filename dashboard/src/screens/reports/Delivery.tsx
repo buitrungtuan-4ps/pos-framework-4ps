@@ -31,13 +31,13 @@ export function DeliveryReconciliation(props: { window: () => { from?: string; t
       >
         <table class="w-full text-sm" data-outcome="delivery-reconciliation">
           <thead>
-            <tr class="text-left text-ink-muted">
+            <tr class="text-start text-ink-muted">
               <th>{t("reports.date")}</th>
               <th>{t("reports.deliveryVendor")}</th>
-              <th class="text-right">{t("reports.deliveryOrders")}</th>
-              <th class="text-right">{t("reports.deliveryGross")}</th>
-              <th class="text-right">{t("reports.deliveryCommission")}</th>
-              <th class="text-right">{t("reports.deliveryNet")}</th>
+              <th class="text-end">{t("reports.deliveryOrders")}</th>
+              <th class="text-end">{t("reports.deliveryGross")}</th>
+              <th class="text-end">{t("reports.deliveryCommission")}</th>
+              <th class="text-end">{t("reports.deliveryNet")}</th>
             </tr>
           </thead>
           <tbody>
@@ -46,12 +46,12 @@ export function DeliveryReconciliation(props: { window: () => { from?: string; t
                 <tr>
                   <td class="font-mono">{row.business_date}</td>
                   <td>{row.vendor_name || row.vendor_id}</td>
-                  <td class="text-right tabular-nums">{row.orders}</td>
-                  <td class="text-right tabular-nums">{amount(row, row.gross)}</td>
-                  <td class="text-right tabular-nums">
+                  <td class="text-end tabular-nums">{row.orders}</td>
+                  <td class="text-end tabular-nums">{amount(row, row.gross)}</td>
+                  <td class="text-end tabular-nums">
                     {`${amount(row, row.commission)} (${rateText(row.commission_bps)})`}
                   </td>
-                  <td class="text-right tabular-nums">{amount(row, row.net)}</td>
+                  <td class="text-end tabular-nums">{amount(row, row.net)}</td>
                 </tr>
               )}
             </For>

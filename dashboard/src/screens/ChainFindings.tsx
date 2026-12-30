@@ -97,7 +97,7 @@ function ChainLimits() {
       {/* Said on the screen, not only in an ADR. Somebody reading an empty table needs to
           know what "clean" does and does not mean, or they will read more into it than is
           there. */}
-      <ul class="flex list-disc flex-col gap-2 pl-5 text-sm text-ink-muted">
+      <ul class="flex list-disc flex-col gap-2 ps-5 text-sm text-ink-muted">
         <li>{t("chain.limitAnchor")}</li>
         <li>{t("chain.limitGap")}</li>
         <li>{t("chain.limitEvident")}</li>

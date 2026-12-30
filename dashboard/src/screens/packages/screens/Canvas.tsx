@@ -101,7 +101,7 @@ function NodeBox(props: CanvasProps & { node: ScreenNode; path: NodePath }) {
     >
       <button
         type="button"
-        class="flex w-full items-baseline gap-2 text-left text-sm"
+        class="flex w-full items-baseline gap-2 text-start text-sm"
         aria-pressed={same(props.selected)}
         onClick={() => props.onSelect(props.path)}
       >
@@ -116,7 +116,7 @@ function NodeBox(props: CanvasProps & { node: ScreenNode; path: NodePath }) {
         )}
       </For>
       <Show when={holdsChildren(props.node)}>
-        <div class="mt-1 flex flex-col pl-3">
+        <div class="mt-1 flex flex-col ps-3">
           <DropSlot slot={{ parent: props.path, index: 0 }} onDrop={props.onDrop} />
           <For each={props.node.children ?? []}>
             {(child, at) => (

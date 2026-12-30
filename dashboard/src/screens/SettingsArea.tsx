@@ -121,18 +121,23 @@ function runningValue(published: unknown, setting: SettingDefinition): Effective
 
 /**
  * A store's drafts, for the node groups, read again after a save, an apply or a discard, which also
- * tells the pending-changes bar to look again. A role that may not read them sees no counts.
+ * tells the pending-changes bar to look again. A read that fails is `unread`, never "no draft": a save
+ * over a draft nobody was shown would replace it.
  */
 function createAreaDrafts() {
   const drafts = createAdminResource(
-    (tenant, store) => (store ? listConfigDrafts(tenant, store).catch(() => null) : Promise.resolve(null)),
+    (tenant, store) => (store ? listConfigDrafts(tenant, store) : Promise.resolve(null)),
     { scope: "tenant" },
   );
   const draftsChanged = () => {
     void drafts.refetch();
     notePendingChange();
   };
-  return { drafts, draftsChanged };
+  const unread = () => {
+    const reason = failureOf(drafts);
+    return reason === "" ? null : { reason, retry: () => void drafts.refetch() };
+  };
+  return { drafts, unread, draftsChanged };
 }
 
 /**
@@ -171,7 +176,7 @@ export function SettingsArea() {
 
 function AreaBody() {
   const [params, setParams] = useSearchParams<{ group?: string; node?: string; q?: string }>();
-  const { drafts, draftsChanged } = createAreaDrafts();
+  const { drafts, unread, draftsChanged } = createAreaDrafts();
   const openNode = createMemo(() => nodeGroupOf(params.node));
   const area = createAdminResource((tenant, store) => readArea(api, tenant, store), { scope: "tenant" });
   const edit = createAreaEdit(() => area.value()?.catalogue ?? [], () => area.refetch());
@@ -243,11 +248,11 @@ function AreaBody() {
               <Show when={showList()}>
                 <div class="flex flex-col gap-4">
                   <GroupList rows={rows()} current={open()?.group.prefix} searching={query().trim() !== ""} hrefOf={hrefOf} />
-                  <NodeGroupList current={openNode()?.id} drafts={drafts.value() ?? null} hrefOf={(id) => hrefOf(undefined, id)} />
+                  <NodeGroupList current={openNode()?.id} drafts={drafts.value()} unread={unread()} hrefOf={(id) => hrefOf(undefined, id)} />
                 </div>
               </Show>
               <Show when={openNode()}>
-                {(group) => <NodeGroupDetail group={group()} drafts={drafts.value() ?? null} onChanged={draftsChanged} backHref={wide() ? undefined : hrefOf()} />}
+                {(group) => <NodeGroupDetail group={group()} drafts={drafts.value()} unread={unread()} onChanged={draftsChanged} backHref={wide() ? undefined : hrefOf()} />}
               </Show>
               <Show when={open()}>
                 {(row) => (

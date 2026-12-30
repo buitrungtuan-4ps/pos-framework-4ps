@@ -76,10 +76,10 @@ function Rows(props: { heading: MessageKey; rows: readonly ChannelRow[]; currenc
   return (
     <table class="mt-3 w-full text-sm" data-outcome={props.outcome}>
       <thead>
-        <tr class="text-left text-ink-muted">
+        <tr class="text-start text-ink-muted">
           <th>{t(props.heading)}</th>
-          <th class="text-right">{t("reports.bills")}</th>
-          <th class="text-right">{t("reports.net")}</th>
+          <th class="text-end">{t("reports.bills")}</th>
+          <th class="text-end">{t("reports.net")}</th>
         </tr>
       </thead>
       <tbody>
@@ -87,8 +87,8 @@ function Rows(props: { heading: MessageKey; rows: readonly ChannelRow[]; currenc
           {([name, bills, sales]) => (
             <tr>
               <td>{name}</td>
-              <td class="text-right tabular-nums">{bills}</td>
-              <td class="text-right tabular-nums">
+              <td class="text-end tabular-nums">{bills}</td>
+              <td class="text-end tabular-nums">
                 {formatAmount({
                   amount_minor: sales,
                   currency_code: props.currency,
