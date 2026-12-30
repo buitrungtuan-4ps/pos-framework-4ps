@@ -20,10 +20,11 @@ use axum::response::Response;
 use pos_cloud_api::response::api_error;
 use pos_cloud_reports::custom_data::{CustomValueChange, CustomValueStore};
 use pos_ports::PortError;
+use pos_ports::event_store::LogPosition;
 use pos_proto::ErrorStatus;
 use pos_proto::determinism::ClockSource;
 use pos_proto::erasures::{Erasures, MAX_ERASURES};
-use pos_proto::ids::{EventId, StoreId, SubjectId, TenantId};
+use pos_proto::ids::{StoreId, SubjectId, TenantId};
 use pos_proto::time::Timestamp;
 
 use crate::config_tree::{ConfigLevel, ConfigTreeState, ConfigTreeStore};
@@ -234,7 +235,7 @@ where
         &self,
         tenant: TenantId,
         store_id: StoreId,
-    ) -> impl Future<Output = Result<Option<EventId>, PortError>> + Send {
+    ) -> impl Future<Output = Result<Option<LogPosition>, PortError>> + Send {
         self.values.cursor(tenant, store_id)
     }
 
@@ -243,7 +244,7 @@ where
         tenant: TenantId,
         store_id: StoreId,
         changes: &[CustomValueChange],
-        cursor: EventId,
+        cursor: LogPosition,
     ) -> impl Future<Output = Result<(), PortError>> + Send {
         self.values.apply(tenant, store_id, changes, cursor)
     }
