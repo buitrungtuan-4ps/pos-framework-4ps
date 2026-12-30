@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { ConfigDraft } from "../src/api/schemas";
 import { DRAFT_ROUTES } from "../src/api/config-drafts";
+import { ApiError } from "../src/api/client";
 import { PendingBar } from "../src/components/PendingBar";
 import { setLocale } from "../src/i18n";
 import { applyPending, bounded, findPending, MAX_STORES, PENDING_NODES } from "../src/lib/pending";
@@ -44,7 +45,9 @@ vi.mock("../src/api/client", () => ({
     listCountries: () => Promise.resolve([]),
     listAdmins: () => Promise.resolve([{ id: "01ADMINBBBBBBBBBBBBBBBBBBB", name: "Bình (demo)", email: "b@example.test" }]),
   },
-  ApiError: class ApiError extends Error {},
+  ApiError: class ApiError extends Error {
+    details: readonly { reason: string }[] = [];
+  },
 }));
 
 vi.mock("../src/api/config-drafts", async (original) => ({
@@ -71,7 +74,7 @@ describe("pending pairs", () => {
 
   it("are not known for a store whose drafts could not be read", async () => {
     const found = await findPending(["s1"], () => Promise.reject(new Error("unreachable")), async () => ({ unchanged: true, diff: null }));
-    expect(found).toEqual({ pairs: [], failed: 1, stores: ["s1"] });
+    expect(found).toEqual({ pairs: [], failed: 1, reasonsHeld: 0, stores: ["s1"] });
   });
 
   it("are the nodes whose dry run would change something, and a failed dry run is not one", async () => {
@@ -90,6 +93,7 @@ describe("pending pairs", () => {
         { node: "tax", storeId: "s2", fields: 2, diff: { rates: [], version: 2 } },
       ],
       failed: 1,
+      reasonsHeld: 0,
       stores: ["s1", "s2"],
     });
   });
@@ -211,6 +215,18 @@ describe("the bar", () => {
     expect(await screen.findByText("Đang kiểm tra những gì chưa áp dụng…")).toBeTruthy();
     const part = await screen.findByTestId("pending-part");
     expect(part.textContent).toBe("1 lượt kiểm tra không có trả lời, nên có thể còn thay đổi đang chờ.");
+    expect(screen.queryByText("Không có thay đổi chưa áp dụng")).toBeNull();
+  });
+
+  it("says the store still holds the last reasons once HQ deleted them all, and no check failed", async () => {
+    const emptied = Object.assign(new ApiError(409, "an empty reason list"), { details: [{ field: "reason_codes", reason: "EMPTY_NOT_ALLOWED" }] });
+    previewNode.mockImplementation((_t: string, _s: string, node: string) =>
+      node === "reason_codes" ? Promise.reject(emptied) : Promise.resolve({ unchanged: true, diff: null }),
+    );
+    mount(`/t/${TENANT}/settings`);
+    const held = await screen.findByTestId("pending-reasons-held");
+    expect(held.textContent).toBe("1 cửa hàng vẫn giữ danh sách mã lý do gần nhất: không thể áp dụng một danh sách trống.");
+    expect(screen.queryByTestId("pending-part")).toBeNull();
     expect(screen.queryByText("Không có thay đổi chưa áp dụng")).toBeNull();
   });
 

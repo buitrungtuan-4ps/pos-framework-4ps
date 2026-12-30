@@ -21,6 +21,7 @@ async fn start(checks: &PostgresChangeChecks, id: &str, tenant_id: &str) -> bool
             id,
             tenant_id,
             brand_id: None,
+            country_code: Some("JP"),
             group_id: None,
             store_id: None,
             nodes: &["tax".to_owned(), "menu".to_owned()],
@@ -73,6 +74,11 @@ fn one_check_is_at_work_in_a_chain_and_a_new_one_replaces_the_one_that_waits() {
         assert_eq!(
             (newest.id.as_str(), newest.status.as_str()),
             (SECOND, "CHECKING")
+        );
+        assert_eq!(
+            (newest.country_code.as_deref(), newest.brand_id),
+            (Some("JP"), None),
+            "it keeps what it was asked for"
         );
         let left: i64 = admin
             .query_one(

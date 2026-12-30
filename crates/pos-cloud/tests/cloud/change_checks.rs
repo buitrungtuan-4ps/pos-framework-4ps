@@ -19,8 +19,8 @@ use pos_proto::ulid::Ulid;
 use tower::ServiceExt as _;
 
 use crate::{
-    FakeAudit, FakeRegistry, FakeStoreGroups, clock, get_with_cookie, json_body, post_with_cookie,
-    provisioned_admin, role_session_cookie, seed_store, tenant,
+    FakeAudit, FakeConfigTrees, FakeRegistry, FakeStoreGroups, clock, get_with_cookie, json_body,
+    post_with_cookie, provisioned_admin, role_session_cookie, seed_store, tenant,
 };
 
 /// The newest check and what it was started with. What a check finds is made up: seven stores under
@@ -135,12 +135,16 @@ struct App {
     ops: String,
 }
 
-/// The check routes over two active stores and an archived one, all in the chain, with no groups.
+/// The check routes over two active stores and an archived one, all in the chain, with no groups. The
+/// archived store and the second active one published Japan, the first Vietnam.
 async fn app() -> App {
     let registry = FakeRegistry::default();
-    for (seed, active) in [(11, true), (12, true), (13, false)] {
+    let config_trees = FakeConfigTrees::default();
+    for (seed, active, country) in [(11, true, "VN"), (12, true, "JP"), (13, false, "JP")] {
         let store = StoreId::new(Ulid::from_u128(seed));
         seed_store(&registry, tenant(), store, active);
+        let layer = serde_json::json!({ "locale": { "country_code": country } });
+        config_trees.seed_store_layer(tenant(), store, layer);
     }
     let (admin, checks, audit) = (
         provisioned_admin(),
@@ -150,7 +154,7 @@ async fn app() -> App {
     let router = http::config_check_router(
         checks.clone(),
         registry,
-        FakeStoreGroups::default(),
+        (FakeStoreGroups::default(), config_trees),
         admin.clone(),
         clock(),
         Arc::new(AuditSink::new(audit.clone())),
@@ -261,7 +265,13 @@ async fn a_scope_is_one_thing_and_holds_an_active_store() {
         (serde_json::json!({ "store_id": id(13) }), 422),
         (serde_json::json!({ "brand_id": id(9) }), 422),
         (serde_json::json!({ "group_id": id(9) }), 404),
+        (serde_json::json!({ "country_code": "IN" }), 422),
         (serde_json::json!({ "store_id": "x" }), 400),
+        (serde_json::json!({ "country_code": "VNM" }), 400),
+        (
+            serde_json::json!({ "country_code": "VN", "brand_id": id(9) }),
+            400,
+        ),
         (
             serde_json::json!({ "store_id": id(11), "brand_id": id(9) }),
             400,
@@ -275,6 +285,19 @@ async fn a_scope_is_one_thing_and_holds_an_active_store() {
     assert_eq!(status, StatusCode::CREATED);
     assert_eq!(view["store_id"], one["store_id"]);
     assert_eq!(app.checks.started.lock().expect("lock")[0].stores.len(), 1);
+}
+
+/// A country is the active stores whose published locale names it.
+#[tokio::test]
+async fn a_check_of_a_country_covers_the_active_stores_that_published_it() {
+    let app = app().await;
+    let japan = serde_json::json!({ "country_code": "jp" });
+    let (status, view) = app.start(&japan, &app.owner).await;
+    assert_eq!(status, StatusCode::CREATED, "{view}");
+    assert_eq!(view["country_code"], "JP");
+    assert!(view["store_id"].is_null() && view["brand_id"].is_null());
+    let started = app.checks.started.lock().expect("lock").clone();
+    assert_eq!(started[0].stores, [StoreId::new(Ulid::from_u128(12))]);
 }
 
 #[tokio::test]

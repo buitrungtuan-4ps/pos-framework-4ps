@@ -1838,6 +1838,7 @@
   "pending.none": "適用待ちのものはありません",
   "pending.partFailed": "{count} 件の確認に応答がなかったため、ほかにも未適用の変更があるかもしれません。",
   "pending.partStores": "{total} 店舗のうち {checked} 店舗を確認しました。残りの店舗は、ブランド・国・グループを選ぶと確認できます。",
+  "pending.reasonsHeld": "{count} 店舗は直前の理由コードを保持しています。空のリストは適用できません。",
   "pending.result": "適用 {applied} · 未適用 {left}",
   "pending.review": "確認して適用",
   "pending.moreLines": "ほか {count} 行",

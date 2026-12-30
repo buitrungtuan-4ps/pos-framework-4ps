@@ -1838,6 +1838,7 @@
   "pending.none": "Không có thay đổi chưa áp dụng",
   "pending.partFailed": "{count} lượt kiểm tra không có trả lời, nên có thể còn thay đổi đang chờ.",
   "pending.partStores": "Đã kiểm tra {checked} trong {total} cửa hàng. Chọn một thương hiệu, quốc gia hoặc nhóm để tới các cửa hàng còn lại.",
+  "pending.reasonsHeld": "{count} cửa hàng vẫn giữ danh sách mã lý do gần nhất: không thể áp dụng một danh sách trống.",
   "pending.result": "Đã áp dụng {applied} · {left} chưa áp dụng",
   "pending.review": "Xem & áp dụng",
   "pending.moreLines": "Còn {count} dòng nữa",

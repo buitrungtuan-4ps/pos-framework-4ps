@@ -98,7 +98,7 @@ corrected twice for each fault in how a store is written.
   a thousand made-up stores, one after another, took 3.5 and 5.6 seconds in two runs of a debug build on
   a shared development machine, and about 1 second where nothing differed. A menu costs more and was not measured. The first change to land measures the
   whole check before anything is applied by it.
-- The database gains, additively: on `releases` a kind, the brand or store a check was asked for, the nodes it
+- The database gains, additively: on `releases` a kind, the brand, country or store a check was asked for, the nodes it
   covers and a "stopped by"; a digest and a field count on `scheduled_publishes`, whose value may then be empty; a
   table `release_stores` with a check's stores and when each was compared; and the states above. There are new routes to start, read,
   apply and stop. No port, event, `pos-proto` type or permission changes, and no store sees a difference.
@@ -125,12 +125,48 @@ The first version took 132 s with the menu, 1.4 GiB, and held up another read fo
 and each made every publish to many stores slow as well as the check: the stores' countries were read with their
 whole configuration, the chain's people were read again for each store, and a store's document was composed again
 for each node. With them put right the check uses about two and a half of four cores while it runs. Event ingest
-was not measured beside it.
+beside it was measured later, below.
 
 ## After the review of the first change, 2026-12-30
 
 - Decisions 1 (a country is a scope) and 6 (a confirmation recorded at save) and the consequences above were
   brought up to date with what was built. "Stopped by" comes with the change that stops.
-- Until the console change, the release list and its routes leave checks out, and the routes do not take a country.
+- Until the console change, the release list and its routes leave checks out. The routes take a country too: the
+  active stores whose published `locale` names it.
 - **Event ingest is measured beside a check before a person can start one from the console**, and the figure is
-  written here. If ingest suffers, a check compares fewer stores at a time.
+  written here. If ingest suffers, a check compares fewer stores at a time. Done the same day, below: a check stays at four stores at a time.
+
+## Measured, 2026-12-30: event ingest beside a check
+
+The machine, chain and changes of the first measurement, a release build. A load program sent the events of real cash
+bills, taken from a store that `pos-simulator power-cut sell` ran (about 880 bytes each), to
+`POST /sync/stores/{store_id}/events`, each of the 1,000 stores with its own credential and every 5 seconds, as a store
+does. The rates are scenario B's in [`capacity-and-reliability.md`](../capacity-and-reliability.md) §2, which
+`pos-simulator` encodes: a peak of 222 events a second, 800 for each store in an hour, and the top of its bursts, 700 a
+second or 2,520 for each store in an hour, held for the whole run. A delay is counted from when the store meant to send.
+Two runs of each, one after another:
+
+| Milliseconds, run 1 / run 2 | p50 | p95 | Highest | The check took |
+|---|---|---|---|---|
+| 222 events/s, no check | 2.5 / 2.6 | 3.5 / 3.3 | 10 / 10 | |
+| with a check, four stores at a time | 4.5 / 4.3 | 15.2 / 14.7 | 37 / 33 | 44 s / 42 s |
+| with a check, two stores at a time | 3.6 / 4.0 | 9.9 / 10.6 | 26 / 27 | 60 s / 62 s |
+| 700 events/s, no check | 2.7 / 2.7 | 3.7 / 3.7 | 10 / 12 | |
+| with a check, four stores at a time | 4.5 / 5.0 | 15.4 / 15.5 | 41 / 34 | 46 s / 46 s |
+| with a check, two stores at a time | 3.6 / 3.5 | 9.8 / 9.3 | 24 / 23 | 58 s / 58 s |
+
+No batch was refused, and none came near the 5 seconds until the store's next one. **A check stays at four stores at a
+time.** Two would take about 5 ms off the p95 and make the check a third longer. With four, the cloud used about 1.5
+cores and the database 0.9 to 1.0; ingest alone used 0.2 and 0.3 to 0.4.
+
+That database did not wait for its disk (`fsync` off, as the test server is set). The 700 a second runs with four stores
+were repeated on one that does: p95 4.5 / 4.1 ms without a check and 16.8 / 16.1 ms with one, at most 36 ms, none refused.
+
+What one shared machine of 4 cores cannot tell:
+
+- how a cloud with fewer cores, or with processor limits on its containers, behaves: about one and a half cores were
+  free here throughout, and where none are, a check and ingest compete;
+- what a real disk costs: a flush took about 0.05 ms here, on a virtual disk;
+- what the network, the proxy and TLS add: everything ran on one machine without them;
+- how it goes with an outage's backlog coming in, over hours, with months of events in the database, or with the
+  heartbeats, order requests and guests of 1,000 stores at the same time. None of these was in the load.

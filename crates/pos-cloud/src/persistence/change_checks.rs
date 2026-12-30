@@ -6,6 +6,7 @@
 
 use pos_ports::PortError;
 use pos_proto::ids::{StoreId, TenantId};
+use pos_proto::locale::CountryCode;
 use pos_proto::ulid::Ulid;
 use store_postgres::{ChangeCheckRow, FoundChangeRow, NewChangeCheckRow, PostgresChangeChecks};
 
@@ -29,11 +30,16 @@ fn ulid(value: &str) -> Result<Ulid, ChangeCheckError> {
 }
 
 fn from_row(row: ChangeCheckRow) -> Result<ChangeCheck, ChangeCheckError> {
-    let scope = match (row.brand_id, row.group_id, row.store_id) {
-        (Some(brand), _, _) => CheckScope::Brand(brand),
-        (None, Some(group), _) => CheckScope::Group(group),
-        (None, None, Some(store)) => CheckScope::Store(StoreId::new(ulid(&store)?)),
-        (None, None, None) => CheckScope::Chain,
+    let scope = match (row.brand_id, row.country_code, row.group_id, row.store_id) {
+        (Some(brand), ..) => CheckScope::Brand(brand),
+        (None, Some(code), ..) => {
+            CheckScope::Country(CountryCode::parse(&code).map_err(|_ignored| {
+                ChangeCheckError::new("a change check holds a country that is not a code")
+            })?)
+        }
+        (None, None, Some(group), _) => CheckScope::Group(group),
+        (None, None, None, Some(store)) => CheckScope::Store(StoreId::new(ulid(&store)?)),
+        (None, None, None, None) => CheckScope::Chain,
     };
     let status = match row.status.as_str() {
         "CHECKING" => CheckStatus::Checking,
@@ -67,10 +73,11 @@ fn limited(limit: usize) -> i64 {
 impl ChangeChecks for PostgresChangeChecks {
     async fn start(&self, check: &NewChangeCheck) -> Result<bool, ChangeCheckError> {
         let stores: Vec<String> = check.stores.iter().map(ToString::to_string).collect();
-        let (mut brand_id, mut group_id, mut store_id) = (None, None, None);
+        let (mut brand_id, mut country_code, mut group_id, mut store_id) = (None, None, None, None);
         match &check.scope {
             CheckScope::Chain => {}
             CheckScope::Brand(brand) => brand_id = Some(brand.as_str()),
+            CheckScope::Country(country) => country_code = Some(country.as_str()),
             CheckScope::Group(group) => group_id = Some(group.as_str()),
             CheckScope::Store(store) => store_id = Some(store.to_string()),
         }
@@ -78,6 +85,7 @@ impl ChangeChecks for PostgresChangeChecks {
             id: &check.id,
             tenant_id: &check.tenant_id.to_string(),
             brand_id,
+            country_code,
             group_id,
             store_id: store_id.as_deref(),
             nodes: &check.nodes,
