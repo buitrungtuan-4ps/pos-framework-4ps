@@ -14090,7 +14090,7 @@
             }
           },
           "404": {
-            "description": "The tenant has no employee with that id",
+            "description": "The tenant has no active employee with that id. An archived one takes no PIN (ADR-0362)",
             "content": {
               "application/json": {
                 "schema": {

@@ -29,6 +29,7 @@ use pos_ports::PortError;
 use pos_ports::event_store::{EventStore, LogPosition};
 use pos_proto::ids::StoreId;
 use pos_proto::time::Timestamp;
+use serde_json::Value;
 
 use super::breaker::{BreakerConfig, BreakerState, CircuitBreaker};
 use super::sign::{Signature, SigningSecret, delivery_id, sign};
@@ -204,6 +205,31 @@ impl WebhookEndpoint {
     }
 }
 
+/// Takes every member of staff out of one event, wherever it names one, and the chain link, whose hash
+/// covers the record as it was ([ADR-0361](../../../../docs/adr/0361-a-webhook-does-not-say-who-on-the-staff-did-it.md)).
+fn leave_out_staff(event: &mut Value) {
+    if let Some(envelope) = event.as_object_mut() {
+        envelope.remove("chain");
+    }
+    leave_out_staff_ids(event);
+}
+
+fn leave_out_staff_ids(value: &mut Value) {
+    match value {
+        Value::Object(fields) => {
+            fields.retain(|name, _| !names_staff(name));
+            fields.values_mut().for_each(leave_out_staff_ids);
+        }
+        Value::Array(items) => items.iter_mut().for_each(leave_out_staff_ids),
+        Value::Null | Value::Bool(_) | Value::Number(_) | Value::String(_) => {}
+    }
+}
+
+/// Whether a field of this name holds a member of staff's id.
+fn names_staff(field: &str) -> bool {
+    field == "employee_id" || field.ends_with("_employee_id")
+}
+
 /// Attempts to deliver the next page for one endpoint.
 ///
 /// Consults the breaker, reads one page after the cursor, signs it, delivers it, and advances the
@@ -248,7 +274,11 @@ where
         return Ok(DeliveryOutcome::Delivered { events: 0 });
     }
 
-    let body = serde_json::to_vec(&batch).map_err(WebhookError::Encode)?;
+    let mut events = serde_json::to_value(&batch).map_err(WebhookError::Encode)?;
+    for event in events.as_array_mut().into_iter().flatten() {
+        leave_out_staff(event);
+    }
+    let body = serde_json::to_vec(&events).map_err(WebhookError::Encode)?;
     let signature = sign(&endpoint.secret, now, &body);
     // The page's idempotency key (production-readiness R6). A failure below leaves the cursor where
     // it is, so the next attempt re-reads this same page and mints this same id — which is exactly
@@ -294,7 +324,7 @@ mod tests {
     use pos_ports::event_store::EventStore;
     use pos_ports::{Transactional as _, TxContext as _};
     use pos_proto::envelope::{EventEnvelope, RawPayload};
-    use pos_proto::ids::{EventId, StoreId};
+    use pos_proto::ids::{EmployeeId, EventId, StoreId};
     use pos_proto::time::Timestamp;
     use pos_proto::ulid::Ulid;
 
@@ -327,6 +357,85 @@ mod tests {
         store.append(&mut tx, &events).await.expect("append");
         tx.commit().await.expect("commit");
         events
+    }
+
+    /// ADR-0361: the envelope's staff id, a payload's at any depth, and the chain are left out, and the
+    /// signature is over the body as sent.
+    #[tokio::test]
+    async fn a_body_names_no_member_of_staff() {
+        let store = FakeStore::new();
+        let mut events = fixtures::activations(store_id(), 1, 1);
+        let event = events.first_mut().expect("one");
+        let staff = EmployeeId::new(Ulid::from_u128(0x57AF));
+        event.employee_id = Some(staff);
+        event.data = RawPayload::encode(&serde_json::json!({
+            "approver_employee_id": staff,
+            "parts": [{ "assigned_employee_id": staff, "amount_minor": 1_000 }],
+        }))
+        .expect("encodes");
+        let device_id = event.device_id.to_string();
+        let mut tx = store.begin().await.expect("begin");
+        store.append(&mut tx, &events).await.expect("append");
+        tx.commit().await.expect("commit");
+        let page = NonZeroU32::new(10).expect("not zero");
+        let log = store.read_committed(store_id(), None, page).await;
+        let kept = log.expect("reads").remove(0).envelope;
+        assert!(kept.chain.is_some() && kept.employee_id.is_some());
+
+        let secret = SigningSecret::new("s");
+        let mut endpoint = WebhookEndpoint::register(store_id(), destination(), secret.clone());
+        let transport = FakeTransport::up();
+        let sent = deliver_next(&store, &mut endpoint, &transport, now()).await;
+        assert_eq!(
+            sent.expect("sends"),
+            DeliveryOutcome::Delivered { events: 1 }
+        );
+
+        let accepted = transport.accepted.lock().expect("lock");
+        let (signature, body) = accepted.first().expect("one body");
+        assert_eq!(*signature, super::sign(&secret, now(), body));
+        let text = core::str::from_utf8(body).expect("text");
+        assert!(!text.contains(&staff.to_string()), "{text}");
+        let events: serde_json::Value = serde_json::from_slice(body).expect("json");
+        assert!(events[0].get("chain").is_none(), "{text}");
+        assert_eq!(events[0]["device_id"], device_id);
+        assert_eq!(
+            events[0]["data"],
+            serde_json::json!({ "parts": [{ "amount_minor": 1_000 }] })
+        );
+    }
+
+    /// ADR-0361 decision 1: a member of staff is left out by the field's name, so every field that holds one
+    /// has a name this knows, by its type and by the catalogue's own words.
+    #[test]
+    fn every_event_names_staff_under_a_name_that_is_left_out() {
+        let sources = [
+            include_str!("../../../pos-proto/src/events.rs"),
+            include_str!("../../../pos-proto/src/events/bill_parts.rs"),
+            include_str!("../../../pos-proto/src/events/cash_count.rs"),
+            include_str!("../../../pos-proto/src/events/custom_data.rs"),
+            include_str!("../../../pos-proto/src/envelope.rs"),
+        ];
+        let typed = sources.iter().flat_map(|source| source.lines());
+        let typed = typed.filter_map(|line| {
+            let (field, kind) = line.trim().trim_start_matches("pub ").split_once(": ")?;
+            let is_field = field.chars().all(|c| c.is_ascii_lowercase() || c == '_');
+            (is_field && kind.contains("EmployeeId")).then_some(field)
+        });
+        let catalogue = include_str!("../../../../docs/snapshots/events.txt").lines();
+        let worded = catalogue.filter_map(|line| line.split_once("field=")?.1.rsplit('.').next());
+        let worded = worded.filter(|field| {
+            let staff = ["employee", "staff", "cashier", "approver"];
+            staff.iter().any(|who| field.contains(who))
+        });
+        let named: Vec<&str> = typed.chain(worded).collect();
+        assert!(
+            named.len() >= 5,
+            "three fields by type, two by word: {named:?}"
+        );
+        for field in named {
+            assert!(super::names_staff(field), "`{field}` would reach a webhook");
+        }
     }
 
     /// Records the bodies it accepts, and can be flipped to refuse every delivery.
