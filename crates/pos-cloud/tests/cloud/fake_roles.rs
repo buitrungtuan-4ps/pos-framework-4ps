@@ -42,9 +42,7 @@ impl RoleTemplateStore for FakeRoleTemplates {
         if rows.iter().any(|row| {
             row.record.tenant_id == template.tenant_id && row.record.name == template.name
         }) {
-            return Err(RoleTemplateStoreError::new(
-                "duplicate role name within the tenant",
-            ));
+            return Err(RoleTemplateStoreError::NameInUse);
         }
         rows.push(Versioned::new(
             RoleTemplate {
@@ -102,6 +100,11 @@ impl RoleTemplateStore for FakeRoleTemplates {
     ) -> Result<UpdateOutcome, RoleTemplateStoreError> {
         let version = self.mint();
         let mut rows = self.rows.lock().expect("lock");
+        let taken = rows.iter().any(|row| {
+            row.record.tenant_id == template.tenant_id
+                && row.record.role_template_id != template.role_template_id
+                && row.record.name == template.name
+        });
         let Some(row) = rows.iter_mut().find(|row| {
             row.record.tenant_id == template.tenant_id
                 && row.record.role_template_id == template.role_template_id
@@ -110,6 +113,9 @@ impl RoleTemplateStore for FakeRoleTemplates {
         };
         if &row.etag != expected {
             return Ok(UpdateOutcome::VersionMismatch);
+        }
+        if taken {
+            return Err(RoleTemplateStoreError::NameInUse);
         }
         row.record.name.clone_from(&template.name);
         row.record.permissions.clone_from(&template.permissions);
