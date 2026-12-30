@@ -26,6 +26,26 @@ pub struct HeldVoidRow {
     pub applied_kind: Option<String>,
     /// When it was held, in Unix milliseconds.
     pub held_at_ms: i64,
+    /// Whether the invoice is here and only its number, which the vendor gives, is awaited.
+    pub waits_for_number: bool,
+}
+
+/// How many voids one read of [`PostgresHeldVoids::numbered`] answers.
+const NUMBERED_PAGE: i64 = 500;
+
+const COLUMNS: &str =
+    "tenant_id, store_id, bill_id, void_event_id, applied_kind, held_at_ms, waits_for_number";
+
+fn from_row(row: &tokio_postgres::Row) -> HeldVoidRow {
+    HeldVoidRow {
+        tenant_id: row.get(0),
+        store_id: row.get(1),
+        bill_id: row.get(2),
+        void_event_id: row.get(3),
+        applied_kind: row.get(4),
+        held_at_ms: row.get(5),
+        waits_for_number: row.get(6),
+    }
 }
 
 /// The held voids over a shared pool. Built by
@@ -36,7 +56,8 @@ pub struct PostgresHeldVoids {
 }
 
 impl PostgresHeldVoids {
-    /// Holds a void. One already held for the bill stays as it is.
+    /// Holds a void. One already held for the bill stays as it is, but for waiting for a number, which
+    /// it may start to.
     ///
     /// # Errors
     ///
@@ -45,10 +66,13 @@ impl PostgresHeldVoids {
         let connection = self.pool.get().await.map_err(pool_unavailable)?;
         connection
             .execute(
-                "INSERT INTO einvoice_held_voids \
-                     (tenant_id, store_id, bill_id, void_event_id, applied_kind, held_at_ms) \
-                 VALUES ($1, $2, $3, $4, $5, $6) \
-                 ON CONFLICT (tenant_id, store_id, bill_id) DO NOTHING",
+                &format!(
+                    "INSERT INTO einvoice_held_voids AS held ({COLUMNS}) \
+                     VALUES ($1, $2, $3, $4, $5, $6, $7) \
+                     ON CONFLICT (tenant_id, store_id, bill_id) DO UPDATE \
+                     SET waits_for_number = true \
+                     WHERE excluded.waits_for_number AND NOT held.waits_for_number"
+                ),
                 &[
                     &row.tenant_id,
                     &row.store_id,
@@ -56,6 +80,7 @@ impl PostgresHeldVoids {
                     &row.void_event_id,
                     &row.applied_kind,
                     &row.held_at_ms,
+                    &row.waits_for_number,
                 ],
             )
             .await
@@ -77,21 +102,47 @@ impl PostgresHeldVoids {
         let connection = self.pool.get().await.map_err(pool_unavailable)?;
         let row = connection
             .query_opt(
-                "SELECT tenant_id, store_id, bill_id, void_event_id, applied_kind, held_at_ms \
-                 FROM einvoice_held_voids \
-                 WHERE tenant_id = $1 AND store_id = $2 AND bill_id = $3",
+                &format!(
+                    "SELECT {COLUMNS} FROM einvoice_held_voids \
+                     WHERE tenant_id = $1 AND store_id = $2 AND bill_id = $3"
+                ),
                 &[&tenant_id, &store_id, &bill_id],
             )
             .await
             .map_err(unavailable)?;
-        Ok(row.map(|row| HeldVoidRow {
-            tenant_id: row.get(0),
-            store_id: row.get(1),
-            bill_id: row.get(2),
-            void_event_id: row.get(3),
-            applied_kind: row.get(4),
-            held_at_ms: row.get(5),
-        }))
+        Ok(row.as_ref().map(from_row))
+    }
+
+    /// The store's voids that waited for the number of their invoice and need not any more, because the
+    /// vendor gave it or refused the invoice, oldest first and at most [`NUMBERED_PAGE`].
+    ///
+    /// # Errors
+    ///
+    /// [`PortError::unavailable`] if the database cannot be reached.
+    pub async fn numbered(
+        &self,
+        tenant_id: &str,
+        store_id: &str,
+    ) -> Result<Vec<HeldVoidRow>, PortError> {
+        let connection = self.pool.get().await.map_err(pool_unavailable)?;
+        let rows = connection
+            .query(
+                &format!(
+                    "SELECT {COLUMNS} FROM einvoice_held_voids AS held \
+                     WHERE tenant_id = $1 AND store_id = $2 AND waits_for_number \
+                     AND EXISTS (SELECT 1 FROM einvoice_submissions AS invoice \
+                         WHERE invoice.tenant_id = $1 AND invoice.store_id = $2 \
+                         AND invoice.bill_id = held.bill_id \
+                         AND invoice.corrects_invoice_number IS NULL \
+                         AND (invoice.invoice_number NOT LIKE 'PENDING/%' \
+                              OR invoice.state = 'REJECTED')) \
+                     ORDER BY held_at_ms, bill_id LIMIT $3"
+                ),
+                &[&tenant_id, &store_id, &NUMBERED_PAGE],
+            )
+            .await
+            .map_err(unavailable)?;
+        Ok(rows.iter().map(from_row).collect())
     }
 
     /// Lets go of the void held for a bill, once it is applied.
