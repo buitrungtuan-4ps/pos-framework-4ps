@@ -10,7 +10,7 @@ use crate::enums::SalesChannel;
 use crate::fees::FeeCode;
 use crate::ids::{FeeId, TaxClassId};
 use crate::locale::{
-    TaxComponent, TaxComponentName, TaxRate, TaxRateRow, TaxRateTable, TaxRounding,
+    TaxComponent, TaxComponentName, TaxPoint, TaxRate, TaxRateRow, TaxRateTable, TaxRounding,
     TaxRoundingScope,
 };
 use crate::money::{CurrencyCode, Money};
@@ -37,6 +37,8 @@ pub struct BillTaxTerms {
     pub tax_rounding: Open<TaxRounding>,
     /// Whether tax rounds once per class or once per rate (ADR-0226).
     pub tax_rounding_scope: Open<TaxRoundingScope>,
+    /// Whether its rates may be taken again before it is paid: the store's `locale.tax_point`.
+    pub tax_point: Open<TaxPoint>,
 }
 
 crate::envelope::payload_part!(BillTaxTerms {
@@ -46,6 +48,7 @@ crate::envelope::payload_part!(BillTaxTerms {
     cash_rounding_increment,
     tax_rounding,
     tax_rounding_scope,
+    tax_point,
 });
 
 impl BillTaxTerms {

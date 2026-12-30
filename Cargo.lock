@@ -2423,8 +2423,11 @@ dependencies = [
  "pos-country-zz",
  "pos-edge",
  "pos-fakes",
+ "pos-ports",
  "pos-proto",
  "serde_json",
+ "store-sqlite",
+ "tempfile",
  "tokio",
  "tower",
 ]

@@ -397,10 +397,7 @@ event_catalogue! {
         service_charge: Money,
         /// Tax, summed across tax classes.
         tax_total: Money,
-        /// The explicit cash-rounding line.
-        ///
-        /// Materialised rather than applied silently, which is what lets the payment
-        /// total reconcile exactly and the printed lines add up to the printed total.
+        /// The explicit cash-rounding line, so the printed lines add up to the printed total.
         rounding_adjustment: Money,
         /// What the guest owes: subtotal − reductions + service charge + tax + rounding.
         total_due: Money,
@@ -412,8 +409,7 @@ event_catalogue! {
         /// **identifier**, and the details live in the subject store, written in the settle's own
         /// transaction: erasing a buyer scrubs one row, and the figures still reconcile.
         ///
-        /// `None` on every ordinary retail sale. `#[serde(default)]` because a store upgrading
-        /// replays its own log at start-up, and a bill settled before this field has no such key.
+        /// `None` on every ordinary retail sale.
         #[serde(default)]
         buyer_subject_id: Option<SubjectId>,
         /// One line per fee the bill was charged, in the order of its rules (ADR-0159 decision 4);
@@ -426,6 +422,13 @@ event_catalogue! {
         /// recorded*: a reader falls back to `tax_total`, as a reprinted copy does (ADR-0164).
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         tax_lines: Vec<BillTaxLine>,
+    },
+    /// An unpaid bill took the store's current tax rates, at the till (ADR-0355 decision 6).
+    BillingBillRetaxed => "billing.bill.retaxed", version = 1 {
+        /// The bill.
+        bill_id: BillId,
+        /// The rates it is computed under from now on, in the place of its `tax_terms`' own.
+        tax_rates: Vec<BillTaxRate>,
     },
     /// A settled bill was voided, which requires a manager and a reason.
     BillingBillVoided => "billing.bill.voided", version = 1 {
@@ -468,9 +471,8 @@ event_catalogue! {
     },
     /// A settled bill's receipt was printed again, as a copy marked COPY (ADR-0164).
     ///
-    /// One event per copy, so a reprint rate is a count (the envelope names the employee and the
-    /// device, `docs/pos-spec.md` §11 item 3). A copy keeps the receipt's own number, so the gapless
-    /// series (ADR-0025) counts sales, not paper. No PII.
+    /// One event per copy, so a reprint rate is a count (`docs/pos-spec.md` §11 item 3). A copy keeps
+    /// the receipt's own number, so the gapless series (ADR-0025) counts sales, not paper.
     BillingReceiptReprinted => "billing.receipt.reprinted", version = 1 {
         /// The settled bill whose receipt was printed again.
         bill_id: BillId,

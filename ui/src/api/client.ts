@@ -528,6 +528,8 @@ export const api = {
 
   // One fee off one bill (ADR-0159 decision 5). The answer is the bill as it now stands, as the
   // discount's is, so the screen never takes the fee off itself and misses its tax.
+  // Takes the store's current tax rates on an unpaid bill (ADR-0355 decision 6).
+  retaxBill: (billId: string) => request<CheckResponse>("POST", `/api/bills/${billId}/retax`),
   waiveFee: (billId: string, feeId: string, request_: WaiveFeeRequest) =>
     request<CheckResponse>("POST", `/api/bills/${billId}/fees/${feeId}/waive`, request_),
 

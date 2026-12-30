@@ -57,6 +57,7 @@ mod region_errors;
 mod reports;
 mod reprice;
 mod request_keys;
+mod retax;
 mod revalidate;
 pub mod route_permissions;
 mod scan;
@@ -656,6 +657,7 @@ pub(crate) fn error_reason(error: &AppError) -> &'static str {
         AppError::PartPaymentsOff => "PART_PAYMENTS_OFF",
         AppError::DiscountEntryOff => "DISCOUNT_ENTRY_OFF",
         AppError::BillPartPaid => "BILL_PART_PAID",
+        AppError::BillRatesChanged => "BILL_RATES_CHANGED",
         AppError::AlreadyComped => "ALREADY_COMPED",
         AppError::UnroutableLine => "UNROUTABLE_LINE",
         AppError::UnknownOrder => "UNKNOWN_ORDER",
@@ -793,6 +795,7 @@ pub(crate) fn error_response(error: &AppError) -> Response {
         | AppError::PartPaymentsOff
         | AppError::DiscountEntryOff
         | AppError::BillPartPaid
+        | AppError::BillRatesChanged
         | AppError::AlreadyComped
         | AppError::UnroutableLine
         | AppError::UnknownOrder
@@ -850,11 +853,8 @@ pub(crate) fn error_response(error: &AppError) -> Response {
         // authority to run it. `403` and not `401`, because the *caller* is authenticated — it is
         // the act that needs a second person (`docs/pos-spec.md` §9, §11.4).
         //
-        // A superseded box joins them on the same reading (ADR-0123): the command is well-formed
-        // and the record is fine, and what is missing is the authority to run it — here the
-        // *machine's*, not the actor's, because a replacement holds this store's lease. Not `409`,
-        // which would say the caller asked at the wrong moment; not `503`, which would promise that
-        // trying again helps. It does not: the way back is to re-provision this box.
+        // A superseded box joins them (ADR-0123): what is missing is the *machine's* authority, because a
+        // replacement holds this store's lease. Trying again does not help, so it is not `503`.
         AppError::ApprovalRequired
         | AppError::ApprovalRefused
         | AppError::ApproverLockedOut

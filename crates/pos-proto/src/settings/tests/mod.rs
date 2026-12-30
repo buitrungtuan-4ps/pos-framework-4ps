@@ -672,6 +672,7 @@ fn read_back(node: &str, field: &str, value: Option<&Value>) -> Option<Value> {
             let locale: LocaleSettings = serde_json::from_value(document).ok()?;
             match field {
                 "tax_rounding" => Some(json!(locale.tax_rounding().as_wire())),
+                "tax_point" => Some(json!(locale.tax_point().as_wire())),
                 "combo_tax_mode" => Some(json!(locale.combo_tax_mode().as_wire())),
                 "combo_component_void" => Some(json!(locale.combo_component_void().as_wire())),
                 _ => None,
@@ -734,6 +735,7 @@ fn read_back_billing(field: &str, document: Value) -> Option<Value> {
         "part_payments" => Some(json!(billing.part_payments())),
         "price_override_max_multiple" => Some(json!(billing.price_override_max_multiple())),
         "card_answer_wait_seconds" => Some(json!(billing.card_answer_wait_seconds())),
+        "card_by_hand" => Some(json!(billing.card_by_hand().as_wire())),
         "card_confirm_approval" => Some(json!(billing.card_confirm_approval().as_wire())),
         "discount_entry" => Some(json!(billing.discount_entry().as_wire())),
         "discount_rate_rounding" => Some(json!(billing.discount_rate_rounding().as_wire())),

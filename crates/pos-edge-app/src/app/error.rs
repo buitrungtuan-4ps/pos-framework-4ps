@@ -66,6 +66,10 @@ pub enum AppError {
     /// 4 and 5).
     #[error("a payment has been taken towards this bill")]
     BillPartPaid,
+    /// The store's tax rates have changed since the bill opened, and it is not paid until somebody takes
+    /// the new ones ([`Edge::retax_bill`](crate::app::Edge::retax_bill), ADR-0355 decision 6).
+    #[error("the tax rates have changed since this bill was opened")]
+    BillRatesChanged,
     /// A comp named a line already given away: a line is comped at most once
     /// ([ADR-0219](../../../../docs/adr/0219-a-comp-and-a-price-override-each-need-a-reason-and-an-approver.md)).
     #[error("that line has already been comped")]
