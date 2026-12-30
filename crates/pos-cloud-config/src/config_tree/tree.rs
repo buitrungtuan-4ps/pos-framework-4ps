@@ -93,6 +93,7 @@ struct Version {
     id: ConfigVersionId,
     effective: Value,
     nodes: Vec<String>,
+    automatic: bool,
 }
 
 /// A published version in serializable form: a version id, the effective document it resolves to,
@@ -117,6 +118,11 @@ pub struct PublishedVersion {
     /// stops at the newest version that *names* the node.
     #[serde(default)]
     pub nodes: Vec<String>,
+    /// The cloud published it with no person's act behind it
+    /// ([ADR-0368](../../../../docs/adr/0368-a-version-the-cloud-wrote-by-itself-does-not-push-out-one-hq-published.md)):
+    /// it is not listed, not rolled back to, and not counted among the versions a store keeps.
+    #[serde(default, skip_serializing_if = "core::ops::Not::not")]
+    pub automatic: bool,
 }
 
 /// A [`ConfigTree`]'s persistable state: its four authored layers, its published history, and its
@@ -239,6 +245,7 @@ impl<V: ConfigValidator> ConfigTree<V> {
                     id: version.id,
                     effective: version.effective,
                     nodes: version.nodes,
+                    automatic: version.automatic,
                 })
                 .collect(),
             validator,
@@ -260,6 +267,7 @@ impl<V: ConfigValidator> ConfigTree<V> {
                     id: version.id,
                     effective: version.effective.clone(),
                     nodes: version.nodes.clone(),
+                    automatic: version.automatic,
                 })
                 .collect(),
             k: self.k,
@@ -306,8 +314,17 @@ impl<V: ConfigValidator> ConfigTree<V> {
             id: version_id,
             effective,
             nodes,
+            automatic: false,
         });
         Ok(version_id)
+    }
+
+    /// Marks the version just published as the cloud's own, with no person's act behind it
+    /// ([`PublishedVersion::automatic`]).
+    pub fn mark_automatic(&mut self) {
+        if let Some(version) = self.history.last_mut() {
+            version.automatic = true;
+        }
     }
 
     /// The current (latest published) version id, or `None` before the first publish.
@@ -444,6 +461,7 @@ impl<V: ConfigValidator> ConfigTree<V> {
             id: new_version_id,
             effective,
             nodes,
+            automatic: false,
         });
         new_version_id
     }
@@ -677,6 +695,7 @@ mod tests {
                 id: version(1),
                 effective: json!({"locale": {"currency": "VND"}}),
                 nodes: Vec::new(),
+                automatic: false,
             }],
             k: 8,
         };
@@ -746,6 +765,7 @@ mod tests {
             id: version(1),
             effective: json!({"locale": {"currency": "VND"}, "tax": {"rates": []}}),
             nodes: keys(["locale"]),
+            automatic: false,
         };
 
         let restored = tree.restore_version(&older, version(6), |_| {});

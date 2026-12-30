@@ -19,6 +19,7 @@ pub mod late;
 pub mod model;
 pub mod probe;
 pub mod store;
+pub mod unserved;
 
 pub use channel::{AlertChannel, BothChannels, ChannelError, WebhookAlertChannel};
 pub use email::EmailAlertChannel;

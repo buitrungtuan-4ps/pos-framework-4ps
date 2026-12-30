@@ -12,8 +12,8 @@
 //! because `pos-cloud`'s own impls use them too.
 
 use store_postgres::{
-    BrandRow, DeviceRow, PostgresConfigTrees, PostgresRegistry, PostgresSettings, RowUpdate,
-    SettingSlot, StoreRow, TenantRow,
+    BrandRow, DeviceRow, KeptVersions, PostgresConfigTrees, PostgresRegistry, PostgresSettings,
+    RowUpdate, SettingSlot, StoreRow, TenantRow,
 };
 
 use pos_ports::PortError;
@@ -73,14 +73,15 @@ fn decode_tree(
         .transpose()
 }
 
-/// How many versions a save keeps (ADR-0306 decision 6): the store's `config_history.versions_kept`
-/// as the version being saved runs it, and never fewer than the *K* + 1 a delta needs. `None`, keep
+/// Which versions a save keeps (ADR-0368 decision 2): the *K* + 1 newest a delta needs, and as many a person
+/// published as the store's `config_history.versions_kept` says in the version being saved. `None`, keep
 /// everything, for a tree that has published nothing.
-fn versions_kept(state: &ConfigTreeState) -> Option<u32> {
+fn versions_kept(state: &ConfigTreeState) -> Option<KeptVersions> {
     let head = state.history.last()?;
-    let setting = PublishedConfigHistory::of(&head.effective).versions_kept();
-    let delta = u32::try_from(state.k.saturating_add(1)).unwrap_or(u32::MAX);
-    Some(setting.max(delta))
+    Some(KeptVersions {
+        newest: u32::try_from(state.k.saturating_add(1)).unwrap_or(u32::MAX),
+        by_a_person: PublishedConfigHistory::of(&head.effective).versions_kept(),
+    })
 }
 
 impl ConfigTreeStore for PostgresConfigTrees {
@@ -181,6 +182,7 @@ impl ConfigTreeStore for PostgresConfigTrees {
                     id: version_id,
                     effective: decode(&stored.effective_json)?,
                     nodes: decode(&stored.nodes_json)?,
+                    automatic: false,
                 }),
             },
         )

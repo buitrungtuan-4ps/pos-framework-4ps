@@ -462,44 +462,81 @@ async fn an_invoice_that_repeats_a_number_is_refused_and_the_ones_after_it_are_r
     );
 }
 
-/// Numbers that cannot be written for the bill it names.
-struct Refuses(BillId);
+/// Numbers that cannot be published.
+struct Refuses;
 
 impl VendorNumbers for Refuses {
-    fn write(&self, _tenant: TenantId, _store: StoreId, entry: VendorNumber) -> FeedFuture<'_, ()> {
-        let refused = entry.bill_id == self.0;
-        Box::pin(async move {
-            if refused {
-                Err("not published".to_owned())
-            } else {
-                Ok(())
-            }
-        })
+    fn write(
+        &self,
+        _tenant: TenantId,
+        _store: StoreId,
+        _entries: Vec<VendorNumber>,
+    ) -> FeedFuture<'_, ()> {
+        Box::pin(async move { Err("not published".to_owned()) })
     }
 }
 
 #[tokio::test]
 async fn an_outcome_that_cannot_be_written_waits_and_the_rest_are_submitted() {
     let events = FakeStore::new();
-    append(&events, &vendor_log(&[1, 2, 3])).await;
+    let mut batch = log(0, &[1, 2, 3]);
+    batch.splice(..2, vendor_log(&[1, 2]));
+    append(&events, &batch).await;
     let submissions = InMemorySubmissions::default();
     let corrector = corrector("").await;
     feed_store(&events, &submissions, &corrector, tenant(), store(), NOW_MS)
         .await
         .expect("recorded");
-    let numbers = Refuses(BillId::new(Ulid::from_u128(1)));
     let provider = SandboxEInvoice::new();
-    let report = submit_due(&submissions, &numbers, &provider, NOW_MS, ONE)
+    let report = submit_due(&submissions, &Refuses, &provider, NOW_MS, ONE)
         .await
         .expect("a pass");
-    assert_eq!((report.submitted, report.unwritten), (2, 1));
+    assert_eq!((report.submitted, report.unwritten), (1, 2));
     let open = submissions.list(tenant(), None, true).await.expect("list");
-    assert_eq!(open.len(), 1);
-    assert!(is_pending(&open[0].invoice_number));
-    assert_eq!(
-        (open[0].state.as_str(), open[0].next_attempt_ms),
-        (STATE_RETRYING, NOW_MS + 60_000)
-    );
+    assert_eq!(open.len(), 2);
+    for row in open {
+        assert!(is_pending(&row.invoice_number));
+        assert_eq!(
+            (row.state.as_str(), row.next_attempt_ms),
+            (STATE_RETRYING, NOW_MS + 60_000)
+        );
+    }
+}
+
+/// How many entries each publish carried.
+#[derive(Default)]
+struct Publishes(std::sync::Mutex<Vec<usize>>);
+
+impl VendorNumbers for Publishes {
+    fn write(
+        &self,
+        _tenant: TenantId,
+        _store: StoreId,
+        entries: Vec<VendorNumber>,
+    ) -> FeedFuture<'_, ()> {
+        self.0.lock().expect("lock").push(entries.len());
+        Box::pin(async move { Ok(()) })
+    }
+}
+
+/// ADR-0368 decision 4: a pass publishes a store's new numbers once, and no more of them than the store has
+/// time to read before newer ones take their place.
+#[tokio::test]
+async fn a_pass_publishes_a_stores_numbers_once_and_leaves_the_rest_for_the_next() {
+    let events = FakeStore::new();
+    let bills: Vec<u32> = (1..=60).collect();
+    append(&events, &vendor_log(&bills)).await;
+    let submissions = InMemorySubmissions::default();
+    let corrector = corrector("").await;
+    feed_store(&events, &submissions, &corrector, tenant(), store(), NOW_MS)
+        .await
+        .expect("recorded");
+    let (numbers, provider) = (Publishes::default(), SandboxEInvoice::new());
+    for (at, submitted) in [(NOW_MS, 50), (NOW_MS + 30_000, 10)] {
+        let report = submit_due(&submissions, &numbers, &provider, at, ONE).await;
+        assert_eq!(report.map(|report| report.submitted), Ok(submitted));
+    }
+    assert_eq!(*numbers.0.lock().expect("lock"), [50, 10]);
 }
 
 #[test]

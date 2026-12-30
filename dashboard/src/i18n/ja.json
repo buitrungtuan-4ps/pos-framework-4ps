@@ -3718,6 +3718,7 @@
   "einvoices.symbolAllocateHint": "国のルールに従い、まだどの店舗も使っていない次の記号を店舗に割り当てます。自動割り当ての店舗は、マシンのアクティベーション時に記号を受け取り、マシンの交換時に新しい記号を受け取ります。",
   "alerts.kind.einvoiceOverdue": "期限が近いか過ぎた電子インボイス",
   "alerts.kind.eventsArrivedLate": "イベントの到着順の乱れ",
+  "alerts.kind.ordersUnserved": "対応されなかった注文",
   "einvoices.listTitle": "インボイス",
   "einvoices.listEmpty": "この店舗からPOS Cloudに届いた電子インボイスはまだありません。",
   "einvoices.colNumber": "番号",

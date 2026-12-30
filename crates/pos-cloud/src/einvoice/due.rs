@@ -10,8 +10,9 @@ use core::time::Duration;
 use std::collections::BTreeMap;
 
 use pos_ports::fiscalization::{
-    CorrectionKind, Fiscalization, InvoiceCorrection, InvoiceNumber, InvoiceRequest,
+    CorrectionKind, Fiscalization, InvoiceCorrection, InvoiceNumber, InvoiceRequest, IssuedInvoice,
 };
+use pos_ports::{PortError, PortName};
 use pos_proto::einvoice::{VendorCode, VendorNumber};
 use pos_proto::ids::{BillId, StoreId, TenantId};
 use pos_proto::money::{CurrencyCode, Money};
@@ -105,8 +106,8 @@ impl SubmitReport {
 /// An invoice whose outcome cannot be written waits like one the provider did not answer, so it never holds
 /// up the rest.
 ///
-/// A correction, and an invoice the vendor numbers, go one after another: corrections in the order of their
-/// numbers, and each number is published on its store's node.
+/// Corrections go one after another, in the order of their numbers. So do the invoices a vendor numbers, and
+/// each store's new numbers are published together ([`submit_pending`]).
 ///
 /// # Errors
 ///
@@ -120,18 +121,19 @@ pub async fn submit_due<F: Fiscalization>(
 ) -> Result<SubmitReport, FeedError> {
     let until = tokio::time::Instant::now() + SUBMIT_BUDGET;
     let mut report = SubmitReport::default();
+    let mut numbered = BTreeMap::new();
     loop {
         let due = submissions.due(now_ms, SUBMIT_BATCH).await?;
         if due.is_empty() {
             return Ok(report);
         }
         let mut connections: BTreeMap<Option<String>, Vec<SubmissionRow>> = BTreeMap::new();
-        let mut in_turn = Vec::new();
+        let (mut corrections, mut pending) = (Vec::new(), Vec::new());
         for row in due {
-            if row.corrects_invoice_number.is_some()
-                || super::vendor_numbers::is_pending(&row.invoice_number)
-            {
-                in_turn.push(row);
+            if row.corrects_invoice_number.is_some() {
+                corrections.push(row);
+            } else if super::vendor_numbers::is_pending(&row.invoice_number) {
+                pending.push(row);
             } else {
                 connections
                     .entry(row.connection_id.clone())
@@ -139,7 +141,7 @@ pub async fn submit_due<F: Fiscalization>(
                     .push(row);
             }
         }
-        let submit = |row| submit_or_wait(submissions, numbers, provider, row, now_ms);
+        let submit = |row| submit_or_wait(submissions, provider, row, now_ms);
         let lanes = connections.into_values().map(|rows| async move {
             let mut lane = Batch::default();
             let jobs = rows.into_iter().map(submit);
@@ -148,7 +150,16 @@ pub async fn submit_due<F: Fiscalization>(
         });
         let mut batch = Batch::default();
         bounded(lanes, CONNECTIONS_AT_ONCE, |lane| batch = batch.and(lane)).await;
-        for row in in_turn {
+        let vendor = submit_pending(
+            submissions,
+            numbers,
+            provider,
+            pending,
+            &mut numbered,
+            now_ms,
+        );
+        batch = batch.and(vendor.await);
+        for row in corrections {
             batch = batch.and(submit(row).await);
         }
         report = report.and(batch.report);
@@ -179,25 +190,132 @@ impl Batch {
 /// Submits one invoice, and makes it wait when its outcome cannot be written.
 async fn submit_or_wait<F: Fiscalization>(
     submissions: &dyn SubmissionStore,
-    numbers: &dyn VendorNumbers,
     provider: &F,
     row: SubmissionRow,
     now_ms: i64,
 ) -> Batch {
-    let mut one = Batch::default();
-    match submit_one(submissions, numbers, provider, row.clone(), now_ms).await {
-        Ok(STATE_SUBMITTED) => one.report.submitted = 1,
-        Ok(STATE_REJECTED) => one.report.rejected = 1,
-        Ok(_) => one.report.retrying = 1,
-        Err(error) => {
-            tracing::warn!(%error, invoice_id = %row.invoice_id, "an e-invoice's outcome could not be written; it is asked again later");
-            one.report.unwritten = 1;
-            let invoice_id = row.invoice_id.clone();
-            if let Err(error) = submissions.settle(waiting(row, now_ms)).await {
-                tracing::warn!(%error, %invoice_id, "an e-invoice could not be made to wait");
-                one.still_due = true;
-            }
+    let answered = match request_of(&row) {
+        Some(request) => provider.issue(&request).await,
+        None => Err(unreadable()),
+    };
+    settle_or_wait(submissions, row, answered, now_ms).await
+}
+
+/// The most invoices of one store numbered in a pass. The store's node holds its newest
+/// [`VENDOR_NUMBERS_MAX`](pos_proto::einvoice::VENDOR_NUMBERS_MAX) numbers, so a store has four passes to read
+/// each before a newer one takes its place.
+pub const NUMBERS_A_PASS: usize = 50;
+
+/// Asks the vendor to number each invoice in `rows`, publishes each store's new numbers once
+/// ([ADR-0368](../../../../docs/adr/0368-a-version-the-cloud-wrote-by-itself-does-not-push-out-one-hq-published.md)
+/// decision 4), then writes the outcomes. When a store's publish fails, all of its invoices wait and are asked
+/// again, which the vendor answers with the same numbers. `numbered` counts each store's over the pass; past
+/// [`NUMBERS_A_PASS`] the rest are left for the next.
+async fn submit_pending<F: Fiscalization>(
+    submissions: &dyn SubmissionStore,
+    numbers: &dyn VendorNumbers,
+    provider: &F,
+    rows: Vec<SubmissionRow>,
+    numbered: &mut BTreeMap<(String, String), usize>,
+    now_ms: i64,
+) -> Batch {
+    let mut batch = Batch::default();
+    let mut stores: BTreeMap<(String, String), Vec<(SubmissionRow, IssuedInvoice)>> =
+        BTreeMap::new();
+    for mut row in rows {
+        let store = (row.tenant_id.clone(), row.store_id.clone());
+        let asked = numbered.entry(store.clone()).or_default();
+        if *asked >= NUMBERS_A_PASS {
+            row.next_attempt_ms = now_ms.saturating_add(1);
+            batch.still_due |= submissions.settle(row).await.is_err();
+            continue;
         }
+        *asked += 1;
+        let answered = match request_of(&row) {
+            Some(request) => super::vendor_numbers::number(provider, &request).await,
+            None => Err(unreadable()),
+        };
+        match answered {
+            Ok(issued) => stores.entry(store).or_default().push((row, issued)),
+            refused => batch = batch.and(settle_or_wait(submissions, row, refused, now_ms).await),
+        }
+    }
+    for (store, answered) in stores {
+        let published = publish_numbers(numbers, &store, &answered).await;
+        for (row, issued) in answered {
+            let one = match &published {
+                Ok(()) => {
+                    let mut numbered = row.clone();
+                    numbered.invoice_number = issued.invoice_number.as_str().to_owned();
+                    settle(submissions, numbered, Ok(issued), now_ms)
+                        .await
+                        .map_err(|error| (row, error))
+                }
+                Err(error) => Err((row, error.clone())),
+            };
+            batch = batch.and(match one {
+                Ok(done) => done,
+                Err((row, error)) => wait(submissions, row, &error, now_ms).await,
+            });
+        }
+    }
+    batch
+}
+
+/// Publishes one store's new numbers on its own node.
+async fn publish_numbers(
+    numbers: &dyn VendorNumbers,
+    (tenant, store): &(String, String),
+    answered: &[(SubmissionRow, IssuedInvoice)],
+) -> Result<(), FeedError> {
+    let tenant = tenant.parse::<Ulid>().map(TenantId::new).map_err(text)?;
+    let store = store.parse::<Ulid>().map(StoreId::new).map_err(text)?;
+    let entries = answered
+        .iter()
+        .map(|(_row, issued)| VendorNumber {
+            bill_id: issued.bill_id,
+            invoice_number: VendorCode::new(issued.invoice_number.as_str()),
+            authority_reference: issued.authority_reference.as_deref().map(VendorCode::new),
+        })
+        .collect();
+    numbers.write(tenant, store, entries).await
+}
+
+/// A stored invoice this release cannot turn into a request.
+fn unreadable() -> PortError {
+    PortError::invalid_argument(
+        PortName::Fiscalization,
+        "the stored invoice could not be read back",
+    )
+}
+
+/// Writes one invoice's outcome, and makes it wait when it cannot be written.
+async fn settle_or_wait(
+    submissions: &dyn SubmissionStore,
+    row: SubmissionRow,
+    answered: Result<IssuedInvoice, PortError>,
+    now_ms: i64,
+) -> Batch {
+    match settle(submissions, row.clone(), answered, now_ms).await {
+        Ok(done) => done,
+        Err(error) => wait(submissions, row, &error, now_ms).await,
+    }
+}
+
+/// Makes an invoice whose outcome could not be written wait, as one the provider did not answer.
+async fn wait(
+    submissions: &dyn SubmissionStore,
+    row: SubmissionRow,
+    error: &FeedError,
+    now_ms: i64,
+) -> Batch {
+    let mut one = Batch::default();
+    one.report.unwritten = 1;
+    let invoice_id = row.invoice_id.clone();
+    tracing::warn!(%error, %invoice_id, "an e-invoice's outcome could not be written; it is asked again later");
+    if let Err(error) = submissions.settle(waiting(row, now_ms)).await {
+        tracing::warn!(%error, %invoice_id, "an e-invoice could not be made to wait");
+        one.still_due = true;
     }
     one
 }
@@ -212,79 +330,32 @@ fn waiting(mut row: SubmissionRow, now_ms: i64) -> SubmissionRow {
     row
 }
 
-/// Submits one invoice and writes its outcome, answering the state it is now in.
-async fn submit_one<F: Fiscalization>(
+/// Writes what the provider answered for one invoice.
+async fn settle(
     submissions: &dyn SubmissionStore,
-    numbers: &dyn VendorNumbers,
-    provider: &F,
     mut row: SubmissionRow,
+    answered: Result<IssuedInvoice, PortError>,
     now_ms: i64,
-) -> Result<&'static str, FeedError> {
+) -> Result<Batch, FeedError> {
+    let mut one = Batch::default();
     row.updated_at_ms = now_ms;
-    let Some(request) = request_of(&row) else {
-        STATE_REJECTED.clone_into(&mut row.state);
-        row.refusal = Some("the stored invoice could not be read back".to_owned());
-        submissions.settle(row).await?;
-        return Ok(STATE_REJECTED);
-    };
-    let pending = request.issued_number.is_none();
-    let answered = if pending {
-        super::vendor_numbers::number(provider, &request).await
-    } else {
-        provider.issue(&request).await
-    };
-    let state = match answered {
+    match answered {
         Ok(issued) => {
-            if pending {
-                learn_number(numbers, &mut row, &issued).await?;
-            }
             STATE_SUBMITTED.clone_into(&mut row.state);
             row.authority_reference = issued.authority_reference.map(String::from);
-            STATE_SUBMITTED
+            one.report.submitted = 1;
         }
         Err(error) if retryable(error.status()) => {
             row = waiting(row, now_ms);
-            STATE_RETRYING
+            one.report.retrying = 1;
         }
         Err(error) => {
             row.failed_attempts = row.failed_attempts.saturating_add(1);
             STATE_REJECTED.clone_into(&mut row.state);
             row.refusal = Some(error.to_string());
-            STATE_REJECTED
+            one.report.rejected = 1;
         }
-    };
+    }
     submissions.settle(row).await?;
-    Ok(state)
-}
-
-/// Writes the number the vendor gave a pending invoice on the store's node and onto its row. Written
-/// to the node first: a publish that fails leaves the row pending, and the next pass asks again,
-/// which the provider answers with the same number (one bill, one number).
-async fn learn_number(
-    numbers: &dyn VendorNumbers,
-    row: &mut SubmissionRow,
-    issued: &pos_ports::fiscalization::IssuedInvoice,
-) -> Result<(), FeedError> {
-    let tenant = row
-        .tenant_id
-        .parse::<Ulid>()
-        .map(TenantId::new)
-        .map_err(text)?;
-    let store = row
-        .store_id
-        .parse::<Ulid>()
-        .map(StoreId::new)
-        .map_err(text)?;
-    let bill_id = row.bill_id.parse::<Ulid>().map(BillId::new).map_err(text)?;
-    let entry = VendorNumber {
-        bill_id,
-        invoice_number: VendorCode::new(issued.invoice_number.as_str()),
-        authority_reference: issued.authority_reference.as_deref().map(VendorCode::new),
-    };
-    numbers.write(tenant, store, entry).await?;
-    issued
-        .invoice_number
-        .as_str()
-        .clone_into(&mut row.invoice_number);
-    Ok(())
+    Ok(one)
 }

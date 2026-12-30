@@ -109,7 +109,7 @@ pub use claims::{ClaimBindRow, ClaimCollectRow, ClaimSlotRow, PostgresClaims};
 pub use config_drafts::PostgresConfigDrafts;
 pub use config_releases::{NewReleaseRow, PostgresConfigReleases, ReleaseRow};
 pub use config_saved::ConfigSaved;
-pub use config_tree_versions::StoredVersion;
+pub use config_tree_versions::{KeptVersions, StoredVersion};
 pub use config_trees::{
     BumpOutcome, PostgresConfigTrees, StoredBump, StoredRegionAcknowledgement, StoredRegionWrite,
     StoredRetire, StoredSettle,
@@ -147,7 +147,7 @@ pub use liveness_wake::ConfigWakeRow;
 pub use media::{MediaAssetRow, PostgresMedia};
 pub use order_queue::{
     EXPIRED as ORDER_EXPIRED, OrderQueueRow, PendingOrderRow, PostgresOrderQueue,
-    PostgresStoreDirectory,
+    PostgresStoreDirectory, PrunedOrders, UnservedOrdersRow,
 };
 pub use ota::{PostgresArtifacts, ReleaseArtifactRow};
 pub use packages::PostgresPackages;
