@@ -5,17 +5,19 @@ import { createResource, createSignal } from "solid-js";
 
 import { api } from "../../api/client";
 import { t } from "../../i18n";
-import { Button, Card, SelectField } from "../../components/ui";
+import { PlaceField } from "../../components/PlaceField";
+import { Button, Card } from "../../components/ui";
+import { chainStores } from "../../lib/registry";
 import { tenantId } from "../../state/session";
 
 export function EraseAtStore(props: { busy: boolean; onErase: (storeId: string) => void }) {
-    const [stores] = createResource(tenantId, (tenant) => api.listStores(tenant).catch(() => []));
+    const [stores] = createResource(tenantId, (tenant) => chainStores(api, tenant).catch(() => []));
     const [storeId, setStoreId] = createSignal("");
     return (
         <Card title={t("subjects.atOneStoreTitle")}>
             <div class="flex flex-col gap-4">
                 <p class="text-sm text-ink-muted">{t("subjects.atOneStoreHelp")}</p>
-                <SelectField
+                <PlaceField
                     label={t("subjects.store")}
                     value={storeId()}
                     options={(stores() ?? []).map((store) => ({ value: store.store_id, label: store.name }))}

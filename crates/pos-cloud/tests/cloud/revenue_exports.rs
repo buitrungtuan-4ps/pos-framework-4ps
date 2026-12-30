@@ -13,14 +13,14 @@ use pos_cloud::dashboard::{StoredRollups, WholeRollup};
 use pos_cloud::{Cloud, http};
 use pos_fakes::FakeStore;
 use pos_ports::event_store::LogPosition;
-use pos_proto::ids::{EventId, TenantId};
+use pos_proto::ids::{EventId, StoreId, TenantId};
 use pos_proto::ulid::Ulid;
 use tower::ServiceExt as _;
 
 use crate::{
     FakeAdmin, FakeAudit, FakeKeys, FakeRollups, admin_cookie, app_with_admin, get_with_cookie,
-    post_json, post_with_cookie, provisioned_admin, role_session_cookie, store_id, tenant,
-    text_body,
+    json_body, post_json, post_with_cookie, provisioned_admin, role_session_cookie, store_id,
+    tenant, text_body,
 };
 
 #[tokio::test]
@@ -69,6 +69,61 @@ async fn rollups_reset_clears_the_cursor_so_the_projector_replays() {
         after.cursor.is_none() && after.days.is_empty(),
         "reset returns the rollup to the empty default, so the projector replays from the start"
     );
+}
+
+/// The stores of one tenant, compared in one read: the highest first, a page at a time, for a role
+/// that may see revenue and for nobody else.
+#[tokio::test]
+async fn the_stores_are_compared_by_revenue_in_one_read() {
+    let rollups = FakeRollups::default();
+    for index in 1..=30_u32 {
+        let store = StoreId::new(Ulid::from_u128(u128::from(index)));
+        let mut stored = StoredRollups::default();
+        for date in ["2026-12-01", "2026-12-02"] {
+            let day = pos_cloud_reports::types::DailyRevenue {
+                net: i64::from(index),
+                ..Default::default()
+            };
+            stored.revenue.insert(date.to_owned(), day);
+        }
+        rollups.save(tenant(), store, &stored).await.expect("seed");
+    }
+    let admin = provisioned_admin();
+    let router = http::router(app_with_admin(
+        Cloud::new(FakeStore::new()),
+        rollups,
+        FakeKeys::default(),
+        admin.clone(),
+    ));
+    let read = |query: &str, cookie: &str| {
+        let uri = format!(
+            "/admin/reports/revenue-by-store?tenant_id={}{query}",
+            tenant()
+        );
+        let router = router.clone();
+        let request = get_with_cookie(&uri, cookie);
+        async move { router.oneshot(request).await.expect("route the comparison") }
+    };
+    let owner = admin_cookie(&router).await;
+
+    let page = json_body(read("&limit=12&offset=24", &owner).await).await;
+    assert_eq!(page["total"], 30);
+    assert_eq!(page["items"].as_array().expect("rows").len(), 6);
+    let first = json_body(read("&limit=1", &owner).await).await;
+    assert_eq!(
+        first["items"][0]["net"], 60,
+        "both days of the store that took the most"
+    );
+
+    for query in ["", "&limit=0", "&limit=5&from=yesterday"] {
+        assert_eq!(
+            read(query, &owner).await.status(),
+            StatusCode::BAD_REQUEST,
+            "{query}"
+        );
+    }
+    let ops = role_session_cookie(&admin, AdminRole::Ops, "ops-compare").await;
+    assert_eq!(read("&limit=5", &ops).await.status(), StatusCode::FORBIDDEN);
 }
 
 #[tokio::test]

@@ -16,6 +16,7 @@ import { api } from "../../api/client";
 import type { AuditEntry, Brand, EffectiveSetting, SettingDefinition, StoreGroup } from "../../api/schemas";
 import { t } from "../../i18n";
 import { apiMessage } from "../../lib/errors";
+import { ageSeconds } from "../../lib/clock";
 import { formatInstant, formatRelativeAge } from "../../lib/format";
 import { bounded, type PendingPair, PREVIEW_CONCURRENCY } from "../../lib/pending";
 import {
@@ -128,7 +129,7 @@ export function PendingSettings(props: {
   );
 }
 
-const ageOf = (atMs: number) => formatRelativeAge(Math.max(0, (Date.now() - atMs) / 1000));
+const ageOf = (atMs: number) => formatRelativeAge(ageSeconds(atMs));
 
 export function SettingsReview(props: {
   tenant: string;
@@ -167,18 +168,13 @@ export function SettingsReview(props: {
     }
   });
 
-  /** Publishes the settings of every store `row` is pending at, one at a time. */
+  /** Publishes the settings of every store `row` is pending at, in one request the cloud works through. */
   const applyOne = async (row: ReviewRow) => {
     setBusy(true);
-    let failed = 0;
-    for (const store of row.stores) {
-      try {
-        const report = await calls().publishSettings(props.tenant, store);
-        failed += report.stores.filter((answer) => answer.outcome === "SETTING_PUBLISH_FAILED").length;
-      } catch {
-        failed += 1;
-      }
-    }
+    const failed = await calls()
+      .publishSettings(props.tenant, row.stores)
+      .then((report) => report.stores.filter((answer) => answer.outcome === "SETTING_PUBLISH_FAILED").length)
+      .catch(() => row.stores.length);
     setBusy(false);
     if (failed > 0) {
       toast.error(t("pending.settings.notApplied", { count: failed }));

@@ -14743,11 +14743,11 @@
         "tags": [
           "fees"
         ],
-        "summary": "`POST /admin/fees/publish` — republishes the fees of one store, or of every store of the tenant.",
+        "summary": "`POST /admin/fees/publish` — republishes the fees of one store, of several, or of every store\nof the tenant.",
         "description": "A write republishes every store it reaches by itself. What it cannot see is a change elsewhere\nthat changes what a store is sent: a store given another brand, or an item added to or taken\nout of a category a rule names, which is compiled into items when the fees are published. A\nmenu publish brings a store's fees along with it; this publishes them without one.",
         "operationId": "admin_publish_fees",
         "requestBody": {
-          "description": "The tenant, and optionally one store. Without a store, every store of the tenant is republished",
+          "description": "The tenant, and optionally one store in `store_id` or several in `store_ids`. Without either, every store of the tenant is republished. The publish runs to its end when the caller goes away",
           "content": {
             "application/json": {
               "schema": {
@@ -14769,7 +14769,7 @@
             }
           },
           "400": {
-            "description": "tenant_id or store_id is not a ULID",
+            "description": "tenant_id, store_id or a store_ids entry is not a ULID, store_ids is empty, or both were sent",
             "content": {
               "application/json": {
                 "schema": {
@@ -14843,24 +14843,66 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "How many stores, from 1 to 500. Absent, every store",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "description": "How many stores to skip. Needs `limit`",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Only stores whose name holds this text, in any case. Needs `limit`",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "description": "`newest` (the default), `name`, `last_seen`, `config`, `backlog`, `outbox`, `delivery`, `package`, `disk`, `installed`, `self_test` or `reported`. Needs `limit`",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "order",
+            "in": "query",
+            "description": "`asc` (the default) or `desc`. Needs `limit`",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
           "200": {
-            "description": "Every store of the tenant, as an array, with its last contact, `online` (derived at read time from the last contact), the configuration version it holds against the one published and `config_current`, the binary it runs and its last self-test, its outbox depth, its print agents, its lease standing, and where its edge runs. Instants are Unix milliseconds; a fact the store never reported is `null`, never zero. The region comparison is on the single-store read only",
+            "description": "Without `limit`, every store of the tenant as an array; with it, a page: `items`, `total`, `limit` and `offset`. Each has its last contact, `online` (derived at read time from the last contact), the configuration version it holds against the one published and `config_current`, the binary it runs and its last self-test, its outbox depth, its print agents, its lease standing, and where its edge runs. Instants are Unix milliseconds; a fact the store never reported is `null`, never zero. The region comparison is on the single-store read only",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/FleetStoreView"
-                  }
+                  "$ref": "#/components/schemas/ListOrPage_FleetStoreView"
                 }
               }
             }
           },
           "400": {
-            "description": "tenant_id is absent or not a ULID",
+            "description": "tenant_id is absent or not a ULID, limit or offset is not an integer in range, sort or order is not one listed, or one of the four was sent without a limit",
             "content": {
               "application/json": {
                 "schema": {
@@ -22734,6 +22776,120 @@
         "x-permission": "self"
       }
     },
+    "/admin/reports/revenue-by-store": {
+      "get": {
+        "tags": [
+          "reports"
+        ],
+        "summary": "Compares a tenant's stores by revenue, read once from the rollup's day rows rather than a store\nat a time. **T2**, so it needs `console.reports.revenue`, as each store's own revenue does.",
+        "operationId": "admin_revenue_by_store",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "query",
+            "description": "The tenant whose stores to compare (a 26-character ULID)",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "description": "The first trading day, `YYYY-MM-DD`, inclusive",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "description": "The last trading day, `YYYY-MM-DD`, inclusive",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "How many rows, from 1 to 500. Required",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "description": "How many rows to skip",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of the tenant's active stores by what they took over each one's newest 90 trading days in range, the highest first: `items`, `total`, `limit` and `offset`. Amounts are integers in the currency's minor units. A store that settled in two currencies has a row for each",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedBody_StoreRevenue"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "tenant_id is absent or not a ULID, a date is not `YYYY-MM-DD`, `from` is after `to`, or limit or offset is not an integer in range",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The role lacks console.reports.revenue",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The rollup store is unreachable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session_cookie": []
+          }
+        ],
+        "x-permission": "console.reports.revenue"
+      }
+    },
     "/admin/role-presets": {
       "post": {
         "tags": [
@@ -24175,15 +24331,15 @@
         "tags": [
           "settings"
         ],
-        "summary": "`POST /admin/settings/publish` — republishes the settings of one store, or of every store of the\ntenant.",
+        "summary": "`POST /admin/settings/publish` — republishes the settings of one store, of several, or of every\nstore of the tenant.",
         "description": "A write republishes every store it reaches by itself. What it cannot see is a store that moved:\na store given another brand, or added to or removed from a store group, keeps the values it was\nlast published until this runs for it, as a group's batch publish works\n([ADR-0122](../../../docs/adr/0122-a-store-group-is-a-delivery-cohort.md)).",
         "operationId": "admin_publish_settings",
         "requestBody": {
-          "description": "The tenant, and optionally one store. Without a store, every store of the tenant is republished",
+          "description": "The tenant, and optionally one store in `store_id` or several in `store_ids`. Without either, every store of the tenant is republished. The publish runs to its end when the caller goes away",
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/SettingsStoreRequest"
+                "$ref": "#/components/schemas/PublishSettingsRequest"
               }
             }
           },
@@ -24201,7 +24357,7 @@
             }
           },
           "400": {
-            "description": "tenant_id or store_id is not a ULID",
+            "description": "tenant_id, store_id or a store_ids entry is not a ULID, store_ids is empty, or both were sent",
             "content": {
               "application/json": {
                 "schema": {
@@ -25310,7 +25466,7 @@
         "tags": [
           "registry"
         ],
-        "summary": "A super-admin lists a tenant's stores.",
+        "summary": "A super-admin lists a tenant's stores, every one or a page of them.",
         "operationId": "admin_list_stores",
         "parameters": [
           {
@@ -25321,24 +25477,66 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "How many stores, from 1 to 500. Absent, every store",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "description": "How many stores to skip. Needs `limit`",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Only stores whose name holds this text, in any case. Needs `limit`",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "description": "`newest` (the default), `name`, `brand` or `status`. Needs `limit`",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "order",
+            "in": "query",
+            "description": "`asc` (the default) or `desc`. Needs `limit`",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
           "200": {
-            "description": "The tenant's stores, as an array: `store_id`, `tenant_id`, `brand_id` (absent for a store under no brand), `name` and `status`, each with its `etag`",
+            "description": "Without `limit`, every store as an array; with it, a page: `items`, `total`, `limit` and `offset`. Each store has `store_id`, `tenant_id`, `brand_id` (absent for a store under no brand), `name` and `status`, each with its `etag`",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/Versioned_StoreRecord"
-                  }
+                  "$ref": "#/components/schemas/ListOrPage_Versioned_StoreRecord"
                 }
               }
             }
           },
           "400": {
-            "description": "tenant_id is absent or not a ULID",
+            "description": "tenant_id is absent or not a ULID, limit or offset is not an integer in range, sort or order is not one listed, or one of the four was sent without a limit",
             "content": {
               "application/json": {
                 "schema": {
@@ -37620,6 +37818,332 @@
         ],
         "description": "What a list route that pages answers, as its OpenAPI schema names it: the whole set as an array\nwithout `limit`, or a [`PagedBody`] with one (ADR-0098).\n\nThe handler answers with one or the other through [`paged_ok`] or a plain `Json`; this type\nonly describes the two shapes as one `oneOf`. [`list_or_page_tests`] holds each variant to the\nbytes the handler's own answer serialises to."
       },
+      "ListOrPage_FleetStoreView": {
+        "oneOf": [
+          {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "One store as the fleet console sees it: the seam's raw facts plus the two verdicts derived at read\ntime — `online` (from `last_seen_at` against [`FLEET_ONLINE_THRESHOLD_MS`]) and `config_current`\n(the held version equals the published one). Timestamps are Unix milliseconds, the shape the\ndashboard reads; the store id is a string so the console shows a name and hides the ULID.",
+              "required": [
+                "store_id",
+                "name",
+                "status",
+                "online",
+                "last_seen_at_ms",
+                "last_config_pull_at_ms",
+                "config_version_held",
+                "config_version_published",
+                "config_current",
+                "relay_backlog",
+                "relay_oldest_pending_at_ms",
+                "installed_version",
+                "self_test_ok",
+                "reported_at_ms",
+                "outbox_depth",
+                "outbox_reported_at_ms",
+                "print_agents",
+                "print_agents_reported_at_ms",
+                "package",
+                "package_reported_at_ms",
+                "config_wake",
+                "config_wake_reported_at_ms",
+                "disk",
+                "disk_reported_at_ms",
+                "devices",
+                "lease_generation_held",
+                "lease_reported_at_ms",
+                "lease_generation_authoritative",
+                "lease_superseded",
+                "edge_placement",
+                "region_country",
+                "region_label",
+                "lease_superseded_generation",
+                "handover",
+                "retired_at_ms",
+                "retired_by"
+              ],
+              "properties": {
+                "config_current": {
+                  "type": "boolean"
+                },
+                "config_version_held": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "config_version_published": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "config_wake": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ConfigWakeBeat",
+                      "description": "How configuration reaches the store and how fast\n([ADR-0195](../../../docs/adr/0195-the-cloud-wakes-a-store-to-pull-its-config.md)):\n`CONFIG_DELIVERY_WAKE`, or `CONFIG_DELIVERY_POLL` for a store on the 30-second poll alone, and\nthe 95th-percentile and longest time from a wake to applying its version over the store's\nlatest wakes. `null` until a heartbeat reports it, which an older edge never does."
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "config_wake_reported_at_ms": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "int64",
+                  "description": "Unix ms of the heartbeat that reported config delivery, or `null`."
+                },
+                "devices": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/FleetDevicesView",
+                      "description": "Which package version each paired till last read, and whether it is behind the version the\nstore runs (roadmap-v3 B7.3): a till that missed a `config_applied` still draws the version\nit read before. `null` until a heartbeat reports it, which an older edge never does."
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "disk": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/DiskBeat",
+                      "description": "The room left on the store's database volume, `free_bytes` and `total_bytes`\n([ADR-0284](../../../docs/adr/0284-a-store-reports-its-free-disk-and-the-cloud-alerts-before-it-fills.md)).\n`null` until a heartbeat reports it, which an older edge never does."
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "disk_reported_at_ms": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "int64",
+                  "description": "Unix ms of the heartbeat that reported the disk, or `null`."
+                },
+                "edge_placement": {
+                  "$ref": "#/components/schemas/EdgePlacement",
+                  "description": "Where the machine holding the authoritative generation runs — the `EDGE_PLACEMENT_*` token,\nor `null` ([ADR-0110](../../../docs/adr/0110-edge-placement-is-a-deployment-axis.md)).\n\n`null` covers two different things on purpose, and the console must not read it as a mode:\nthe cloud has never bumped this store, or the stored token is one this build cannot decode.\nNeither is `EDGE_PLACEMENT_UNSPECIFIED` — on the wire that token means *this message did not\nsay*, and a server that emitted it would be saying something. A field that is simply absent\nis the honest shape for both.\n\nWhat the two absences mean for *urgency* is deliberately not on this view, because the\nconsole does not decide it: the alert engine reads the same `FleetRow` and scores an\nundecodable token with the hosted case rather than the in-store one."
+                },
+                "handover": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Which state this store's handover is in — `taking-over`, `settled`, `retired` — or `null`\nwhen it has never had one\n([ADR-0110](../../../docs/adr/0110-edge-placement-is-a-deployment-axis.md)).\n\nDerived here, not stored, exactly as `online` and `config_current` are, and by\n[`handover_state`] so the console never re-implements the rule — in particular the same-beat\nguard, which is the half that is easy to get wrong and expensive to get wrong.\n\n`null` is a real answer and the commonest one: a store on generation `0` has never been\nreplaced, and a store with no lease row has never been issued one. Neither is a handover in\nany state, so the console renders no badge rather than a reassuring one."
+                },
+                "installed_version": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "The binary version the store last reported running (ADR-0078), or `null` if it has never\nreported."
+                },
+                "last_config_pull_at_ms": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "int64"
+                },
+                "last_seen_at_ms": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "int64"
+                },
+                "lease_generation_authoritative": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "int64",
+                  "description": "The store's authoritative lease generation, or `null` if the cloud has never issued it one.",
+                  "minimum": 0
+                },
+                "lease_generation_held": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "int64",
+                  "description": "The lease generation the box last reported holding\n([ADR-0108](../../../docs/adr/0108-the-lease-generation-is-authority.md)), or `null` if it\nhas never said.",
+                  "minimum": 0
+                },
+                "lease_reported_at_ms": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "int64",
+                  "description": "Unix ms of the heartbeat that reported it, or `null`."
+                },
+                "lease_superseded": {
+                  "type": "boolean",
+                  "description": "Whether this box has been **superseded**: it holds a generation the store has moved past, so\nit refuses over-the-air updates and is no longer the machine the store runs on.\n\nDerived here rather than stored, exactly as `online` and `config_current` are: it is a\ncomparison of two numbers the row already carries, and deriving it in one place keeps the\nconsole from re-implementing `lease_standing` in TypeScript. `false` when either number is\nabsent — a store with no lease in force, or a box that has not reported one, is not\n*superseded*; it is simply not under the lease yet, and saying otherwise would put a red\nbadge on every store the day this shipped."
+                },
+                "lease_superseded_generation": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "int64",
+                  "description": "The generation the last bump displaced and nothing has yet proved drained, or `null`\n([ADR-0110](../../../docs/adr/0110-edge-placement-is-a-deployment-axis.md)).\n\nShown beside [`handover`](Self::handover) rather than in place of it: the state says *what*\nis happening and this says *which machine* it is about, which is the number an operator needs\nto type into a settle.",
+                  "minimum": 0
+                },
+                "name": {
+                  "type": "string"
+                },
+                "online": {
+                  "type": "boolean"
+                },
+                "outbox_depth": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "int64",
+                  "description": "How many events the store had committed and not yet published as of its last heartbeat, or\n`null` if it has never reported one. The mirror of `relay_backlog`: that counts orders held\n*for* the store, this counts sales held *at* it. `null` is not zero — a store that never said\nis not a store that is caught up — so the console renders the two differently.",
+                  "minimum": 0
+                },
+                "outbox_reported_at_ms": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "int64",
+                  "description": "Unix ms of the heartbeat that reported `outbox_depth`, or `null`."
+                },
+                "package": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/PackageBeat",
+                      "description": "What the store's heartbeat last said about its package\n([ADR-0189](../../../docs/adr/0189-a-store-runs-a-package-version-hq-pins.md) decision 6):\nthe version it runs (absent: its release's default package) and the configuration it last\nrefused for its package. `null` until a heartbeat reports one, which an older edge never does."
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "package_reported_at_ms": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "int64",
+                  "description": "Unix ms of the heartbeat that reported the package, or `null`."
+                },
+                "print_agents": {
+                  "type": [
+                    "array",
+                    "null"
+                  ],
+                  "items": {
+                    "$ref": "#/components/schemas/FleetPrintAgent"
+                  },
+                  "description": "The print agents the store last reported, or `null` if it never has\n([ADR-0112](../../../docs/adr/0112-print-agents.md)).\n\n`null` and `[]` are different answers and the console renders them differently: `null` is a\nstore that has said nothing about agents — every store whose edge runs in the shop, and every\nedge on a binary older than this field — while `[]` is a store that looked and has none."
+                },
+                "print_agents_reported_at_ms": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "int64",
+                  "description": "Unix ms of the heartbeat that reported them, or `null`. A standing is only as current as the\nbeat that carried it, so the instant travels with the list."
+                },
+                "profile_country": {
+                  "type": "string",
+                  "description": "The country this store publishes in its `locale` node\n([ADR-0114](../../../docs/adr/0114-region-is-required-recorded-visible.md)).\n\n**Present only on the single-store read**, which is the one route that loads a store's\nconfiguration; the listing omits the key entirely rather than sending `null`, so a console\ncan tell \"not compared here\" from \"compared, and there is no country\". Absence must never\nrender as agreement."
+                },
+                "region_acknowledgement": {
+                  "$ref": "#/components/schemas/RegionAcknowledgementView",
+                  "description": "The answer somebody recorded for **this** difference, or absent\n([ADR-0114](../../../docs/adr/0114-region-is-required-recorded-visible.md)).\n\nPresent only when a stored acknowledgement names the same two country codes the store has\nright now. An answer written about a difference the store no longer has is not returned —\nsee [`standing_acknowledgement`] — so a console that renders \"acknowledged\" whenever this key\nis present is correct without knowing the rule.\n\nOmitted on the listing with the two fields above it, for the same reason."
+                },
+                "region_agreement": {
+                  "type": "string",
+                  "description": "Whether the region agrees with that country — `agrees`, `differs`, `country-not-recorded` —\nor absent when there is nothing to compare\n([ADR-0114](../../../docs/adr/0114-region-is-required-recorded-visible.md)).\n\nDerived by [`region_agreement`] rather than in the console, for the reason `handover` beside\nit is: the third case is the one that is easy to get wrong, and getting it wrong means a\nstore with no recorded country renders as agreeing.\n\nOmitted on the listing, exactly as [`profile_country`](Self::profile_country) is — a\ncomparison there would be one config-tree load per row."
+                },
+                "region_country": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Where in the world that machine is — its ISO 3166-1 alpha-2 country — or `null`\n([ADR-0114](../../../docs/adr/0114-region-is-required-recorded-visible.md)).\n\n`null` for a store nobody has bumped, for one whose edge placement is in-store (the machine\nis in the shop and has no region), and for a row no bump has given a region. All three\nmean the same thing to a reader — there is nothing to show — which is why this is a plain\n`Option` and the placement beside it is not."
+                },
+                "region_label": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "The place a person recognises — `ap-southeast-1`, `Ho Chi Minh City`, `the rack in Sakai` —\nor `null`. Present exactly when [`region_country`](Self::region_country) is.\n\nFree text an admin typed, carried verbatim and never parsed. It is on this read because the\nquestion it answers (\"where has this store been running?\") is asked while somebody has the\nfleet page open, not afterwards."
+                },
+                "relay_backlog": {
+                  "type": "integer",
+                  "format": "int64",
+                  "minimum": 0
+                },
+                "relay_oldest_pending_at_ms": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "int64"
+                },
+                "reported_at_ms": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "int64",
+                  "description": "Unix ms of the store's most recent OTA report, or `null`."
+                },
+                "retired_at_ms": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "int64",
+                  "description": "When a person decided this handover's outgoing machine is no longer needed, or `null`."
+                },
+                "retired_by": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "The deciding admin's id, or `null`.\n\nAn id, and the console resolves it to a name through the admin roster if it wants one. The\nemail lives in the audit trail, which is read under a permission this view is not behind."
+                },
+                "self_test_ok": {
+                  "type": [
+                    "boolean",
+                    "null"
+                  ],
+                  "description": "Whether the store's last post-install self-test passed, or `null`."
+                },
+                "status": {
+                  "$ref": "#/components/schemas/EntityStatus"
+                },
+                "store_id": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The whole set, when the caller named no `limit`."
+          },
+          {
+            "$ref": "#/components/schemas/PagedBody_FleetStoreView",
+            "description": "One page, when it did."
+          }
+        ],
+        "description": "What a list route that pages answers, as its OpenAPI schema names it: the whole set as an array\nwithout `limit`, or a [`PagedBody`] with one (ADR-0098).\n\nThe handler answers with one or the other through [`paged_ok`] or a plain `Json`; this type\nonly describes the two shapes as one `oneOf`. [`list_or_page_tests`] holds each variant to the\nbytes the handler's own answer serialises to."
+      },
       "ListOrPage_MediaSummaryView": {
         "oneOf": [
           {
@@ -37841,6 +38365,81 @@
                     "status": {
                       "$ref": "#/components/schemas/EntityStatus",
                       "description": "Active or archived."
+                    },
+                    "tenant_id": {
+                      "$ref": "#/components/schemas/TenantId",
+                      "description": "The owning tenant."
+                    }
+                  }
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "etag"
+                  ],
+                  "properties": {
+                    "etag": {
+                      "$ref": "#/components/schemas/Version",
+                      "description": "The version [`record`](Self::record) was read at. Byte-identical to the `ETag` header\na single-resource read would carry, so a client never reformats it."
+                    },
+                    "updated_at_ms": {
+                      "type": "integer",
+                      "format": "int64",
+                      "description": "When the row was last written, in Unix milliseconds — `None` where the adapter does not\nproject it.\n\nEvery one of these tables has carried an `updated_at` since it was created; not one read\never returned it, so the console had no way to tell an operator whether what is on their\nscreen is newer than what the shop is running. The publish bar asked that question and had\nto answer it from a within-session signal, which forgets on reload (Wave 4 · PR-5b, F13).\n\n`Option` and skipped when absent, so this is additive twice over: the 80-odd existing\n[`new`](Self::new) call sites compile untouched, and a read that does not project the\ncolumn serialises exactly the bytes it did before."
+                    }
+                  }
+                }
+              ],
+              "description": "A record together with the version it was read at.\n\nSerialises as the record's own fields plus an `etag` — additive, so no existing field\nmoves or is renamed, and a list can carry a version per row where a header cannot.\n\nSerialize only. This shape is something the cloud *writes*; the console reads it in TypeScript,\nand no Rust caller parses one. Deriving `Deserialize` as well would pull in serde's flatten\nbuffer, whose `Content` enum carries `f32`/`f64` variants that `clippy.toml` bans outright —\na real cost (`docs/adr/0013`: money is never a float) for a capability nothing uses."
+            },
+            "description": "The whole set, when the caller named no `limit`."
+          },
+          {
+            "$ref": "#/components/schemas/PagedBody_Versioned",
+            "description": "One page, when it did."
+          }
+        ],
+        "description": "What a list route that pages answers, as its OpenAPI schema names it: the whole set as an array\nwithout `limit`, or a [`PagedBody`] with one (ADR-0098).\n\nThe handler answers with one or the other through [`paged_ok`] or a plain `Json`; this type\nonly describes the two shapes as one `oneOf`. [`list_or_page_tests`] holds each variant to the\nbytes the handler's own answer serialises to."
+      },
+      "ListOrPage_Versioned_StoreRecord": {
+        "oneOf": [
+          {
+            "type": "array",
+            "items": {
+              "allOf": [
+                {
+                  "type": "object",
+                  "description": "A store — grouped under a tenant and, optionally, a brand. Shares its `store_id` with its\n`config_trees` row.",
+                  "required": [
+                    "store_id",
+                    "tenant_id",
+                    "brand_id",
+                    "name",
+                    "status"
+                  ],
+                  "properties": {
+                    "brand_id": {
+                      "oneOf": [
+                        {
+                          "$ref": "#/components/schemas/BrandId",
+                          "description": "The owning brand, or `None` until an operator assigns one."
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "name": {
+                      "type": "string",
+                      "description": "The human name (a placeholder until renamed)."
+                    },
+                    "status": {
+                      "$ref": "#/components/schemas/EntityStatus",
+                      "description": "Active or archived."
+                    },
+                    "store_id": {
+                      "$ref": "#/components/schemas/StoreId",
+                      "description": "The store id."
                     },
                     "tenant_id": {
                       "$ref": "#/components/schemas/TenantId",
@@ -39111,6 +39710,349 @@
           }
         }
       },
+      "PagedBody_FleetStoreView": {
+        "type": "object",
+        "description": "A page on the wire: the rows, the size of the whole set, and the bounds that produced them.\n\nThe bounds are echoed because a pager needs them to render \"1–25 of 812\" and to build the next\nrequest, and because the alternative — the client tracking what it sent — breaks the moment a\nlink is shared or a page is reloaded.",
+        "required": [
+          "items",
+          "total",
+          "limit",
+          "offset"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "One store as the fleet console sees it: the seam's raw facts plus the two verdicts derived at read\ntime — `online` (from `last_seen_at` against [`FLEET_ONLINE_THRESHOLD_MS`]) and `config_current`\n(the held version equals the published one). Timestamps are Unix milliseconds, the shape the\ndashboard reads; the store id is a string so the console shows a name and hides the ULID.",
+              "required": [
+                "store_id",
+                "name",
+                "status",
+                "online",
+                "last_seen_at_ms",
+                "last_config_pull_at_ms",
+                "config_version_held",
+                "config_version_published",
+                "config_current",
+                "relay_backlog",
+                "relay_oldest_pending_at_ms",
+                "installed_version",
+                "self_test_ok",
+                "reported_at_ms",
+                "outbox_depth",
+                "outbox_reported_at_ms",
+                "print_agents",
+                "print_agents_reported_at_ms",
+                "package",
+                "package_reported_at_ms",
+                "config_wake",
+                "config_wake_reported_at_ms",
+                "disk",
+                "disk_reported_at_ms",
+                "devices",
+                "lease_generation_held",
+                "lease_reported_at_ms",
+                "lease_generation_authoritative",
+                "lease_superseded",
+                "edge_placement",
+                "region_country",
+                "region_label",
+                "lease_superseded_generation",
+                "handover",
+                "retired_at_ms",
+                "retired_by"
+              ],
+              "properties": {
+                "config_current": {
+                  "type": "boolean"
+                },
+                "config_version_held": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "config_version_published": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "config_wake": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ConfigWakeBeat",
+                      "description": "How configuration reaches the store and how fast\n([ADR-0195](../../../docs/adr/0195-the-cloud-wakes-a-store-to-pull-its-config.md)):\n`CONFIG_DELIVERY_WAKE`, or `CONFIG_DELIVERY_POLL` for a store on the 30-second poll alone, and\nthe 95th-percentile and longest time from a wake to applying its version over the store's\nlatest wakes. `null` until a heartbeat reports it, which an older edge never does."
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "config_wake_reported_at_ms": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "int64",
+                  "description": "Unix ms of the heartbeat that reported config delivery, or `null`."
+                },
+                "devices": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/FleetDevicesView",
+                      "description": "Which package version each paired till last read, and whether it is behind the version the\nstore runs (roadmap-v3 B7.3): a till that missed a `config_applied` still draws the version\nit read before. `null` until a heartbeat reports it, which an older edge never does."
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "disk": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/DiskBeat",
+                      "description": "The room left on the store's database volume, `free_bytes` and `total_bytes`\n([ADR-0284](../../../docs/adr/0284-a-store-reports-its-free-disk-and-the-cloud-alerts-before-it-fills.md)).\n`null` until a heartbeat reports it, which an older edge never does."
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "disk_reported_at_ms": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "int64",
+                  "description": "Unix ms of the heartbeat that reported the disk, or `null`."
+                },
+                "edge_placement": {
+                  "$ref": "#/components/schemas/EdgePlacement",
+                  "description": "Where the machine holding the authoritative generation runs — the `EDGE_PLACEMENT_*` token,\nor `null` ([ADR-0110](../../../docs/adr/0110-edge-placement-is-a-deployment-axis.md)).\n\n`null` covers two different things on purpose, and the console must not read it as a mode:\nthe cloud has never bumped this store, or the stored token is one this build cannot decode.\nNeither is `EDGE_PLACEMENT_UNSPECIFIED` — on the wire that token means *this message did not\nsay*, and a server that emitted it would be saying something. A field that is simply absent\nis the honest shape for both.\n\nWhat the two absences mean for *urgency* is deliberately not on this view, because the\nconsole does not decide it: the alert engine reads the same `FleetRow` and scores an\nundecodable token with the hosted case rather than the in-store one."
+                },
+                "handover": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Which state this store's handover is in — `taking-over`, `settled`, `retired` — or `null`\nwhen it has never had one\n([ADR-0110](../../../docs/adr/0110-edge-placement-is-a-deployment-axis.md)).\n\nDerived here, not stored, exactly as `online` and `config_current` are, and by\n[`handover_state`] so the console never re-implements the rule — in particular the same-beat\nguard, which is the half that is easy to get wrong and expensive to get wrong.\n\n`null` is a real answer and the commonest one: a store on generation `0` has never been\nreplaced, and a store with no lease row has never been issued one. Neither is a handover in\nany state, so the console renders no badge rather than a reassuring one."
+                },
+                "installed_version": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "The binary version the store last reported running (ADR-0078), or `null` if it has never\nreported."
+                },
+                "last_config_pull_at_ms": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "int64"
+                },
+                "last_seen_at_ms": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "int64"
+                },
+                "lease_generation_authoritative": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "int64",
+                  "description": "The store's authoritative lease generation, or `null` if the cloud has never issued it one.",
+                  "minimum": 0
+                },
+                "lease_generation_held": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "int64",
+                  "description": "The lease generation the box last reported holding\n([ADR-0108](../../../docs/adr/0108-the-lease-generation-is-authority.md)), or `null` if it\nhas never said.",
+                  "minimum": 0
+                },
+                "lease_reported_at_ms": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "int64",
+                  "description": "Unix ms of the heartbeat that reported it, or `null`."
+                },
+                "lease_superseded": {
+                  "type": "boolean",
+                  "description": "Whether this box has been **superseded**: it holds a generation the store has moved past, so\nit refuses over-the-air updates and is no longer the machine the store runs on.\n\nDerived here rather than stored, exactly as `online` and `config_current` are: it is a\ncomparison of two numbers the row already carries, and deriving it in one place keeps the\nconsole from re-implementing `lease_standing` in TypeScript. `false` when either number is\nabsent — a store with no lease in force, or a box that has not reported one, is not\n*superseded*; it is simply not under the lease yet, and saying otherwise would put a red\nbadge on every store the day this shipped."
+                },
+                "lease_superseded_generation": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "int64",
+                  "description": "The generation the last bump displaced and nothing has yet proved drained, or `null`\n([ADR-0110](../../../docs/adr/0110-edge-placement-is-a-deployment-axis.md)).\n\nShown beside [`handover`](Self::handover) rather than in place of it: the state says *what*\nis happening and this says *which machine* it is about, which is the number an operator needs\nto type into a settle.",
+                  "minimum": 0
+                },
+                "name": {
+                  "type": "string"
+                },
+                "online": {
+                  "type": "boolean"
+                },
+                "outbox_depth": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "int64",
+                  "description": "How many events the store had committed and not yet published as of its last heartbeat, or\n`null` if it has never reported one. The mirror of `relay_backlog`: that counts orders held\n*for* the store, this counts sales held *at* it. `null` is not zero — a store that never said\nis not a store that is caught up — so the console renders the two differently.",
+                  "minimum": 0
+                },
+                "outbox_reported_at_ms": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "int64",
+                  "description": "Unix ms of the heartbeat that reported `outbox_depth`, or `null`."
+                },
+                "package": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/PackageBeat",
+                      "description": "What the store's heartbeat last said about its package\n([ADR-0189](../../../docs/adr/0189-a-store-runs-a-package-version-hq-pins.md) decision 6):\nthe version it runs (absent: its release's default package) and the configuration it last\nrefused for its package. `null` until a heartbeat reports one, which an older edge never does."
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "package_reported_at_ms": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "int64",
+                  "description": "Unix ms of the heartbeat that reported the package, or `null`."
+                },
+                "print_agents": {
+                  "type": [
+                    "array",
+                    "null"
+                  ],
+                  "items": {
+                    "$ref": "#/components/schemas/FleetPrintAgent"
+                  },
+                  "description": "The print agents the store last reported, or `null` if it never has\n([ADR-0112](../../../docs/adr/0112-print-agents.md)).\n\n`null` and `[]` are different answers and the console renders them differently: `null` is a\nstore that has said nothing about agents — every store whose edge runs in the shop, and every\nedge on a binary older than this field — while `[]` is a store that looked and has none."
+                },
+                "print_agents_reported_at_ms": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "int64",
+                  "description": "Unix ms of the heartbeat that reported them, or `null`. A standing is only as current as the\nbeat that carried it, so the instant travels with the list."
+                },
+                "profile_country": {
+                  "type": "string",
+                  "description": "The country this store publishes in its `locale` node\n([ADR-0114](../../../docs/adr/0114-region-is-required-recorded-visible.md)).\n\n**Present only on the single-store read**, which is the one route that loads a store's\nconfiguration; the listing omits the key entirely rather than sending `null`, so a console\ncan tell \"not compared here\" from \"compared, and there is no country\". Absence must never\nrender as agreement."
+                },
+                "region_acknowledgement": {
+                  "$ref": "#/components/schemas/RegionAcknowledgementView",
+                  "description": "The answer somebody recorded for **this** difference, or absent\n([ADR-0114](../../../docs/adr/0114-region-is-required-recorded-visible.md)).\n\nPresent only when a stored acknowledgement names the same two country codes the store has\nright now. An answer written about a difference the store no longer has is not returned —\nsee [`standing_acknowledgement`] — so a console that renders \"acknowledged\" whenever this key\nis present is correct without knowing the rule.\n\nOmitted on the listing with the two fields above it, for the same reason."
+                },
+                "region_agreement": {
+                  "type": "string",
+                  "description": "Whether the region agrees with that country — `agrees`, `differs`, `country-not-recorded` —\nor absent when there is nothing to compare\n([ADR-0114](../../../docs/adr/0114-region-is-required-recorded-visible.md)).\n\nDerived by [`region_agreement`] rather than in the console, for the reason `handover` beside\nit is: the third case is the one that is easy to get wrong, and getting it wrong means a\nstore with no recorded country renders as agreeing.\n\nOmitted on the listing, exactly as [`profile_country`](Self::profile_country) is — a\ncomparison there would be one config-tree load per row."
+                },
+                "region_country": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Where in the world that machine is — its ISO 3166-1 alpha-2 country — or `null`\n([ADR-0114](../../../docs/adr/0114-region-is-required-recorded-visible.md)).\n\n`null` for a store nobody has bumped, for one whose edge placement is in-store (the machine\nis in the shop and has no region), and for a row no bump has given a region. All three\nmean the same thing to a reader — there is nothing to show — which is why this is a plain\n`Option` and the placement beside it is not."
+                },
+                "region_label": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "The place a person recognises — `ap-southeast-1`, `Ho Chi Minh City`, `the rack in Sakai` —\nor `null`. Present exactly when [`region_country`](Self::region_country) is.\n\nFree text an admin typed, carried verbatim and never parsed. It is on this read because the\nquestion it answers (\"where has this store been running?\") is asked while somebody has the\nfleet page open, not afterwards."
+                },
+                "relay_backlog": {
+                  "type": "integer",
+                  "format": "int64",
+                  "minimum": 0
+                },
+                "relay_oldest_pending_at_ms": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "int64"
+                },
+                "reported_at_ms": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "int64",
+                  "description": "Unix ms of the store's most recent OTA report, or `null`."
+                },
+                "retired_at_ms": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "format": "int64",
+                  "description": "When a person decided this handover's outgoing machine is no longer needed, or `null`."
+                },
+                "retired_by": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "The deciding admin's id, or `null`.\n\nAn id, and the console resolves it to a name through the admin roster if it wants one. The\nemail lives in the audit trail, which is read under a permission this view is not behind."
+                },
+                "self_test_ok": {
+                  "type": [
+                    "boolean",
+                    "null"
+                  ],
+                  "description": "Whether the store's last post-install self-test passed, or `null`."
+                },
+                "status": {
+                  "$ref": "#/components/schemas/EntityStatus"
+                },
+                "store_id": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "limit": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "offset": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "total": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          }
+        }
+      },
       "PagedBody_MediaSummaryView": {
         "type": "object",
         "description": "A page on the wire: the rows, the size of the whole set, and the bounds that produced them.\n\nThe bounds are echoed because a pager needs them to render \"1–25 of 812\" and to build the next\nrequest, and because the alternative — the client tracking what it sent — breaks the moment a\nlink is shared or a page is reloaded.",
@@ -39147,6 +40089,71 @@
                 },
                 "media_id": {
                   "type": "string"
+                }
+              }
+            }
+          },
+          "limit": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "offset": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "total": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          }
+        }
+      },
+      "PagedBody_StoreRevenue": {
+        "type": "object",
+        "description": "A page on the wire: the rows, the size of the whole set, and the bounds that produced them.\n\nThe bounds are echoed because a pager needs them to render \"1–25 of 812\" and to build the next\nrequest, and because the alternative — the client tracking what it sent — breaks the moment a\nlink is shared or a page is reloaded.",
+        "required": [
+          "items",
+          "total",
+          "limit",
+          "offset"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "What one store took over a window, in one currency. Prices are **T2**, as [`DailyRevenue`]'s are.",
+              "required": [
+                "store_id",
+                "name",
+                "currency_code",
+                "bills",
+                "net"
+              ],
+              "properties": {
+                "bills": {
+                  "type": "integer",
+                  "format": "int64",
+                  "description": "Settled bills in the window."
+                },
+                "currency_code": {
+                  "type": "string",
+                  "description": "ISO 4217 code of `net`, or empty for a store that settled no bill in the window."
+                },
+                "name": {
+                  "type": "string",
+                  "description": "The store's name."
+                },
+                "net": {
+                  "type": "integer",
+                  "format": "int64",
+                  "description": "The sum of what guests owed on them, in the currency's minor units."
+                },
+                "store_id": {
+                  "type": "string",
+                  "description": "The store (a 26-character ULID)."
                 }
               }
             }
@@ -39702,7 +40709,7 @@
       },
       "PublishFeesRequest": {
         "type": "object",
-        "description": "A `POST /admin/fees/publish` body: the tenant, and one store or, without one, every store.",
+        "description": "A `POST /admin/fees/publish` body: the tenant, and one store, several, or without either, every\nstore.",
         "required": [
           "tenant_id"
         ],
@@ -39712,6 +40719,16 @@
               "string",
               "null"
             ]
+          },
+          "store_ids": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "Several stores, in one publish. Not with `store_id`."
           },
           "tenant_id": {
             "type": "string"
@@ -40048,6 +41065,34 @@
           },
           "target_version": {
             "type": "string"
+          },
+          "tenant_id": {
+            "type": "string"
+          }
+        }
+      },
+      "PublishSettingsRequest": {
+        "type": "object",
+        "description": "A `POST /admin/settings/publish` body: the tenant, and one store, several, or without either,\nevery store.",
+        "required": [
+          "tenant_id"
+        ],
+        "properties": {
+          "store_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "store_ids": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "Several stores, in one publish. Not with `store_id`."
           },
           "tenant_id": {
             "type": "string"
@@ -43430,6 +44475,41 @@
           "tenant_id": {
             "$ref": "#/components/schemas/TenantId",
             "description": "The owning tenant."
+          }
+        }
+      },
+      "StoreRevenue": {
+        "type": "object",
+        "description": "What one store took over a window, in one currency. Prices are **T2**, as [`DailyRevenue`]'s are.",
+        "required": [
+          "store_id",
+          "name",
+          "currency_code",
+          "bills",
+          "net"
+        ],
+        "properties": {
+          "bills": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Settled bills in the window."
+          },
+          "currency_code": {
+            "type": "string",
+            "description": "ISO 4217 code of `net`, or empty for a store that settled no bill in the window."
+          },
+          "name": {
+            "type": "string",
+            "description": "The store's name."
+          },
+          "net": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The sum of what guests owed on them, in the currency's minor units."
+          },
+          "store_id": {
+            "type": "string",
+            "description": "The store (a 26-character ULID)."
           }
         }
       },

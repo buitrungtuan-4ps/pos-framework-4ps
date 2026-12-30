@@ -10,6 +10,7 @@ use store_postgres::{
     RollupWriteError,
 };
 
+use pos_cloud_api::paging::{Page, PageRequest};
 use pos_ports::event_store::LogPosition;
 use pos_proto::ids::{StoreId, TenantId};
 
@@ -17,6 +18,7 @@ use crate::dashboard::projection::{RollupError, RollupStore};
 use crate::dashboard::rollup::RollupWindow;
 use crate::dashboard::rows::store::{DayColumn, KeptRows, RowChanges, Select};
 use crate::dashboard::rows::{BillRow, DayRow, OrderRow, RollupHead, order_business_date};
+use crate::types::StoreRevenue;
 
 impl RollupStore for PostgresRollups {
     async fn head_cursor(
@@ -140,6 +142,32 @@ impl RollupStore for PostgresRollups {
                 Ok((date, day))
             })
             .collect()
+    }
+
+    async fn revenue_by_store(
+        &self,
+        tenant: TenantId,
+        window: &RollupWindow,
+        page: PageRequest,
+    ) -> Result<Page<StoreRevenue>, RollupError> {
+        let (from, to, days) = window.bounds();
+        let days = i64::try_from(days).unwrap_or(i64::MAX);
+        let bounds = (i64::from(page.limit()), i64::from(page.offset()));
+        let (rows, total) =
+            PostgresRollups::revenue_by_store(self, tenant, (from, to, days), bounds)
+                .await
+                .map_err(store_error)?;
+        let stores = rows.into_iter().map(|row| StoreRevenue {
+            store_id: row.store_id,
+            name: row.name,
+            currency_code: row.currency_code,
+            bills: row.bills,
+            net: row.net,
+        });
+        Ok(Page::new(
+            stores.collect(),
+            u32::try_from(total).unwrap_or(u32::MAX),
+        ))
     }
 
     async fn newest_day(

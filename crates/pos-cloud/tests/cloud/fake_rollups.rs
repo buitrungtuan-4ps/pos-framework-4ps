@@ -7,6 +7,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use pos_cloud::dashboard::{RollupError, StoredRollups, WholeRollup};
+use pos_cloud_reports::types::StoreRevenue;
 use pos_proto::ids::{StoreId, TenantId};
 
 /// The materialised rollup read model, keyed by `(tenant, store)` exactly as the real table.
@@ -37,5 +38,19 @@ impl WholeRollup for FakeRollups {
             .expect("lock")
             .insert((tenant, store), rollups.clone());
         Ok(())
+    }
+
+    fn stores_revenue(&self, tenant: TenantId) -> Vec<StoreRevenue> {
+        let rows = self.rows.lock().expect("lock");
+        rows.iter()
+            .filter(|((of, _), _)| *of == tenant)
+            .map(|((_, store), rollups)| StoreRevenue {
+                store_id: store.to_string(),
+                name: store.to_string(),
+                currency_code: "VND".to_owned(),
+                bills: 1,
+                net: rollups.revenue.values().map(|day| day.net).sum(),
+            })
+            .collect()
     }
 }

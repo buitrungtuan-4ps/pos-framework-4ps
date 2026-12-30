@@ -40,6 +40,7 @@ const listHostedRelease = vi.fn();
 vi.mock("../src/api/client", () => ({
   api: {
     listStores: () => Promise.resolve([STORE]),
+    listStoresPage: () => Promise.resolve({ items: [STORE], total: 1, limit: 12, offset: 0 }),
     listBrands: () => Promise.resolve([]),
     listTenants: () => Promise.resolve([{ ...TENANT, status: "active", etag: "v1" }]),
     createApiKey: (...args: unknown[]) => createApiKey(...args),

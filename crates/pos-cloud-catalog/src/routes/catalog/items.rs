@@ -8,10 +8,9 @@ use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use pos_cloud_api::console::{audit_action, mint_ulid, require_permission};
-use pos_cloud_api::paged::ListOrPage;
-use pos_cloud_api::response::{api_error_with_details, parse_ulid_fields, ulid_refusal};
+use pos_cloud_api::paged::{ListOrPage, page_shaping_needs_a_limit_refusal};
+use pos_cloud_api::response::{parse_ulid_fields, ulid_refusal};
 use pos_cloud_api::version::Versioned;
-use pos_proto::ErrorStatus;
 use pos_proto::determinism::ClockSource;
 use pos_proto::ids::{CourseId, MenuItemId, TaxClassId, TenantId};
 use pos_proto::ulid::Ulid;
@@ -182,25 +181,6 @@ fn item_list_filter(
         sort,
         descending,
     })
-}
-
-/// The refusal for a page-shaping parameter sent to a read that was not asked to page.
-///
-/// Its own sentence rather than
-/// [`offset_without_limit_refusal`](pos_cloud_api::paged::offset_without_limit_refusal)'s, because
-/// the fix differs: an `offset` without a `limit` is a caller that forgot half a page, while a `q`
-/// without one is a caller expecting a filtered *set* — a thing this API does not offer, and will
-/// not, because the whole-set read exists for consumers that need every row.
-#[must_use]
-pub fn page_shaping_needs_a_limit_refusal(field: &str) -> Response {
-    api_error_with_details(
-        ErrorStatus::InvalidArgument,
-        format!(
-            "{field} shapes a page and needs a limit: without one this read returns every row, \
-             unfiltered and in its own order"
-        ),
-        &[(field, "MISSING_DEPENDENT_FIELD")],
-    )
 }
 
 #[utoipa::path(

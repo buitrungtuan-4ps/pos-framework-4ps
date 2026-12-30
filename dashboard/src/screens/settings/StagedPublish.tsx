@@ -13,6 +13,7 @@ import { apiMessage } from "../../lib/errors";
 import { createAdminResource } from "../../lib/resource";
 import { type Staged, groupSettings, groupsOf, stageableValues, withStaged, writesFor } from "../../lib/staged-publish";
 import { tenantId } from "../../state/session";
+import { PlaceField } from "../../components/PlaceField";
 import { Banner, Button, Card, NumberField, SelectField } from "../../components/ui";
 import { toast } from "../../components/Toast";
 
@@ -116,10 +117,11 @@ export function StagedPublish(props: { places: ReadonlyMap<string, string>; onPu
         <For each={settings()}>
           {(setting) => <StageField setting={setting} value={staged().get(setting.setting_key)} onStage={(value) => stage(setting.setting_key, value)} />}
         </For>
-        <SelectField
+        <PlaceField
           label={t("stagedPublish.where")}
           value={place()}
-          options={[{ value: "", label: t("stagedPublish.chooseWhere") }, ...[...props.places].map(([value, label]) => ({ value, label }))]}
+          options={[...props.places].map(([value, label]) => ({ value, label }))}
+          placeholder={t("stagedPublish.chooseWhere")}
           onChange={setPlace}
         />
         <Show when={refused().length > 0}>

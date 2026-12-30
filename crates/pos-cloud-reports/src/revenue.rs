@@ -20,11 +20,12 @@ use crate::export;
 use crate::refusal::{rollup_error_response, window_refusal};
 use crate::rollups::AdminRollupWindowQuery;
 use crate::state::ReportsState;
-use crate::types::DailyRevenue;
+use crate::types::{DailyRevenue, StoreRevenue};
 use pos_cloud_api::auth::admin::AdminStore;
 use pos_cloud_api::auth::console_rbac::ConsolePermission;
 use pos_cloud_api::console::audit_action;
 use pos_cloud_api::console::require_permission;
+use pos_cloud_api::paged::{PagedBody, page_bound_refusal, paged_ok, parse_page};
 use pos_cloud_api::response::parse_ulid_fields;
 use pos_cloud_api::response::{api_error, csv_download_response};
 
@@ -99,6 +100,90 @@ where
     };
     match revenue(&app.rollups, tenant_id, store_id, &window).await {
         Ok(revenue) => (StatusCode::OK, Json(revenue)).into_response(),
+        Err(error) => rollup_error_response(&error),
+    }
+}
+
+/// The query of `GET /admin/reports/revenue-by-store`. Its `limit` counts stores, not days.
+#[derive(Debug, Clone, serde::Deserialize)]
+pub struct RevenueByStoreQuery {
+    tenant_id: String,
+    #[serde(default)]
+    from: Option<String>,
+    #[serde(default)]
+    to: Option<String>,
+    #[serde(default)]
+    limit: Option<String>,
+    #[serde(default)]
+    offset: Option<String>,
+}
+
+#[utoipa::path(
+    get,
+    path = "/admin/reports/revenue-by-store",
+    extensions(("x-permission" = json!("console.reports.revenue"))),
+    security(("session_cookie" = [])),
+    params(
+        ("tenant_id" = String, Query, description = "The tenant whose stores to compare (a 26-character ULID)"),
+        ("from" = Option<String>, Query, description = "The first trading day, `YYYY-MM-DD`, inclusive"),
+        ("to" = Option<String>, Query, description = "The last trading day, `YYYY-MM-DD`, inclusive"),
+        ("limit" = String, Query, description = "How many rows, from 1 to 500. Required"),
+        ("offset" = Option<String>, Query, description = "How many rows to skip"),
+    ),
+    responses(
+        (status = 200, body = PagedBody<StoreRevenue>, description = "A page of the tenant's active stores by what they took over \
+                                      each one's newest 90 trading days in range, the highest \
+                                      first: `items`, `total`, `limit` and `offset`. Amounts are \
+                                      integers in the currency's minor units. A store that \
+                                      settled in two currencies has a row for each"),
+        (status = 400, description = "tenant_id is absent or not a ULID, a date is not \
+                                      `YYYY-MM-DD`, `from` is after `to`, or limit or offset is \
+                                      not an integer in range", body = pos_cloud_api::error_schema::ErrorResponse),
+        (status = 401, description = "No session", body = pos_cloud_api::error_schema::ErrorResponse),
+        (status = 403, description = "The role lacks console.reports.revenue", body = pos_cloud_api::error_schema::ErrorResponse),
+        (status = 503, description = "The rollup store is unreachable", body = pos_cloud_api::error_schema::ErrorResponse),
+    ),
+    tag = "reports",
+)]
+/// Compares a tenant's stores by revenue, read once from the rollup's day rows rather than a store
+/// at a time. **T2**, so it needs `console.reports.revenue`, as each store's own revenue does.
+pub async fn admin_revenue_by_store<R, K, C, A, T>(
+    State(app): State<ReportsState<R, K, C, A, T>>,
+    headers: HeaderMap,
+    Query(query): Query<RevenueByStoreQuery>,
+) -> Response
+where
+    R: RollupStore + Clone + Send + Sync + 'static,
+    K: Clone + Send + Sync + 'static,
+    C: ClockSource + Clone + Send + Sync + 'static,
+    A: AdminStore + Clone + Send + Sync + 'static,
+    T: Clone + Send + Sync + 'static,
+{
+    if let Err(denied) = require_permission(
+        &app.admin,
+        &app.clock,
+        &headers,
+        ConsolePermission::ReadRevenue,
+    )
+    .await
+    {
+        return denied;
+    }
+    let tenant_id = match parse_ulid_fields([("tenant_id", &query.tenant_id)]) {
+        Ok([tenant_id]) => TenantId::new(tenant_id),
+        Err(refusal) => return refusal,
+    };
+    let window = match RollupWindow::new(query.from, query.to, None) {
+        Ok(window) => window,
+        Err(error) => return window_refusal(error),
+    };
+    let page = match parse_page(query.limit.as_deref(), query.offset.as_deref()) {
+        Some(Ok(page)) => page,
+        Some(Err(refusal)) => return refusal,
+        None => return page_bound_refusal("limit"),
+    };
+    match app.rollups.revenue_by_store(tenant_id, &window, page).await {
+        Ok(read) => paged_ok(read, page),
         Err(error) => rollup_error_response(&error),
     }
 }

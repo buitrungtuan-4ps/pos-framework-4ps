@@ -9,7 +9,8 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use pos_cloud_api::console::{audit_action, require_permission};
 use pos_cloud_api::response::StoresPublished;
-use pos_cloud_api::response::parse_ulid_fields;
+use pos_cloud_api::response::{parse_ulid_fields, to_its_end};
+use pos_cloud_config::route::stores_named;
 use pos_proto::determinism::ClockSource;
 use pos_proto::fees::PublishedFees;
 use pos_proto::ids::{ConfigVersionId, StoreId, TenantId};
@@ -24,15 +25,19 @@ use crate::config_tree::merge::merge_layers;
 use crate::config_tree::{ConfigLevel, ConfigTreeState, ConfigTreeStore};
 use crate::fees::{CategoryItems, FeePlacement, FeeRule, FeeRuleStore, StoreFacts, StoreFault};
 use crate::registry::RegistryStore;
-use crate::routes::{layer_with_nodes, not_found, publish_config_nodes_with};
+use crate::routes::{layer_with_nodes, publish_config_nodes_with};
 use crate::version::records;
 
-/// A `POST /admin/fees/publish` body: the tenant, and one store or, without one, every store.
+/// A `POST /admin/fees/publish` body: the tenant, and one store, several, or without either, every
+/// store.
 #[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
 pub(super) struct PublishFeesRequest {
     tenant_id: String,
     #[serde(default)]
     store_id: Option<String>,
+    /// Several stores, in one publish. Not with `store_id`.
+    #[serde(default)]
+    store_ids: Option<Vec<String>>,
 }
 
 #[utoipa::path(
@@ -41,14 +46,16 @@ pub(super) struct PublishFeesRequest {
     security(("session_cookie" = [])),
     extensions(("x-permission" = json!("console.config.publish"))),
     request_body(
-        content = PublishFeesRequest, description = "The tenant, and optionally one store. Without a store, every store of the \
-                       tenant is republished",
+        content = PublishFeesRequest, description = "The tenant, and optionally one store in `store_id` or several in `store_ids`. \
+                       Without either, every store of the tenant is republished. The publish runs \
+                       to its end when the caller goes away",
         content_type = "application/json",
     ),
     responses(
         (status = 200, body = StoresPublished<FeePublishResult>, description = "Each store's rules resolved, compiled and republished, with \
                                       the same per-store outcomes as a write"),
-        (status = 400, description = "tenant_id or store_id is not a ULID", body = pos_cloud_api::error_schema::ErrorResponse),
+        (status = 400, description = "tenant_id, store_id or a store_ids entry is not a ULID, \
+                                      store_ids is empty, or both were sent", body = pos_cloud_api::error_schema::ErrorResponse),
         (status = 401, description = "No session", body = pos_cloud_api::error_schema::ErrorResponse),
         (status = 403, description = "The role lacks console.config.publish", body = pos_cloud_api::error_schema::ErrorResponse),
         (status = 404, description = "The tenant has no such store", body = pos_cloud_api::error_schema::ErrorResponse),
@@ -57,7 +64,8 @@ pub(super) struct PublishFeesRequest {
     ),
     tag = "fees",
 )]
-/// `POST /admin/fees/publish` — republishes the fees of one store, or of every store of the tenant.
+/// `POST /admin/fees/publish` — republishes the fees of one store, of several, or of every store
+/// of the tenant.
 ///
 /// A write republishes every store it reaches by itself. What it cannot see is a change elsewhere
 /// that changes what a store is sent: a store given another brand, or an item added to or taken
@@ -95,37 +103,35 @@ where
         Ok(layout) => layout,
         Err(refusal) => return refusal,
     };
-    let stores: Vec<StoreId> = match request.store_id.as_deref().map(str::trim) {
-        None | Some("") => layout.stores.iter().map(|store| store.store_id).collect(),
-        Some(text) => {
-            let store_id = match parse_ulid_fields([("store_id", text)]) {
-                Ok([store_id]) => StoreId::new(store_id),
-                Err(refusal) => return refusal,
-            };
-            if layout.placement(store_id).is_none() {
-                return not_found("store");
-            }
-            vec![store_id]
-        }
+    let stores = match stores_named(
+        request.store_id.as_deref(),
+        request.store_ids.as_deref(),
+        &layout.stores,
+    ) {
+        Ok(stores) => stores,
+        Err(refusal) => return refusal,
     };
     let catalog = match FeeCatalog::load(&state.catalog, tenant_id).await {
         Ok(catalog) => catalog,
         Err(refusal) => return refusal,
     };
-    let results = publish_fees_to(&state, &layout, &stores, &catalog.categories).await;
-    audit_action(
-        &state.audit,
-        &state.clock,
-        &context,
-        Some(tenant_id),
-        "fee.publish",
-        "tenant",
-        &tenant_id.to_string(),
-        None,
-        Some(fee_publish_counts(&results)),
-    )
-    .await;
-    (StatusCode::OK, Json(StoresPublished { stores: results })).into_response()
+    to_its_end(async move {
+        let results = publish_fees_to(&state, &layout, &stores, &catalog.categories).await;
+        audit_action(
+            &state.audit,
+            &state.clock,
+            &context,
+            Some(tenant_id),
+            "fee.publish",
+            "tenant",
+            &tenant_id.to_string(),
+            None,
+            Some(fee_publish_counts(&results)),
+        )
+        .await;
+        (StatusCode::OK, Json(StoresPublished { stores: results })).into_response()
+    })
+    .await
 }
 
 /// How one store's fee publish went, as its token.

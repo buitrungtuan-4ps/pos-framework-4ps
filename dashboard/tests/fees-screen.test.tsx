@@ -359,7 +359,7 @@ describe("the Fees screen", () => {
     expect(await screen.findByText("SVC: the store has no rate for its tax class")).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "Publish again to the stores that did not take it" }));
-    await waitFor(() => expect(publishFees).toHaveBeenCalledWith(TENANT.id, XUAN_THUY.store_id));
+    await waitFor(() => expect(publishFees).toHaveBeenCalledWith(TENANT.id, [XUAN_THUY.store_id]));
     expect(await screen.findByText("2 published, 0 unchanged, 0 refused, 0 failed.")).toBeTruthy();
     expect(publishFees).toHaveBeenCalledTimes(1);
   });

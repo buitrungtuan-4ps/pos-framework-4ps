@@ -329,6 +329,41 @@ async fn a_group_value_reaches_a_store_that_joins_once_it_is_republished() {
 }
 
 #[tokio::test]
+async fn a_settings_publish_names_several_stores_in_one_request() {
+    let (router, _, _) = settings_app();
+    let cookie = admin_cookie(&router).await;
+    let [first, _, third] = settings_stores();
+    let named = [third.to_string(), first.to_string()];
+    for (store_ids, reached) in [(named.to_vec(), Some(named.to_vec())), (Vec::new(), None)] {
+        let answered = router
+            .clone()
+            .oneshot(post_with_cookie(
+                "/admin/settings/publish",
+                &serde_json::json!({ "tenant_id": tenant().to_string(), "store_ids": store_ids }),
+                &cookie,
+            ))
+            .await
+            .expect("route the publish");
+        let Some(reached) = reached else {
+            assert_eq!(
+                answered.status(),
+                StatusCode::BAD_REQUEST,
+                "nobody is not everybody"
+            );
+            continue;
+        };
+        assert_eq!(answered.status(), StatusCode::OK);
+        let body = json_body(answered).await;
+        let stores = body["stores"].as_array().expect("a list of stores");
+        let ids: Vec<_> = stores
+            .iter()
+            .filter_map(|store| store["store_id"].as_str())
+            .collect();
+        assert_eq!(ids, reached);
+    }
+}
+
+#[tokio::test]
 async fn a_write_the_register_or_the_tenant_refuses_reaches_no_store() {
     let (router, config_trees, _) = settings_app();
     let cookie = admin_cookie(&router).await;
