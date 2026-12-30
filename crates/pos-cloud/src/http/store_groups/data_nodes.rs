@@ -28,7 +28,9 @@ use crate::http::config_nodes::tax_nodes;
 use crate::http::fees::{FeePublishOutcome, TenantFeeRules, fees_left_behind};
 use crate::http::floor::floor_nodes;
 use crate::http::inventory::inventory_nodes;
-use crate::http::people::{ChainPeople, permissions_nodes, permissions_nodes_of, store_locale};
+use crate::http::people::{
+    ChainPeople, StoreLocale, permissions_nodes, permissions_nodes_of, store_locale,
+};
 use crate::http::reason_codes::{reason_code_error_response, reason_code_nodes};
 use crate::inventory::InventoryStore;
 use crate::people::{AssignmentStore, EmployeeStore, RoleTemplateStore};
@@ -336,11 +338,24 @@ where
     ) -> BoxFuture<'_, Result<Vec<(String, serde_json::Value)>, Response>> {
         Box::pin(async move {
             let locale = store_locale(self.config_trees, self.tenant_id, store_id).await?;
-            match &self.chain {
-                Some(chain) => permissions_nodes_of(self.people, chain, store_id, locale).await,
-                None => permissions_nodes(self.people, self.tenant_id, store_id, locale).await,
-            }
-            .map(|(nodes, _staff)| nodes)
+            permissions_nodes(self.people, self.tenant_id, store_id, locale)
+                .await
+                .map(|(nodes, _staff)| nodes)
+        })
+    }
+
+    fn compile_on<'t>(
+        &'t self,
+        store_id: StoreId,
+        tree: Option<&'t ConfigTreeState>,
+    ) -> BoxFuture<'t, Result<Vec<(String, serde_json::Value)>, Response>> {
+        let Some(chain) = &self.chain else {
+            return self.compile_for(store_id);
+        };
+        Box::pin(async move {
+            permissions_nodes_of(self.people, chain, store_id, StoreLocale::in_tree(tree))
+                .await
+                .map(|(nodes, _staff)| nodes)
         })
     }
 }

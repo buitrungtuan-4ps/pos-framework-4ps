@@ -90,7 +90,7 @@ impl ConfigTreeStore for PostgresConfigTrees {
         stores: &[StoreId],
     ) -> Result<Vec<(StoreId, CountryCode)>, ConfigStoreError> {
         let rows: BTreeMap<String, String> = self
-            .load_layers(tenant)
+            .load_layers(tenant, "locale")
             .await
             .map_err(|error| ConfigStoreError::new(error.to_string()))?
             .into_iter()
@@ -114,7 +114,7 @@ impl ConfigTreeStore for PostgresConfigTrees {
         (node, field): (&str, &str),
     ) -> Result<Vec<(StoreId, Option<serde_json::Value>)>, ConfigStoreError> {
         let rows: BTreeMap<String, String> = self
-            .load_layers(tenant)
+            .load_layers(tenant, node)
             .await
             .map_err(|error| store_error(&error))?
             .into_iter()
