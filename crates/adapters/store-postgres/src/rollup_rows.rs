@@ -6,17 +6,22 @@
 //! a head per store with the cursor in its own column, a row per business day, and a row per kept
 //! bill or order.
 //!
-//! As [`PostgresRollups::load_state`] does for the blob, this adapter keeps only the SQL and deals in
-//! JSON text; `pos-cloud-reports` decides what each row holds. Every statement names the tenant and
+//! This adapter keeps only the SQL and deals in JSON text; `pos-cloud-reports` decides what each row holds. Every statement names the tenant and
 //! the store, so it can only touch the caller's own rows.
 
+use deadpool_postgres::Pool;
 use pos_ports::PortError;
 use pos_proto::ids::{StoreId, TenantId};
 use tokio_postgres::Transaction;
 
 use crate::event_archive::DETACHED_MONTHS;
-use crate::rollups::PostgresRollups;
 use crate::store::{pool_unavailable, unavailable};
+
+/// The rollup read model over a shared pool. Built by [`PostgresStore::rollups`](crate::PostgresStore::rollups).
+#[derive(Clone, Debug)]
+pub struct PostgresRollups {
+    pub(crate) pool: Pool,
+}
 
 /// One `rollup_days` row: a business date and each report's figures, as JSON text, where it has any.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -65,9 +70,9 @@ pub enum RollupDayColumn {
 pub struct RollupRowsWrite {
     /// The cursor the pass loaded, or `None` where the store had no head row yet. The write
     /// conflicts unless the head still holds it, so two writers cannot both advance one store.
-    pub loaded_cursor: Option<Option<String>>,
+    pub loaded_cursor: Option<String>,
     /// The cursor after the pass.
-    pub cursor: Option<String>,
+    pub cursor: String,
     /// The head after the pass, as JSON text.
     pub head: String,
     /// Day rows the pass created.
@@ -118,8 +123,7 @@ fn day_of(row: &tokio_postgres::Row) -> RollupDayText {
 }
 
 impl PostgresRollups {
-    /// The store's cursor column: `None` where it has no head row yet, `Some(None)` where it has one
-    /// and nothing was folded. Reads no JSON.
+    /// The store's cursor column, or `None` where it has no head row yet. Reads no JSON.
     ///
     /// # Errors
     ///
@@ -128,7 +132,7 @@ impl PostgresRollups {
         &self,
         tenant: TenantId,
         store_id: StoreId,
-    ) -> Result<Option<Option<String>>, PortError> {
+    ) -> Result<Option<String>, PortError> {
         let connection = self.pool.get().await.map_err(pool_unavailable)?;
         let row = connection
             .query_opt(
@@ -149,7 +153,7 @@ impl PostgresRollups {
         &self,
         tenant: TenantId,
         store_id: StoreId,
-    ) -> Result<Option<(Option<String>, String)>, PortError> {
+    ) -> Result<Option<(String, String)>, PortError> {
         let connection = self.pool.get().await.map_err(pool_unavailable)?;
         let row = connection
             .query_opt(
@@ -384,7 +388,7 @@ impl PostgresRollups {
         if out_of_the_log {
             return Ok(false);
         }
-        for table in ["rollup_heads", "rollup_days", "rollup_kept", "rollups"] {
+        for table in ["rollup_heads", "rollup_days", "rollup_kept"] {
             transaction
                 .execute(
                     &format!("DELETE FROM {table} WHERE tenant_id = $1 AND store_id = $2"),
@@ -427,7 +431,7 @@ async fn write_head(
                 .execute(
                     "UPDATE rollup_heads SET cursor_event_id = $3, head = $4::text::jsonb, \
                      update_time = now() WHERE tenant_id = $1 AND store_id = $2 \
-                     AND cursor_event_id IS NOT DISTINCT FROM $5",
+                     AND cursor_event_id = $5",
                     &[tenant, store, &write.cursor, &write.head, loaded],
                 )
                 .await?

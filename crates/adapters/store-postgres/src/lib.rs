@@ -71,7 +71,6 @@ mod reason_codes;
 mod reconcile;
 mod registry;
 mod rollup_rows;
-mod rollups;
 mod scheduling;
 mod schema;
 mod settings;
@@ -158,9 +157,9 @@ pub use reason_codes::{PostgresReasonCodes, ReasonCodeRow};
 pub use reconcile::{PostgresReconcile, ReconcileRunRow};
 pub use registry::{BrandRow, DeviceRow, PostgresRegistry, StoreRow, TenantRow};
 pub use rollup_rows::{
-    RollupDayColumn, RollupDayText, RollupKeptText, RollupRowsWrite, RollupWriteError,
+    PostgresRollups, RollupDayColumn, RollupDayText, RollupKeptText, RollupRowsWrite,
+    RollupWriteError,
 };
-pub use rollups::PostgresRollups;
 pub use scheduling::{NewScheduledPublishRow, PostgresScheduledPublishes, ScheduledPublishRow};
 pub use settings::{PostgresSettings, SettingSlot};
 pub use store::{PostgresStore, RowUpdate};
