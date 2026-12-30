@@ -156,6 +156,9 @@ function partOf(found: Found | null): string {
     .join(" ");
 }
 
+/** That stores still hold the reason list HQ emptied, or `null`: a fact to know, not a failed check. */
+const heldReasons = (found: Found | null) => (found?.reasonsHeld ? t("pending.reasonsHeld", { count: found.reasonsHeld }) : null);
+
 /** The check of what is pending at `targets`, the stores of the scope chosen in the bar. */
 function createCheck(targets: () => readonly string[]) {
   const [found, setFound] = createSignal<Found | null>(null);
@@ -255,6 +258,7 @@ export function PendingBar() {
       >
         <p class="mb-3 text-sm text-ink-muted">{t("pending.hint")}</p>
         <Show when={partOf(found())}>{(part) => <div class="mb-3"><Banner tone="danger" message={part()} /></div>}</Show>
+        <Show when={heldReasons(found())}>{(held) => <p class="mb-3 text-sm text-ink-muted">{held()}</p>}</Show>
         <PendingSettings tenant={tenantId()} pairs={pairs()} registry={registry()} storeName={nameOf} onApplied={notePendingChange} />
         <ChangeList
           tenant={tenantId()}
@@ -302,7 +306,7 @@ function BarRow(props: {
           </For>
         </select>
       </label>
-      <Show when={count() > 0} fallback={<Show when={props.found === null || partOf(props.found) === ""}><span role="status" class="text-ink-muted"><Show when={props.found} fallback={t("pending.checking")}><span data-outcome="nothing-pending">{t("pending.none")}</span></Show></span></Show>}>
+      <Show when={count() > 0} fallback={<Show when={props.found === null || (partOf(props.found) === "" && heldReasons(props.found) === null)}><span role="status" class="text-ink-muted"><Show when={props.found} fallback={t("pending.checking")}><span data-outcome="nothing-pending">{t("pending.none")}</span></Show></span></Show>}>
         {/* The count alone is announced when it changes, not the picker beside it with every scope in it. */}
         <span role="status" class="text-ink">
           <span aria-hidden="true" class="text-danger">● </span>
@@ -316,6 +320,13 @@ function BarRow(props: {
         {(part) => (
           <span role="status" class="min-w-0 truncate text-danger" title={part()} data-testid="pending-part">
             {part()}
+          </span>
+        )}
+      </Show>
+      <Show when={heldReasons(props.found)}>
+        {(held) => (
+          <span role="status" class="min-w-0 truncate text-ink-muted" title={held()} data-testid="pending-reasons-held">
+            {held()}
           </span>
         )}
       </Show>

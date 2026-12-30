@@ -10,6 +10,7 @@
 
 import type { DraftNode } from "../api/config-drafts";
 import type { ConfigDraft } from "../api/schemas";
+import { refusedFor } from "./api-words";
 
 /** A node compiled from the chain's own authoring, previewed with no arguments. */
 export type CompiledNode = "tax" | "menu" | "settings" | "reason_codes" | "inventory" | "floor" | "permissions";
@@ -99,11 +100,13 @@ export function fieldsChanged(diff: unknown): number {
   return diff !== null && typeof diff === "object" && !Array.isArray(diff) ? Object.keys(diff).length : 0;
 }
 
-/** What one check found: the pairs, how many dry runs gave no answer, and the stores it covered. */
+/** What one check found: the pairs, what could not be told, and the stores it covered. */
 export type PendingCheck = {
   readonly pairs: readonly PendingPair[];
   /** The dry runs that failed: whether those nodes are pending is not known. */
   readonly failed: number;
+  /** The stores that hold a reason list HQ has since emptied: an empty one is never published (ADR-0115). */
+  readonly reasonsHeld: number;
   readonly stores: readonly string[];
 };
 
@@ -111,8 +114,8 @@ export type PendingCheck = {
  * The pairs pending across the first `MAX_STORES` of `stores`. `drafted` reads the drafts a store
  * holds, one request, so only those are previewed beside the compiled ones: a node with
  * no draft has nothing waiting. Previews run a few at a time. A preview that fails is not pending and not applied either: it is counted,
- * so nobody reads "nothing waiting" over a check that did not happen. A check that is no longer
- * `wanted` stops asking.
+ * so nobody reads "nothing waiting" over a check that did not happen. A refusal of an emptied reason list
+ * did answer, and is counted apart. A check that is no longer `wanted` stops asking.
  */
 export async function findPending(
   stores: readonly string[],
@@ -122,6 +125,7 @@ export async function findPending(
 ): Promise<PendingCheck> {
   const covered = stores.slice(0, MAX_STORES);
   let failed = 0;
+  let reasonsHeld = 0;
   const perStore = await bounded(covered, PREVIEW_CONCURRENCY, async (storeId) => {
     const held: readonly ConfigDraft[] = await drafted(storeId).catch(() => {
       failed += 1;
@@ -136,12 +140,16 @@ export async function findPending(
     try {
       const answer = await preview(ask.node, ask.storeId);
       return answer.unchanged ? null : { ...ask, fields: fieldsChanged(answer.diff), diff: answer.diff };
-    } catch {
-      failed += 1;
+    } catch (caught) {
+      if (ask.node === "reason_codes" && refusedFor(caught, "EMPTY_NOT_ALLOWED")) {
+        reasonsHeld += 1;
+      } else {
+        failed += 1;
+      }
       return null;
     }
   }, wanted);
-  return { pairs: answers.filter((pair): pair is PendingPair => pair !== null), failed, stores: covered };
+  return { pairs: answers.filter((pair): pair is PendingPair => pair !== null), failed, reasonsHeld, stores: covered };
 }
 
 /**
