@@ -683,6 +683,8 @@ export function FormPanel<T>(
     as?: "drawer" | "modal";
     /** Whether the form holds unsaved input. Omitted means: anything was typed or picked since it opened. */
     dirty?: () => boolean;
+    /** The step gate's handle on the submit button, forwarded as `ConfirmDialog`'s is. */
+    "data-step"?: string;
   }>,
 ) {
   // Open for `creating` and `editing` only. `confirming` is the same lifecycle in a different shape
@@ -727,7 +729,7 @@ export function FormPanel<T>(
           <Button variant="secondary" onClick={requestClose} disabled={props.crud.saving()}>
             {t("action.cancel")}
           </Button>
-          <Button onClick={() => props.onSubmit()} disabled={props.crud.saving()}>
+          <Button onClick={() => props.onSubmit()} disabled={props.crud.saving()} data-step={props["data-step"]}>
             {props.crud.saving() ? t("common.saving") : props.submitLabel}
           </Button>
         </>
