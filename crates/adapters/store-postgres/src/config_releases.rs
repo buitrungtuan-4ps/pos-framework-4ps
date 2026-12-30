@@ -15,6 +15,9 @@
 //! were indistinguishable on read, and only the second is safe to apply at a store whose timezone
 //! nobody recorded.
 //!
+//! A check of a chain's pending changes is a row of the same table and of another kind (ADR-0382), read
+//! through [`crate::change_checks`]: the reads here leave it out.
+//!
 //! `in_flight` spans all tenants as the trusted pool owner (RLS bypassed, like the activator's `due`
 //! read it follows); the per-tenant reads and every write name the tenant explicitly. Timestamps
 //! cross the boundary as Unix milliseconds, the same conversion the rest of this crate uses.
@@ -157,7 +160,7 @@ impl PostgresConfigReleases {
         let connection = self.pool.get().await.map_err(pool_unavailable)?;
         let query = format!(
             "SELECT {SELECT_COLUMNS} FROM releases \
-             WHERE tenant_id = $1 ORDER BY created_at DESC, id DESC"
+             WHERE tenant_id = $1 AND kind = 'RELEASE' ORDER BY created_at DESC, id DESC"
         );
         let rows = connection
             .query(&query, &[&tenant_id])
@@ -177,8 +180,9 @@ impl PostgresConfigReleases {
         id: &str,
     ) -> Result<Option<ReleaseRow>, PortError> {
         let connection = self.pool.get().await.map_err(pool_unavailable)?;
-        let query =
-            format!("SELECT {SELECT_COLUMNS} FROM releases WHERE tenant_id = $1 AND id = $2");
+        let query = format!(
+            "SELECT {SELECT_COLUMNS} FROM releases WHERE tenant_id = $1 AND id = $2 AND kind = 'RELEASE'"
+        );
         let rows = connection
             .query(&query, &[&tenant_id, &id])
             .await

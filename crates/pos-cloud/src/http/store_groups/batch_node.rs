@@ -80,11 +80,24 @@ pub trait BatchNode: Send + Sync {
     /// instruction itself is unpublishable — an unknown capability flag, a menu that will not
     /// compile, an empty reason-code list — and would be the same answer at all 200 members.
     /// A per-store refusal is a different thing and belongs in [`BatchNodePlan::compile_for`].
+    ///
+    /// The plan borrows the node and not its arguments, so a check of a whole chain can keep one plan
+    /// for each menu its stores name (ADR-0382 decision 3).
     fn plan<'a>(
         &'a self,
         tenant_id: TenantId,
-        arguments: &'a serde_json::Value,
+        arguments: &serde_json::Value,
     ) -> BoxFuture<'a, Result<Box<dyn BatchNodePlan + 'a>, Response>>;
+
+    /// The plan a check of a chain's pending changes compares every store with (ADR-0382). It compiles the
+    /// same nodes, and may keep what a plan that writes has to read again for each store.
+    fn plan_to_compare<'a>(
+        &'a self,
+        tenant_id: TenantId,
+        arguments: &serde_json::Value,
+    ) -> BoxFuture<'a, Result<Box<dyn BatchNodePlan + 'a>, Response>> {
+        self.plan(tenant_id, arguments)
+    }
 }
 
 /// The compiled half of a batch: what to write, once per member.
@@ -102,6 +115,16 @@ pub trait BatchNodePlan: Send + Sync {
         &self,
         store_id: StoreId,
     ) -> BoxFuture<'_, Result<Vec<(String, serde_json::Value)>, Response>>;
+
+    /// [`Self::compile_for`], for a caller that has read the store's tree already. A plan that would
+    /// read it itself takes what it needs from this one.
+    fn compile_on<'a>(
+        &'a self,
+        store_id: StoreId,
+        _tree: Option<&'a ConfigTreeState>,
+    ) -> BoxFuture<'a, Result<Vec<(String, serde_json::Value)>, Response>> {
+        self.compile_for(store_id)
+    }
 
     /// Adds to `nodes` what a member's write sets beside them, composed on the member's tree as
     /// each attempt of the write reads it, and says what the member's report should say of it when

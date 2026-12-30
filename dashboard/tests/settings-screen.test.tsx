@@ -212,10 +212,9 @@ const reasonCode = (applies_to: string[], active = true) => ({
 });
 
 /** One store on the release that honours the setting, one behind it, and one that never said. */
-const FLEET = [
-  { store_id: CURRENT.store_id, installed_version: "0.14.1" },
-  { store_id: BEHIND.store_id, installed_version: "0.14.0" },
-  { store_id: SILENT.store_id, installed_version: null },
+const RELEASES = [
+  { installed_version: "0.14.1", store_ids: [CURRENT.store_id] },
+  { installed_version: "0.14.0", store_ids: [BEHIND.store_id] },
 ];
 
 const settingsCatalogue = vi.fn();
@@ -225,10 +224,11 @@ const putSetting = vi.fn();
 const clearSetting = vi.fn();
 const publishSettings = vi.fn();
 const applySettingPresets = vi.fn();
-const listFleet = vi.fn();
+const fleetReleases = vi.fn();
 const permissionsReadiness = vi.fn();
 const listReasonCodes = vi.fn();
 
+vi.mock("../src/api/fleet-releases", () => ({ fleetReleases: () => fleetReleases() }));
 vi.mock("../src/api/client", () => ({
   api: {
     settingsCatalogue: () => settingsCatalogue(),
@@ -241,7 +241,6 @@ vi.mock("../src/api/client", () => ({
     listStores: () => Promise.resolve(STORES),
     listBrands: () => Promise.resolve([BRAND]),
     listStoreGroups: () => Promise.resolve([GROUP]),
-    listFleet: () => listFleet(),
     permissionsReadiness: (...args: unknown[]) => permissionsReadiness(...args),
     listReasonCodes: (...args: unknown[]) => listReasonCodes(...args),
   },
@@ -290,7 +289,7 @@ describe("shared settings", () => {
     settingsCatalogue.mockResolvedValue([NO_SHIFT_SELLING]);
     listSettingValues.mockResolvedValue([]);
     effectiveSettings.mockResolvedValue([{ setting_key: NO_SHIFT_SELLING.setting_key, value: "NO_SHIFT_SELLING_ALLOW" }]);
-    listFleet.mockResolvedValue(FLEET);
+    fleetReleases.mockResolvedValue({ releases: RELEASES });
     selectTenant(TENANT.id, TENANT.name);
     signInAs("owner");
   });
@@ -442,7 +441,7 @@ describe("shared settings", () => {
   it("hides nothing when the fleet cannot be read, and says the releases are unknown", async () => {
     // The release notes are what a fleet outage costs. Treating every store as older would take
     // the whole screen away from an operator because a different read failed.
-    listFleet.mockRejectedValue(new ApiError(503, "the fleet is unavailable"));
+    fleetReleases.mockRejectedValue(new ApiError(503, "the fleet is unavailable"));
     selectStore(BEHIND.store_id, BEHIND.name);
     await mount();
     expect(await screen.findByRole("heading", { name: "Selling with no shift open" })).toBeTruthy();

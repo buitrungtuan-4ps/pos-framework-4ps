@@ -656,6 +656,26 @@ fn joins_identity_liveness_drift_and_backlog() {
     });
 }
 
+/// The release read leaves out a store that has reported none, one that was never seen, and another
+/// tenant's.
+#[test]
+fn the_releases_read_is_the_stores_that_reported_one() {
+    block_on(async {
+        let (store, admin) = prepared().await.expect("prepare the database");
+        admin
+            .batch_execute(
+                "INSERT INTO stores (store_id, tenant_id, name) VALUES ('s1', 't1', 'One'), \
+                 ('s2', 't1', 'Two'), ('s3', 't1', 'Three'), ('s4', 't2', 'Four'); \
+                 INSERT INTO store_liveness (tenant_id, store_id, last_seen_at, installed_version) \
+                 VALUES ('t1', 's1', 1, '0.14.1'), ('t1', 's2', 1, NULL), ('t2', 's4', 1, '0.14.0')",
+            )
+            .await
+            .expect("seed");
+        let releases = store.fleet().reported_releases("t1").await.expect("read");
+        assert_eq!(releases, [("s1".to_owned(), "0.14.1".to_owned())]);
+    });
+}
+
 /// A heartbeat's config delivery report lands on the liveness row and comes back out of the fleet
 /// read at its columns, 30 to 34 (ADR-0195); the next report replaces it.
 #[test]

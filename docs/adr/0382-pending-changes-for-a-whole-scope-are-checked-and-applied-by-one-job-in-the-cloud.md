@@ -41,7 +41,7 @@ corrected twice for each fault in how a store is written.
 
 ## Decision
 
-1. **One job, two phases.** The bar starts a job for a scope: every store, a brand, a group or one store. The
+1. **One job, two phases.** The bar starts a job for a scope: every store, a brand, a country, a group or one store. The
    scope becomes a list of stores there and then (ADR-0125 decision 3). An archived store is not in the list; one
    archived after the list was made is refused with that reason. `CHECKING` compiles each node for each store as
    the node's own preview does and keeps a row for each pair that differs. `READY` waits for a person.
@@ -71,9 +71,9 @@ corrected twice for each fault in how a store is written.
    waits, and everything else goes on. A refusal by a rule ends the pair at once. A write that lost a race or
    found the database away is tried three times. The report groups the refusals by reason, so "no tax rate at
    212 stores" is one line, and "Check these again" starts a job for those stores alone. A value that
-   needs a person's recorded confirmation is never confirmed by a job: it is refused with that reason. It is
-   applied by the setting's own Apply, where the person confirms it for its scope. If a scope has no such path,
-   it gets one before decision 10 lands.
+   needs a person's recorded confirmation is applied when that confirmation was recorded as it was saved. A job
+   never confirms one: a value saved without it is refused with that reason, and the store's other settings with
+   it, since they are one node.
 7. **Stopping.** Anybody who may apply can press Stop. The stores being written are finished, so no store is
    left between its tax and its menu. The remaining rows are cancelled and the job ends `PARTIAL`, saying
    who stopped it. This widens ADR-0125 decision 5 for this kind of release only.
@@ -98,9 +98,39 @@ corrected twice for each fault in how a store is written.
   a thousand made-up stores, one after another, took 3.5 and 5.6 seconds in two runs of a debug build on
   a shared development machine, and about 1 second where nothing differed. A menu costs more and was not measured. The first change to land measures the
   whole check before anything is applied by it.
-- The database gains, additively: a kind and a "stopped by" on `releases`; a digest and a field count on
-  `scheduled_publishes`, whose value may then be empty; and the states above. There are new routes to start, read,
+- The database gains, additively: on `releases` a kind, the brand or store a check was asked for, the nodes it
+  covers and a "stopped by"; a digest and a field count on `scheduled_publishes`, whose value may then be empty; a
+  table `release_stores` with a check's stores and when each was compared; and the states above. There are new routes to start, read,
   apply and stop. No port, event, `pos-proto` type or permission changes, and no store sees a difference.
 - A check grows old. The bar shows its time, and decision 2 makes an old one harmless.
 - To be built in four changes: the check and its read; the apply, the stop and the report; the console on the job; the
   removal of the browser's batch.
+
+## Measured, 2026-12-30: the check alone
+
+A release build and PostgreSQL 16 on one shared development machine of 4 cores; 1,000 made-up stores, one menu of
+300 dishes in three channels (585 kB a store), 20 people and 25 tables a store. Tax and menu had changed, and
+people, floor and inventory were unpublished, so five nodes differed at every store. Two runs each.
+
+| | With the menu | Same chain, no menu published |
+|---|---|---|
+| The whole check | 51 s and 48 s | 13 s and 14 s |
+| Processor time, cloud / database | 76 s / 43 s | 12 s / 7 s |
+| The cloud's peak memory | 336 to 345 MiB, from 79 | 55 to 65 MiB, from 39 |
+| Another console read meanwhile, p95 (idle: 2.4 to 4.8 ms) | 18 ms, at most 40 ms | 7 ms, at most 17 ms |
+| A publish that came due during the check was applied within | 0.4 s | 0.4 s |
+| The read of the counts, p95 | 25 ms, 0.6 kB | 15 ms, 0.6 kB |
+
+The first version took 132 s with the menu, 1.4 GiB, and held up another read for 5.8 s. Three reads were at fault,
+and each made every publish to many stores slow as well as the check: the stores' countries were read with their
+whole configuration, the chain's people were read again for each store, and a store's document was composed again
+for each node. With them put right the check uses about two and a half of four cores while it runs. Event ingest
+was not measured beside it.
+
+## After the review of the first change, 2026-12-30
+
+- Decisions 1 (a country is a scope) and 6 (a confirmation recorded at save) and the consequences above were
+  brought up to date with what was built. "Stopped by" comes with the change that stops.
+- Until the console change, the release list and its routes leave checks out, and the routes do not take a country.
+- **Event ingest is measured beside a check before a person can start one from the console**, and the figure is
+  written here. If ingest suffers, a check compares fewer stores at a time.

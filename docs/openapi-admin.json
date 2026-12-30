@@ -539,7 +539,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The alerts, fleet-wide, as an array: each with `id`, `tenant_id` (absent for a server-wide condition), `kind`, `dedup_key`, `severity` (`info`, `warning` or `critical`), `summary`, `detail`, and the Unix-millisecond instants it was first and last seen, acknowledged and resolved",
+            "description": "The alerts, fleet-wide, as an array: each with `id`, `tenant_id` (absent for a server-wide condition), the `tenant_name` and `store_name` it is about, `kind`, `dedup_key`, `severity` (`info`, `warning` or `critical`), `summary`, `detail`, and the Unix-millisecond instants it was first and last seen, acknowledged and resolved",
             "content": {
               "application/json": {
                 "schema": {
@@ -8655,6 +8655,306 @@
         "x-permission": "console.config.publish"
       }
     },
+    "/admin/config/checks": {
+      "get": {
+        "tags": [
+          "config nodes"
+        ],
+        "summary": "`GET /admin/config/checks` — the chain's newest check, in counts.",
+        "operationId": "admin_read_config_check",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "query",
+            "description": "The tenant (a 26-character ULID)",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The chain's newest check, whoever started it: its scope, how many stores it has compared, and the changes it found by node. A node this role may not read is in none of the counts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NewestCheck"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "tenant_id is not a ULID",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The role lacks console.config.publish",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The checks are unreachable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session_cookie": []
+          }
+        ],
+        "x-permission": "console.config.publish"
+      },
+      "post": {
+        "tags": [
+          "config nodes"
+        ],
+        "summary": "`POST /admin/config/checks` — starts a check of a scope's pending changes.",
+        "operationId": "admin_start_config_check",
+        "requestBody": {
+          "description": "`tenant_id`, and at most one of `brand_id`, `group_id` and `store_id`; none of them is every store",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartCheckRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The check is started: every node the pending bar carries, at every active store of the scope as it stands now, is compared with what the store runs. It replaces the chain's check that waits at `ready`. A node this role may not read is not compared. Nothing is published. Audited as `config.check.start`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangeCheckView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "An id is not a ULID, or more than one scope is named",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The role lacks console.config.publish",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The tenant has no such store group",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The chain has a check at work: `details` name it (`check_id`) and who started it (`started_by`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The scope holds no active store, or the group is archived or empty",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The registry, the store groups or the checks are unreachable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session_cookie": []
+          }
+        ],
+        "x-permission": "console.config.publish"
+      }
+    },
+    "/admin/config/checks/{check_id}/stores": {
+      "get": {
+        "tags": [
+          "config nodes"
+        ],
+        "summary": "`GET /admin/config/checks/{check_id}/stores` — the stores under one node, a page at a time.",
+        "operationId": "admin_list_config_check_stores",
+        "parameters": [
+          {
+            "name": "check_id",
+            "in": "path",
+            "description": "The check",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "tenant_id",
+            "in": "query",
+            "description": "The tenant (a 26-character ULID)",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "node",
+            "in": "query",
+            "description": "The node whose stores to read. Without it, the stores that could not be compared at all",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "page_size",
+            "in": "query",
+            "description": "How many stores to return, 1 to 200; 50 when absent",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "page_token",
+            "in": "query",
+            "description": "The `next_page_token` of the page before",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page of the stores the node would change or be refused at, by store id. The difference itself is not kept: `POST /admin/config/preview` compiles it again for one store. Empty for a node this role may not read, and for a check that was replaced",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CheckedStoresPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "tenant_id is not a ULID, or page_size or page_token is not one this read takes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The role lacks console.config.publish",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The checks are unreachable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session_cookie": []
+          }
+        ],
+        "x-permission": "console.config.publish"
+      }
+    },
     "/admin/config/drafts": {
       "get": {
         "tags": [
@@ -14903,6 +15203,84 @@
           },
           "400": {
             "description": "tenant_id is absent or not a ULID, limit or offset is not an integer in range, sort or order is not one listed, or one of the four was sent without a limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The role lacks console.data.read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The fleet store is unreachable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session_cookie": []
+          }
+        ],
+        "x-permission": "console.data.read"
+      }
+    },
+    "/admin/fleet/releases": {
+      "get": {
+        "tags": [
+          "fleet"
+        ],
+        "summary": "`GET /admin/fleet/releases` — the release each store runs, for a screen that asks a whole chain that\nand nothing else.",
+        "operationId": "admin_fleet_releases",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "query",
+            "description": "The tenant whose stores to read (a 26-character ULID)",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Each release the tenant's stores last reported running, with the ids of those stores: the fleet read's `installed_version` and nothing else of it. A store that has reported none is under no release",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FleetReleasesView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "tenant_id is absent or not a ULID",
             "content": {
               "application/json": {
                 "schema": {
@@ -31158,6 +31536,8 @@
         "required": [
           "id",
           "tenant_id",
+          "tenant_name",
+          "store_name",
           "kind",
           "dedup_key",
           "severity",
@@ -31204,6 +31584,13 @@
           "severity": {
             "type": "string"
           },
+          "store_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The name of the store the alert is about (`store_id` in `detail`), or `null` as above."
+          },
           "summary": {
             "type": "string"
           },
@@ -31212,6 +31599,13 @@
               "string",
               "null"
             ]
+          },
+          "tenant_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The tenant's name, or `null` for a server-wide alert or a name that could not be read."
           }
         }
       },
@@ -32546,6 +32940,105 @@
           }
         }
       },
+      "ChangeCheckView": {
+        "type": "object",
+        "description": "A check as the console reads it: small whatever the number of stores, since it is read again while\nit is on screen.",
+        "required": [
+          "check_id",
+          "status",
+          "brand_id",
+          "group_id",
+          "store_id",
+          "started_by",
+          "started_at_ms",
+          "updated_at_ms",
+          "stores",
+          "stores_checked",
+          "stores_changed",
+          "stores_refused",
+          "changes",
+          "nodes"
+        ],
+        "properties": {
+          "brand_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The brand it was asked for, or `null`."
+          },
+          "changes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The changes found, one for each node at each store.",
+            "minimum": 0
+          },
+          "check_id": {
+            "type": "string"
+          },
+          "group_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The store group it was asked for, or `null`."
+          },
+          "nodes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NodeCountView"
+            },
+            "description": "The same for each node that changes or is refused somewhere, in the order they are applied."
+          },
+          "started_at_ms": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "started_by": {
+            "type": "string",
+            "description": "The admin who started it."
+          },
+          "status": {
+            "$ref": "#/components/schemas/CheckStatus"
+          },
+          "store_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The one store it was asked for, or `null`. All three `null` is every store."
+          },
+          "stores": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The stores it covers.",
+            "minimum": 0
+          },
+          "stores_changed": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The stores where at least one node would change.",
+            "minimum": 0
+          },
+          "stores_checked": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The stores compared so far.",
+            "minimum": 0
+          },
+          "stores_refused": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The stores that could not be compared at all, listed by the stores read without a `node`.",
+            "minimum": 0
+          },
+          "updated_at_ms": {
+            "type": "integer",
+            "format": "int64",
+            "description": "When it last changed state: when it was finished, once `ready`."
+          }
+        }
+      },
       "ChannelPrice": {
         "type": "object",
         "description": "One channel's price for a [`MenuPlacement`].\n\nThis is where dine-in ≠ takeaway ≠ delivery pricing is authored; the compiler emits one channel's\nprices into that channel's [`pos_proto::MenuCatalog`] within the store's `MenuBook`.",
@@ -32601,6 +33094,67 @@
           "vendor_id": {
             "type": "string",
             "description": "The delivery app's connection id, for `SALE_SOURCE_APP`; absent otherwise."
+          }
+        }
+      },
+      "CheckStatus": {
+        "type": "string",
+        "description": "Where a check stands.",
+        "enum": [
+          "checking",
+          "ready"
+        ]
+      },
+      "CheckedStoreView": {
+        "type": "object",
+        "description": "One store under a node.",
+        "required": [
+          "store_id",
+          "fields",
+          "refusal"
+        ],
+        "properties": {
+          "fields": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "How many fields of the store's document change, or `null` when it is refused.",
+            "minimum": 0
+          },
+          "refusal": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why it is refused, or `null`: the publish's own words for a node, `STORE_ARCHIVED` or\n`STORE_NOT_READ` for a whole store."
+          },
+          "store_id": {
+            "type": "string"
+          }
+        }
+      },
+      "CheckedStoresPage": {
+        "type": "object",
+        "description": "One page of the stores under a node.",
+        "required": [
+          "stores",
+          "next_page_token"
+        ],
+        "properties": {
+          "next_page_token": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What the next page is asked with, or `null` on the last."
+          },
+          "stores": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CheckedStoreView"
+            }
           }
         }
       },
@@ -36022,6 +36576,22 @@
           }
         }
       },
+      "FleetReleasesView": {
+        "type": "object",
+        "description": "What `GET /admin/fleet/releases` answers.",
+        "required": [
+          "releases"
+        ],
+        "properties": {
+          "releases": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReleaseStoresView"
+            },
+            "description": "Each release some store runs, with the stores that last reported it."
+          }
+        }
+      },
       "FleetStoreView": {
         "type": "object",
         "description": "One store as the fleet console sees it: the seam's raw facts plus the two verdicts derived at read\ntime — `online` (from `last_seen_at` against [`FLEET_ONLINE_THRESHOLD_MS`]) and `config_current`\n(the held version equals the published one). Timestamps are Unix milliseconds, the shape the\ndashboard reads; the store id is a string so the console shows a name and hides the ULID.",
@@ -38973,6 +39543,52 @@
           "published": {
             "type": "boolean",
             "description": "`false` when the settings were written but the store could not be republished; the next\nsettings publish to the store carries them."
+          }
+        }
+      },
+      "NewestCheck": {
+        "type": "object",
+        "description": "What `GET /admin/config/checks` answers.",
+        "required": [
+          "check"
+        ],
+        "properties": {
+          "check": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ChangeCheckView",
+                "description": "The chain's newest check, or `null` where none was made."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "NodeCountView": {
+        "type": "object",
+        "description": "What a check found for one node.",
+        "required": [
+          "node",
+          "stores_changed",
+          "stores_refused"
+        ],
+        "properties": {
+          "node": {
+            "type": "string"
+          },
+          "stores_changed": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The stores it would change.",
+            "minimum": 0
+          },
+          "stores_refused": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The stores where its publish would be refused.",
+            "minimum": 0
           }
         }
       },
@@ -42592,6 +43208,25 @@
           "partial"
         ]
       },
+      "ReleaseStoresView": {
+        "type": "object",
+        "description": "One release and the stores that run it.",
+        "required": [
+          "installed_version",
+          "store_ids"
+        ],
+        "properties": {
+          "installed_version": {
+            "type": "string"
+          },
+          "store_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
       "ReleaseTag": {
         "type": "string",
         "description": "A release identifier, such as `v1.4.0`.\n\nAdmissible in an event payload: it names a build, not a person. Fleet rollout\nevents carry it so the dashboard can show which store runs which version."
@@ -44061,6 +44696,36 @@
           "token": {
             "type": "string",
             "description": "`STANDARD_ROLE_*`."
+          }
+        }
+      },
+      "StartCheckRequest": {
+        "type": "object",
+        "description": "A `POST /admin/config/checks` body: the chain, and at most one of the three narrower scopes.",
+        "required": [
+          "tenant_id"
+        ],
+        "properties": {
+          "brand_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "group_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "store_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tenant_id": {
+            "type": "string"
           }
         }
       },

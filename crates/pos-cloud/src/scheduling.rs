@@ -16,24 +16,24 @@
 //! campaign schedule route, the rest reuse the same store and activator.
 
 use core::future::Future;
-use core::time::Duration;
 
 use pos_proto::ids::{ConfigVersionId, StoreId, TenantId};
 use pos_proto::ulid::Ulid;
 
-use pos_proto::ClockSource;
 use pos_proto::settings::Setting;
 
 use crate::config_tree::{
     CapabilityValidator, ConfigError, ConfigLevel, ConfigTree, ConfigTreeStore,
 };
-use crate::health::{TaskHealthStore, tick_detail};
 use crate::releases::{PairTally, ReleaseStatus, ReleaseStore, status_from_tally};
 use crate::version::UpdateOutcome;
 
+mod activator;
+mod checks;
 mod confirm;
 mod withdrawn;
 
+pub use activator::Activator;
 pub use confirm::check_confirmations;
 
 /// The canonical name of the scheduled-publish activator loop, for task-health reporting.
@@ -207,6 +207,14 @@ pub trait ScheduledPublishStore {
         &self,
         now_ms: i64,
     ) -> impl Future<Output = Result<Vec<(TenantId, StoreId)>, ScheduledPublishError>> + Send;
+
+    /// Whether a pending publish came due after `since_ms` and at or before `now_ms`, in any tenant: what
+    /// a check of pending changes asks between stores, to give way to it.
+    fn came_due(
+        &self,
+        since_ms: i64,
+        now_ms: i64,
+    ) -> impl Future<Output = Result<bool, ScheduledPublishError>> + Send;
 
     /// One store's pending publishes whose `effective_at` is at or before `now_ms`, soonest first. Each holds
     /// its whole node, so a pass reads one store's at a time and a fleet's release is never in memory at once.
@@ -579,71 +587,6 @@ where
     // the same tick rather than looking like it is still going until the next one.
     settle_releases(scheduled, releases).await?;
     Ok(applied)
-}
-
-/// Runs the scheduled-publish activator until `shutdown` resolves. Each tick applies every publish
-/// whose effective time has arrived, re-derives every in-flight release's state from its pairs, and
-/// records its own health — the same supervised-loop shape as the retention and alert loops.
-///
-/// It stays one loop. A release is bookkeeping over rows this activator already walks
-/// ([ADR-0125](../../../docs/adr/0125-a-release-is-one-decision-many-writes.md) §1), so a second
-/// loop would only add a way for the two to disagree about what has published.
-pub async fn run<S, Cfg, R, Th, C>(
-    scheduled: S,
-    config_trees: Cfg,
-    releases: R,
-    task_health: Th,
-    clock: C,
-    interval: Duration,
-    shutdown: impl Future<Output = ()>,
-) where
-    S: ScheduledPublishStore + Sync,
-    Cfg: ConfigTreeStore + Sync,
-    R: ReleaseStore + Sync,
-    Th: TaskHealthStore + Sync,
-    C: ClockSource,
-{
-    tokio::pin!(shutdown);
-    loop {
-        let now = clock.now();
-        let detail = match pass(
-            &scheduled,
-            &config_trees,
-            &releases,
-            now.as_milliseconds_since_epoch(),
-        )
-        .await
-        {
-            Ok(applied) => {
-                if applied > 0 {
-                    tracing::info!(applied, "scheduled-publish activator applied due publishes");
-                }
-                tick_detail(
-                    true,
-                    interval.as_secs(),
-                    serde_json::json!({ "applied": applied }),
-                )
-            }
-            Err(error) => {
-                tracing::error!(%error, "scheduled-publish activator pass failed; will retry");
-                tick_detail(false, interval.as_secs(), serde_json::json!({}))
-            }
-        };
-        if let Err(error) = task_health
-            .record_tick(SCHEDULED_PUBLISH_ACTIVATOR, clock.now(), &detail)
-            .await
-        {
-            tracing::warn!(%error, "recording scheduled-publish-activator task health failed");
-        }
-        tokio::select! {
-            biased;
-            () = &mut shutdown => {
-                tracing::info!("scheduled-publish activator shutting down");
-                return;
-            }
-            () = tokio::time::sleep(interval) => {}
-        }
-    }
 }
 
 #[cfg(test)]

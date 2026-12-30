@@ -32,7 +32,7 @@ fn drafts_app(trees: &FakeConfigTrees, audit: &FakeAudit) -> axum::Router {
 }
 
 /// [`drafts_app`] over the given draft store.
-fn drafts_app_over(
+pub(crate) fn drafts_app_over(
     store: Arc<dyn ConfigDrafts>,
     trees: &FakeConfigTrees,
     audit: &FakeAudit,

@@ -5,7 +5,7 @@
 // with console.alerts.manage (Owner/Admin/Ops) can acknowledge or resolve a row; both are audited on
 // the server and both are idempotent, so a double-click is harmless. Read-only for everyone else.
 
-import { createEffect, createSignal, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, Show } from "solid-js";
 
 import { api } from "../api/client";
 import { type MessageKey, t } from "../i18n";
@@ -166,17 +166,23 @@ function pretty(value: unknown): string {
 /** Names of the tenants and stores an alert may be about, by id (upper case). */
 export type ScopeNames = ReadonlyMap<string, string>;
 
-/**
- * Where an alert applies, in words: the store's name where the alert is about one store, else its
- * tenant's name, else "Fleet-wide". An id with no name known falls back to the id, never to nothing.
- */
-export function scopeWords(alert: Pick<Alert, "tenant_id" | "detail">, names: ScopeNames): string {
+/** The id of the store an alert is about, or `null` when it is about none. */
+function storeOf(alert: Pick<Alert, "detail">): string | null {
   const detail = alert.detail;
   const store =
     detail !== null && typeof detail === "object" && !Array.isArray(detail)
       ? (detail as Record<string, unknown>)["store_id"]
       : undefined;
-  if (typeof store === "string" && store !== "") {
+  return typeof store === "string" && store !== "" ? store : null;
+}
+
+/**
+ * Where an alert applies, in words: the store's name where the alert is about one store, else its
+ * tenant's name, else "Fleet-wide". An id with no name known falls back to the id, never to nothing.
+ */
+export function scopeWords(alert: Pick<Alert, "tenant_id" | "detail">, names: ScopeNames): string {
+  const store = storeOf(alert);
+  if (store !== null) {
     return t("alerts.scopeStore", { name: names.get(store.toUpperCase()) ?? store });
   }
   if (alert.tenant_id) {
@@ -185,21 +191,16 @@ export function scopeWords(alert: Pick<Alert, "tenant_id" | "detail">, names: Sc
   return t("alerts.fleet");
 }
 
-/** The tenants' and their stores' names for the alerts shown; a list the admin cannot read is skipped. */
-async function loadScopeNames(alerts: readonly Alert[]): Promise<ScopeNames> {
+/** The names the alerts shown came with, of the chains and stores they are about, by id. */
+function namesIn(alerts: readonly Alert[]): ScopeNames {
   const names = new Map<string, string>();
-  const tenants = [...new Set(alerts.map((alert) => alert.tenant_id).filter((id): id is string => !!id))];
-  const [listed, ...stores] = await Promise.all([
-    api.listTenants().catch(() => []),
-    ...tenants.map((tenant) => api.listStores(tenant).catch(() => [])),
-  ]);
-  for (const tenant of listed) names.set(tenant.tenant_id.toUpperCase(), tenant.name);
-  for (const list of stores) for (const store of list) names.set(store.store_id.toUpperCase(), store.name);
+  for (const alert of alerts) {
+    if (alert.tenant_id && alert.tenant_name) names.set(alert.tenant_id.toUpperCase(), alert.tenant_name);
+    const store = storeOf(alert);
+    if (store !== null && alert.store_name) names.set(store.toUpperCase(), alert.store_name);
+  }
   return names;
 }
-
-/** The names last loaded for the alerts shown; the screen reloads them with its list. */
-const [names, setNames] = createSignal<ScopeNames>(new Map());
 
 /** The drawer's way to Chain integrity for a chain break; nothing for any other alert. */
 function ChainIntegrityLink(props: { alert: Alert }) {
@@ -224,14 +225,11 @@ export function Alerts() {
   // console left open on a wall is not showing an hour-old picture of the fleet. Sixty seconds
   // because the evaluator's own loop is coarser than that.
   const list = createAdminResource(
-    async () => {
-      const loaded = await api.listAlerts(recent(), recent() ? ALERT_LIMIT : undefined);
-      setNames(await loadScopeNames(loaded));
-      return loaded;
-    },
+    () => api.listAlerts(recent(), recent() ? ALERT_LIMIT : undefined),
     { intervalMs: POLL_MS, revalidateOnFocus: true, rowKey: "id" },
   );
   const alerts = list.value;
+  const names = createMemo(() => namesIn(alerts() ?? []));
   const [selected, setSelected] = createSignal<Alert | null>(null);
 
   // Whether the signed-in admin may acknowledge/resolve. Absent until whoami loads (the Shell fetches

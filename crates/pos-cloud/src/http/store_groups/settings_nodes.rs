@@ -37,10 +37,11 @@ impl BatchNode for CapabilitiesBatchNode {
     fn plan<'a>(
         &'a self,
         _tenant_id: TenantId,
-        arguments: &'a serde_json::Value,
+        arguments: &serde_json::Value,
     ) -> BoxFuture<'a, Result<Box<dyn BatchNodePlan + 'a>, Response>> {
+        let parsed = batch_arguments::<CapabilitiesBatchArguments>(self.key(), arguments);
         Box::pin(async move {
-            let parsed: CapabilitiesBatchArguments = batch_arguments(self.key(), arguments)?;
+            let parsed = parsed?;
             let nodes = capability_flag_nodes(&parsed.flags)?;
             Ok(SameEverywhere {
                 summary: serde_json::json!({ "flags": parsed.flags.len() }),
@@ -73,10 +74,11 @@ impl BatchNode for ChannelsBatchNode {
     fn plan<'a>(
         &'a self,
         _tenant_id: TenantId,
-        arguments: &'a serde_json::Value,
+        arguments: &serde_json::Value,
     ) -> BoxFuture<'a, Result<Box<dyn BatchNodePlan + 'a>, Response>> {
+        let parsed = batch_arguments::<ChannelsBatchArguments>(self.key(), arguments);
         Box::pin(async move {
-            let parsed: ChannelsBatchArguments = batch_arguments(self.key(), arguments)?;
+            let parsed = parsed?;
             let value = channels_node(&parsed.enabled)?;
             Ok(SameEverywhere {
                 summary: serde_json::json!({ "enabled": parsed.enabled }),
@@ -109,10 +111,11 @@ impl BatchNode for TenderBatchNode {
     fn plan<'a>(
         &'a self,
         _tenant_id: TenantId,
-        arguments: &'a serde_json::Value,
+        arguments: &serde_json::Value,
     ) -> BoxFuture<'a, Result<Box<dyn BatchNodePlan + 'a>, Response>> {
+        let parsed = batch_arguments::<TenderBatchArguments>(self.key(), arguments);
         Box::pin(async move {
-            let parsed: TenderBatchArguments = batch_arguments(self.key(), arguments)?;
+            let parsed = parsed?;
             let value = tender_node(&parsed.accepted)?;
             Ok(SameEverywhere {
                 summary: serde_json::json!({ "accepted": parsed.accepted }),
@@ -145,10 +148,11 @@ impl BatchNode for OriginsBatchNode {
     fn plan<'a>(
         &'a self,
         _tenant_id: TenantId,
-        arguments: &'a serde_json::Value,
+        arguments: &serde_json::Value,
     ) -> BoxFuture<'a, Result<Box<dyn BatchNodePlan + 'a>, Response>> {
+        let parsed = batch_arguments::<OriginsBatchArguments>(self.key(), arguments);
         Box::pin(async move {
-            let parsed: OriginsBatchArguments = batch_arguments(self.key(), arguments)?;
+            let parsed = parsed?;
             let value = origins_node(&parsed.allowed)?;
             Ok(SameEverywhere {
                 summary: serde_json::json!({ "allowed": parsed.allowed.len() }),
@@ -175,10 +179,11 @@ impl BatchNode for QrBatchNode {
     fn plan<'a>(
         &'a self,
         _tenant_id: TenantId,
-        arguments: &'a serde_json::Value,
+        arguments: &serde_json::Value,
     ) -> BoxFuture<'a, Result<Box<dyn BatchNodePlan + 'a>, Response>> {
+        let parsed = batch_arguments::<QrGuardrailFields>(self.key(), arguments);
         Box::pin(async move {
-            let parsed: QrGuardrailFields = batch_arguments(self.key(), arguments)?;
+            let parsed = parsed?;
             let enabled = parsed.enabled;
             let value = qr_guardrail_node(&parsed);
             Ok(SameEverywhere {
@@ -212,10 +217,11 @@ impl BatchNode for VendorPoliciesBatchNode {
     fn plan<'a>(
         &'a self,
         _tenant_id: TenantId,
-        arguments: &'a serde_json::Value,
+        arguments: &serde_json::Value,
     ) -> BoxFuture<'a, Result<Box<dyn BatchNodePlan + 'a>, Response>> {
+        let parsed = batch_arguments::<VendorPoliciesBatchArguments>(self.key(), arguments);
         Box::pin(async move {
-            let parsed: VendorPoliciesBatchArguments = batch_arguments(self.key(), arguments)?;
+            let parsed = parsed?;
             let count = parsed.policies.len();
             let value = vendor_policies_node(parsed.policies)?;
             Ok(SameEverywhere {

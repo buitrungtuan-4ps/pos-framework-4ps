@@ -61,7 +61,7 @@ mod wording_catalogue;
 // The handlers the console's OpenAPI document names.
 pub(crate) use catalogue::{__path_admin_list_settings, __path_admin_settings_catalogue};
 pub use catch_up::{CATCH_UP_QUEUE, PackageCatchUp};
-pub use compile::{SettingsCompile, SettingsNodes};
+pub use compile::{SettingsCompile, SettingsNodes, SettingsPlan};
 pub(crate) use country_defaults::__path_admin_apply_country_defaults;
 pub(crate) use effective::__path_admin_effective_settings;
 pub(crate) use package_pin::__path_admin_choose_package;

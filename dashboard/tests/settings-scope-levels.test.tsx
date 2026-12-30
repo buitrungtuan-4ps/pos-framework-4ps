@@ -42,6 +42,7 @@ const ALL_FIVE = setting("example.all_five", FIVE);
 
 const settingsCatalogue = vi.fn();
 
+vi.mock("../src/api/fleet-releases", () => ({ fleetReleases: () => Promise.resolve({ releases: [] }) }));
 vi.mock("../src/api/client", () => ({
   api: {
     settingsCatalogue: () => settingsCatalogue(),
@@ -50,7 +51,6 @@ vi.mock("../src/api/client", () => ({
     listStores: () => Promise.resolve([HANOI]),
     listBrands: () => Promise.resolve([]),
     listStoreGroups: () => Promise.resolve([]),
-    listFleet: () => Promise.resolve([]),
   },
   ApiError: class ApiError extends Error {},
 }));

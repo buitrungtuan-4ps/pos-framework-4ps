@@ -90,6 +90,7 @@ export type RegionAcknowledgement = Schemas["RegionAcknowledgementView"];
 export type AdmittedDevice = Schemas["AdmittedDevice"];
 export type StoreArchive = Schemas["ArchiveView"];
 export type FleetStore = Schemas["FleetStoreView"];
+export type FleetReleases = Schemas["FleetReleasesView"];
 export type StoreLease = Schemas["LeaseRead"];
 export type HostedArtifact = Schemas["HostedArtifactResponse"];
 export type HostedRelease = Schemas["ReleaseArtifacts"];
