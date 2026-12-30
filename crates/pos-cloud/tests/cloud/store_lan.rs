@@ -11,6 +11,7 @@ use axum::http::StatusCode;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use pos_cloud::activation::hash_code;
+use pos_cloud::audit::NoopAuditRecorder;
 use pos_cloud::auth::admin::AdminRole;
 use pos_cloud::auth::apikey::Scope;
 use pos_cloud::http;
@@ -81,6 +82,7 @@ async fn a_box_that_sends_its_key_is_activated_with_an_intermediate_and_one_that
             activations,
             FakeAdmin::default(),
             clock(),
+            Arc::new(NoopAuditRecorder),
             Arc::new(NoCell),
             Arc::new(IssuerOf(Arc::clone(&ca))),
         );
@@ -120,6 +122,7 @@ async fn a_bad_key_never_costs_a_box_its_activation() {
         activations.clone(),
         FakeAdmin::default(),
         clock(),
+        Arc::new(NoopAuditRecorder),
         Arc::new(NoCell),
         Arc::new(IssuerOf(ca())),
     );

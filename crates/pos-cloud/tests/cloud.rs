@@ -182,6 +182,8 @@ mod reconcile;
 mod registry;
 #[path = "cloud/sealing_keys.rs"]
 mod sealing_keys;
+#[path = "cloud/security_acts.rs"]
+mod security_acts;
 #[path = "cloud/settings.rs"]
 mod settings;
 #[path = "cloud/settings_apps.rs"]
@@ -1618,12 +1620,21 @@ impl ConfigTreeStore for FakeConfigTrees {
 #[derive(Clone, Default)]
 struct FakeWebhooks {
     rows: Arc<Mutex<Vec<PersistedWebhook>>>,
+    /// Where the store's log ends; `None` is an empty log.
+    log_end: Arc<Mutex<Option<LogPosition>>>,
 }
 
 impl WebhookEndpointStore for FakeWebhooks {
     async fn insert(&self, endpoint: &PersistedWebhook) -> Result<(), WebhookStoreError> {
         self.rows.lock().expect("lock").push(endpoint.clone());
         Ok(())
+    }
+
+    async fn end_of_log(
+        &self,
+        _store_id: StoreId,
+    ) -> Result<Option<LogPosition>, WebhookStoreError> {
+        Ok(*self.log_end.lock().expect("lock"))
     }
 
     async fn list_for_tenant(
@@ -3551,7 +3562,12 @@ async fn a_refused_activation_answers_the_envelope_and_still_gives_no_oracle() {
     let spent = ActivationCode::from_entropy([31; pos_core::activation::PAYLOAD_LEN]);
     let device = DeviceId::new(Ulid::from_u128(0x00C0_FFEE));
     let activations = FakeActivations::with_issued(hash_code(&spent), tenant(), store_id(), device);
-    let router = http::activation_router(activations, FakeAdmin::default(), clock());
+    let router = http::activation_router(
+        activations,
+        FakeAdmin::default(),
+        clock(),
+        Arc::new(NoopAuditRecorder),
+    );
     let refuse = |code: String| {
         let router = router.clone();
         async move {

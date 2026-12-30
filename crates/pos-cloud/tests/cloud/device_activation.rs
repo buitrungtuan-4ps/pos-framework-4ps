@@ -8,6 +8,7 @@ use std::sync::Arc;
 
 use axum::http::StatusCode;
 use pos_cloud::activation::hash_code;
+use pos_cloud::audit::NoopAuditRecorder;
 use pos_cloud::auth::admin::AdminRole;
 use pos_cloud::http;
 use pos_core::activation::ActivationCode;
@@ -25,7 +26,12 @@ async fn the_activation_exchange_is_single_use_and_gives_no_oracle() {
     let code = ActivationCode::from_entropy([13; pos_core::activation::PAYLOAD_LEN]);
     let device = DeviceId::new(Ulid::from_u128(0xDECAF));
     let activations = FakeActivations::with_issued(hash_code(&code), tenant(), store_id(), device);
-    let router = http::activation_router(activations.clone(), FakeAdmin::default(), clock());
+    let router = http::activation_router(
+        activations.clone(),
+        FakeAdmin::default(),
+        clock(),
+        Arc::new(NoopAuditRecorder),
+    );
 
     // A device presents its valid, unredeemed code and receives a minted credential, shown once.
     let first = router
@@ -104,7 +110,12 @@ async fn a_code_for_another_store_is_refused_and_left_unspent() {
     let code = ActivationCode::from_entropy([17; pos_core::activation::PAYLOAD_LEN]);
     let device = DeviceId::new(Ulid::from_u128(0xBEEF));
     let activations = FakeActivations::with_issued(hash_code(&code), tenant(), store_id(), device);
-    let router = http::activation_router(activations.clone(), FakeAdmin::default(), clock());
+    let router = http::activation_router(
+        activations.clone(),
+        FakeAdmin::default(),
+        clock(),
+        Arc::new(NoopAuditRecorder),
+    );
     let exchange = |store: String| {
         let router = router.clone();
         let code = code.as_str().to_owned();
@@ -170,6 +181,7 @@ async fn a_named_cell_issues_its_codes_with_its_prefix() {
         activations.clone(),
         admin,
         clock(),
+        Arc::new(NoopAuditRecorder),
         Arc::new(Vn1),
     );
     let slot = serde_json::json!({
@@ -225,7 +237,12 @@ async fn a_named_cell_issues_its_codes_with_its_prefix() {
     // A single cell issues codes with no prefix, as before.
     let admin = FakeAdmin::default();
     let cookie = role_session_cookie(&admin, AdminRole::Owner, "owner-token").await;
-    let single = http::activation_router(FakeActivations::default(), admin, clock());
+    let single = http::activation_router(
+        FakeActivations::default(),
+        admin,
+        clock(),
+        Arc::new(NoopAuditRecorder),
+    );
     let plain = single
         .oneshot(post_with_cookie("/admin/activation-codes", &slot, &cookie))
         .await
@@ -255,6 +272,7 @@ async fn a_prefix_naming_another_cell_is_answered_from_the_directory() {
         activations.clone(),
         FakeAdmin::default(),
         clock(),
+        Arc::new(NoopAuditRecorder),
         Arc::new(Vn1),
     );
     let exchange = |typed: String| {
@@ -340,10 +358,15 @@ async fn activating_a_box_allocates_an_automatic_store_its_symbol() {
             FakeActivations::with_issued(hash_code(&code), tenant(), store_id(), device),
             trees.clone(),
             clock(),
-            Arc::new(pos_cloud::audit::NoopAuditRecorder),
+            Arc::new(NoopAuditRecorder),
             Arc::new(InMemorySymbolLedger::default()),
         );
-        let router = http::activation_router(activations, FakeAdmin::default(), clock());
+        let router = http::activation_router(
+            activations,
+            FakeAdmin::default(),
+            clock(),
+            Arc::new(NoopAuditRecorder),
+        );
         let redeemed = router
             .oneshot(post_json(
                 "/activate",

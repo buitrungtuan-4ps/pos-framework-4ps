@@ -18,7 +18,7 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::post;
 use axum::{Json, Router};
-use pos_cloud_api::console::{mint_ulid, require_permission};
+use pos_cloud_api::console::{audit_action, mint_ulid, require_permission};
 use pos_cloud_api::response::{
     api_error, api_error_with_details, parse_ulid_fields, service_unavailable,
 };
@@ -29,6 +29,7 @@ use pos_proto::ids::{DeviceId, StoreId, TenantId};
 use serde::Deserialize;
 
 use crate::activation::{ActivationCodeStore, hash_code, mint_device_credential};
+use crate::audit::AuditRecorder;
 use crate::auth::admin::AdminStore;
 use crate::auth::console_rbac::ConsolePermission;
 use crate::store_lan::{NoStoreLan, StoreLanIssuer, issue_if_asked};
@@ -44,6 +45,7 @@ struct ActivationState<X, A, C> {
     activations: X,
     admin: A,
     clock: C,
+    audit: Arc<dyn AuditRecorder>,
     cell: Arc<dyn ActivationCell>,
     store_lan: Arc<dyn StoreLanIssuer>,
 }
@@ -85,13 +87,18 @@ impl ActivationCell for NoCell {
 /// credential — that route is **not** authenticated, because the code itself is the bearer credential
 /// (single-use, 55-bit); the exchange is where a box first earns a credential. Like [`device_router`](crate::routes::device_router),
 /// it carries its own state and is merged into the main router rather than adding a `CloudApp` generic.
-pub fn activation_router<X, A, C>(activations: X, admin: A, clock: C) -> Router
+pub fn activation_router<X, A, C>(
+    activations: X,
+    admin: A,
+    clock: C,
+    audit: Arc<dyn AuditRecorder>,
+) -> Router
 where
     X: ActivationCodeStore + Clone + Send + Sync + 'static,
     A: AdminStore + Clone + Send + Sync + 'static,
     C: ClockSource + Clone + Send + Sync + 'static,
 {
-    activation_router_in_cell(activations, admin, clock, Arc::new(NoCell))
+    activation_router_in_cell(activations, admin, clock, audit, Arc::new(NoCell))
 }
 
 /// [`activation_router`] for a cloud that knows which cell it is
@@ -102,6 +109,7 @@ pub fn activation_router_in_cell<X, A, C>(
     activations: X,
     admin: A,
     clock: C,
+    audit: Arc<dyn AuditRecorder>,
     cell: Arc<dyn ActivationCell>,
 ) -> Router
 where
@@ -109,7 +117,7 @@ where
     A: AdminStore + Clone + Send + Sync + 'static,
     C: ClockSource + Clone + Send + Sync + 'static,
 {
-    activation_router_issuing(activations, admin, clock, cell, Arc::new(NoStoreLan))
+    activation_router_issuing(activations, admin, clock, audit, cell, Arc::new(NoStoreLan))
 }
 
 /// [`activation_router_in_cell`] whose `/activate` also hands a box that sends its store-LAN public
@@ -120,6 +128,7 @@ pub fn activation_router_issuing<X, A, C>(
     activations: X,
     admin: A,
     clock: C,
+    audit: Arc<dyn AuditRecorder>,
     cell: Arc<dyn ActivationCell>,
     store_lan: Arc<dyn StoreLanIssuer>,
 ) -> Router
@@ -142,6 +151,7 @@ where
             activations,
             admin,
             clock,
+            audit,
             cell,
             store_lan,
         })
@@ -259,7 +269,7 @@ where
     A: AdminStore + Clone + Send + Sync + 'static,
     C: ClockSource + Clone + Send + Sync + 'static,
 {
-    if let Err(denied) = require_permission(
+    let context = match require_permission(
         &state.admin,
         &state.clock,
         &headers,
@@ -267,8 +277,9 @@ where
     )
     .await
     {
-        return denied;
-    }
+        Ok(context) => context,
+        Err(denied) => return denied,
+    };
     let (tenant_id, store_id, device_id) = match parse_ulid_fields([
         ("tenant_id", &request.tenant_id),
         ("store_id", &request.store_id),
@@ -299,13 +310,28 @@ where
         .issue(hash_code(&code), tenant_id, store_id, device_id)
         .await
     {
-        Ok(()) => (
-            StatusCode::CREATED,
-            Json(IssueActivationResponse {
-                activation_code: code.to_setup_sheet_text(),
-            }),
-        )
-            .into_response(),
+        Ok(()) => {
+            // Never the code: whoever read the trail could activate a box with it.
+            audit_action(
+                &state.audit,
+                &state.clock,
+                &context,
+                Some(tenant_id),
+                "activation_code.issue",
+                "device",
+                &device_id.to_string(),
+                None,
+                Some(serde_json::json!({ "store_id": store_id.to_string() })),
+            )
+            .await;
+            (
+                StatusCode::CREATED,
+                Json(IssueActivationResponse {
+                    activation_code: code.to_setup_sheet_text(),
+                }),
+            )
+                .into_response()
+        }
         Err(error) => activation_error_response(&error),
     }
 }
@@ -342,7 +368,7 @@ where
     A: AdminStore + Clone + Send + Sync + 'static,
     C: ClockSource + Clone + Send + Sync + 'static,
 {
-    if let Err(denied) = require_permission(
+    let context = match require_permission(
         &state.admin,
         &state.clock,
         &headers,
@@ -350,8 +376,9 @@ where
     )
     .await
     {
-        return denied;
-    }
+        Ok(context) => context,
+        Err(denied) => return denied,
+    };
     let (tenant_id, store_id, device_id) = match parse_ulid_fields([
         ("tenant_id", &request.tenant_id),
         ("store_id", &request.store_id),
@@ -369,7 +396,21 @@ where
         .revoke_slot(tenant_id, store_id, device_id)
         .await
     {
-        Ok(revoked) => (StatusCode::OK, Json(RevokeActivationResponse { revoked })).into_response(),
+        Ok(revoked) => {
+            audit_action(
+                &state.audit,
+                &state.clock,
+                &context,
+                Some(tenant_id),
+                "activation_code.revoke",
+                "device",
+                &device_id.to_string(),
+                None,
+                Some(serde_json::json!({ "store_id": store_id.to_string(), "revoked": revoked })),
+            )
+            .await;
+            (StatusCode::OK, Json(RevokeActivationResponse { revoked })).into_response()
+        }
         Err(error) => activation_error_response(&error),
     }
 }
