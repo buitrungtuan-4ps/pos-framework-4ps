@@ -74,6 +74,11 @@ export function reasonWords(
   return key === undefined ? null : t(key);
 }
 
+/** Whether the cloud refused for `reason`, one of its own words such as `EMPTY_NOT_ALLOWED`. */
+export function refusedFor(caught: unknown, reason: string): boolean {
+  return caught instanceof ApiError && (caught.details ?? []).some((detail) => detail.reason === reason);
+}
+
 /** A failure in words: the console's sentence, and the server's text under it when it adds to it. */
 export interface ApiWords {
   readonly primary: string;

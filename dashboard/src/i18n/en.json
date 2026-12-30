@@ -1836,6 +1836,7 @@
   "pending.none": "Nothing waiting to be applied",
   "pending.partFailed": "{count, plural, one {# check} other {# checks}} got no answer, so more may be waiting.",
   "pending.partStores": "Checked {checked} of {total} stores. Choose a brand, a country or a group to reach the others.",
+  "pending.reasonsHeld": "{count, plural, one {# store still holds} other {# stores still hold}} the last reason codes: an empty list cannot be applied.",
   "pending.result": "Applied {applied} · {left} not applied",
   "pending.review": "Review & apply",
   "pending.moreLines": "{count, plural, one {# more line} other {# more lines}}",
