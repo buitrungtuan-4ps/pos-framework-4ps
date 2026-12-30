@@ -171,6 +171,8 @@ export function TextField(
     value: string;
     onInput: (value: string) => void;
     hint?: string;
+    /** Already-translated. What is wrong with the value, said and announced under the field. */
+    error?: string;
     /**
      * Values to offer as a native `<datalist>`, for a field that accepts anything but usually holds
      * one of a known set — a currency code, an IANA timezone, a locale tag.
@@ -196,6 +198,7 @@ export function TextField(
   } & Pick<JSX.InputHTMLAttributes<HTMLInputElement>, "type" | "placeholder" | "autocomplete">,
 ) {
   const hintId = createUniqueId();
+  const errorId = createUniqueId();
   const listId = createUniqueId();
   return (
     <label class="block">
@@ -208,7 +211,8 @@ export function TextField(
         autocomplete={props.autocomplete}
         disabled={props.disabled}
         list={props.suggestions ? listId : undefined}
-        aria-describedby={props.hint ? hintId : undefined}
+        aria-describedby={[props.hint && hintId, props.error && errorId].filter(Boolean).join(" ") || undefined}
+        aria-invalid={props.error ? "true" : undefined}
         value={props.value}
         onInput={(event) => props.onInput(event.currentTarget.value)}
       />
@@ -225,6 +229,13 @@ export function TextField(
         {(hint) => (
           <span id={hintId} class="mt-1 block text-sm text-ink-muted">
             {hint()}
+          </span>
+        )}
+      </Show>
+      <Show when={props.error}>
+        {(error) => (
+          <span id={errorId} role="alert" class="mt-1 block text-sm text-danger">
+            {error()}
           </span>
         )}
       </Show>
@@ -253,12 +264,15 @@ export function SelectField(props: {
   placeholder?: string;
   hint?: string;
   disabled?: boolean;
+  /** The step gate's handle, when a declared flow picks here; forwarded as {@link MoneyField}'s is. */
+  "data-step"?: string;
 }) {
   const hintId = createUniqueId();
   return (
     <label class="block">
       <span class="mb-1 block text-sm font-medium text-ink">{props.label}</span>
       <select
+        data-step={props["data-step"]}
         class="min-h-touch w-full rounded-token border border-line bg-surface-raised px-3 text-base text-ink disabled:cursor-not-allowed disabled:opacity-50"
         value={props.value}
         disabled={props.disabled}

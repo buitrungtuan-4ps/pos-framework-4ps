@@ -12,9 +12,9 @@
 // hides what a role cannot do.
 
 import { useSearchParams } from "@solidjs/router";
-import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, on, Show } from "solid-js";
 
-import { api } from "../api/client";
+import { api, ApiError } from "../api/client";
 import type { AssignmentTarget } from "../api/queries";
 import { t } from "../i18n";
 import { useEntityCrud } from "../lib/entity-crud";
@@ -95,6 +95,43 @@ function pinFewestOf(values: readonly WrittenSetting[]): number {
     : PIN_FEWEST_DIGITS;
 }
 
+/** Who the assign form names: the row picked from the search, or the person just added. */
+type Assignee = Pick<Employee, "employee_id" | "code" | "name">;
+
+/** The permission catalogue under its groups, in the order each first appears. */
+function byGroup(catalogue: readonly PermissionInfo[]) {
+  const groups = new Map<string, PermissionInfo[]>();
+  for (const info of catalogue) {
+    const list = groups.get(info.group) ?? [];
+    list.push(info);
+    groups.set(info.group, list);
+  }
+  return [...groups.entries()].map(([group, items]) => ({ group, items }));
+}
+
+/** Whether the cloud refused a role because another role of the chain has its name. */
+const nameTaken = (caught: unknown): boolean =>
+  caught instanceof ApiError &&
+  (caught.details ?? []).some((detail) => detail.field === "name" && detail.reason === "ALREADY_EXISTS");
+
+/** Where an assignment may reach (ADR-0158 decision 3). */
+const whereOptions = () => [
+  { value: "store", label: t("people.scope.store") },
+  { value: "group", label: t("people.scope.group") },
+  { value: "tenant", label: t("people.scope.tenant") },
+];
+
+/**
+ * What removing an assignment says. A wider one offboards the person from every store it reached, so
+ * the confirmation says so.
+ */
+function unassignMessage(kind: string | undefined): string {
+  if (kind === "ASSIGNMENT_SCOPE_TENANT") {
+    return t("people.unassignTenantMessage");
+  }
+  return t(kind === "ASSIGNMENT_SCOPE_STORE_GROUP" ? "people.unassignGroupMessage" : "people.unassignMessage");
+}
+
 export function People() {
   // One page of the roster, not the whole thing (ADR-0098, #299). The table below is the only reader
   // now: an assignment row carries the person it names, and the assign picker searches the server.
@@ -149,6 +186,8 @@ export function People() {
   // The version the role drawer opened on (ADR-0094). Empty for a new role, which has none yet.
   const [roleDraftEtag, setRoleDraftEtag] = createSignal("");
   const [roleName, setRoleName] = createSignal("");
+  const [roleNameError, setRoleNameError] = createSignal("");
+  createEffect(on([roleName, roleOpen], () => setRoleNameError("")));
   // Every permission the role grants, and which of them only with approval (ADR-0158 decision 4).
   const [roleGrants, setRoleGrants] = createSignal<RoleGrants>(NO_GRANTS);
   const [roleCeiling, setRoleCeiling] = createSignal<CeilingsDraft>(NO_CEILINGS);
@@ -166,7 +205,9 @@ export function People() {
   // name who is selected without going back to a list it no longer keeps.
   const [assignSearch, setAssignSearch] = createSignal("");
   const [assignMatches, setAssignMatches] = createSignal<readonly Employee[]>([]);
-  const [assignChoice, setAssignChoice] = createSignal<Employee | null>(null);
+  const [assignChoice, setAssignChoice] = createSignal<Assignee | null>(null);
+  /** Said beside the button until the next assignment: the store runs what the list shows. */
+  const [justPublished, setJustPublished] = createSignal(false);
   let assignSearchTimer: ReturnType<typeof setTimeout> | undefined;
   let assignSearchSeq = 0;
   const [pendingRemove, setPendingRemove] = createSignal<Assignment | null>(null);
@@ -272,7 +313,11 @@ export function People() {
 
   // Load on open and whenever the tenant changes — never with an empty context (F0). Another
   // tenant's stores are not this one's to publish again.
-  onScopedContext("tenant", () => {
+  let assigneeTenant = "";
+  onScopedContext("tenant", (tenant) => {
+    // The person in the assign form is the last tenant's, not this one's.
+    if (tenant !== assigneeTenant) clearAssignee();
+    assigneeTenant = tenant;
     setUnpublished([]);
     setAssignGroup("");
     void load();
@@ -306,7 +351,10 @@ export function People() {
     // `run` closes the panel on success and keeps it open, carrying the refusal, on failure — the
     // operator's typing is the only copy of what they meant (ADR-0121 §4).
     await employeeCrud.run(async () => {
-      await api.createEmployee(tenantId(), code, name);
+      const { id } = await api.createEmployee(tenantId(), code, name);
+      // A new person is nearly always given a role next, so the assign form starts on them, unless
+      // somebody is already chosen there.
+      if (!assignChoice()) chooseAssignee({ employee_id: id, code, name });
       toast.ok(t("people.employeeCreated"));
       // Back to the first page: the roster is newest-first by default, so the person just added is
       // at the top of it and nowhere near wherever the operator was paged to.
@@ -446,6 +494,7 @@ export function People() {
       setRoleOpen(false);
       await load();
     } catch (caught) {
+      if (nameTaken(caught)) return void setRoleNameError(t("people.roleNameTaken"));
       await fail(caught);
     } finally {
       setBusy(false);
@@ -506,7 +555,7 @@ export function People() {
     }, 250);
   };
 
-  const chooseAssignee = (employee: Employee) => {
+  const chooseAssignee = (employee: Assignee) => {
     setAssignChoice(employee);
     setAssignEmployee(employee.employee_id);
     setAssignSearch("");
@@ -545,6 +594,7 @@ export function People() {
       // One to a group or to every store publishes at once, and says how each store's went.
       const created = await api.createAssignment(tenantId(), assignEmployee(), target, assignRole());
       clearAssignee();
+      setJustPublished(false);
       setAssignRole("");
       toast.ok(t("people.assigned"));
       reportFailedStores(created.stores ? { stores: created.stores } : null);
@@ -565,6 +615,7 @@ export function People() {
     try {
       await api.publishPermissions(tenantId(), storeId());
       toast.ok(t("people.published"));
+      setJustPublished(true);
     } catch (caught) {
       await fail(caught);
     } finally {
@@ -593,15 +644,7 @@ export function People() {
 
   // Optimization: Memoize permission catalogue grouping using createMemo to avoid re-grouping,
   // Map allocations, and entry transformations on every keystroke/checkbox toggle in the role drawer.
-  const groupedCatalogue = createMemo(() => {
-    const groups = new Map<string, PermissionInfo[]>();
-    for (const info of catalogue()) {
-      const list = groups.get(info.group) ?? [];
-      list.push(info);
-      groups.set(info.group, list);
-    }
-    return [...groups.entries()].map(([group, items]) => ({ group, items }));
-  });
+  const groupedCatalogue = createMemo(() => byGroup(catalogue()));
 
   // Optimization: Memoize active role options using createMemo to avoid re-filtering and re-mapping
   // roles on every render of the assignments section.
@@ -616,24 +659,6 @@ export function People() {
       .filter((group) => group.status === "active")
       .map((group) => ({ value: group.group_id, label: group.name })),
   );
-  const whereOptions = () => [
-    { value: "store", label: t("people.scope.store") },
-    { value: "group", label: t("people.scope.group") },
-    { value: "tenant", label: t("people.scope.tenant") },
-  ];
-  // Removing a wider assignment offboards the person from every store it reached, so the
-  // confirmation says so.
-  const unassignMessage = () => {
-    const kind = pendingRemove()?.scope_kind;
-    if (kind === "ASSIGNMENT_SCOPE_TENANT") {
-      return t("people.unassignTenantMessage");
-    }
-    if (kind === "ASSIGNMENT_SCOPE_STORE_GROUP") {
-      return t("people.unassignGroupMessage");
-    }
-    return t("people.unassignMessage");
-  };
-
   // `sortField` is the server's token (`EmployeeSort`), `sortValue` the local comparator. Both are
   // given: the table is server-sorted, so only `sortField` is consulted, and `sortValue` is what the
   // headers would fall back to if this table ever went back to holding the whole roster.
@@ -702,7 +727,7 @@ export function People() {
               <Show when={canManage()}>
                 {/* Add sits in the header of the list it adds to (ADR-0121 §6), where the old
                     "Add employee" card sat underneath it asking for a code and a name of nobody. */}
-                <Button onClick={openCreateEmployee}>{t("people.addEmployee")}</Button>
+                <Button data-step="openCreateEmployee" onClick={openCreateEmployee}>{t("people.addEmployee")}</Button>
               </Show>
             }
           >
@@ -797,7 +822,7 @@ export function People() {
             title={t("people.assignments")}
             actions={
               <Show when={canManage() && storeId()}>
-                <Button disabled={busy()} onClick={() => void publish()}>
+                <Button data-step="publish" disabled={busy()} onClick={() => void publish()}>
                   {t("people.publish")}
                 </Button>
               </Show>
@@ -809,6 +834,7 @@ export function People() {
             >
               <div class="flex flex-col gap-4">
                 <p class="text-sm text-ink-muted">{t("people.publishHint")}</p>
+                <Show when={justPublished()}><p data-outcome="people-published" class="text-sm text-ink">{t("people.published")}</p></Show>
                 <Show when={canManage()}>
                   <div class="flex flex-wrap items-end gap-3">
                     {/*
@@ -882,6 +908,7 @@ export function People() {
                       label={t("people.role")}
                       value={assignRole()}
                       options={activeRoleOptions()}
+                      data-step="setAssignRole"
                       onChange={setAssignRole}
                       placeholder={t("people.choose")}
                     />
@@ -900,7 +927,7 @@ export function People() {
                         placeholder={t("people.choose")}
                       />
                     </Show>
-                    <Button disabled={busy()} onClick={() => void createAssignment()}>
+                    <Button data-step="createAssignment" disabled={busy()} onClick={() => void createAssignment()}>
                       {t("people.assign")}
                     </Button>
                   </div>
@@ -959,18 +986,21 @@ export function People() {
         createTitle={t("people.addEmployee")}
         editTitle={t("people.addEmployee")}
         submitLabel={t("action.create")}
+        data-step="createEmployee"
         onSubmit={() => void createEmployee()}
         dirty={() => newCode().trim() !== "" || newName().trim() !== ""}
       >
         <TextField
           label={t("people.code")}
           value={newCode()}
+          data-step="setNewCode"
           onInput={setNewCode}
           placeholder={t("people.codePlaceholder")}
         />
         <TextField
           label={t("people.name")}
           value={newName()}
+          data-step="setNewName"
           onInput={setNewName}
           placeholder={t("people.namePlaceholder")}
         />
@@ -1010,6 +1040,7 @@ export function People() {
               value={roleName()}
               onInput={setRoleName}
               placeholder={t("people.roleNamePlaceholder")}
+              error={roleNameError()}
             />
             <RoleCeilingsField storeCurrency={currency()} value={roleCeiling()} onChange={setRoleCeiling} />
             <FormField label={t("people.permissions")}>
@@ -1083,7 +1114,7 @@ export function People() {
         <ConfirmDialog
           open={pendingRemove() !== null}
           title={t("people.unassignTitle")}
-          message={unassignMessage()}
+          message={unassignMessage(pendingRemove()?.scope_kind)}
           confirmLabel={t("people.unassign")}
           cancelLabel={t("action.cancel")}
           closeLabel={t("action.close")}

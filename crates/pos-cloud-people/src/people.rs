@@ -469,7 +469,8 @@ pub trait RoleTemplateStore {
     ///
     /// # Errors
     ///
-    /// [`RoleTemplateStoreError`] if the write fails (including a duplicate `name` within the tenant).
+    /// [`RoleTemplateStoreError::NameInUse`] if the tenant already has a role with that `name`, which
+    /// writes nothing; [`RoleTemplateStoreError`] of the other kind if the write fails.
     fn create(
         &self,
         template: &NewRoleTemplate,
@@ -501,7 +502,8 @@ pub trait RoleTemplateStore {
     ///
     /// # Errors
     ///
-    /// [`RoleTemplateStoreError`] if the write fails.
+    /// [`RoleTemplateStoreError::NameInUse`] if another role of the tenant has that `name`, which
+    /// writes nothing; [`RoleTemplateStoreError`] of the other kind if the write fails.
     fn update(
         &self,
         template: &RoleTemplateUpdate,
@@ -509,17 +511,24 @@ pub trait RoleTemplateStore {
     ) -> impl Future<Output = Result<UpdateOutcome, RoleTemplateStoreError>> + Send;
 }
 
-/// A failure of the role-template store — the database is unreachable or a write violated a constraint
-/// (e.g. a duplicate role name within the tenant).
+/// A failure of the role-template store: the name is already in use in the tenant, or the store
+/// itself failed. Kept apart as [`EmployeeStoreError`]'s are: the first is resolved by choosing
+/// another name, and only the second by a retry.
 #[derive(Debug, thiserror::Error)]
-#[error("the role-template store failed: {0}")]
-pub struct RoleTemplateStoreError(String);
+pub enum RoleTemplateStoreError {
+    /// The tenant already has a role with this name. Nothing was written.
+    #[error("the role name is already in use in the tenant")]
+    NameInUse,
+    /// The store could not read or write: the database is unreachable, or a row would not parse.
+    #[error("the role-template store failed: {0}")]
+    Failed(String),
+}
 
 impl RoleTemplateStoreError {
-    /// Wraps a message (for the server's log).
+    /// A failure of the store, wrapping a message (for the server's log).
     #[must_use]
     pub fn new(message: impl Into<String>) -> Self {
-        Self(message.into())
+        Self::Failed(message.into())
     }
 }
 

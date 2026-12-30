@@ -114,10 +114,11 @@ export function roleColumns(
       key: "status",
       header: t("people.status"),
       cell: (row) => (
-        <StatusBadge
-          tone={row.status === "archived" ? "archived" : "active"}
-          label={row.status === "archived" ? t("status.archived") : t("status.active")}
-        />
+        <Show when={row.status === "archived"} fallback={<StatusBadge tone="active" label={t("status.active")} />}>
+          <span data-outcome="role-archived">
+            <StatusBadge tone="archived" label={t("status.archived")} />
+          </span>
+        </Show>
       ),
     },
     technicalColumn((row) => row.role_template_id),

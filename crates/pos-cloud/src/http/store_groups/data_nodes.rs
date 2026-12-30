@@ -29,7 +29,7 @@ use crate::http::fees::{FeePublishOutcome, TenantFeeRules, fees_left_behind};
 use crate::http::floor::floor_nodes;
 use crate::http::inventory::inventory_nodes;
 use crate::http::people::{permissions_nodes, store_locale};
-use crate::http::reason_codes::reason_code_nodes;
+use crate::http::reason_codes::{reason_code_error_response, reason_code_nodes};
 use crate::inventory::InventoryStore;
 use crate::people::{AssignmentStore, EmployeeStore, RoleTemplateStore};
 use crate::reason_codes::ReasonCodeStore;
@@ -152,6 +152,16 @@ where
 
     fn audit_action(&self) -> &'static str {
         "config.reason_codes.publish"
+    }
+
+    /// With no reasons authored, a store stays on the framework's set (ADR-0115).
+    fn nothing_authored(&self, tenant_id: TenantId) -> BoxFuture<'_, Result<bool, Response>> {
+        Box::pin(async move {
+            match self.reason_codes.list(tenant_id).await {
+                Ok(authored) => Ok(authored.is_empty()),
+                Err(error) => Err(reason_code_error_response(&error)),
+            }
+        })
     }
 
     fn plan<'a>(
