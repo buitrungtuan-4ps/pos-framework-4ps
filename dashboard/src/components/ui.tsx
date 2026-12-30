@@ -493,15 +493,18 @@ function PickerTrigger(
     "data-step"?: string;
   }>,
 ) {
+  // Named by its label and by itself, so what is chosen is said and not only drawn (WCAG 2.5.3, 4.1.2).
+  const id = createUniqueId();
   return (
     <button
       ref={props.setRef}
+      id={id}
       type="button"
       data-step={props["data-step"]}
       data-state={props.open ? "open" : "closed"}
       class="min-h-touch w-full rounded-token border border-line bg-surface-raised px-3 text-start text-base text-ink disabled:cursor-not-allowed disabled:opacity-50"
       disabled={props.disabled}
-      aria-labelledby={props.labelId}
+      aria-labelledby={`${props.labelId} ${id}`}
       aria-haspopup="listbox"
       aria-expanded={props.open}
       aria-describedby={props.describedBy}

@@ -26,7 +26,7 @@ describe("a place field", () => {
     selectTenant("T1", "Made-up chain");
     const erase = vi.fn();
     render(() => <EraseAtStore busy={false} onErase={erase} />);
-    await screen.findByRole("button", { name: "Store" });
+    await screen.findByRole("button", { name: /^Store / });
     await Promise.resolve();
     openPlaces("Store");
     search("0777");

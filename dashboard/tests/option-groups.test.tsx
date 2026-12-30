@@ -396,7 +396,7 @@ describe("the order of groups on an item", () => {
         refetch={refetch}
       />
     ));
-    fireEvent.click(screen.getByRole("button", { name: "Item" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Item / }));
     fireEvent.click(screen.getByRole("option", { name: "Margherita" }));
     fireEvent.click(screen.getByRole("button", { name: "Move G3 up" }));
     await waitFor(() => expect(refetch).toHaveBeenCalled());

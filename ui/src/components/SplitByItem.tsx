@@ -5,6 +5,7 @@
 
 import { For, Show } from "solid-js";
 
+import { Button } from "../../../packages/ui-kit/src/Button";
 import { t } from "../i18n";
 import { Check, chosen } from "../kit/Chosen";
 import { formatQuantity } from "../lib/money";
@@ -103,13 +104,13 @@ export function SplitPicker(props: {
         >
           {t("pay.split_off", { count: props.picked.size })}
         </button>
-        <button
-          type="button"
-          class="mt-2 min-h-touch w-full rounded-token border border-line text-sm text-ink-muted"
+        <Button
+          kind="quiet"
+          class="mt-2 w-full"
           onClick={() => props.setPicking(false)}
         >
           {t("common.cancel")}
-        </button>
+        </Button>
       </div>
     </Show>
   );

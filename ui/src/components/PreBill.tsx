@@ -5,6 +5,7 @@
 
 import { Show, createSignal } from "solid-js";
 
+import { Button } from "../../../packages/ui-kit/src/Button";
 import { api } from "../api/client";
 import type { CheckResponse } from "../api/schemas";
 import { t } from "../i18n";
@@ -37,15 +38,15 @@ export function PreBill(props: {
       {/* Before any money is taken: once a payment is against the bill, the guest has agreed the
           figure and the receipt is the paper that follows. */}
       <Show when={(props.check?.payments ?? []).length === 0 && can("billing.bill.open")}>
-        <button
-          type="button"
-          class="mt-2 min-h-touch w-full rounded-token border border-line text-sm text-ink-muted disabled:opacity-50"
+        <Button
+          kind="quiet"
+          class="mt-2 w-full"
           disabled={props.billId === null || props.check === null || print.printing()}
           data-outcome="bill-pre-bill"
           onClick={() => props.billId !== null && void printPreBill(props.billId)}
         >
           {t(print.printing() ? "common.sending" : "order.pre_bill")}
-        </button>
+        </Button>
       </Show>
       <Show when={outcome()}>
         {(came) => (

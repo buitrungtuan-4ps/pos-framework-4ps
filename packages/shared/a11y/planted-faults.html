@@ -1,0 +1,33 @@
+<!doctype html>
+<!-- One of each fault ADR-0383 measured, each named after the rule that must find it, and nothing else wrong. -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Planted faults</title>
+    <style>
+      button, input, [role="button"] { min-width: 48px; min-height: 48px; margin: 24px; color: #000; background: #fff; }
+      #target-size { min-width: 14px; min-height: 14px; width: 14px; height: 14px; margin: 0; padding: 0; }
+      #target-size + button { margin: 0; }
+      #color-contrast { color: #aaa; background: #fff; }
+      #scroll-area-out-of-reach { height: 40px; overflow: auto; }
+      #scroll-area-out-of-reach p { height: 400px; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <button id="button-name"></button>
+      <button id="label-content-name-mismatch" aria-label="Something else">Charge now</button>
+      <p id="color-contrast">Words of low contrast</p>
+      <input id="label" />
+      <span id="aria-valid-attr-value" role="button" tabindex="0" aria-expanded="maybe">Open</span>
+      <div><button id="target-size" aria-label="Small"></button><button>Beside it</button></div>
+      <div id="scroll-area-out-of-reach"><p>A long text</p></div>
+      <div id="click-on-no-control">Acts on a click</div>
+      <div id="click-on-no-control-delegated">Acts on a click, as Solid writes it</div>
+    </main>
+    <script>
+      document.getElementById("click-on-no-control").addEventListener("click", () => {});
+      document.getElementById("click-on-no-control-delegated").$$click = () => {};
+    </script>
+  </body>
+</html>

@@ -6,6 +6,7 @@
 
 import { Show } from "solid-js";
 
+import { Button } from "../../../packages/ui-kit/src/Button";
 import { t } from "../i18n";
 import { can } from "../state/permissions";
 
@@ -25,14 +26,13 @@ export function MenuToolbar(props: {
           when={props.marking}
           fallback={
             <Show when={can("sales.item.mark_unavailable")}>
-            <button
-              type="button"
-              class="min-h-touch rounded-token border border-line px-3 text-sm text-ink-muted"
+            <Button
+              kind="quiet"
               data-step="startMarking"
               onClick={() => props.startMarking()}
             >
               {t("order.mark_sold_out")}
-            </button>
+            </Button>
             </Show>
           }
         >

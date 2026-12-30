@@ -308,7 +308,7 @@ function BarRow(props: {
           <span aria-hidden="true" class="text-danger">● </span>
           {t("pending.count", { count: count() })}
         </span>
-        <button type="button" class="text-accent underline" data-step="openReview" onClick={() => props.openReview()}>
+        <button type="button" class="text-ink underline" data-step="openReview" onClick={() => props.openReview()}>
           {t("pending.review")}
         </button>
       </Show>
