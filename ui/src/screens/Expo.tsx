@@ -13,6 +13,8 @@ import { queueNumberFor, refreshQueueNumbers } from "../state/queue-numbers";
 import { RegionsContext, type Regions } from "../../../packages/package-renderer/src/regions";
 import { NO_ACTS, PackageScreen } from "../package/screen";
 import { KitFrame } from "../package/screen-frame";
+import { TicketNote } from "../components/TicketNote";
+import { formatQuantity } from "../lib/money";
 import { Board } from "../kit/Board";
 import { Ticket } from "../kit/Ticket";
 
@@ -60,7 +62,13 @@ function PassTicket(props: { group: TableGroup; runAway: (lines: KitchenLine[]) 
         <For each={props.group.lines}>
           {(line) => (
             <li>
-              <span class="kds:text-kds">{line.name}</span>
+              {/* How many plates to look for, as the board says it. */}
+              <span class="kds:text-kds">
+                <Show when={line.quantityMilli !== 1000}>
+                  <span class="tabular-nums">{formatQuantity(line.quantityMilli)}{"× "}</span>
+                </Show>
+                {line.name}
+              </span>
               {/* The choices, on the same row and dimmed. The pass is checking a plated
                   table against what was ordered, and "Margherita" alone cannot be checked
                   against a 30cm. One row rather than the board's list, because the expeditor
@@ -71,6 +79,7 @@ function PassTicket(props: { group: TableGroup; runAway: (lines: KitchenLine[]) 
                   · {line.modifiers.join(" · ")}
                 </span>
               </Show>
+              <TicketNote note={line.note} lost={line.noteLost} />
             </li>
           )}
         </For>

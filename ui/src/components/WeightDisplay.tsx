@@ -23,6 +23,8 @@ export function WeightDisplay() {
   const [reading, setReading] = createSignal<ScaleResponse | null>(null);
   const [typed, setTyped] = createSignal("");
   const [refusal, setRefusal] = createSignal<string | null>(null);
+  // A weight is out: a second tap would sell the item twice.
+  const [sending, setSending] = createSignal(false);
   const read = () => {
     if (weighingItem() === null) return;
     api.readScale().then(
@@ -36,15 +38,17 @@ export function WeightDisplay() {
   const grams = () => (typed() === "" ? null : Number.parseInt(typed(), 10));
   const send = (typedGrams: number | null) => {
     const item = weighingItem();
-    if (item === null) return;
+    if (item === null || sending()) return;
     setRefusal(null);
+    setSending(true);
     sell
       .openOrder()
       .then((orderId) => (orderId === undefined ? undefined : weigh(orderId, item, typedGrams, () => void loadLiveOrders())))
       .then(
         () => setTyped(""),
         (caught: unknown) => setRefusal(errorMessage(caught)),
-      );
+      )
+      .finally(() => setSending(false));
   };
 
   const close = () => {
@@ -72,7 +76,8 @@ export function WeightDisplay() {
             <button
               type="button"
               class="min-h-touch rounded-token bg-primary font-semibold text-primary-ink disabled:opacity-50"
-              disabled={sell.disabled() || !sell.weighable() || (grams() === null && !settled())}
+              disabled={sending() || sell.disabled() || !sell.weighable() || (grams() === null && !settled())}
+              aria-busy={sending()}
               onClick={() => send(grams())}
             >
               {t(grams() === null ? "order.weigh_add" : "order.weigh_add_typed")}
