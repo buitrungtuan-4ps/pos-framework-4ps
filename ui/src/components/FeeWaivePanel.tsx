@@ -7,6 +7,7 @@
 
 import { Show } from "solid-js";
 
+import { Button } from "../../../packages/ui-kit/src/Button";
 import type { FeeLine } from "../api/schemas";
 import { ReasonList, reasonChoices } from "../kit/ReasonList";
 import { t } from "../i18n";
@@ -65,13 +66,13 @@ export function FeeWaivePanel(props: {
             onChange={(reason) => props.waiveFeeReason(reason)}
           />
           {outcome()}
-          <button
-            type="button"
-            class="mt-3 min-h-touch rounded-token border border-line px-3 text-sm"
+          <Button
+            kind="quiet"
+            class="mt-3"
             onClick={() => props.closeWaive()}
           >
             {t("common.cancel")}
-          </button>
+          </Button>
         </div>
       )}
     </Show>

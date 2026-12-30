@@ -4,6 +4,7 @@
 
 import { For, Show } from "solid-js";
 
+import { Button } from "../../../packages/ui-kit/src/Button";
 import type { TableCard } from "../state/store";
 import { t } from "../i18n";
 import { Notice } from "../kit/Notice";
@@ -24,13 +25,12 @@ export function MoveTablePanel(props: {
       <div class="mb-3 rounded-token border border-line bg-surface p-3">
         <div class="mb-1 flex items-center justify-between gap-2">
           <h2 class="font-semibold">{t("order.move_title", { label: props.label })}</h2>
-          <button
-            type="button"
-            class="min-h-touch rounded-token border border-line px-3 text-sm"
+          <Button
+            kind="quiet"
             onClick={() => props.onCancel()}
           >
             {t("common.cancel")}
-          </button>
+          </Button>
         </div>
         <p class="mb-2 text-sm text-ink-muted">{t("order.move_hint")}</p>
         <Notice message={props.error} class="mb-2" />

@@ -9,6 +9,7 @@
 
 import { For, Show } from "solid-js";
 
+import { Button } from "../../../packages/ui-kit/src/Button";
 import type { CheckResponse, FeeLine } from "../api/schemas";
 import { t } from "../i18n";
 import { formatAmount } from "../state/store";
@@ -76,14 +77,13 @@ export function CheckTotals(props: {
                   <span class="flex items-center gap-2">
                     <span class="tabular-nums">{formatAmount(fee.amount)}</span>
                     <Show when={props.canWaive(fee)}>
-                      <button
-                        type="button"
-                        class="min-h-touch rounded-token border border-line px-3 text-sm"
+                      <Button
+                        kind="quiet"
                         data-step="askWaiveFee"
                         onClick={() => props.askWaiveFee(fee)}
                       >
                         {t("order.waive_fee")}
-                      </button>
+                      </Button>
                     </Show>
                   </span>
                 </div>
