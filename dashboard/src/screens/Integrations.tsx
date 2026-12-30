@@ -146,8 +146,7 @@ export function Integrations() {
 
   const openCreate = (forFamily: IntegrationFamily) => {
     setFamily(forFamily);
-    form.clear(inFamily(forFamily)[0]?.provider_id ?? "");
-    editor.create();
+    form.create(() => form.clear(inFamily(forFamily)[0]?.provider_id ?? ""));
   };
 
   const openEdit = (row: Connection) => {
@@ -395,7 +394,7 @@ export function Integrations() {
           editTitle={t("integrations.edit")}
           submitLabel={t("action.save")}
           onSubmit={save}
-          dirty={() => name() !== "" || Object.keys(secrets()).length > 0}
+          dirty={() => form.dirty() || Object.keys(secrets()).length > 0 || clearing().length > 0}
         >
           <div class="flex flex-col gap-4">
             <SelectField
