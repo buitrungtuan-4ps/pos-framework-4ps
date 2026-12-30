@@ -94,15 +94,15 @@ export function CompPanel(props: {
       <Show
         when={open()}
         fallback={
-          <button
-            type="button"
-            class="mt-2 min-h-touch w-full rounded-token border border-line text-sm disabled:opacity-50"
+          <Button
+            kind="quiet"
+            class="mt-2 w-full"
             disabled={props.billId === null || props.disabled}
             data-step="askComp"
             onClick={() => askComp()}
           >
             {t("pay.comp_ask")}
-          </button>
+          </Button>
         }
       >
         <Sheet

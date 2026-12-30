@@ -5,6 +5,7 @@
 import { Show, createSignal } from "solid-js";
 import { Dynamic } from "solid-js/web";
 
+import { Button } from "../../../packages/ui-kit/src/Button";
 import { api } from "../api/client";
 import type { DrawerEntry } from "../api/schemas";
 import { t } from "../i18n";
@@ -249,15 +250,15 @@ export function ReprintSlip(props: { drawer?: DrawerEntry }) {
     <Show when={holdsOwn("reports.shift.read_x") && shiftId()}>
       {(id) => (
         <div class="mt-3">
-          <button
-            type="button"
-            class="min-h-touch w-full rounded-token border border-line text-sm disabled:opacity-50"
+          <Button
+            kind="quiet"
+            class="w-full"
             disabled={sending()}
             data-step="reprintSlip"
             onClick={() => void print(id())}
           >
             {t(sending() ? "common.sending" : "handover.reprint")}
-          </button>
+          </Button>
           <Show when={outcome()}>
             {(done) => (
               <p class="mt-1 text-sm text-ink-muted" role="status" data-outcome="handover-slip-again">
