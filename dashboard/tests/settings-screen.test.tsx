@@ -228,6 +228,7 @@ const fleetReleases = vi.fn();
 const permissionsReadiness = vi.fn();
 const listReasonCodes = vi.fn();
 
+vi.mock("../src/api/fleet-releases", () => ({ fleetReleases: () => fleetReleases() }));
 vi.mock("../src/api/client", () => ({
   api: {
     settingsCatalogue: () => settingsCatalogue(),
@@ -240,7 +241,6 @@ vi.mock("../src/api/client", () => ({
     listStores: () => Promise.resolve(STORES),
     listBrands: () => Promise.resolve([BRAND]),
     listStoreGroups: () => Promise.resolve([GROUP]),
-    fleetReleases: () => fleetReleases(),
     permissionsReadiness: (...args: unknown[]) => permissionsReadiness(...args),
     listReasonCodes: (...args: unknown[]) => listReasonCodes(...args),
   },

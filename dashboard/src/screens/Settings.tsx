@@ -64,6 +64,7 @@
 import { createEffect, createMemo, createSignal, For, Match, on, onCleanup, Show, Switch, untrack } from "solid-js";
 
 import { ApiError, api } from "../api/client";
+import { fleetReleases } from "../api/fleet-releases";
 import { applyCountryDefaults as seedCountry, countryPlaces } from "../api/country-scope";
 import type { Json, SettingPublishOutcome, SettingScope } from "../api/types";
 import { type MessageKey, t, tFromServer } from "../i18n";
@@ -349,7 +350,7 @@ export function Settings() {
   });
   // Which release each store runs. Its own read, so a fleet that cannot be read costs the release
   // notes and not the screen: every store then reads as unknown, which hides nothing.
-  const fleet = createAdminResource((tenant) => api.fleetReleases(tenant), { scope: "tenant" });
+  const fleet = createAdminResource((tenant) => fleetReleases(tenant), { scope: "tenant" });
   // Each store's country, and the countries offered (ADR-0318). Its own read, so countries that
   // cannot be read cost the Country scope and not the screen.
   const places = createAdminResource((tenant) => countryPlaces(tenant), { scope: "tenant" });
