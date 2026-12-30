@@ -213,6 +213,17 @@ describe("the entry you are standing on", () => {
     expect(here?.className).not.toContain("hover:bg-canvas");
   });
 
+  it("stays marked when the screen keeps its filters in the address", async () => {
+    mountShell("/audit?entity_type=role");
+    await waitFor(() => expect(whoami).toHaveBeenCalled());
+    const current = await waitFor(() => {
+      const marked = screen.getAllByRole("link").filter((link) => link.getAttribute("aria-current") === "page");
+      expect(marked).toHaveLength(1);
+      return marked;
+    });
+    expect(current[0]?.getAttribute("data-nav")).toBe("audit");
+  });
+
   it("does not also mark the entry its path sits under", async () => {
     // `/stores/new` is the wizard. The link's own `activeClass` matches on a path *prefix*, so
     // Stores used to light up as well and the nav claimed two open screens. The nav reads the

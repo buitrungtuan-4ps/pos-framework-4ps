@@ -23,10 +23,10 @@
     "replay": "playwright test"
   },
   "dependencies": {
-    "@solidjs/router": "^1.0.0",
+    "@solidjs/router": "^1.0.3",
     "intl-messageformat": "^12.1.4",
     "qrcode-generator": "2.0.4",
-    "solid-js": "^1.9.17"
+    "solid-js": "^1.9.21"
   },
   "devDependencies": {
     "@playwright/test": "^1.66.1",
@@ -38,8 +38,8 @@
     "openapi-typescript": "7.13.0",
     "tailwindcss": "^4.3.5",
     "typescript": "^5.9.3",
-    "typescript-eslint": "8.76.0",
-    "vite": "^8.4.4",
+    "typescript-eslint": "8.77.0",
+    "vite": "^8.4.6",
     "vite-plugin-solid": "^2.11.17",
     "vitest": "^5.1.2"
   },
