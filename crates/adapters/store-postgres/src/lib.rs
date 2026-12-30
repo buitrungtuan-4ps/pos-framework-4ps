@@ -36,7 +36,6 @@ mod config_tree_versions;
 mod config_trees;
 mod connections;
 mod custom_values;
-mod data_migrations;
 mod devices;
 mod einvoice_correction_requests;
 mod einvoice_held_voids;
@@ -118,7 +117,6 @@ pub use connections::{ConnectionRow, PostgresConnections};
 pub use custom_values::{
     CustomValueWrite, PostgresCustomValues, SUBJECT_HOLDERS_MAX, SummaryScope,
 };
-pub use data_migrations::PostgresDataMigrations;
 pub use devices::{DeviceProposalRow, PostgresDeviceProposals};
 pub use einvoice_correction_requests::{CorrectionRequestRow, PostgresCorrectionRequests};
 pub use einvoice_held_voids::{HeldVoidRow, PostgresHeldVoids};

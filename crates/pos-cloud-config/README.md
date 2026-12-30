@@ -4,7 +4,7 @@
 
 ## What it is
 
-The cloud's configuration base: what every business area's routes publish through. It holds the four-level configuration tree and the store it persists through, the publish that writes an area's nodes onto a store's layer under a conditional write with the prerequisite and settings checks every publish runs, and what the configuration routes share. It also holds what that publish reads: the org registry, the settings tenants write once for many stores, and QR ordering's one switch. It holds no routes. `pos-cloud` re-exports `config_tree`, `registry`, `settings`, `confirmed_values`, `qr_ordering` and `data_migrations` under their old paths, and keeps the routes that compose every area's nodes (store groups, releases, the config history).
+The cloud's configuration base: what every business area's routes publish through. It holds the four-level configuration tree and the store it persists through, the publish that writes an area's nodes onto a store's layer under a conditional write with the prerequisite and settings checks every publish runs, and what the configuration routes share. It also holds what that publish reads: the org registry, the settings tenants write once for many stores, and QR ordering's one switch. It holds no routes. `pos-cloud` re-exports `config_tree`, `registry`, `settings`, `confirmed_values` and `qr_ordering` under their old paths, and keeps the routes that compose every area's nodes (store groups, releases, the config history).
 
 ## Owns
 
@@ -15,7 +15,7 @@ The cloud's configuration base: what every business area's routes publish throug
 - Settings: the values a tenant writes once for many stores, and the `SettingsStore` trait
 - Store groups, the delivery cohorts a publish and a settings value reach, their batch history, and the `StoreGroupStore` trait
 - QR ordering's one switch, which every Store-layer publish aligns, and the record of the one-time data change that settled it
-- Its stores over PostgreSQL: the config-tree, registry, settings, store-group and data-migration tables, through `store-postgres`
+- Its stores over PostgreSQL: the config-tree, registry, settings and store-group tables, through `store-postgres`
 
 ## Depends on / used by
 
@@ -31,7 +31,7 @@ The cloud's configuration base: what every business area's routes publish throug
 - `src/registry.rs`: `RegistryStore`, `EntityStatus`
 - `src/settings.rs`: `SettingsStore`, `resolve_for_store`
 - `src/store_groups.rs`: `StoreGroupStore`, `StoreGroupId`
-- `src/qr_ordering.rs`, `src/data_migrations.rs`: QR ordering's switch and its migration
+- `src/qr_ordering.rs`: QR ordering's switch
 - `src/persistence.rs`: the store-postgres impls
 
 ## Rules

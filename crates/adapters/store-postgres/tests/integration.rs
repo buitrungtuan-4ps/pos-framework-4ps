@@ -145,7 +145,7 @@ impl EventStoreHarness for StoreHarness {
                  catalog_items, catalog_layout_buttons, catalog_menu_sections, catalog_menus, \
                  catalog_menu_price_rules, catalog_modifier_group_assignments, catalog_modifier_group_options, \
                  catalog_modifier_groups, catalog_placements, catalog_tax_classes, catalog_tax_rate_versions, \
-                 catalog_tax_rates, config_node_drafts, config_tree_versions, config_trees, custom_subjects, custom_value_cursors, custom_values, data_migrations, device_claims, device_credentials, device_proposals, devices, einvoice_held_voids, \
+                 catalog_tax_rates, config_node_drafts, config_tree_versions, config_trees, custom_subjects, custom_value_cursors, custom_values, device_claims, device_credentials, device_proposals, devices, einvoice_held_voids, \
                  employee_scope_assignments, employee_store_assignments, employees, event_archive_holds, event_archive_runs, event_outbox, event_retention_policies, events, fee_rules, floor_areas, floor_tables, \
                  gateway_calls, gateway_endpoints, \
                  integration_connections, integration_runs, inventory_items, kitchen_stations, media_assets, order_queue, ota_releases, \
@@ -219,7 +219,7 @@ async fn prepared() -> Setup<(PostgresStore, Client)> {
              catalog_items, catalog_layout_buttons, catalog_menu_sections, catalog_menus, \
                  catalog_menu_price_rules, catalog_modifier_group_assignments, catalog_modifier_group_options, \
              catalog_modifier_groups, catalog_placements, catalog_tax_classes, catalog_tax_rate_versions, \
-             catalog_tax_rates, config_node_drafts, config_tree_versions, config_trees, custom_subjects, custom_value_cursors, custom_values, data_migrations, device_claims, device_credentials, device_proposals, devices, einvoice_held_voids, \
+             catalog_tax_rates, config_node_drafts, config_tree_versions, config_trees, custom_subjects, custom_value_cursors, custom_values, device_claims, device_credentials, device_proposals, devices, einvoice_held_voids, \
              employee_scope_assignments, employee_store_assignments, employees, event_archive_holds, event_archive_runs, event_outbox, event_retention_policies, events, fee_rules, floor_areas, floor_tables, \
              gateway_calls, gateway_endpoints, \
              integration_connections, integration_runs, inventory_items, kitchen_stations, media_assets, order_queue, ota_releases, \
@@ -858,12 +858,6 @@ mod fee_rules;
 /// `WHERE` and, as the query role, by the migration's policy.
 #[path = "integration/setting_values.rs"]
 mod setting_values;
-
-/// The record of the one-time changes the cloud makes through its own code (`data_migrations`):
-/// a change is unrecorded until it is recorded, recording it twice keeps the first row, and a name
-/// recorded by a migration's own SQL reads as made too, since the two share the table.
-#[path = "integration/data_migrations.rs"]
-mod data_migrations;
 
 /// The custom-value projection: writes and their cursor land together, a cleared value removes its
 /// row, and a tenant reads only its own rows (ADR-0194, migration 0092).

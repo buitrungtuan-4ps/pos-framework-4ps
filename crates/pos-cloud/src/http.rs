@@ -468,9 +468,6 @@ pub struct CloudApp<S, R, K, C, A, T, W> {
     /// The console audit recorder ([ADR-0069](../../../docs/adr/0069-audit-trail.md)). Defaults to a
     /// no-op, so a route can always record unconditionally; the binary wires the real store in.
     pub(crate) audit: Arc<dyn AuditRecorder>,
-    /// When QR ordering got one switch ([`crate::qr_ordering::OneSwitch::since`]): a rollback to a
-    /// version published before then is settled. `None` restores every version as it is.
-    qr_switch_since: Option<pos_proto::Timestamp>,
     /// Where a rollback writes back the setting values it restored, so a later settings publish
     /// keeps them (ADR-0246 decision 1). `None` restores the tree alone.
     rollback_settings: Option<Arc<dyn RollbackSettings>>,
@@ -515,7 +512,6 @@ where
             orders_rate_limiter: self.orders_rate_limiter.clone(),
             trusted_proxy_hops: self.trusted_proxy_hops,
             audit: Arc::clone(&self.audit),
-            qr_switch_since: self.qr_switch_since,
             rollback_settings: self.rollback_settings.clone(),
             webhook_hosts: self.webhook_hosts.clone(),
         }
@@ -562,7 +558,6 @@ impl<S, R, K, C, A, T, W> CloudApp<S, R, K, C, A, T, W> {
             ),
             trusted_proxy_hops: DEFAULT_TRUSTED_PROXY_HOPS,
             audit: Arc::new(NoopAuditRecorder),
-            qr_switch_since: None,
             rollback_settings: None,
             webhook_hosts: crate::webhook::AllowedHosts::default(),
         }
@@ -714,16 +709,6 @@ impl<S, R, K, C, A, T, W> CloudApp<S, R, K, C, A, T, W> {
     #[must_use]
     pub fn with_internal_shared_secret(mut self, secret: Option<InternalSecret>) -> Self {
         self.internal_shared_secret = secret;
-        self
-    }
-
-    /// Sets when QR ordering got one switch, which the binary reads from its one-time setting
-    /// ([`crate::qr_ordering::run_once`]): a rollback to a version published before then gives it
-    /// the switch it ran ([`crate::qr_ordering::settle`]). Left unset, a rollback restores every
-    /// version as it is.
-    #[must_use]
-    pub const fn with_qr_switch_since(mut self, since: pos_proto::Timestamp) -> Self {
-        self.qr_switch_since = Some(since);
         self
     }
 

@@ -695,14 +695,6 @@ ALTER TABLE custom_values ENABLE ROW LEVEL SECURITY;
 CREATE POLICY custom_values_tenant_isolation ON custom_values USING ((tenant_id = current_setting('app.tenant_id'::text, true)));
 GRANT SELECT ON TABLE custom_values TO app_tenant;
 
--- One row per one-time data change already made, by name, so that it is made only once.
--- ADR-0158.
-CREATE TABLE data_migrations (
-    name text NOT NULL,
-    applied_time timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT data_migrations_pkey PRIMARY KEY (name)
-);
-
 -- One row per claim an unassigned box opens to be bound to a device slot and collect its credential.
 -- ADR-0148.
 CREATE TABLE device_claims (
