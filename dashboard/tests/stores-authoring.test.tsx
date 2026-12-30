@@ -47,6 +47,7 @@ const createBrand = vi.fn();
 vi.mock("../src/api/client", () => ({
   api: {
     listStores: () => listStores(),
+    listStoresPage: () => listStores().then((items: unknown[]) => ({ items, total: items.length, limit: 12, offset: 0 })),
     listBrands: () => listBrands(),
     listTenants: () => listTenants(),
     createStore: (...args: unknown[]) => createStore(...args),

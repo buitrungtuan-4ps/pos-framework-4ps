@@ -211,6 +211,18 @@ pub fn http_status(status: ErrorStatus) -> StatusCode {
     StatusCode::from_u16(status.http_code()).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR)
 }
 
+/// Runs `work` to its end even when the caller goes away. A publish to many stores outlasts a
+/// closed tab, and dropping it half way would leave some stores behind with nobody told.
+pub async fn to_its_end<F>(work: F) -> Response
+where
+    F: Future<Output = Response> + Send + 'static,
+{
+    tokio::spawn(work).await.unwrap_or_else(|error| {
+        tracing::error!(%error, "a publish stopped before its end");
+        api_error(ErrorStatus::Internal, "the publish stopped before its end")
+    })
+}
+
 #[cfg(test)]
 mod answer_tests {
     //! Each shared answer serialises to the bytes the `json!` it replaced did.
@@ -235,5 +247,27 @@ mod answer_tests {
         })
         .expect("json");
         assert_eq!(answer, serde_json::json!({ "stores": results }));
+    }
+}
+
+#[cfg(test)]
+mod to_its_end_tests {
+    use super::to_its_end;
+    use axum::http::StatusCode;
+    use axum::response::IntoResponse as _;
+    use core::time::Duration;
+
+    #[tokio::test]
+    async fn the_work_ends_after_its_caller_has_gone() {
+        let (tell, told) = tokio::sync::oneshot::channel();
+        let publish = to_its_end(async move {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+            tell.send(()).expect("somebody waits");
+            StatusCode::OK.into_response()
+        });
+        // The caller gives up long before the work is done, which drops the route's future.
+        let gone = tokio::time::timeout(Duration::from_millis(1), publish).await;
+        assert!(gone.is_err(), "the caller left first");
+        told.await.expect("the work went on to its end");
     }
 }

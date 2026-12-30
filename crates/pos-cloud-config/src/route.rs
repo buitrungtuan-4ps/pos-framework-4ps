@@ -9,7 +9,7 @@
 //! Moved out of `pos-cloud`'s `http.rs` (ADR-0170 decision 4). `pos-cloud`'s `http` module imports
 //! them, so `crate::http::read_store_node_as_run` and the rest keep their paths there.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use axum::response::Response;
 use pos_cloud_api::console::mint_ulid;
@@ -35,6 +35,56 @@ use crate::store_groups::{StoreGroup, StoreGroupId, StoreGroupStore, StoreGroupS
 pub struct RegistryTenantQuery {
     /// The tenant whose entities to list (a 26-character ULID).
     pub tenant_id: String,
+}
+
+/// The stores a publish names, of the `stores` the tenant has: `store_id` alone, each of
+/// `store_ids` once and in the order given, or every one when the caller named neither.
+///
+/// # Errors
+///
+/// The refusal to answer with: an id that is not a ULID, a store the tenant does not have, both
+/// fields at once, or an empty `store_ids`, which must never read as "every store".
+#[expect(
+    clippy::result_large_err,
+    reason = "the Err is an axum Response by design — the refusal a route returns as-is"
+)]
+pub fn stores_named(
+    store_id: Option<&str>,
+    store_ids: Option<&[String]>,
+    stores: &[StoreRecord],
+) -> Result<Vec<StoreId>, Response> {
+    let one = store_id.map(str::trim).filter(|text| !text.is_empty());
+    let texts: Vec<&str> = match (one, store_ids) {
+        (None, None) => return Ok(stores.iter().map(|store| store.store_id).collect()),
+        (Some(text), None) => vec![text],
+        (None, Some(texts)) if !texts.is_empty() => texts.iter().map(String::as_str).collect(),
+        (_, Some(_)) => {
+            return Err(api_error_with_details(
+                ErrorStatus::InvalidArgument,
+                "store_ids must name at least one store, and is not sent with store_id",
+                &[("store_ids", "INVALID_STORE_LIST")],
+            ));
+        }
+    };
+    let field = if one.is_some() {
+        "store_id"
+    } else {
+        "store_ids"
+    };
+    let known: BTreeSet<StoreId> = stores.iter().map(|store| store.store_id).collect();
+    let mut seen = BTreeSet::new();
+    let mut named = Vec::with_capacity(texts.len());
+    for text in texts {
+        let [store_id] = parse_ulid_fields([(field, text)])?;
+        let store_id = StoreId::new(store_id);
+        if !known.contains(&store_id) {
+            return Err(not_found("store"));
+        }
+        if seen.insert(store_id) {
+            named.push(store_id);
+        }
+    }
+    Ok(named)
 }
 
 /// The version id a successful publish produced.

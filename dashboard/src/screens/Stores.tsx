@@ -31,7 +31,9 @@ import {
   RECOVERY,
   type Recovery,
 } from "../lib/handoff";
+import { failureOf } from "../lib/resource";
 import { onScopedContext, RequireContext } from "../lib/scoped";
+import { createServerTable } from "../lib/server-table";
 import { tenantId } from "../state/session";
 import { screenHref } from "../state/screens";
 import {
@@ -61,8 +63,26 @@ import { apiMessage, withStaleReload } from "../lib/errors";
 import type { Brand, CreateApiKeyResponse, Store, Tenant } from "../api/schemas";
 import { technicalColumn } from "../components/technical-column";
 
+/** The page of stores on screen, and every store for the one act that needs them. */
+function createStorePages() {
+  // No `rowKey`: an open form compares the row it opened with the row as it now is.
+  const table = createServerTable<Store>((tenant, page, filter) => api.listStoresPage(tenant, page, filter));
+  /** Reads the page again, and has the rest of the console read the chain's stores anew. */
+  const reload = async () => {
+    forgetStores();
+    await table.resource.refetch();
+  };
+  // Another admin's new name can have moved the row an open form is about to another page.
+  let every: readonly Store[] = [];
+  const newest = async () => {
+    await reload();
+    every = await chainStores(api, tenantId());
+  };
+  return { table, reload, newest, every: () => every };
+}
+
 export function Stores() {
-  const [stores, setStores] = createSignal<Store[] | null>(null);
+  const { table, reload: loadStores, newest, every } = createStorePages();
   const [brands, setBrands] = createSignal<Brand[]>([]);
   // The tenant in context, read back from the registry so this screen holds its current name,
   // status, and the version any rename must present (production-readiness O2).
@@ -86,14 +106,7 @@ export function Stores() {
   const load = async () => {
     setError("");
     try {
-      // Always a new read, which the rest of the console then shares: a row edited here needs its newest version.
-      forgetStores();
-      const [loadedStores, loadedBrands, loadedTenants] = await Promise.all([
-        chainStores(api, tenantId()),
-        api.listBrands(tenantId()),
-        api.listTenants(),
-      ]);
-      setStores(loadedStores);
+      const [loadedBrands, loadedTenants] = await Promise.all([api.listBrands(tenantId()), api.listTenants()]);
       setBrands(loadedBrands);
       // The list is every tenant the super-admin can see; this screen is scoped to one, so it keeps
       // the row for the context and ignores the rest.
@@ -110,6 +123,9 @@ export function Stores() {
     }
   };
 
+  /** Reads everything on the screen again, which a write may have changed. */
+  const reloadAll = () => Promise.all([load(), loadStores()]).then(() => undefined);
+
   // Load on open and whenever the tenant changes — never with an empty context (F0).
   onScopedContext("tenant", () => void load());
 
@@ -120,20 +136,20 @@ export function Stores() {
    * re-thrown (reworded) so `crud.run` still keeps the form open with the message beside the
    * refreshed table — which is the whole reason `run` does not close on failure.
    */
-  const conditional = <T,>(write: () => Promise<T>, reload: () => Promise<string | void> = load) =>
+  const conditional = <T,>(write: () => Promise<T>, reload: () => Promise<string | void> = reloadAll) =>
     withStaleReload(write, reload, t("stores.stale"));
   const storeForm = createEditForm(storeCrud, [
     formField<Store, string>("stores.name", storeName, setStoreName, (row) => row.name),
     formField<Store, string>("stores.brand", storeBrand, setStoreBrand, (row) => row.brand_id ?? "", (id) => brands().find((brand) => brand.brand_id === id)?.name ?? t("stores.noBrand")),
   ]);
   const brandForm = createEditForm(brandCrud, [formField<Brand, string>("stores.brandName", brandName, setBrandName, (row) => row.name)]);
-  const reloadStore = storeForm.reload(load, stores, (row) => row.store_id);
-  const reloadBrand = brandForm.reload(load, brands, (row) => row.brand_id);
+  const reloadStore = storeForm.reload(newest, every, (row) => row.store_id);
+  const reloadBrand = brandForm.reload(reloadAll, brands, (row) => row.brand_id);
 
   /** Reloads and says so, after a write that changed something. */
   const settled = async (message: string) => {
     toast.ok(message);
-    await load();
+    await reloadAll();
   };
 
   /** Archives or restores a row. A dialog left open says why it was refused; a restore has none. */
@@ -376,13 +392,13 @@ export function Stores() {
     {
       key: "name",
       header: t("stores.name"),
-      sortValue: (row) => row.name,
+      sortField: "name",
       cell: (row) => <span>{row.name}</span>,
     },
     {
       key: "brand",
       header: t("stores.brand"),
-      sortValue: (row) => brands().find((b) => b.brand_id === row.brand_id)?.name ?? "",
+      sortField: "brand",
       // Read-only now. Reassigning happens in the edit panel, with the name, in one save — the cell
       // used to be a `<select>` that wrote on `change`, so a mis-click moved a shop to another brand
       // with no confirmation.
@@ -395,6 +411,7 @@ export function Stores() {
     {
       key: "status",
       header: t("stores.status"),
+      sortField: "status",
       cell: (row) => (
         <StatusBadge
           tone={row.status === "archived" ? "archived" : "active"}
@@ -506,13 +523,15 @@ export function Stores() {
             }
           >
             <Show when={error()}>{(message) => <Banner tone="danger" message={message()} />}</Show>
-            <Show when={stores()} fallback={<Skeleton label={t("common.loading")} rows={5} />}>
+            <Show when={failureOf(table.resource)}>{(message) => <Banner tone="danger" message={message()} />}</Show>
+            <Show when={table.resource.value()} fallback={<Skeleton label={t("common.loading")} rows={5} />}>
               {(loaded) => (
                 <DataTable
                   columns={columns()}
-                  rows={loaded()}
+                  rows={loaded().items}
                   searchText={(row) => row.name}
-                  pageSize={12}
+                  serverTotal={loaded().total} onPage={table.onPage}
+                  {...table.asks}
                   empty={<EmptyState title={t("stores.empty")} />}
                   actionsHeader={t("common.actions")}
                   actions={(row) => (

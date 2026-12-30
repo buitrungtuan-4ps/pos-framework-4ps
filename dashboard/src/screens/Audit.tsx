@@ -11,6 +11,7 @@ import { createSignal, onMount, Show } from "solid-js";
 import { api } from "../api/client";
 import type { AuditFilter, TrailOrder } from "../api/queries";
 import { t } from "../i18n";
+import { ageSeconds } from "../lib/clock";
 import { formatInstant, formatRelativeAge } from "../lib/format";
 import {
   Banner,
@@ -75,11 +76,6 @@ function historyHrefOf(entry: AuditEntry): string | null {
  * 200 and paged them locally at 20, which quietly made "of 200" the whole history.
  */
 const PAGE_SIZE = 25;
-
-/** The age, in whole seconds, of a Unix-ms instant against the browser clock (clamped at zero). */
-function ageSeconds(atMs: number): number {
-  return Math.max(0, (Date.now() - atMs) / 1000);
-}
 
 /** The absolute instant, in the reader's locale, for the detail drawer. */
 function absolute(atMs: number): string {

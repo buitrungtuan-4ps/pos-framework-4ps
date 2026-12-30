@@ -22,6 +22,7 @@ export type RolledBackConfig = Schemas["RolledBackConfig"];
 export type DailyRollup = Schemas["DailyRollup"];
 export type ItemMix = Schemas["ItemMix"];
 export type DailyRevenue = Schemas["DailyRevenue"];
+export type StoreRevenue = Schemas["StoreRevenue"];
 export type TaxComponentTotal = Schemas["TaxComponentTotal"];
 export type FeeTotal = Schemas["FeeTotal"];
 export type CashTotals = Schemas["CashTotals"];

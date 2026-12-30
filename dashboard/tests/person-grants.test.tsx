@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "../src/api/client";
 import { PersonGrants } from "../src/components/PersonGrants";
 import { setLocale } from "../src/i18n";
+import { pickPlace } from "./pick-place";
 
 const TENANT = "01M22190WCY5PS7KCA7ET7H679";
 const STORE = { store_id: "01STOREAAAAAAAAAAAAAAAAAAA", name: "Fake Thảo Điền", status: "active" };
@@ -75,7 +76,7 @@ describe("roles at a scope", () => {
     await screen.findByText("Fake airport stores");
     choose("Role", MANAGER.role_template_id);
     choose("Applies to", "GRANT_SCOPE_STORE_GROUP");
-    choose("Where", GROUP.group_id);
+    pickPlace("Where", "Fake airport stores");
     fireEvent.click(screen.getByRole("button", { name: "Add a role" }));
     await waitFor(() =>
       expect(createGrant).toHaveBeenCalledWith(TENANT, PERSON.employee_id, {
@@ -125,7 +126,7 @@ describe("roles at a scope", () => {
     await open();
     await screen.findByText("Fake airport stores");
     choose("Role", MANAGER.role_template_id);
-    choose("Where", STORE.store_id);
+    pickPlace("Where", "Fake Thảo Điền");
     fireEvent.click(screen.getByRole("button", { name: "Add a role" }));
     expect(
       await screen.findByText("You need: Manage people, roles and grants. Ask someone who holds it."),

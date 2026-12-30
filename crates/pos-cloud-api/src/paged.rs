@@ -14,7 +14,7 @@ use pos_proto::ErrorStatus;
 use serde::Serialize;
 
 use crate::paging::{MAX_PAGE_LIMIT, MAX_PAGE_OFFSET, Page, PageRequest, PageRequestError};
-use crate::refusal::present_param;
+use crate::refusal::{enum_refusal, present_param};
 use crate::response::api_error_with_details;
 
 /// Reads a list route's paging params: `None` for an unpaged read, `Some(Ok(_))` for a page,
@@ -72,6 +72,114 @@ pub fn parse_page(
         Err(PageRequestError::LimitOutOfRange) => Err(page_bound_refusal("limit")),
         Err(PageRequestError::OffsetOutOfRange) => Err(page_bound_refusal("offset")),
     })
+}
+
+/// The orders one list route offers, as `?sort=` names them.
+pub trait SortField: Copy + Default + 'static {
+    /// Every order with its wire token, the default first.
+    const TOKENS: &'static [(&'static str, Self)];
+}
+
+/// What a caller wants of a page beyond its bounds: which rows, in what order.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ListFilter<S> {
+    /// The text the rows must hold, or `None` for every row. What it is looked for in is the
+    /// route's.
+    pub search: Option<String>,
+    /// The order the page comes back in.
+    pub sort: S,
+    /// Whether `sort` runs the other way.
+    pub descending: bool,
+}
+
+/// The query parameters of a list route that pages, searches and sorts.
+#[derive(Debug, Clone, serde::Deserialize)]
+pub struct PagedListQuery {
+    /// The tenant whose rows to list (a 26-character ULID).
+    pub tenant_id: String,
+    /// How many rows to return. **Absent means unpaged**: every row, as an array.
+    #[serde(default)]
+    pub limit: Option<String>,
+    /// How many rows to skip. Only meaningful with `limit`, as the three below are.
+    #[serde(default)]
+    pub offset: Option<String>,
+    /// The text the rows must hold.
+    #[serde(default)]
+    pub q: Option<String>,
+    /// The order, one of the route's own.
+    #[serde(default)]
+    pub sort: Option<String>,
+    /// `asc` or `desc`.
+    #[serde(default)]
+    pub order: Option<String>,
+}
+
+impl PagedListQuery {
+    /// The page asked for, or `None` when the caller named no `limit` and wants every row.
+    ///
+    /// # Errors
+    ///
+    /// The refusal to answer with, for a bound out of range, a token outside the route's own set,
+    /// or a `q`, `sort` or `order` without a `limit`: the whole-set read would ignore those.
+    #[expect(
+        clippy::result_large_err,
+        reason = "the Err is an axum Response by design — the refusal a route returns as-is"
+    )]
+    pub fn page<S: SortField>(&self) -> Result<Option<(PageRequest, ListFilter<S>)>, Response> {
+        let Some(page) = parse_page(self.limit.as_deref(), self.offset.as_deref()) else {
+            let shaping = [("q", &self.q), ("sort", &self.sort), ("order", &self.order)];
+            return match shaping
+                .into_iter()
+                .find(|(_, value)| present_param(value.as_deref()).is_some())
+            {
+                Some((field, _)) => Err(page_shaping_needs_a_limit_refusal(field)),
+                None => Ok(None),
+            };
+        };
+        let page = page?;
+        let sort = match present_param(self.sort.as_deref()) {
+            None => S::default(),
+            Some(asked) => {
+                let Some((_, sort)) = S::TOKENS.iter().find(|(token, _)| *token == asked) else {
+                    let tokens = S::TOKENS.iter().map(|(token, _)| *token);
+                    return Err(enum_refusal("sort", tokens));
+                };
+                *sort
+            }
+        };
+        let descending = match present_param(self.order.as_deref()) {
+            None | Some("asc") => false,
+            Some("desc") => true,
+            Some(_unknown) => return Err(enum_refusal("order", ["asc", "desc"])),
+        };
+        let search = present_param(self.q.as_deref()).map(str::to_owned);
+        Ok(Some((
+            page,
+            ListFilter {
+                search,
+                sort,
+                descending,
+            },
+        )))
+    }
+}
+
+/// The refusal for a page-shaping parameter sent to a read that was not asked to page.
+///
+/// Its own sentence rather than [`offset_without_limit_refusal`]'s, because the fix differs: an
+/// `offset` without a `limit` is a caller that forgot half a page, while a `q` without one is a
+/// caller expecting a filtered *set*, a thing this API does not offer, because the whole-set read
+/// exists for consumers that need every row.
+#[must_use]
+pub fn page_shaping_needs_a_limit_refusal(field: &str) -> Response {
+    api_error_with_details(
+        ErrorStatus::InvalidArgument,
+        format!(
+            "{field} shapes a page and needs a limit: without one this read returns every row, \
+             unfiltered and in its own order"
+        ),
+        &[(field, "MISSING_DEPENDENT_FIELD")],
+    )
 }
 
 /// The refusal for a `limit` or `offset` that is absent-shaped, unparseable, or out of range.

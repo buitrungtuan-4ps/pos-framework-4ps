@@ -10,12 +10,14 @@
 use core::future::Future;
 use std::collections::{BTreeMap, BTreeSet};
 
+use pos_cloud_api::paging::{Page, PageRequest};
 use pos_ports::event_store::LogPosition;
 use pos_proto::ids::{StoreId, TenantId};
 
 use super::{BillRow, Changes, DayRow, OrderRow, RollupHead, RollupRows};
 use crate::dashboard::projection::{RollupError, StoredRollups};
 use crate::dashboard::rollup::{RollupWindow, window_slice};
+use crate::types::StoreRevenue;
 
 /// Which report's figures a day read selects.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -157,6 +159,15 @@ pub trait RollupStore: Sync {
         column: DayColumn,
     ) -> impl Future<Output = Result<Option<String>, RollupError>> + Send;
 
+    /// What each of the tenant's active stores took inside `window`, the highest first, a page of
+    /// them and how many there are.
+    fn revenue_by_store(
+        &self,
+        tenant: TenantId,
+        window: &RollupWindow,
+        page: PageRequest,
+    ) -> impl Future<Output = Result<Page<StoreRevenue>, RollupError>> + Send;
+
     /// Deletes the store's kept rows more than `keep_days` business days older than its newest day,
     /// and says how many went.
     fn prune_kept(
@@ -195,6 +206,11 @@ pub trait WholeRollup: Sync {
         store_id: StoreId,
         rollups: &StoredRollups,
     ) -> impl Future<Output = Result<(), RollupError>> + Send;
+
+    /// What each store took, for a test of the read that compares them. No store, unless it says.
+    fn stores_revenue(&self, _tenant: TenantId) -> Vec<StoreRevenue> {
+        Vec::new()
+    }
 }
 
 /// The rows of a rollup kept whole.
@@ -309,6 +325,20 @@ impl<R: WholeRollup> RollupStore for R {
             .rev()
             .find(|(_, day)| column.has(day))
             .map(|(date, _)| date))
+    }
+
+    async fn revenue_by_store(
+        &self,
+        tenant: TenantId,
+        _window: &RollupWindow,
+        page: PageRequest,
+    ) -> Result<Page<StoreRevenue>, RollupError> {
+        let mut stores = self.stores_revenue(tenant);
+        let total = u32::try_from(stores.len()).unwrap_or(u32::MAX);
+        stores.sort_by_key(|store| core::cmp::Reverse(store.net));
+        let at = |count: u32| usize::try_from(count).unwrap_or(usize::MAX);
+        let rows = stores.into_iter().skip(at(page.offset()));
+        Ok(Page::new(rows.take(at(page.limit())).collect(), total))
     }
 
     async fn prune_kept(

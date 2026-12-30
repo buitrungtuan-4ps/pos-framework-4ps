@@ -20,7 +20,8 @@ use deadpool_postgres::Pool;
 
 use pos_ports::PortError;
 
-use crate::store::{pool_unavailable, unavailable};
+use crate::registry::{STORE_COUNT, STORE_SEARCH};
+use crate::store::{pool_unavailable, unavailable, window_total};
 
 /// One store's fleet row: identity, liveness, config drift, and relay backlog, joined across the four
 /// tables. Every liveness/backlog field is optional because a store may be registered but never yet
@@ -154,6 +155,79 @@ pub struct FleetStoreRow {
     pub disk_reported_at_ms: Option<i64>,
 }
 
+/// The orders a page of the fleet comes in. Each is made total by the store id, and each puts the
+/// stores that need somebody first when not reversed.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum FleetOrder {
+    /// Newest store first when not reversed: the whole-set read's own order.
+    #[default]
+    Newest,
+    /// By name.
+    Name,
+    /// By last contact, a store never heard from first. Online and offline part along it.
+    LastSeen,
+    /// A store not on its published configuration first.
+    Config,
+    /// By how many orders wait for the store.
+    Backlog,
+    /// By how many events the store has not shipped, one that never said first.
+    Outbox,
+    /// A store on the poll alone first, then one that never said.
+    Delivery,
+    /// A store that refused a package first, then one with a till on another version.
+    Package,
+    /// The fullest disk first, a store that never said last.
+    Disk,
+    /// By the release it runs.
+    Installed,
+    /// By its last self-test: never said, failed, passed.
+    SelfTest,
+    /// By its last release report, one that never reported first.
+    Reported,
+}
+
+impl FleetOrder {
+    /// What the page is ordered by, as a literal expression over [`FLEET_SELECT`]'s tables.
+    const fn expression(self) -> &'static str {
+        match self {
+            Self::Newest => "s.created_at",
+            Self::Name => "s.name",
+            Self::LastSeen => "COALESCE(l.last_seen_at, 0)",
+            Self::Config => "COALESCE(l.config_version_held = ct.head_version_id, false)",
+            Self::Backlog => "COALESCE(b.pending_count, 0)",
+            Self::Outbox => "COALESCE(l.outbox_depth, -1)",
+            Self::Delivery => {
+                "CASE l.config_delivery WHEN 'CONFIG_DELIVERY_POLL' THEN 0 \
+                 WHEN 'CONFIG_DELIVERY_WAKE' THEN 2 ELSE 1 END"
+            }
+            Self::Package => {
+                "CASE WHEN l.package_refused_config_version_id IS NOT NULL THEN 0 \
+                 WHEN l.package_reported_at IS NOT NULL AND EXISTS (SELECT 1 \
+                      FROM jsonb_array_elements(CASE jsonb_typeof(l.device_reads) \
+                           WHEN 'array' THEN l.device_reads ELSE '[]'::jsonb END) AS till \
+                      WHERE till->>'package_version_id' IS DISTINCT FROM l.package_version_id) \
+                 THEN 1 ELSE 2 END"
+            }
+            Self::Disk => {
+                "CASE WHEN l.disk_total_bytes > 0 \
+                 THEN l.disk_free_bytes::numeric / l.disk_total_bytes ELSE 2 END"
+            }
+            Self::Installed => "COALESCE(l.installed_version, '')",
+            Self::SelfTest => "COALESCE(l.self_test_ok::int, -1)",
+            Self::Reported => "COALESCE(l.reported_at, 0)",
+        }
+    }
+
+    /// The word SQL runs this order in: `Newest` alone starts from the high end.
+    const fn direction(self, descending: bool) -> &'static str {
+        if matches!(self, Self::Newest) == descending {
+            "ASC"
+        } else {
+            "DESC"
+        }
+    }
+}
+
 /// The columns and joins shared by the list and the single-store read. `$1` is always the tenant.
 /// The published version is the config tree's `head_version_id` column (ADR-0306), so no document
 /// is read. The oldest-pending instant is cast to `bigint` (Unix ms) rather than returned as a timestamp,
@@ -198,8 +272,10 @@ const FLEET_SELECT: &str = "SELECT \
      l.device_reads_reported_at, \
      l.disk_free_bytes, \
      l.disk_total_bytes, \
-     l.disk_reported_at \
-     FROM stores s \
+     l.disk_reported_at";
+
+/// Where [`FLEET_SELECT`]'s columns come from.
+const FLEET_FROM: &str = "FROM stores s \
      LEFT JOIN store_liveness l ON l.tenant_id = s.tenant_id AND l.store_id = s.store_id \
      LEFT JOIN store_lease lease \
          ON lease.tenant_id = s.tenant_id AND lease.store_id = s.store_id \
@@ -231,12 +307,42 @@ impl PostgresFleet {
     /// [`PortError::unavailable`] if the database cannot be reached.
     pub async fn list(&self, tenant_id: &str) -> Result<Vec<FleetStoreRow>, PortError> {
         let connection = self.pool.get().await.map_err(pool_unavailable)?;
-        let sql = format!("{FLEET_SELECT} WHERE s.tenant_id = $1 ORDER BY s.created_at DESC");
+        let sql = format!(
+            "{FLEET_SELECT} {FLEET_FROM} WHERE s.tenant_id = $1 ORDER BY s.created_at DESC"
+        );
         let rows = connection
             .query(&sql, &[&tenant_id])
             .await
             .map_err(unavailable)?;
         Ok(rows.iter().map(fleet_row).collect())
+    }
+
+    /// One page of a tenant's fleet whose name holds `search`, in the order asked for, with how
+    /// many stores matched (ADR-0098).
+    ///
+    /// # Errors
+    ///
+    /// [`PortError::unavailable`] if the database cannot be reached.
+    pub async fn list_page(
+        &self,
+        tenant_id: &str,
+        search: Option<&str>,
+        (order, descending): (FleetOrder, bool),
+        (limit, offset): (i64, i64),
+    ) -> Result<(Vec<FleetStoreRow>, i64), PortError> {
+        let connection = self.pool.get().await.map_err(pool_unavailable)?;
+        let (expression, direction) = (order.expression(), order.direction(descending));
+        let sql = format!(
+            "{FLEET_SELECT}, count(*) OVER() {FLEET_FROM} WHERE s.tenant_id = $1 \
+             AND {STORE_SEARCH} ORDER BY {expression} {direction}, s.store_id {direction} \
+             LIMIT $3 OFFSET $4"
+        );
+        let rows = connection
+            .query(&sql, &[&tenant_id, &search, &limit, &offset])
+            .await
+            .map_err(unavailable)?;
+        let total = window_total(&connection, &rows, STORE_COUNT, &[&tenant_id, &search]).await?;
+        Ok((rows.iter().map(fleet_row).collect(), total))
     }
 
     /// Reads one store's fleet row within its tenant, or `None` if the tenant has no such store.
@@ -250,7 +356,7 @@ impl PostgresFleet {
         store_id: &str,
     ) -> Result<Option<FleetStoreRow>, PortError> {
         let connection = self.pool.get().await.map_err(pool_unavailable)?;
-        let sql = format!("{FLEET_SELECT} WHERE s.tenant_id = $1 AND s.store_id = $2");
+        let sql = format!("{FLEET_SELECT} {FLEET_FROM} WHERE s.tenant_id = $1 AND s.store_id = $2");
         let row = connection
             .query_opt(&sql, &[&tenant_id, &store_id])
             .await

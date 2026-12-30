@@ -20,8 +20,11 @@
 use core::future::Future;
 
 use crate::lease::{Region, StorePlacement};
+use pos_cloud_api::paged::{ListFilter, SortField};
+use pos_cloud_api::paging::{Page, PageRequest};
 use pos_proto::ids::{StoreId, TenantId};
 use pos_proto::time::Timestamp;
+use store_postgres::FleetOrder;
 
 use crate::registry::EntityStatus;
 
@@ -275,6 +278,27 @@ impl ReportedPackage {
     }
 }
 
+/// The orders a page of the fleet comes in, each putting the stores that need somebody first.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct FleetSort(pub FleetOrder);
+
+impl SortField for FleetSort {
+    const TOKENS: &'static [(&'static str, Self)] = &[
+        ("newest", Self(FleetOrder::Newest)),
+        ("name", Self(FleetOrder::Name)),
+        ("last_seen", Self(FleetOrder::LastSeen)),
+        ("config", Self(FleetOrder::Config)),
+        ("backlog", Self(FleetOrder::Backlog)),
+        ("outbox", Self(FleetOrder::Outbox)),
+        ("delivery", Self(FleetOrder::Delivery)),
+        ("package", Self(FleetOrder::Package)),
+        ("disk", Self(FleetOrder::Disk)),
+        ("installed", Self(FleetOrder::Installed)),
+        ("self_test", Self(FleetOrder::SelfTest)),
+        ("reported", Self(FleetOrder::Reported)),
+    ];
+}
+
 /// Reads the fleet read model, per tenant.
 pub trait FleetStore {
     /// Every store's fleet row for a tenant, newest store first.
@@ -286,6 +310,19 @@ pub trait FleetStore {
         &self,
         tenant: TenantId,
     ) -> impl Future<Output = Result<Vec<FleetRow>, FleetStoreError>> + Send;
+
+    /// One page of a tenant's fleet whose store name holds the search, with how many matched
+    /// (ADR-0098).
+    ///
+    /// # Errors
+    ///
+    /// [`FleetStoreError`] if the underlying store could not be read.
+    fn list_fleet_page(
+        &self,
+        tenant: TenantId,
+        page: PageRequest,
+        filter: &ListFilter<FleetSort>,
+    ) -> impl Future<Output = Result<Page<FleetRow>, FleetStoreError>> + Send;
 
     /// One store's fleet row within its tenant, or `None` if the tenant has no such store.
     ///

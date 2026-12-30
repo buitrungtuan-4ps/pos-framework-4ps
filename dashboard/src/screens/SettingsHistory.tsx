@@ -32,6 +32,7 @@ import {
   takes,
 } from "../lib/settings-history";
 import { tenantId } from "../state/session";
+import { PlaceField } from "../components/PlaceField";
 import { Banner, Button, Card, PageHeader, SelectField } from "../components/ui";
 import { ConfirmDialog, EmptyState, Tabs } from "../components/kit";
 import { toast } from "../components/Toast";
@@ -171,13 +172,12 @@ function Filters(props: {
   return (
     <Card title={t("settingsHistory.filterTitle")}>
       <div class="grid max-w-xl gap-3">
-        <SelectField
+        <PlaceField
           label={t("settingsHistory.where")}
           value={props.place}
-          options={[
-            { value: "", label: t("settingsHistory.everywhere") },
-            ...[...props.places].map(([value, label]) => ({ value, label })),
-          ]}
+          options={[...props.places].map(([value, label]) => ({ value, label }))}
+          optional
+          placeholder={t("settingsHistory.everywhere")}
           onChange={props.onPlace}
         />
         <SelectField

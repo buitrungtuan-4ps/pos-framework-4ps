@@ -7,6 +7,8 @@ use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use pos_cloud_api::console::require_permission;
+use pos_cloud_api::paged::{ListOrPage, PagedListQuery, paged_ok};
+use pos_cloud_api::paging::Page;
 use pos_cloud_api::response::parse_ulid_fields;
 use pos_proto::determinism::ClockSource;
 use pos_proto::ids::{StoreId, TenantId};
@@ -30,9 +32,19 @@ use crate::lease::{
     security(("session_cookie" = [])),
     params(
         ("tenant_id" = String, Query, description = "The tenant whose stores to list (a 26-character ULID)"),
+        ("limit" = Option<String>, Query, description = "How many stores, from 1 to 500. Absent, \
+                                                        every store"),
+        ("offset" = Option<String>, Query, description = "How many stores to skip. Needs `limit`"),
+        ("q" = Option<String>, Query, description = "Only stores whose name holds this text, in \
+                                                    any case. Needs `limit`"),
+        ("sort" = Option<String>, Query, description = "`newest` (the default), `name`, `last_seen`, `config`, \
+                                                       `backlog`, `outbox`, `delivery`, `package`, `disk`, \
+                                                       `installed`, `self_test` or `reported`. Needs `limit`"),
+        ("order" = Option<String>, Query, description = "`asc` (the default) or `desc`. Needs `limit`"),
     ),
     responses(
-        (status = 200, body = [FleetStoreView], description = "Every store of the tenant, as an array, with its last contact, \
+        (status = 200, body = ListOrPage<FleetStoreView>, description = "Without `limit`, every store of the tenant as an array; with \
+                                      it, a page: `items`, `total`, `limit` and `offset`. Each has its last contact, \
                                       `online` (derived at read time from the last contact), the \
                                       configuration version it holds against the one published and \
                                       `config_current`, the binary it runs and its last self-test, \
@@ -40,7 +52,9 @@ use crate::lease::{
                                       where its edge runs. Instants are Unix milliseconds; a fact \
                                       the store never reported is `null`, never zero. The region \
                                       comparison is on the single-store read only"),
-        (status = 400, description = "tenant_id is absent or not a ULID", body = crate::openapi_admin::ErrorResponse),
+        (status = 400, description = "tenant_id is absent or not a ULID, limit or offset is not an \
+                                      integer in range, sort or order is not one listed, or one \
+                                      of the four was sent without a limit", body = crate::openapi_admin::ErrorResponse),
         (status = 401, description = "No session", body = crate::openapi_admin::ErrorResponse),
         (status = 403, description = "The role lacks console.data.read", body = crate::openapi_admin::ErrorResponse),
         (status = 503, description = "The fleet store is unreachable", body = crate::openapi_admin::ErrorResponse),
@@ -51,7 +65,7 @@ use crate::lease::{
 pub(super) async fn admin_list_fleet<F, A, C, Cfg, Ack>(
     State(state): State<FleetState<F, A, C, Cfg, Ack>>,
     headers: HeaderMap,
-    Query(query): Query<RegistryTenantQuery>,
+    Query(query): Query<PagedListQuery>,
 ) -> Response
 where
     F: FleetStore + Clone + Send + Sync + 'static,
@@ -75,6 +89,25 @@ where
         Err(refusal) => return refusal,
     };
     let now_ms = state.clock.now().as_milliseconds_since_epoch();
+    let asked = match query.page() {
+        Ok(asked) => asked,
+        Err(refusal) => return refusal,
+    };
+    if let Some((page, filter)) = asked {
+        return match state.fleet.list_fleet_page(tenant, page, &filter).await {
+            Ok(read) => paged_ok(
+                Page::new(
+                    read.items
+                        .into_iter()
+                        .map(|row| FleetStoreView::from_row(row, now_ms))
+                        .collect(),
+                    read.total,
+                ),
+                page,
+            ),
+            Err(error) => fleet_error_response(&error),
+        };
+    }
     match state.fleet.list_fleet(tenant).await {
         Ok(rows) => {
             let views: Vec<FleetStoreView> = rows

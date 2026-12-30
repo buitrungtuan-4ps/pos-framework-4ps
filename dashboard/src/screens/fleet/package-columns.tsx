@@ -130,13 +130,13 @@ export function packageColumns(): Column<FleetStore>[] {
     {
       key: "delivery",
       header: t("fleet.delivery"),
-      sortValue: deliveryRank,
+      sortField: "delivery",
       cell: (row) => <DeliveryCell row={row} />,
     },
     {
       key: "package",
       header: t("fleet.package"),
-      sortValue: packageRank,
+      sortField: "package",
       cell: (row) => <PackageCell row={row} />,
     },
   ];
