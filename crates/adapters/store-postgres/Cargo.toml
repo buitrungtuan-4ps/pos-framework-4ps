@@ -24,7 +24,7 @@ serde_json.workspace = true
 # public path would terminate TLS at the proxy (P8), not here. Envelopes cross as text bound to a
 # `json` column (see the migration), so no serde_json ToSql/FromSql mapping is pulled in.
 tokio-postgres = "0.7"
-deadpool-postgres = "0.14"
+deadpool-postgres = "0.15"
 # The checksum of each schema file in the ledger (ADR-0350), on the RustCrypto line the workspace already uses.
 sha2 = "0.11"
 
