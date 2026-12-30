@@ -2569,8 +2569,13 @@ export const api = {
     const query = params.toString();
     return requestJson<Alert[]>("GET", query ? `/admin/alerts?${query}` : "/admin/alerts");
   },
-  acknowledgeAlert: (id: string) =>
-    requestVoid("POST", `/admin/alerts/${encodeURIComponent(id)}/ack`),
+  /** `reason` is asked for one kind only: events a store can no longer send again (ADR-0381). */
+  acknowledgeAlert: (id: string, reason?: string) =>
+    requestVoid(
+      "POST",
+      `/admin/alerts/${encodeURIComponent(id)}/ack`,
+      reason === undefined ? undefined : { reason },
+    ),
   resolveAlert: (id: string) =>
     requestVoid("POST", `/admin/alerts/${encodeURIComponent(id)}/resolve`),
 };

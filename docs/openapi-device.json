@@ -1703,6 +1703,106 @@
         ]
       }
     },
+    "/sync/stores/{store_id}/reconcile/days": {
+      "post": {
+        "tags": [
+          "events"
+        ],
+        "summary": "Compares a store's days with the cloud's, records the run, and answers the days that differ. The\ncredential and the store it is bound to are checked as for the id diff beside it.",
+        "operationId": "store_reconcile_days",
+        "parameters": [
+          {
+            "name": "store_id",
+            "in": "path",
+            "description": "The store, a ULID. It must be the credential's own",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "`days`: at most 100 business days, each with its count of events and its last event's id and chain hash; `resent`: once it has sent again all it can, how many events that was (ADR-0381)",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StoreDaysRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "`differing`: the days the cloud holds another count or another last event of, newest first. A day in an archived month is not compared",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoreDaysResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "store_id or an event id is not a ULID, a date is not a date or is named twice, or there are more than 100 days",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No credential, or one the cloud does not accept: one answer for every credential problem",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The credential lacks the `read_config` scope, or belongs to another store",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests to the store sync surface: `Retry-After` says when to try again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The credential store, or the reconciliation store, is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "device_credential": [
+              "read_config"
+            ]
+          }
+        ]
+      }
+    },
     "/sync/stores/{store_id}/report": {
       "post": {
         "tags": [
@@ -3476,6 +3576,77 @@
         "type": "string",
         "description": "A `ShiftId`: a ULID, 26 Crockford base-32 characters",
         "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
+      },
+      "StoreDayBody": {
+        "type": "object",
+        "description": "One business day of a store's log: a count and where it ends, never an event.",
+        "required": [
+          "business_date",
+          "events",
+          "last_event_id",
+          "last_hash"
+        ],
+        "properties": {
+          "business_date": {
+            "type": "string",
+            "description": "`YYYY-MM-DD`."
+          },
+          "events": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How many events the store committed for the day.",
+            "minimum": 0
+          },
+          "last_event_id": {
+            "type": "string",
+            "description": "The last of them (a ULID)."
+          },
+          "last_hash": {
+            "type": "string",
+            "description": "That event's chain hash, in hex."
+          }
+        }
+      },
+      "StoreDaysRequest": {
+        "type": "object",
+        "description": "What a store counted, per business day.",
+        "required": [
+          "days"
+        ],
+        "properties": {
+          "days": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StoreDayBody"
+            },
+            "description": "The store's newest business days but the current one, each once."
+          },
+          "resent": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "How many events the store has sent again, once it has sent all it can of what the cloud asked for: a\nday still short is then kept and raises the alert. Absent when it asks first.",
+            "minimum": 0
+          }
+        }
+      },
+      "StoreDaysResponse": {
+        "type": "object",
+        "description": "The business days whose events the store has to name.",
+        "required": [
+          "differing"
+        ],
+        "properties": {
+          "differing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "`YYYY-MM-DD`, newest first."
+          }
+        }
       },
       "StoreGridResponse": {
         "type": "object",
