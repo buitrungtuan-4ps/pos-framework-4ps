@@ -181,7 +181,10 @@ where
     let mut by_release: std::collections::BTreeMap<String, Vec<String>> =
         std::collections::BTreeMap::new();
     for (store, release) in reported {
-        by_release.entry(release).or_default().push(store.to_string());
+        by_release
+            .entry(release)
+            .or_default()
+            .push(store.to_string());
     }
     let releases = by_release
         .into_iter()

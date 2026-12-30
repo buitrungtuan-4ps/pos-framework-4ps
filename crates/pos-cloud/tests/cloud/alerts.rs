@@ -471,7 +471,10 @@ async fn an_alert_names_the_chain_and_the_store_it_is_about() {
     *alerts.names.lock().expect("lock") = vec![
         (tenant().to_string(), "Fake chain".to_owned()),
         (store.clone(), "Fake store".to_owned()),
-        (Ulid::from_u128(0xB2).to_string(), "Another store".to_owned()),
+        (
+            Ulid::from_u128(0xB2).to_string(),
+            "Another store".to_owned(),
+        ),
     ];
     let router = alerts_app(admin, alerts.clone());
     let cookie = admin_cookie(&router).await;
@@ -482,7 +485,12 @@ async fn an_alert_names_the_chain_and_the_store_it_is_about() {
             .expect("route"),
     )
     .await;
-    let names = |at: usize| (listed[at]["tenant_name"].clone(), listed[at]["store_name"].clone());
+    let names = |at: usize| {
+        (
+            listed[at]["tenant_name"].clone(),
+            listed[at]["store_name"].clone(),
+        )
+    };
     assert_eq!(names(0), ("Fake chain".into(), "Fake store".into()));
     assert_eq!(names(1), (serde_json::Value::Null, serde_json::Value::Null));
     assert_eq!(names(2), (serde_json::Value::Null, serde_json::Value::Null));

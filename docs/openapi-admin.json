@@ -539,7 +539,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The alerts, fleet-wide, as an array: each with `id`, `tenant_id` (absent for a server-wide condition), `kind`, `dedup_key`, `severity` (`info`, `warning` or `critical`), `summary`, `detail`, and the Unix-millisecond instants it was first and last seen, acknowledged and resolved",
+            "description": "The alerts, fleet-wide, as an array: each with `id`, `tenant_id` (absent for a server-wide condition), the `tenant_name` and `store_name` it is about, `kind`, `dedup_key`, `severity` (`info`, `warning` or `critical`), `summary`, `detail`, and the Unix-millisecond instants it was first and last seen, acknowledged and resolved",
             "content": {
               "application/json": {
                 "schema": {
@@ -15203,6 +15203,84 @@
           },
           "400": {
             "description": "tenant_id is absent or not a ULID, limit or offset is not an integer in range, sort or order is not one listed, or one of the four was sent without a limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The role lacks console.data.read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The fleet store is unreachable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session_cookie": []
+          }
+        ],
+        "x-permission": "console.data.read"
+      }
+    },
+    "/admin/fleet/releases": {
+      "get": {
+        "tags": [
+          "fleet"
+        ],
+        "summary": "`GET /admin/fleet/releases` — the release each store runs, for a screen that asks a whole chain that\nand nothing else.",
+        "operationId": "admin_fleet_releases",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "query",
+            "description": "The tenant whose stores to read (a 26-character ULID)",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Each release the tenant's stores last reported running, with the ids of those stores: the fleet read's `installed_version` and nothing else of it. A store that has reported none is under no release",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FleetReleasesView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "tenant_id is absent or not a ULID",
             "content": {
               "application/json": {
                 "schema": {
@@ -31458,6 +31536,8 @@
         "required": [
           "id",
           "tenant_id",
+          "tenant_name",
+          "store_name",
           "kind",
           "dedup_key",
           "severity",
@@ -31504,6 +31584,13 @@
           "severity": {
             "type": "string"
           },
+          "store_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The name of the store the alert is about (`store_id` in `detail`), or `null` as above."
+          },
           "summary": {
             "type": "string"
           },
@@ -31512,6 +31599,13 @@
               "string",
               "null"
             ]
+          },
+          "tenant_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The tenant's name, or `null` for a server-wide alert or a name that could not be read."
           }
         }
       },
@@ -36479,6 +36573,22 @@
           "paired_device_id": {
             "type": "string",
             "description": "The paired device answering for it — the box an operator has to walk to."
+          }
+        }
+      },
+      "FleetReleasesView": {
+        "type": "object",
+        "description": "What `GET /admin/fleet/releases` answers.",
+        "required": [
+          "releases"
+        ],
+        "properties": {
+          "releases": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReleaseStoresView"
+            },
+            "description": "Each release some store runs, with the stores that last reported it."
           }
         }
       },
@@ -43097,6 +43207,25 @@
           "applied",
           "partial"
         ]
+      },
+      "ReleaseStoresView": {
+        "type": "object",
+        "description": "One release and the stores that run it.",
+        "required": [
+          "installed_version",
+          "store_ids"
+        ],
+        "properties": {
+          "installed_version": {
+            "type": "string"
+          },
+          "store_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
       },
       "ReleaseTag": {
         "type": "string",

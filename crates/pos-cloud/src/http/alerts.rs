@@ -201,8 +201,7 @@ where
     };
     match result {
         Ok(rows) => {
-            let subjects: BTreeSet<String> =
-                rows.iter().flat_map(subjects_of).flatten().collect();
+            let subjects: BTreeSet<String> = rows.iter().flat_map(subjects_of).flatten().collect();
             let subjects: Vec<String> = subjects.into_iter().collect();
             // A name is a comfort: without it the console shows the id, and the alert all the same.
             let names = state.alerts.names(&subjects).await.unwrap_or_else(|error| {
