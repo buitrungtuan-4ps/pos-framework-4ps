@@ -75,10 +75,6 @@ struct ChecksState<K, Rg, Grp, Cfg, A, C> {
 
 /// A `POST /admin/config/checks` body: the chain, and at most one of the four narrower scopes.
 #[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
-#[expect(
-    clippy::struct_field_names,
-    reason = "each is the name the API gives it everywhere"
-)]
 struct StartCheckRequest {
     tenant_id: String,
     #[serde(default)]
