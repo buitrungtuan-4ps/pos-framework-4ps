@@ -6,6 +6,7 @@
 
 import { useNavigate } from "@solidjs/router";
 
+import { Button } from "../../../packages/ui-kit/src/Button";
 import { t } from "../i18n";
 
 export function BillEnded(props: { how: "settled" | "voided"; tableId: string }) {
@@ -17,14 +18,14 @@ export function BillEnded(props: { how: "settled" | "voided"; tableId: string })
       <p class="mt-1 text-sm text-ink-muted">
         {t(settled() ? "pay.settled_elsewhere_hint" : "pay.voided_elsewhere_hint")}
       </p>
-      <button
-        type="button"
-        class="mt-4 min-h-touch w-full rounded-token bg-primary font-semibold text-primary-ink"
+      <Button
+        kind="primary"
+        class="mt-4 w-full"
         data-step="leaveEndedBill"
         onClick={() => navigate(settled() ? "/" : `/table/${props.tableId}`)}
       >
         {t(settled() ? "common.back_floor" : "common.back_order")}
-      </button>
+      </Button>
     </div>
   );
 }

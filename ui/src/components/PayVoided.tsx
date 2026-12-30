@@ -4,6 +4,7 @@
 
 import { useNavigate } from "@solidjs/router";
 
+import { Button } from "../../../packages/ui-kit/src/Button";
 import { t } from "../i18n";
 import { takeFocus } from "../lib/take-focus";
 
@@ -19,13 +20,13 @@ export function PayVoided(props: {
       <p class="mt-1 text-sm text-ink-muted" data-outcome={props.givenBack === null ? undefined : "void-gave-back"}>
         {props.givenBack ?? t("pay.void_done_hint")}
       </p>
-      <button
-        type="button"
-        class="mt-4 min-h-touch w-full rounded-token bg-primary font-semibold text-primary-ink"
+      <Button
+        kind="primary"
+        class="mt-4 w-full"
         onClick={() => navigate(`/table/${props.tableId}`)}
       >
         {t("common.back_order")}
-      </button>
+      </Button>
     </div>
   );
 }

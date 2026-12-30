@@ -442,6 +442,16 @@ where
     };
 
     match crate::qr::evaluate(&facts) {
+        QrDecision::Reject(QrRejection::RateLimited) => {
+            busy_response(
+                limits,
+                &budget,
+                now_ms,
+                config.window,
+                config.per_table_limit,
+            )
+            .await
+        }
         QrDecision::Reject(reason) => rejection_response(reason),
         QrDecision::Accept { .. } => {
             let order = match to_inbound_qr_order(&request, table.store_id, table.table_id) {
@@ -459,7 +469,14 @@ where
             // together share what is left of it.
             let admitted = limits.take(&budget, now_ms, config.window, config.per_table_limit);
             if !admitted.await {
-                return rejection_response(QrRejection::RateLimited);
+                return busy_response(
+                    limits,
+                    &budget,
+                    now_ms,
+                    config.window,
+                    config.per_table_limit,
+                )
+                .await;
             }
             match state.intake.submit(&order).await {
                 Ok(acceptance) => order_response(&acceptance),
@@ -586,12 +603,14 @@ where
         per_table_limit: menu::qr_node(Some(&published.nodes)).guest_reads_per_window(),
         staff_confirmation_required: config.staff_confirmation_required,
     };
-    if let QrDecision::Reject(reason) = crate::qr::evaluate(&facts) {
-        return Err(rejection_response(reason));
-    }
-    let admitted = limits.take(&budget, now_ms, config.window, facts.per_table_limit);
-    if !admitted.await {
-        return Err(rejection_response(QrRejection::RateLimited));
+    let limit = facts.per_table_limit;
+    let admitted = match crate::qr::evaluate(&facts) {
+        QrDecision::Accept { .. } => limits.take(&budget, now_ms, config.window, limit).await,
+        QrDecision::Reject(QrRejection::RateLimited) => false,
+        QrDecision::Reject(reason) => return Err(rejection_response(reason)),
+    };
+    if !admitted {
+        return Err(busy_response(limits, &budget, now_ms, config.window, limit).await);
     }
     Ok(Admitted { table, published })
 }
@@ -626,6 +645,22 @@ fn qr_config_from(effective: &serde_json::Value) -> QrConfig {
             .rate_window_secs
             .map_or(default.window, Duration::from_secs),
     }
+}
+
+/// The `429` past a table's budget, its `Retry-After` the wait until the window has room again.
+async fn busy_response(
+    limits: &Arc<dyn TableLimiter>,
+    budget: &TableBudget,
+    now_ms: i64,
+    window: Duration,
+    limit: u32,
+) -> Response {
+    let wait = limits.free_in_secs(budget, now_ms, window, limit).await;
+    let mut response = rejection_response(QrRejection::RateLimited);
+    response
+        .headers_mut()
+        .insert(header::RETRY_AFTER, HeaderValue::from(wait));
+    response
 }
 
 /// Maps a [`QrRejection`] to the guest-facing envelope and reason.

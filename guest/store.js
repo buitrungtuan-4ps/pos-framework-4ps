@@ -1,8 +1,8 @@
 // Copyright (c) 2026 Pizza 4P's. All rights reserved.
 // Proprietary and confidential. Internal use only. See LICENSE.
 
-// The page's one store (ADR-0324 decision 1). A region watches the keys it draws and repaints once
-// per turn, only when one changed. A change is a new value: an order is a new array, never edited.
+// The page's one store: a region repaints once per turn, only when a key it watches changed. A change
+// is a new value: an order is a new array, never edited.
 
 const state = {
   strings: {},
@@ -16,6 +16,7 @@ const state = {
   reference: null,
   notice: null,
   sending: false,
+  busy: false,
   followed: null,
   standing: null,
   view: "menu",

@@ -6,6 +6,7 @@
 
 import { createSignal, Show } from "solid-js";
 
+import { Button } from "../../../packages/ui-kit/src/Button";
 import { api } from "../api/client";
 import type { ApproverRequest, CorrectionRequestResponse } from "../api/schemas";
 import { t } from "../i18n";
@@ -51,15 +52,14 @@ export function AskHqCorrection(props: {
         fallback={
           <>
             <p class="text-sm text-ink-muted">{t("today.ask_hq_explain")}</p>
-            <button
-              type="button"
-              class="mt-2 min-h-touch w-full rounded-token border border-line bg-surface px-3 disabled:opacity-50"
+            <Button
+              class="mt-2 w-full"
               disabled={busy()}
               data-step="askHqToCorrect"
               onClick={() => void ask()}
             >
               {t("today.ask_hq")}
-            </button>
+            </Button>
             <Show when={refusal()}>
               {(message) => (
                 <p class="mt-2 text-sm text-danger" role="alert" data-outcome="ask-hq-refused">

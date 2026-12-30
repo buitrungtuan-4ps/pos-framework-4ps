@@ -918,6 +918,7 @@ pub(super) fn kiosk_settings() -> Vec<Setting> {
         summary: "How long, in seconds, a kiosk order nobody touches waits before the kiosk voids \
                   its unsent lines and closes it, citing the reason `ABANDONED`, and starts over \
                   for the next guest. An order already sent to be paid is never voided. `120`, \
-                  the default, is two minutes.",
+                  the default, is two minutes. The kiosk then asks \"Are you still there?\" for 20 \
+                  seconds more, and gives the order up only if nobody answers.",
     }]
 }
