@@ -30,6 +30,7 @@ A citation is `ADR-NNNN`, or a link to `adr/NNNN-…`, in a tracked file under `
 - [ADR-0311](../adr/0311-a-staff-phone-keeps-a-short-lived-token-in-the-os-key-store-and-is-issued-through-mdm.md) A staff phone keeps a short-lived token in the OS key store, and is issued through MDM
 - [ADR-0363](../adr/0363-events-reach-the-cloud-over-https-only-and-a-cell-runs-no-bus.md) Events reach the cloud over HTTPS only, and a cell runs no bus
 - [ADR-0379](../adr/0379-a-guests-network-address-has-a-budget-held-only-in-memory.md) A guest's network address has a budget beside the table's, and is held only in memory
+- [ADR-0381](../adr/0381-a-store-compares-its-log-with-the-clouds-once-a-day.md) A store compares its log with the cloud's once a day, by business day
 - [ADR-0383](../adr/0383-axe-core-checks-every-screen-in-the-browser-suites.md) axe-core checks every screen in the browser suites
 
 ## Citations of ADRs that do not exist
