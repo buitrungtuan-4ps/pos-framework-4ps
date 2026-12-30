@@ -77,3 +77,5 @@ other work ran:
 - **2026-12-30, the till.** No fault on its 17 screens and three open sheets, nor on the kiosk's three. On the
   development machine the till's walk takes 5 to 11 s, the kiosk's 2 to 4 s and the fixture page under 1 s:
   less than the 35 s above, since both themes are read on one visit. Not measured on a CI runner.
+- **2026-12-30, the guest page.** No fault in its six states (the menu, a dish's choices, the order, a refused
+  order, the order sent, no table code), on a phone. The walk takes 2 s on the development machine.
