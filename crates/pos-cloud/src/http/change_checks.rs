@@ -20,11 +20,12 @@ use pos_cloud_config::node_register::is_withdrawn;
 use pos_proto::ErrorStatus;
 use pos_proto::determinism::ClockSource;
 use pos_proto::ids::{StoreId, TenantId};
+use pos_proto::locale::CountryCode;
 use serde::{Deserialize, Serialize};
 
 use super::config_publish::redaction::PRICED_CONFIG_NODES;
 use super::store_groups::publishable_membership;
-use super::{Json, registry_error_response};
+use super::{Json, config_store_error_response, registry_error_response};
 use crate::audit::AuditRecorder;
 use crate::auth::admin::{AdminRole, AdminStore};
 use crate::auth::console_rbac::{ConsolePermission, role_grants};
@@ -32,6 +33,7 @@ use crate::change_checks::{
     ChangeCheck, ChangeCheckError, ChangeChecks, CheckCounts, CheckScope, CheckStatus,
     NewChangeCheck,
 };
+use crate::config_tree::ConfigTreeStore;
 use crate::registry::{EntityStatus, RegistryStore};
 use crate::store_groups::{StoreGroupId, StoreGroupStore};
 
@@ -61,25 +63,25 @@ const PAGE_MAX: usize = 200;
 
 /// What the check routes work with.
 #[derive(Clone)]
-struct ChecksState<K, Rg, Grp, A, C> {
+struct ChecksState<K, Rg, Grp, Cfg, A, C> {
     checks: K,
     registry: Rg,
     groups: Grp,
+    config_trees: Cfg,
     admin: A,
     clock: C,
     audit: Arc<dyn AuditRecorder>,
 }
 
-/// A `POST /admin/config/checks` body: the chain, and at most one of the three narrower scopes.
+/// A `POST /admin/config/checks` body: the chain, and at most one of the four narrower scopes.
 #[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
-#[expect(
-    clippy::struct_field_names,
-    reason = "each is the id the API names that way everywhere"
-)]
 struct StartCheckRequest {
     tenant_id: String,
     #[serde(default)]
     brand_id: Option<String>,
+    /// An ISO 3166-1 alpha-2 code: the stores whose published `locale` names it.
+    #[serde(default)]
+    country_code: Option<String>,
     #[serde(default)]
     group_id: Option<String>,
     #[serde(default)]
@@ -95,10 +97,13 @@ struct ChangeCheckView {
     /// The brand it was asked for, or `null`.
     #[schema(required = true)]
     brand_id: Option<String>,
+    /// The country it was asked for, or `null`.
+    #[schema(required = true)]
+    country_code: Option<String>,
     /// The store group it was asked for, or `null`.
     #[schema(required = true)]
     group_id: Option<String>,
-    /// The one store it was asked for, or `null`. All three `null` is every store.
+    /// The one store it was asked for, or `null`. All four `null` is every store.
     #[schema(required = true)]
     store_id: Option<String>,
     /// The admin who started it.
@@ -209,10 +214,11 @@ async fn view_of<K: ChangeChecks>(
         .counts(check.tenant_id, &check.id, withheld_from(role))
         .await
         .map_err(|error| checks_unavailable(&error))?;
-    let (mut brand_id, mut group_id, mut store_id) = (None, None, None);
+    let (mut brand_id, mut country_code, mut group_id, mut store_id) = (None, None, None, None);
     match check.scope {
         CheckScope::Chain => {}
         CheckScope::Brand(brand) => brand_id = Some(brand),
+        CheckScope::Country(country) => country_code = Some(country.as_str().to_owned()),
         CheckScope::Group(group) => group_id = Some(group),
         CheckScope::Store(store) => store_id = Some(store.to_string()),
     }
@@ -229,6 +235,7 @@ async fn view_of<K: ChangeChecks>(
         check_id: check.id,
         status: check.status,
         brand_id,
+        country_code,
         group_id,
         store_id,
         started_by: check.created_by,
@@ -244,15 +251,15 @@ async fn view_of<K: ChangeChecks>(
 }
 
 /// The scope a request names, with the active stores it holds now.
-async fn scope_of<Rg, Grp>(
-    registry: &Rg,
-    groups: &Grp,
+async fn scope_of<Rg, Grp, Cfg>(
+    (registry, groups, config_trees): (&Rg, &Grp, &Cfg),
     tenant_id: TenantId,
     request: &StartCheckRequest,
 ) -> Result<(CheckScope, Vec<StoreId>), Response>
 where
     Rg: RegistryStore,
     Grp: StoreGroupStore,
+    Cfg: ConfigTreeStore,
 {
     let active: Vec<_> = registry
         .list_stores(tenant_id)
@@ -263,44 +270,65 @@ where
         .filter(|store| store.status == EntityStatus::Active)
         .collect();
     let all = active.iter();
-    let (scope, stores): (_, Vec<StoreId>) =
-        match (&request.brand_id, &request.group_id, &request.store_id) {
-            (None, None, None) => (CheckScope::Chain, all.map(|store| store.store_id).collect()),
-            (Some(brand), None, None) => {
-                let [brand] = parse_ulid_fields([("brand_id", brand)])?;
-                let of_brand =
-                    all.filter(|store| store.brand_id.is_some_and(|id| id.as_ulid() == brand));
-                (
-                    CheckScope::Brand(brand.to_string()),
-                    of_brand.map(|store| store.store_id).collect(),
-                )
-            }
-            (None, Some(group), None) => {
-                let [group] = parse_ulid_fields([("group_id", group)])?;
-                let members =
-                    publishable_membership(groups, tenant_id, StoreGroupId::new(group)).await?;
-                let of_group = all.filter(|store| members.contains(&store.store_id));
-                (
-                    CheckScope::Group(group.to_string()),
-                    of_group.map(|store| store.store_id).collect(),
-                )
-            }
-            (None, None, Some(store)) => {
-                let [store] = parse_ulid_fields([("store_id", store)])?;
-                let store = StoreId::new(store);
-                let one = all.filter(|active| active.store_id == store);
-                (
-                    CheckScope::Store(store),
-                    one.map(|store| store.store_id).collect(),
-                )
-            }
-            _ => {
-                return Err(api_error(
+    let (scope, stores): (_, Vec<StoreId>) = match (
+        &request.brand_id,
+        &request.country_code,
+        &request.group_id,
+        &request.store_id,
+    ) {
+        (None, None, None, None) => (CheckScope::Chain, all.map(|store| store.store_id).collect()),
+        (Some(brand), None, None, None) => {
+            let [brand] = parse_ulid_fields([("brand_id", brand)])?;
+            let of_brand =
+                all.filter(|store| store.brand_id.is_some_and(|id| id.as_ulid() == brand));
+            (
+                CheckScope::Brand(brand.to_string()),
+                of_brand.map(|store| store.store_id).collect(),
+            )
+        }
+        (None, Some(code), None, None) => {
+            let country = CountryCode::parse(code.trim()).map_err(|_ignored| {
+                api_error_with_details(
                     ErrorStatus::InvalidArgument,
-                    "name at most one of brand_id, group_id and store_id",
-                ));
-            }
-        };
+                    "country_code is an ISO 3166-1 alpha-2 code, two letters such as VN",
+                    &[("country_code", "INVALID_FORMAT")],
+                )
+            })?;
+            let ids: Vec<StoreId> = all.map(|store| store.store_id).collect();
+            let published = config_trees
+                .published_countries(tenant_id, &ids)
+                .await
+                .map_err(|error| config_store_error_response(&error))?;
+            let in_country = published.into_iter().filter(|(_, code)| *code == country);
+            let stores = in_country.map(|(store, _)| store).collect();
+            (CheckScope::Country(country), stores)
+        }
+        (None, None, Some(group), None) => {
+            let [group] = parse_ulid_fields([("group_id", group)])?;
+            let members =
+                publishable_membership(groups, tenant_id, StoreGroupId::new(group)).await?;
+            let of_group = all.filter(|store| members.contains(&store.store_id));
+            (
+                CheckScope::Group(group.to_string()),
+                of_group.map(|store| store.store_id).collect(),
+            )
+        }
+        (None, None, None, Some(store)) => {
+            let [store] = parse_ulid_fields([("store_id", store)])?;
+            let store = StoreId::new(store);
+            let one = all.filter(|active| active.store_id == store);
+            (
+                CheckScope::Store(store),
+                one.map(|store| store.store_id).collect(),
+            )
+        }
+        _ => {
+            return Err(api_error(
+                ErrorStatus::InvalidArgument,
+                "name at most one of brand_id, country_code, group_id and store_id",
+            ));
+        }
+    };
     if stores.is_empty() {
         return Err(api_error(
             ErrorStatus::Unprocessable,
@@ -316,8 +344,8 @@ where
     extensions(("x-permission" = json!("console.config.publish"))),
     security(("session_cookie" = [])),
     request_body(
-        content = StartCheckRequest, description = "`tenant_id`, and at most one of `brand_id`, `group_id` and `store_id`; none of \
-                       them is every store",
+        content = StartCheckRequest, description = "`tenant_id`, and at most one of `brand_id`, `country_code`, \
+                       `group_id` and `store_id`; none of them is every store",
         content_type = "application/json",
     ),
     responses(
@@ -326,20 +354,20 @@ where
                                       runs. It replaces the chain's check that waits at `ready`. A node this role \
                                       may not read is not compared. Nothing is published. Audited as \
                                       `config.check.start`"),
-        (status = 400, description = "An id is not a ULID, or more than one scope is named", body = crate::openapi_admin::ErrorResponse),
+        (status = 400, description = "An id is not a ULID, country_code is not two letters, or more than one scope is named", body = crate::openapi_admin::ErrorResponse),
         (status = 401, description = "No session", body = crate::openapi_admin::ErrorResponse),
         (status = 403, description = "The role lacks console.config.publish", body = crate::openapi_admin::ErrorResponse),
         (status = 404, description = "The tenant has no such store group", body = crate::openapi_admin::ErrorResponse),
         (status = 409, description = "The chain has a check at work: `details` name it (`check_id`) and who \
                                       started it (`started_by`)", body = crate::openapi_admin::ErrorResponse),
-        (status = 422, description = "The scope holds no active store, or the group is archived or empty", body = crate::openapi_admin::ErrorResponse),
-        (status = 503, description = "The registry, the store groups or the checks are unreachable", body = crate::openapi_admin::ErrorResponse),
+        (status = 422, description = "The scope holds no active store (no store published the country), or the group is archived or empty", body = crate::openapi_admin::ErrorResponse),
+        (status = 503, description = "The registry, the store groups, the stores' configuration or the checks are unreachable", body = crate::openapi_admin::ErrorResponse),
     ),
     tag = "config nodes",
 )]
 /// `POST /admin/config/checks` — starts a check of a scope's pending changes.
-async fn admin_start_config_check<K, Rg, Grp, A, C>(
-    State(state): State<ChecksState<K, Rg, Grp, A, C>>,
+async fn admin_start_config_check<K, Rg, Grp, Cfg, A, C>(
+    State(state): State<ChecksState<K, Rg, Grp, Cfg, A, C>>,
     headers: HeaderMap,
     Json(request): Json<StartCheckRequest>,
 ) -> Result<Response, Response>
@@ -347,6 +375,7 @@ where
     K: ChangeChecks + Clone + Send + Sync + 'static,
     Rg: RegistryStore + Clone + Send + Sync + 'static,
     Grp: StoreGroupStore + Clone + Send + Sync + 'static,
+    Cfg: ConfigTreeStore + Clone + Send + Sync + 'static,
     A: AdminStore + Clone + Send + Sync + 'static,
     C: ClockSource + Clone + Send + Sync + 'static,
 {
@@ -359,7 +388,12 @@ where
     .await?;
     let [tenant_id] = parse_ulid_fields([("tenant_id", &request.tenant_id)])?;
     let tenant_id = TenantId::new(tenant_id);
-    let (scope, stores) = scope_of(&state.registry, &state.groups, tenant_id, &request).await?;
+    let (scope, stores) = scope_of(
+        (&state.registry, &state.groups, &state.config_trees),
+        tenant_id,
+        &request,
+    )
+    .await?;
     let role = context.admin.role;
     let now_ms = state.clock.now().as_milliseconds_since_epoch();
     let check = NewChangeCheck {
@@ -411,6 +445,7 @@ where
         None,
         Some(serde_json::json!({
             "brand_id": request.brand_id,
+            "country_code": request.country_code,
             "group_id": request.group_id,
             "store_id": request.store_id,
             "stores": check.stores.len(),
@@ -440,8 +475,8 @@ where
     tag = "config nodes",
 )]
 /// `GET /admin/config/checks` — the chain's newest check, in counts.
-async fn admin_read_config_check<K, Rg, Grp, A, C>(
-    State(state): State<ChecksState<K, Rg, Grp, A, C>>,
+async fn admin_read_config_check<K, Rg, Grp, Cfg, A, C>(
+    State(state): State<ChecksState<K, Rg, Grp, Cfg, A, C>>,
     headers: HeaderMap,
     Query(query): Query<CheckQuery>,
 ) -> Result<Response, Response>
@@ -449,6 +484,7 @@ where
     K: ChangeChecks + Clone + Send + Sync + 'static,
     Rg: Clone + Send + Sync + 'static,
     Grp: Clone + Send + Sync + 'static,
+    Cfg: Clone + Send + Sync + 'static,
     A: AdminStore + Clone + Send + Sync + 'static,
     C: ClockSource + Clone + Send + Sync + 'static,
 {
@@ -497,8 +533,8 @@ where
     tag = "config nodes",
 )]
 /// `GET /admin/config/checks/{check_id}/stores` — the stores under one node, a page at a time.
-async fn admin_list_config_check_stores<K, Rg, Grp, A, C>(
-    State(state): State<ChecksState<K, Rg, Grp, A, C>>,
+async fn admin_list_config_check_stores<K, Rg, Grp, Cfg, A, C>(
+    State(state): State<ChecksState<K, Rg, Grp, Cfg, A, C>>,
     headers: HeaderMap,
     Path(check_id): Path<String>,
     Query(query): Query<StoresQuery>,
@@ -507,6 +543,7 @@ where
     K: ChangeChecks + Clone + Send + Sync + 'static,
     Rg: Clone + Send + Sync + 'static,
     Grp: Clone + Send + Sync + 'static,
+    Cfg: Clone + Send + Sync + 'static,
     A: AdminStore + Clone + Send + Sync + 'static,
     C: ClockSource + Clone + Send + Sync + 'static,
 {
@@ -579,11 +616,12 @@ where
     .into_response())
 }
 
-/// The three check routes over where checks are kept, and the registry and groups a scope is read from.
-pub fn config_check_router<K, Rg, Grp, A, C>(
+/// The three check routes over where checks are kept, and the registry, groups and configuration a
+/// scope is read from.
+pub fn config_check_router<K, Rg, Grp, Cfg, A, C>(
     checks: K,
     registry: Rg,
-    groups: Grp,
+    (groups, config_trees): (Grp, Cfg),
     admin: A,
     clock: C,
     audit: Arc<dyn AuditRecorder>,
@@ -592,23 +630,25 @@ where
     K: ChangeChecks + Clone + Send + Sync + 'static,
     Rg: RegistryStore + Clone + Send + Sync + 'static,
     Grp: StoreGroupStore + Clone + Send + Sync + 'static,
+    Cfg: ConfigTreeStore + Clone + Send + Sync + 'static,
     A: AdminStore + Clone + Send + Sync + 'static,
     C: ClockSource + Clone + Send + Sync + 'static,
 {
     Router::new()
         .route(
             "/admin/config/checks",
-            post(admin_start_config_check::<K, Rg, Grp, A, C>)
-                .get(admin_read_config_check::<K, Rg, Grp, A, C>),
+            post(admin_start_config_check::<K, Rg, Grp, Cfg, A, C>)
+                .get(admin_read_config_check::<K, Rg, Grp, Cfg, A, C>),
         )
         .route(
             "/admin/config/checks/{check_id}/stores",
-            get(admin_list_config_check_stores::<K, Rg, Grp, A, C>),
+            get(admin_list_config_check_stores::<K, Rg, Grp, Cfg, A, C>),
         )
         .with_state(ChecksState {
             checks,
             registry,
             groups,
+            config_trees,
             admin,
             clock,
             audit,

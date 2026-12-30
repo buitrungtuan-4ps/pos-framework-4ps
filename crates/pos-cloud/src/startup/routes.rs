@@ -362,7 +362,7 @@ fn config_release_routes(deps: &RouteDeps<'_>) -> Router {
         .merge(http::config_check_router(
             store.change_checks(),
             store.registry(),
-            store.store_groups(),
+            (store.store_groups(), store.config_trees()),
             store.admin(),
             SystemClock,
             Arc::clone(audit),
