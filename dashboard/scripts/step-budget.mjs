@@ -22,16 +22,16 @@
 //
 // # Where the numbers come from, and where they part company with D7
 //
-// D7 expected **4 / 6 / 3** (create / publish / find). Two flows do not fit under those, and the
-// reason is written into their notes below rather than discovered again later:
+// D7 expected **4 / 6 / 3** (create / publish / find). Some flows do not fit under those, and the
+// reason is written into their notes rather than discovered again later, as for these two:
 //
-//  * **Provisioning is 5, not 4.** The wizard's three steps are a dependency order — the store must
+//  * **Provisioning is 7, not 4.** The wizard's steps are a dependency order — the store must
 //    exist before a key can be scoped to it, and the key must exist before the installer can embed
-//    it. The only way to reach 4 is to stop scoping the key to the store.
-//  * **The price change is 7, not 6.** Six of the seven are catalog navigation and the edit itself;
-//    the seventh is **Publish**, which is the whole reason this flow is measured. Dropping to 6 means
-//    publishing on save, which is the safeguard, not the overhead. (It was 8 until the publish card
-//    started following the menu you opened — that was the removable tap, and it is gone.)
+//    it. The rest is the menu heading and
+//    the way to the wizard.
+//  * **The price change is 8, not 6.** Seven of the eight are the menu and catalog navigation and the
+//    edit itself; the eighth is **Publish**, which is the whole reason this flow is measured. Merging
+//    it into the save would remove the safeguard, not overhead.
 //
 // So the ceilings here are each flow's **measured cost**, which makes this a no-regression ratchet:
 // nobody can add a tap to a core flow without turning the build red and having to argue the new
@@ -42,8 +42,14 @@
 //
 // # What a "tap" is here
 //
-// Three kinds, because the console is not a till:
+// More kinds than the till's, because the console is not a till. A click on a menu heading or on a
+// row's action menu is one of them: it opens the way to the next step, and a person pays it (ADR-0378).
 //
+//  * `{ heading: "technical" }` — opening the collapsed Kỹ thuật heading, which hides its groups.
+//  * `{ group: "<nav group key>" }` — opening a menu group. The group must be in `NAV_GROUPS`; whether
+//    it is the one that holds the next step is the browser gate's to say.
+//  * `{ rowMenu: "<ScreenId>" }` — opening the action menu of a row on that screen, drawn by the kit's
+//    `RowActions`.
 //  * `{ nav: "<ScreenId>" }` — clicking the screen's entry in the sidebar. Resolved by requiring the
 //    id to be a real screen **and** to appear in a nav group, so a screen nobody can reach from the
 //    nav cannot be counted as one click away. This caught something on its first run: the new-store
@@ -126,6 +132,7 @@ function screenTable() {
   const source = parse(path, required(path, "src/state/screens.ts"));
   const ids = new Set();
   const inNav = new Set();
+  const groupKeys = new Set();
   const walk = (node) => {
     if (
       ts.isVariableDeclaration(node) &&
@@ -160,7 +167,10 @@ function screenTable() {
       inNav.add(id[1]);
     }
   }
-  return { ids, inNav };
+  for (const match of groups.matchAll(/key:\s*"([^"]+)"/g)) {
+    groupKeys.add(match[1]);
+  }
+  return { ids, inNav, groupKeys };
 }
 
 /** `ScreenId` → the file under `src/` that renders it, via `COMPONENTS` and the lazy imports. */
@@ -314,7 +324,7 @@ function tapActions(path, text) {
   return { actions, marked, outcomes };
 }
 
-const { ids, inNav } = screenTable();
+const { ids, inNav, groupKeys } = screenTable();
 const files = componentFiles();
 const actionCache = new Map();
 
@@ -329,8 +339,37 @@ function elementsInFile(relative) {
   return resolved;
 }
 
+/** Resolves a click that opens a heading or a menu, or `undefined` when `step` is another kind. */
+function resolveOpener(step) {
+  const shell = () => read(`${SRC}/components/Shell.tsx`) ?? "";
+  if (step.heading !== undefined) {
+    return shell().includes(`data-nav-section="${step.heading}"`)
+      ? null
+      : `opens the menu heading "${step.heading}", and src/components/Shell.tsx has no \`data-nav-section="${step.heading}"\``;
+  }
+  if (step.group !== undefined) {
+    if (!groupKeys.has(step.group)) {
+      return `opens the menu group "${step.group}", which is not in NAV_GROUPS`;
+    }
+    return shell().includes("aria-controls={`nav-group-${group.key}`}")
+      ? null
+      : "opens a menu group, and src/components/Shell.tsx no longer names the list a group's heading controls, so the browser gate cannot find it";
+  }
+  if (step.rowMenu !== undefined) {
+    const file = files.get(step.rowMenu);
+    return file !== undefined && (read(`${SRC}/${file}`) ?? "").includes("<RowActions")
+      ? null
+      : `opens a row's menu on screen "${step.rowMenu}", which draws no \`RowActions\``;
+  }
+  return undefined;
+}
+
 /** Resolves one declared step, returning an error string or `null` when it holds. */
 function resolveStep(step) {
+  const opener = resolveOpener(step);
+  if (opener !== undefined) {
+    return opener;
+  }
   if (step.nav !== undefined) {
     if (!ids.has(step.nav)) {
       return `claims a nav click to "${step.nav}", which is not a screen in SCREENS`;
