@@ -28,7 +28,6 @@ A citation is `ADR-NNNN`, or a link to `adr/NNNN-…`, in a tracked file under `
 - [ADR-0338](../adr/0338-making-one-setting-live-takes-five-clicks-the-fifth-is-the-review.md) Making one setting live takes five clicks, and the fifth is the review
 - [ADR-0354](../adr/0354-a-money-or-create-request-carries-a-key-and-is-carried-out-once.md) A money or create request carries a key, and is carried out once
 - [ADR-0355](../adr/0355-a-bill-keeps-the-terms-it-opened-with.md) A bill keeps the terms it opened with, and a setting says whether its rates may be taken again
-- [ADR-0357](../adr/0357-the-rollup-reset-empties-the-stores-rows.md) The rollup reset empties the store's rows, and refuses a store with a month out of the log
 - [ADR-0358](../adr/0358-a-void-with-no-settle-is-kept-and-folded-again.md) A void with no settle is folded at once, kept, and folded again when the bill's payment or settle arrives
 
 ## Citations of ADRs that do not exist

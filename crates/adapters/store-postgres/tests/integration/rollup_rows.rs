@@ -6,7 +6,8 @@
 use pos_proto::ids::{StoreId, TenantId};
 use pos_proto::ulid::Ulid;
 use store_postgres::{
-    RollupDayColumn, RollupDayText, RollupKeptText, RollupRowsWrite, RollupWriteError,
+    ArchiveMonth, ArchiveRunRow, RollupDayColumn, RollupDayText, RollupKeptText, RollupRowsWrite,
+    RollupWriteError,
 };
 
 use super::{block_on, prepared};
@@ -266,5 +267,105 @@ fn reads_select_a_column_by_range_and_retention_counts_back_from_the_newest_day(
             .collect();
         assert_eq!(kept.len(), 2);
         assert!(!kept.contains(&"B1".to_owned()));
+    });
+}
+
+/// A reset empties the store's rows and no other's, and a pass that was at work writes nothing (ADR-0357
+/// decision 1).
+#[test]
+fn a_reset_empties_the_store_and_a_pass_at_work_conflicts() {
+    block_on(async {
+        let (pg, _admin) = prepared().await.expect("prepare the database");
+        let rollups = pg.rollups();
+        let other = StoreId::new(Ulid::from_u128(0x58));
+        for at in [store(), other] {
+            rollups
+                .write_rows(tenant(), at, &first_pass())
+                .await
+                .expect("first pass");
+        }
+        assert!(rollups.reset(tenant(), store()).await.expect("reset"));
+
+        for (at, days) in [(store(), 0), (other, 2)] {
+            let read = rollups.load_days(tenant(), at, None).await.expect("days");
+            assert_eq!(read.len(), days);
+            let kept = rollups.load_kept(tenant(), at, None).await.expect("kept");
+            assert_eq!(kept.len(), days);
+            let cursor = rollups.head_cursor(tenant(), at).await.expect("cursor");
+            assert_eq!(cursor.is_some(), days > 0);
+        }
+        let at_work = RollupRowsWrite {
+            loaded_cursor: Some(Some("01A".to_owned())),
+            cursor: Some("01B".to_owned()),
+            head: "{}".to_owned(),
+            ..RollupRowsWrite::default()
+        };
+        let written = rollups.write_rows(tenant(), store(), &at_work).await;
+        assert!(
+            matches!(written, Err(RollupWriteError::Conflict(_))),
+            "{written:?}"
+        );
+        rollups
+            .write_rows(tenant(), store(), &first_pass())
+            .await
+            .expect("the next pass starts from nothing");
+    });
+}
+
+/// A store with a month out of the log is not reset until the month is restored and held (ADR-0357
+/// decisions 2 and 3).
+#[test]
+fn a_store_with_a_month_out_of_the_log_is_not_reset() {
+    block_on(async {
+        let (pg, admin) = prepared().await.expect("prepare the database");
+        let rollups = pg.rollups();
+        let month = ArchiveMonth::new(2026, 1).expect("a month");
+        rollups
+            .write_rows(tenant(), store(), &first_pass())
+            .await
+            .expect("first pass");
+        pg.record_archive_run(&ArchiveRunRow {
+            run_id: "RUN1".to_owned(),
+            tenant_id: tenant().to_string(),
+            store_id: store().to_string(),
+            month,
+            events: 1,
+            parts: 1,
+            manifest_key: "m".to_owned(),
+            max_receipt_number: None,
+            archived_time_ms: 1,
+        })
+        .await
+        .expect("record");
+        let reset = async || rollups.reset(tenant(), store()).await.expect("answers");
+
+        assert!(!reset().await, "archived");
+        pg.hold_month(month, "2999-01-01").await.expect("hold");
+        assert!(!reset().await, "being restored");
+        pg.stamp_restored(month, 5).await.expect("stamp");
+        pg.hold_month(month, "2020-01-01").await.expect("hold");
+        pg.stamp_restored(month, 5).await.expect("stamp");
+        assert!(!reset().await, "held until a day that has passed");
+        pg.hold_month(month, "2999-01-01").await.expect("hold");
+        pg.stamp_restored(month, 5).await.expect("stamp");
+        admin
+            .batch_execute("CREATE TABLE events_p_2025_12 (LIKE events)")
+            .await
+            .expect("a month taken out and not recorded yet");
+        assert!(!reset().await, "a month is detached");
+        admin
+            .batch_execute("DROP TABLE events_p_2025_12")
+            .await
+            .expect("drop");
+        let days = rollups
+            .load_days(tenant(), store(), None)
+            .await
+            .expect("days");
+        assert_eq!(days.len(), 2, "a refused reset changes nothing");
+        assert!(reset().await, "restored and held");
+        pg.mark_archive_run_deleted("RUN1", 9)
+            .await
+            .expect("delete");
+        assert!(!reset().await, "its archive is gone for good");
     });
 }
