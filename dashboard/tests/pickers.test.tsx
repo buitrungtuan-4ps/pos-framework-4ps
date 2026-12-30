@@ -53,11 +53,13 @@ describe("the single-choice picker", () => {
     return { onChange, value };
   }
 
-  const trigger = () => screen.getByRole("button", { name: "Item" });
+  const trigger = () => screen.getByRole("button", { name: /^Item / });
 
   it("reads as the placeholder until something is chosen, then as the choice", () => {
     mount("i3");
     expect(trigger().textContent).toBe("Margherita");
+    // What is drawn on it is in its name too: a screen reader says it, and a voice control presses it.
+    expect(screen.getByRole("button", { name: "Item Margherita" })).toBe(trigger());
   });
 
   it("issues no list until it is opened, so a form of ten pickers renders ten buttons", () => {
@@ -186,7 +188,7 @@ describe("the single-choice picker", () => {
         onSearch={onSearch}
       />
     ));
-    fireEvent.click(screen.getByRole("button", { name: "Served" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Served / }));
     fireEvent.input(screen.getByRole("combobox"), { target: { value: "phở" } });
     expect(onSearch).toHaveBeenCalledWith("phở");
     expect(screen.getAllByRole("option")).toHaveLength(ITEMS.length);
@@ -214,7 +216,7 @@ describe("the single-choice picker's accessibility checklist", () => {
     ));
     return { onChange };
   }
-  const trigger = () => screen.getByRole("button", { name: "Item" });
+  const trigger = () => screen.getByRole("button", { name: /^Item / });
   const search = () => screen.getByRole("combobox", { name: LABELS.searchLabel });
 
   it("1. names every part and gives each option a finger-sized row", () => {
@@ -319,7 +321,7 @@ describe("the multi-choice picker", () => {
       />
     ));
     // The list opens from its trigger, as the single picker's does; these cases are about the list.
-    fireEvent.click(screen.getByRole("button", { name: "Members" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Members / }));
     return { onChange, values };
   }
 
@@ -416,7 +418,7 @@ describe("the multi-choice picker's accessibility checklist", () => {
     ));
     return { onChange, values };
   }
-  const trigger = () => screen.getByRole("button", { name: "Members" });
+  const trigger = () => screen.getByRole("button", { name: /^Members / });
   const search = () => screen.getByRole("combobox", { name: LABELS.searchLabel });
 
   it("1. names every part and gives each option a finger-sized row", () => {
