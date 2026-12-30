@@ -41,7 +41,7 @@ corrected twice for each fault in how a store is written.
 
 ## Decision
 
-1. **One job, two phases.** The bar starts a job for a scope: every store, a brand, a group or one store. The
+1. **One job, two phases.** The bar starts a job for a scope: every store, a brand, a country, a group or one store. The
    scope becomes a list of stores there and then (ADR-0125 decision 3). An archived store is not in the list; one
    archived after the list was made is refused with that reason. `CHECKING` compiles each node for each store as
    the node's own preview does and keeps a row for each pair that differs. `READY` waits for a person.
@@ -71,9 +71,9 @@ corrected twice for each fault in how a store is written.
    waits, and everything else goes on. A refusal by a rule ends the pair at once. A write that lost a race or
    found the database away is tried three times. The report groups the refusals by reason, so "no tax rate at
    212 stores" is one line, and "Check these again" starts a job for those stores alone. A value that
-   needs a person's recorded confirmation is never confirmed by a job: it is refused with that reason. It is
-   applied by the setting's own Apply, where the person confirms it for its scope. If a scope has no such path,
-   it gets one before decision 10 lands.
+   needs a person's recorded confirmation is applied when that confirmation was recorded as it was saved. A job
+   never confirms one: a value saved without it is refused with that reason, and the store's other settings with
+   it, since they are one node.
 7. **Stopping.** Anybody who may apply can press Stop. The stores being written are finished, so no store is
    left between its tax and its menu. The remaining rows are cancelled and the job ends `PARTIAL`, saying
    who stopped it. This widens ADR-0125 decision 5 for this kind of release only.
@@ -98,8 +98,9 @@ corrected twice for each fault in how a store is written.
   a thousand made-up stores, one after another, took 3.5 and 5.6 seconds in two runs of a debug build on
   a shared development machine, and about 1 second where nothing differed. A menu costs more and was not measured. The first change to land measures the
   whole check before anything is applied by it.
-- The database gains, additively: a kind and a "stopped by" on `releases`; a digest and a field count on
-  `scheduled_publishes`, whose value may then be empty; and the states above. There are new routes to start, read,
+- The database gains, additively: on `releases` a kind, the brand or store a check was asked for, the nodes it
+  covers and a "stopped by"; a digest and a field count on `scheduled_publishes`, whose value may then be empty; a
+  table `release_stores` with a check's stores and when each was compared; and the states above. There are new routes to start, read,
   apply and stop. No port, event, `pos-proto` type or permission changes, and no store sees a difference.
 - A check grows old. The bar shows its time, and decision 2 makes an old one harmless.
 - To be built in four changes: the check and its read; the apply, the stop and the report; the console on the job; the
@@ -126,7 +127,10 @@ whole configuration, the chain's people were read again for each store, and a st
 for each node. With them put right the check uses about two and a half of four cores while it runs. Event ingest
 was not measured beside it.
 
-What is stored differs from the consequences above in this: a check's stores, and when each was compared, are rows of
-a new table, `release_stores`, because a store where nothing differs has no pair to say that it was reached; and
-`releases` also names the brand or store a check was asked for and the nodes it covers. "Stopped by" comes with the
-change that stops.
+## After the review of the first change, 2026-12-30
+
+- Decisions 1 (a country is a scope) and 6 (a confirmation recorded at save) and the consequences above were
+  brought up to date with what was built. "Stopped by" comes with the change that stops.
+- Until the console change, the release list and its routes leave checks out, and the routes do not take a country.
+- **Event ingest is measured beside a check before a person can start one from the console**, and the figure is
+  written here. If ingest suffers, a check compares fewer stores at a time.
