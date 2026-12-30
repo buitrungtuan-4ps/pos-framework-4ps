@@ -39,7 +39,23 @@ Two independent axes, as described in [naming-and-api.md](naming-and-api.md) §1
 1. The cloud **must** support at least the two most recent protocol versions; CI has a test that proves it.
 2. Protocol changes are additive. A breaking change bumps `PROTOCOL_VERSION` and runs both versions in parallel for at least two releases.
 3. Migrations within a release may only add tables and columns, so adjacent versions can read one database — this is what makes automatic rollback safe.
-4. A migration that changes what roles grant also queues the stores whose people have been published, a store whose configuration holds a `permissions` roster (a `staff` list) on any layer, wherever a rollback left it, in the same statement as the grant and behind the same `data_migrations` marker, into `people_republishes`, with its own file name as the reason; the cloud then publishes those stores' people again by itself. The statement's shape is in the header of `crates/adapters/store-postgres/migrations/0083_people_republishes.sql`. Without it, the grant reaches no till until somebody presses **Publish** on People for every store.
+4. A migration that changes what roles grant also queues the stores whose people have been published, a store whose configuration holds a `permissions` roster (a `staff` list) on any layer, wherever a rollback left it, in the same file as the grant, into `people_republishes`, with its own file name as the reason; the cloud then publishes those stores' people again by itself. Without it, the grant reaches no till until somebody presses **Publish** on People for every store. The statement:
+
+   ```sql
+   INSERT INTO people_republishes (tenant_id, store_id, reason, enqueued_time)
+   SELECT tree.tenant_id, tree.store_id, 'NNNN_name', date_trunc('milliseconds', now())
+     FROM config_trees AS tree
+    WHERE EXISTS (
+            SELECT 1
+              FROM jsonb_array_elements(
+                     CASE jsonb_typeof(tree.state -> 'layers')
+                          WHEN 'array' THEN tree.state -> 'layers' ELSE '[]'::jsonb END
+                   ) AS layer
+             WHERE jsonb_typeof(layer -> 'permissions') = 'object'
+               AND (layer -> 'permissions') ? 'staff')
+   ON CONFLICT (tenant_id, store_id) DO UPDATE
+      SET reason = EXCLUDED.reason, enqueued_time = EXCLUDED.enqueued_time;
+   ```
 
 ## 4. Continuous integration
 
