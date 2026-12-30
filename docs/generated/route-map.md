@@ -289,6 +289,7 @@ From [`docs/openapi-admin.json`](../openapi-admin.json).
 | POST | `/admin/fees/preview` | `admin_preview_fees` | `session_cookie` | `console.reports.revenue` | [`crates/pos-cloud-catalog/src/routes/fees/preview.rs`](../../crates/pos-cloud-catalog/src/routes/fees/preview.rs) |
 | POST | `/admin/fees/publish` | `admin_publish_fees` | `session_cookie` | `console.config.publish` | [`crates/pos-cloud-catalog/src/routes/fees/publish.rs`](../../crates/pos-cloud-catalog/src/routes/fees/publish.rs) |
 | GET | `/admin/fleet` | `admin_list_fleet` | `session_cookie` | `console.data.read` | [`crates/pos-cloud/src/http/fleet/stores.rs`](../../crates/pos-cloud/src/http/fleet/stores.rs) |
+| GET | `/admin/fleet/releases` | `admin_fleet_releases` | `session_cookie` | `console.data.read` | [`crates/pos-cloud/src/http/fleet/stores.rs`](../../crates/pos-cloud/src/http/fleet/stores.rs) |
 | GET | `/admin/fleet/{store_id}` | `admin_fleet_store` | `session_cookie` | `console.data.read` | [`crates/pos-cloud/src/http/fleet/stores.rs`](../../crates/pos-cloud/src/http/fleet/stores.rs) |
 | GET | `/admin/floor/areas` | `admin_list_areas` | `session_cookie` | `console.data.read` | [`crates/pos-cloud-floor/src/routes/areas.rs`](../../crates/pos-cloud-floor/src/routes/areas.rs) |
 | POST | `/admin/floor/areas` | `admin_create_area` | `session_cookie` | `console.floor.manage` | [`crates/pos-cloud-floor/src/routes/areas.rs`](../../crates/pos-cloud-floor/src/routes/areas.rs) |
