@@ -250,7 +250,7 @@ fn the_names_of_tenants_and_stores_are_read_by_id() {
         let asked = ["t1", "s2", "gone"].map(str::to_owned);
         let mut names = store.alerts().names(&asked).await.expect("names");
         names.sort();
-        let named = |id: &str, name: &str| (id.to_owned(), name.to_owned());
-        assert_eq!(names, [named("s2", "Two"), named("t1", "Chain")]);
+        let row = |id: &str, name: &str| (id.to_owned(), name.to_owned());
+        assert_eq!(names, [row("s2", "Two"), row("t1", "Chain")]);
     });
 }

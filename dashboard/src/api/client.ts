@@ -57,6 +57,7 @@ import type {
   Enrolment,
   FeePublishReport,
   FetchedRelease,
+  FleetReleases,
   FleetStore,
   FloorTable,
   HostedRelease,

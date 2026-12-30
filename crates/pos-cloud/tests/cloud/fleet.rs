@@ -118,7 +118,7 @@ async fn the_release_read_groups_the_stores_by_the_release_they_run() {
     }
     let router = fleet_app(provisioned_admin(), fleet);
     let uri = format!("/admin/fleet/releases?tenant_id={}", tenant().as_ulid());
-    let refused = router.clone().oneshot(get(&uri)).await.expect("route");
+    let refused = router.clone().oneshot(get(&uri, None)).await.expect("route");
     assert_eq!(refused.status(), StatusCode::UNAUTHORIZED);
     let cookie = admin_cookie(&router).await;
     let answer = router.oneshot(get_with_cookie(&uri, &cookie)).await;
