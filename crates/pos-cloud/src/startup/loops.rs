@@ -425,6 +425,7 @@ async fn evaluate_alerts(
             late_events: Some(Arc::new(store.clone())),
             unserved_orders: Some(Arc::new(store.order_queue())),
             expired_orders: Some(Arc::new(store.order_queue())),
+            missing_events: Some(Arc::new(store.clone())),
         },
         store.task_health(),
         store.alerts(),

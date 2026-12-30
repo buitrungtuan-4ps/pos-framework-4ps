@@ -25,6 +25,7 @@ use pos_proto::envelope::{EventEnvelope, RawPayload};
 use pos_proto::ids::{BillId, EventId, OrderId, StoreId};
 use pos_proto::time::{BusinessDate, Timestamp};
 
+use crate::event_days::{self, DayCommand};
 use crate::request_ledger::RequestCommand;
 use crate::tx::Writes;
 use chain_walk::verify_chain_chunk;
@@ -241,6 +242,8 @@ pub(crate) enum Command {
     ReadCommitted(ReadCommitted),
     /// Ask about the request keys used (ADR-0354).
     Requests(RequestCommand),
+    /// Ask about the log's business days (ADR-0381).
+    Days(DayCommand),
     /// Whether a store already holds an event.
     Contains {
         store_id: StoreId,
@@ -755,6 +758,7 @@ pub(crate) fn run(mut conn: Connection, mut rx: mpsc::Receiver<Command>) {
             }
             Command::Registry(command) => run_registry(&mut conn, command),
             Command::Requests(command) => command.answer(&conn),
+            Command::Days(command) => command.answer(&conn),
         }
     }
 }
@@ -812,7 +816,7 @@ pub(crate) fn db_error(port: PortName, error: rusqlite::Error) -> PortError {
 }
 
 /// A serialisation failure — an envelope or snapshot that would not round-trip.
-fn json_error(port: PortName, error: serde_json::Error) -> PortError {
+pub(crate) fn json_error(port: PortName, error: serde_json::Error) -> PortError {
     PortError::internal(port, "could not (de)serialise a stored value").with_source(error)
 }
 
@@ -1042,6 +1046,7 @@ fn write_events(
             // Only a row that actually landed advances the chain. A duplicate that was ignored
             // must not, or the next event would leave a gap in `seq` and every later verification
             // would report a break that never happened.
+            event_days::count(tx, envelope, link.seq, &hash)?;
             head = ChainHead {
                 seq: link.seq,
                 hash,

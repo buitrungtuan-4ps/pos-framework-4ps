@@ -5,20 +5,29 @@
 // with console.alerts.manage (Owner/Admin/Ops) can acknowledge or resolve a row; both are audited on
 // the server and both are idempotent, so a double-click is harmless. Read-only for everyone else.
 
-import { createSignal, Show } from "solid-js";
+import { createEffect, createSignal, Show } from "solid-js";
 
 import { api } from "../api/client";
 import { type MessageKey, t } from "../i18n";
-import { formatInstant, formatRelativeAge } from "../lib/format";
+import { formatCount, formatInstant, formatRelativeAge } from "../lib/format";
 import { ageAt } from "../lib/clock";
 import { createAdminResource, failureOf } from "../lib/resource";
 import { actingAdmin } from "../state/session";
-import { Banner, Button, Card, PageHeader, Skeleton, StatusBadge } from "../components/ui";
+import {
+  Banner,
+  Button,
+  Card,
+  PageHeader,
+  Skeleton,
+  StatusBadge,
+  TextArea,
+} from "../components/ui";
 import {
   type Column,
   DataTable,
   Drawer,
   EmptyState,
+  Modal,
   Tabs,
   TechnicalDetails,
 } from "../components/kit";
@@ -50,6 +59,8 @@ const KIND_LABEL: Record<string, MessageKey> = {
   events_arrived_late: "alerts.kind.eventsArrivedLate",
   orders_unserved: "alerts.kind.ordersUnserved",
   orders_expired: "alerts.kind.ordersExpired",
+  events_missing: "alerts.kind.eventsMissing",
+  events_resent: "alerts.kind.eventsResent",
 };
 
 /** A chain break is read on the Chain integrity screen (ADR-0132); its alert links there, in the
@@ -58,6 +69,54 @@ export function chainIntegrityHref(alert: Pick<Alert, "kind" | "tenant_id">): st
   return alert.kind === "chain_broken" && alert.tenant_id
     ? screenHref("chainFindings", alert.tenant_id, "")
     : null;
+}
+
+/** The longest reason the server takes. */
+const REASON_LIMIT = 280;
+
+/** Asks why a store's missing events stay missing; the alert then closes and is not raised for them again. */
+export function MissingReason(props: {
+  alert: Alert | null;
+  busy: boolean;
+  onConfirm: (alert: Alert, reason: string) => void;
+  onCancel: () => void;
+}) {
+  const [reason, setReason] = createSignal("");
+  createEffect(() => {
+    if (props.alert) setReason("");
+  });
+  const given = () => reason().trim();
+  return (
+    <Modal
+      open={props.alert !== null}
+      title={t("alerts.missingReasonTitle")}
+      closeLabel={t("action.close")}
+      onClose={props.onCancel}
+      asks={false}
+      footer={
+        <>
+          <Button variant="secondary" onClick={() => props.onCancel()}>
+            {t("action.cancel")}
+          </Button>
+          <Button
+            variant="primary"
+            disabled={props.busy || given() === "" || [...given()].length > REASON_LIMIT}
+            onClick={() => props.onConfirm(props.alert!, given())}
+          >
+            {t("alerts.acknowledge")}
+          </Button>
+        </>
+      }
+    >
+      <TextArea
+        label={t("alerts.missingReason")}
+        hint={t("alerts.missingReasonHint", { max: formatCount(REASON_LIMIT) })}
+        rows={3}
+        value={reason()}
+        onInput={setReason}
+      />
+    </Modal>
+  );
 }
 
 /** The three severities, least-to-most, mapped to their localized labels. */
@@ -191,12 +250,21 @@ export function Alerts() {
     void list.reload();
   };
 
-  const acknowledge = async (alert: Alert) => {
+  // The alert whose missing events somebody is about to give a reason for.
+  const [asking, setAsking] = createSignal<Alert | null>(null);
+
+  const acknowledge = async (alert: Alert, reason?: string) => {
+    if (alert.kind === "events_missing" && reason === undefined) {
+      setSelected(null);
+      setAsking(alert);
+      return;
+    }
     setBusy(true);
     try {
-      await api.acknowledgeAlert(alert.id);
+      await api.acknowledgeAlert(alert.id, reason);
       toast.ok(t("alerts.acknowledged"));
       setSelected(null);
+      setAsking(null);
       await list.refetch();
     } catch (caught) {
       const message = apiMessage(caught);
@@ -365,6 +433,13 @@ export function Alerts() {
           )}
         </Show>
       </Card>
+
+      <MissingReason
+        alert={asking()}
+        busy={busy()}
+        onConfirm={(alert, reason) => void acknowledge(alert, reason)}
+        onCancel={() => setAsking(null)}
+      />
 
       <Drawer
         open={selected() !== null}
