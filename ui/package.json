@@ -28,7 +28,7 @@
     "vars": "node scripts/css-vars.mjs"
   },
   "dependencies": {
-    "@solidjs/router": "^1.0.0",
+    "@solidjs/router": "^1.0.3",
     "intl-messageformat": "^12.1.4",
     "qrcode-generator": "2.0.4",
     "solid-js": "^1.9.17"
