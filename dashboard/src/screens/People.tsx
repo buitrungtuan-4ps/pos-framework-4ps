@@ -26,6 +26,7 @@ import {
   setApproval,
   toggleGrant,
 } from "../lib/role-grants";
+import { createAdminResource, failureOf } from "../lib/resource";
 import { onScopedContext, RequireContext } from "../lib/scoped";
 import { createScreenError } from "../lib/screen-error";
 import { GrantResolutionCard } from "../components/GrantResolutionCard";
@@ -104,7 +105,7 @@ export function People() {
   let rosterSeq = 0;
   const [roles, setRoles] = createSignal<RoleTemplate[]>([]);
   const [catalogue, setCatalogue] = createSignal<PermissionInfo[]>([]);
-  const [assignments, setAssignments] = createSignal<Assignment[]>([]);
+  const assignments = createAdminResource((tenant, store) => api.listAssignmentsByStore(tenant, store), { scope: "store" });
   const { pageError, panelError, setError } = createScreenError(() => pinFor() !== null || roleOpen());
   const [busy, setBusy] = createSignal(false);
 
@@ -261,20 +262,11 @@ export function People() {
       setCatalogue(loadedCatalogue);
       setGroups(loadedGroups);
       await loadRoster();
-      await loadAssignments();
     } catch (caught) {
       await fail(caught);
     } finally {
       setBusy(false);
     }
-  };
-
-  const loadAssignments = async () => {
-    if (!storeId()) {
-      setAssignments([]);
-      return;
-    }
-    setAssignments(await api.listAssignmentsByStore(tenantId(), storeId()));
   };
 
   // Load on open and whenever the tenant changes — never with an empty context (F0). Another
@@ -284,8 +276,6 @@ export function People() {
     setAssignGroup("");
     void load();
   });
-  // Reload just the assignments when the store selection changes.
-  onScopedContext("store", () => void loadAssignments().catch(fail));
 
   // An assignment carries the person it grants, so labelling one costs no roster read (ADR-0098,
   // B3-4). The fallback to the id is not defensive padding: the server returns a null name for an
@@ -558,7 +548,7 @@ export function People() {
       setAssignRole("");
       toast.ok(t("people.assigned"));
       reportFailedStores(created.stores ? { stores: created.stores } : null);
-      await loadAssignments();
+      await assignments.refetch();
     } catch (caught) {
       await fail(caught);
     } finally {
@@ -593,7 +583,7 @@ export function People() {
       setPendingRemove(null);
       toast.ok(t("people.unassigned"));
       reportFailedStores(report);
-      await loadAssignments();
+      await assignments.refetch();
     } catch (caught) {
       await fail(caught);
     } finally {
@@ -933,6 +923,9 @@ export function People() {
                     </Button>
                   </div>
                 </Show>
+                <Show when={failureOf(assignments)}>{(message) => <Banner tone="danger" message={message()} />}</Show>
+                <Show when={assignments.value()} fallback={<Skeleton label={t("common.loading")} rows={3} />}>
+                {(rows) => (
                 <DataTable
                   columns={[
                     {
@@ -955,7 +948,7 @@ export function People() {
                       ),
                     },
                   ]}
-                  rows={assignments()}
+                  rows={rows()}
                   pageSize={CLIENT_PAGE_SIZE}
                   empty={<EmptyState title={t("people.assignmentsEmpty")} />}
                   actionsHeader={t("common.actions")}
@@ -971,6 +964,8 @@ export function People() {
                     </Show>
                   )}
                 />
+                )}
+                </Show>
               </div>
             </Show>
           </Card>

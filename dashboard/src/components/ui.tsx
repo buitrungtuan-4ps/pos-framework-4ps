@@ -1202,6 +1202,8 @@ export function CellField(props: {
   /** A Tailwind width class, because a grid's columns are sized by the grid, not by the cell. */
   class?: string;
   disabled?: boolean;
+  /** The id of a note about the cell. */
+  describedBy?: string;
 }) {
   return (
     <input
@@ -1209,6 +1211,7 @@ export function CellField(props: {
         props.class ?? "w-full"
       }`}
       aria-label={props.label}
+      aria-describedby={props.describedBy}
       placeholder={props.placeholder}
       disabled={props.disabled}
       value={props.value}
