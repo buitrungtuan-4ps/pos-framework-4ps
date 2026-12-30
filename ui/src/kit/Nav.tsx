@@ -20,11 +20,13 @@
 // # Kit rules
 //
 // Pure: it reads no store and holds no text of its own; every label is passed in translated. The
-// current screen is the router's (`A` marks it `aria-current="page"`), which is also what the
-// caller's scroll-into-view looks for. `class` is for placement only.
+// current screen is the router's, marked `aria-current="page"`, which is also what the caller's
+// scroll-into-view looks for. It is marked by path here: `A` marks a link only when the address's
+// query matches too, and a kitchen board on `?station=` is still the kitchen. `class` is for
+// placement only.
 
 import { For, type JSX } from "solid-js";
-import { A } from "@solidjs/router";
+import { A, useLocation } from "@solidjs/router";
 
 /** A destination, and whether this device and the person signed in on it are offered it. */
 export interface NavDestination {
@@ -65,6 +67,7 @@ export function Nav(props: {
   class?: string;
   outcome?: string;
 }): JSX.Element {
+  const location = useLocation();
   return (
     <nav
       ref={(nav) => props.ref?.(nav)}
@@ -74,7 +77,15 @@ export function Nav(props: {
     >
       <For each={allowedDestinations(props.items)}>
         {(item) => (
-          <A href={item.href} class={LINK} activeClass={CURRENT} inactiveClass={OTHER} onClick={() => props.onNavigate?.()} end>
+          <A
+            href={item.href}
+            class={LINK}
+            activeClass={CURRENT}
+            inactiveClass={OTHER}
+            aria-current={location.pathname === item.href ? "page" : undefined}
+            onClick={() => props.onNavigate?.()}
+            end
+          >
             {item.label}
           </A>
         )}
