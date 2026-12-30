@@ -71,6 +71,10 @@ struct SubjectExportView {
     collected_at_ms: i64,
     masked: bool,
     fields: std::collections::BTreeMap<String, String>,
+    /// The stores that hold more of this person's data, which is read at the store and is not in this
+    /// export (ADR-0206). Absent when there are none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    store_ids: Vec<String>,
 }
 
 /// Builds the subject-request sub-router ([ADR-0076](../../../docs/adr/0076-subject-request-tooling.md),
@@ -303,14 +307,17 @@ where
                                       `subject_id`, `collected_at_ms`, `masked` and `fields`, the \
                                       personal field values by name. The only route on this surface \
                                       that returns them. An erased record returns its redacted \
-                                      values. Audited with the field count, never the values. \
+                                      values. `store_ids` names the stores that hold more, which is \
+                                      read there. Audited with the field count, never the values. \
                                       Moving the payload across a border is the operator's to clear \
                                       first"),
         (status = 400, description = "tenant_id or subject_id is absent or not a ULID", body = crate::openapi_admin::ErrorResponse),
         (status = 401, description = "No session", body = crate::openapi_admin::ErrorResponse),
         (status = 403, description = "The role lacks console.subjects.manage, which only an owner \
                                       holds", body = crate::openapi_admin::ErrorResponse),
-        (status = 404, description = "The tenant has no subject with that id", body = crate::openapi_admin::ErrorResponse),
+        (status = 404, description = "Neither the cloud nor a store holds a subject with that id", body = crate::openapi_admin::ErrorResponse),
+        (status = 409, description = "Only stores hold the subject (`subject_id`, `HELD_AT_STORES`): the \
+                                      message names them, and the data is read there", body = crate::openapi_admin::ErrorResponse),
         (status = 503, description = "The subject store is unreachable", body = crate::openapi_admin::ErrorResponse),
     ),
     tag = "subject requests",
@@ -345,6 +352,16 @@ where
         Ok(target) => target,
         Err(refusal) => return refusal,
     };
+    // What the stores hold stays there (ADR-0206), so the answer names them: an export that left them
+    // out would read as the whole of what is held.
+    let store_ids: Vec<String> = match state.holders.holders(tenant, subject).await {
+        Ok(holders) => holders
+            .iter()
+            .filter(|holder| holder.named && holder.masked_time.is_none())
+            .map(|holder| holder.store_id.to_string())
+            .collect(),
+        Err(error) => return holders_unavailable(&error),
+    };
     match state.subjects.fetch(tenant, subject).await {
         Ok(Some(record)) => {
             audit_action(
@@ -358,7 +375,10 @@ where
                 None,
                 // Metadata only — the audit trail records that an export happened and its size, never
                 // the personal field values it returned.
-                Some(serde_json::json!({ "field_count": record.fields.len() })),
+                Some(serde_json::json!({
+                    "field_count": record.fields.len(),
+                    "stores": store_ids.len(),
+                })),
             )
             .await;
             (
@@ -368,11 +388,20 @@ where
                     collected_at_ms: record.collected_at.as_milliseconds_since_epoch(),
                     masked: record.masked_at.is_some(),
                     fields: record.fields,
+                    store_ids,
                 }),
             )
                 .into_response()
         }
-        Ok(None) => not_found("subject for this tenant"),
+        Ok(None) if store_ids.is_empty() => not_found("subject for this tenant"),
+        Ok(None) => api_error_with_details(
+            ErrorStatus::FailedPrecondition,
+            format!(
+                "only stores hold this person's data, and it is read at the store: {}",
+                store_ids.join(", ")
+            ),
+            &[("subject_id", "HELD_AT_STORES")],
+        ),
         Err(error) => subject_error_response(&error),
     }
 }

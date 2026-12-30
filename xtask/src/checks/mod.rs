@@ -27,6 +27,7 @@ pub mod mirrored_files;
 pub mod permissions_declared;
 pub mod print_agent_deps;
 pub mod repo_map;
+pub mod reviewed;
 pub mod snapshot;
 pub mod solid_parity;
 pub mod tls_modes;

@@ -7,6 +7,7 @@ use axum::extract::State;
 use axum::http::header::USER_AGENT;
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
+use pos_cloud_api::console::audit_action;
 use pos_cloud_api::response::{api_error, api_error_with_details, service_unavailable};
 use pos_proto::ErrorStatus;
 use pos_proto::determinism::ClockSource;
@@ -145,7 +146,7 @@ where
     S: Clone + Send + Sync + 'static,
     R: Clone + Send + Sync + 'static,
     K: Clone + Send + Sync + 'static,
-    C: Clone + Send + Sync + 'static,
+    C: ClockSource + Clone + Send + Sync + 'static,
     A: AdminStore + Clone + Send + Sync + 'static,
     T: Clone + Send + Sync + 'static,
     W: Clone + Send + Sync + 'static,
@@ -196,8 +197,21 @@ where
         password_phc: phc.clone(),
         totp_secret: secret.to_vec(),
     };
+    let context = super::enrolling(&owner);
     match app.admin.create_admin_user(owner).await {
         Ok(true) => {
+            audit_action(
+                &app.audit,
+                &app.clock,
+                &context,
+                None,
+                "admin.setup",
+                "admin",
+                &context.admin.id,
+                None,
+                Some(serde_json::json!({ "role": context.admin.role.as_token() })),
+            )
+            .await;
             // The legacy `super_admin` row, now written second and best-effort: nothing reads it
             // (ADR-0119 §8 keeps it in the schema and stops reading it), so a failure here costs
             // only the ability to downgrade to a build that did read it.

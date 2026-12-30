@@ -6,6 +6,7 @@
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
+use pos_cloud_api::console::audit_action;
 use pos_cloud_api::response::api_error_with_details;
 use pos_proto::ErrorStatus;
 use pos_proto::determinism::ClockSource;
@@ -154,7 +155,25 @@ where
         .revoke_admin_session(&context.admin.id, token_hash)
         .await
     {
-        Ok(true) => StatusCode::NO_CONTENT.into_response(),
+        Ok(true) => {
+            // Ending the session that asks is a sign-out, which is not recorded; ending another is.
+            // The handle is the session token's hash, so the entry does not carry it.
+            if current_session_token_hash(&headers) != Some(token_hash) {
+                audit_action(
+                    &app.audit,
+                    &app.clock,
+                    &context,
+                    None,
+                    "admin.revoke_session",
+                    "admin",
+                    &context.admin.id,
+                    None,
+                    Some(serde_json::json!({ "sessions": 1 })),
+                )
+                .await;
+            }
+            StatusCode::NO_CONTENT.into_response()
+        }
         Ok(false) => not_found("session"),
         Err(_) => admin_service_unavailable(),
     }
@@ -201,7 +220,21 @@ where
         .revoke_other_admin_sessions(&context.admin.id, except)
         .await
     {
-        Ok(_revoked) => StatusCode::NO_CONTENT.into_response(),
+        Ok(revoked) => {
+            audit_action(
+                &app.audit,
+                &app.clock,
+                &context,
+                None,
+                "admin.revoke_session",
+                "admin",
+                &context.admin.id,
+                None,
+                Some(serde_json::json!({ "sessions": revoked })),
+            )
+            .await;
+            StatusCode::NO_CONTENT.into_response()
+        }
         Err(_) => admin_service_unavailable(),
     }
 }

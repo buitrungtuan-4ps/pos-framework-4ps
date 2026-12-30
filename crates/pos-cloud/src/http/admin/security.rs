@@ -9,7 +9,7 @@ use std::fmt::Write;
 use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
-use pos_cloud_api::console::mint_ulid;
+use pos_cloud_api::console::{audit_action, mint_ulid};
 use pos_cloud_api::response::api_error;
 use pos_proto::ErrorStatus;
 use pos_proto::determinism::ClockSource;
@@ -143,7 +143,21 @@ where
         .rotate_admin_totp_secret(&context.admin.id, secret.to_vec())
         .await
     {
-        Ok(()) => (StatusCode::OK, Json(build_enrolment(&secret))).into_response(),
+        Ok(()) => {
+            audit_action(
+                &app.audit,
+                &app.clock,
+                &context,
+                None,
+                "admin.rotate_totp",
+                "admin",
+                &context.admin.id,
+                None,
+                None,
+            )
+            .await;
+            (StatusCode::OK, Json(build_enrolment(&secret))).into_response()
+        }
         Err(error) => {
             tracing::error!(%error, "rotating the TOTP secret failed");
             admin_service_unavailable()
@@ -211,6 +225,18 @@ where
     {
         Ok(()) => {
             let remaining = plaintext.len();
+            audit_action(
+                &app.audit,
+                &app.clock,
+                &context,
+                None,
+                "admin.generate_recovery_codes",
+                "admin",
+                &context.admin.id,
+                None,
+                Some(serde_json::json!({ "codes": remaining })),
+            )
+            .await;
             (
                 StatusCode::OK,
                 Json(RecoveryCodesResponse {

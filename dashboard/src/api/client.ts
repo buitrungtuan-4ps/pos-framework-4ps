@@ -896,11 +896,13 @@ export const api = {
   // --- webhooks (ADR-0032) ---
   listWebhooks: (tenantId: string) =>
     requestJson<WebhookSummary[]>("GET", `/admin/webhooks?${tenantQuery(tenantId)}`),
-  registerWebhook: (tenantId: string, storeId: string, url: string, eventTypes: readonly string[] = []) =>
+  registerWebhook: (tenantId: string, storeId: string, url: string, eventTypes: readonly string[], includePast: boolean) =>
     requestJson<RegisterWebhookResponse>("POST", "/admin/webhooks", {
       tenant_id: tenantId,
       store_id: storeId,
-      url, event_types: [...eventTypes],
+      url,
+      event_types: [...eventTypes],
+      include_past_events: includePast,
     }),
   deleteWebhook: (tenantId: string, id: string) =>
     requestVoid("DELETE", `/admin/webhooks/${encodeURIComponent(id)}?${tenantQuery(tenantId)}`),

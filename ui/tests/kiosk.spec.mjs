@@ -4,10 +4,19 @@
 // a guest orders and sends the order to be paid at the counter, and the manager leaves the kiosk
 // with their code and PIN. Demo data only.
 
-import { expect, test } from "@playwright/test";
+import { expect, test as base } from "@playwright/test";
 
 import { startEdge } from "./edge.mjs";
 import { becomeAKiosk } from "./kiosk-device.mjs";
+import { watchPolicy } from "./policy.mjs";
+
+const test = base.extend({
+  page: async ({ page }, use) => {
+    const nothingRefused = watchPolicy(page);
+    await use(page);
+    nothingRefused();
+  },
+});
 
 async function signIn(page, edge) {
   await page.locator("#signin-code").fill(edge.staffCode);
