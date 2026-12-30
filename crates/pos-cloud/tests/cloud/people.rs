@@ -1254,3 +1254,38 @@ async fn archiving_a_person_deletes_their_pin() {
     assert!(!set_status("active").await, "restored, with no PIN");
     assert_eq!(set_pin().await, StatusCode::NO_CONTENT);
 }
+
+/// ADR-0362: a masked person takes no change, or a new name on their id would say again who they are.
+#[tokio::test]
+async fn a_masked_person_cannot_be_renamed_or_restored() {
+    let people = FakePeople::default();
+    let admin = provisioned_admin();
+    let router = people_app_with_audit(admin.clone(), people.clone(), Arc::new(NoopAuditRecorder));
+    let cookie = role_session_cookie(&admin, AdminRole::Owner, "owner-token").await;
+    let person = crate::EmployeeId::new(crate::Ulid::from_u128(0x0E12));
+    let new = crate::NewEmployee {
+        employee_id: person,
+        tenant_id: tenant(),
+        // What masking leaves: the id where the name and the code were.
+        code: person.to_string(),
+        name: person.to_string(),
+    };
+    people.create(&new).await.expect("creates");
+    let uri = format!("/admin/employees/{person}");
+    let read = get_with_cookie(&format!("{uri}?tenant_id={}", tenant()), &cookie);
+    let read = router.clone().oneshot(read).await.expect("route");
+    let etag = etag_of(&read);
+    assert_eq!(json_body(read).await["masked"], true);
+    let tenant_ulid = tenant().to_string();
+    let body =
+        serde_json::json!({ "tenant_id": tenant_ulid, "name": "Demo Leaver", "status": "active" });
+    let refused = router
+        .oneshot(patch_with_etag(&uri, &body, &cookie, &etag))
+        .await
+        .expect("route");
+    assert_eq!(refused.status(), StatusCode::CONFLICT);
+    assert_eq!(
+        json_body(refused).await["error"]["details"][0]["reason"],
+        "MASKED"
+    );
+}

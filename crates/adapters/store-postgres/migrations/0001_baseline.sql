@@ -615,6 +615,7 @@ GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE config_node_drafts TO app_tenant;
 
 -- One row per published configuration version of a store.
 -- ADR-0306, ADR-0368. The newest K + 1, and as many a person published as config_history.versions_kept says.
+-- Only the current one holds staff names, codes and PIN hashes (ADR-0362).
 CREATE TABLE config_tree_versions (
     tenant_id text NOT NULL,
     store_id text NOT NULL,
@@ -629,6 +630,7 @@ CREATE TABLE config_tree_versions (
 ALTER TABLE config_tree_versions ENABLE ROW LEVEL SECURITY;
 CREATE POLICY config_tree_versions_tenant_isolation ON config_tree_versions USING ((tenant_id = current_setting('app.tenant_id'::text, true)));
 GRANT SELECT,INSERT,DELETE ON TABLE config_tree_versions TO app_tenant;
+GRANT UPDATE (effective) ON TABLE config_tree_versions TO app_tenant;
 
 -- One row per store: its authored configuration layers and the head of its published versions.
 -- ADR-0033, ADR-0306.
@@ -937,12 +939,17 @@ CREATE TABLE employees (
     pin_phc text,
     created_at timestamp with time zone DEFAULT now() NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL,
+    archived_at timestamp with time zone,
+    masked_at timestamp with time zone,
+    CONSTRAINT employees_archived_at CHECK (((status = 'archived'::text) = (archived_at IS NOT NULL))),
+    CONSTRAINT employees_masked_stay_archived CHECK (((masked_at IS NULL) OR (status = 'archived'::text))),
     CONSTRAINT employees_status CHECK ((status = ANY (ARRAY['active'::text, 'archived'::text]))),
     CONSTRAINT employees_pkey PRIMARY KEY (id)
 );
 CREATE INDEX employees_by_tenant ON employees USING btree (tenant_id);
 CREATE INDEX employees_by_tenant_name ON employees USING btree (tenant_id, name, id);
 CREATE INDEX employees_by_tenant_newest ON employees USING btree (tenant_id, created_at DESC, id DESC);
+CREATE INDEX employees_unmasked_by_archived ON employees USING btree (tenant_id, archived_at) WHERE ((status = 'archived'::text) AND (masked_at IS NULL));
 CREATE UNIQUE INDEX employees_code_key ON employees USING btree (tenant_id, code);
 ALTER TABLE employees ENABLE ROW LEVEL SECURITY;
 CREATE POLICY employees_tenant_isolation ON employees USING ((tenant_id = current_setting('app.tenant_id'::text, true)));

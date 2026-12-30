@@ -197,6 +197,8 @@ curl -X POST https://<your DOMAIN>/admin/setup \
   `submissions_at_once` under `[einvoice]` in `secrets/cloud.toml` (default 8, from 1 to 64) sets how
   many invoices of one e-invoice connection are with the provider at the same time. Lower it when the
   provider limits how fast it may be asked. At 300 ms an answer, 8 at once is about 26 invoices a second.
+- **How long a person who has left keeps their name** is not in `cloud.toml`: each tenant sets
+  `people.archived_kept_days` in the console, and the daily `people_retention` sweep masks past it (ADR-0362).
 - **How long operational records are kept** ([ADR-0282](adr/0282-alerts-can-be-emailed-and-operational-records-are-kept-for-a-configured-time.md)).
   `operational_retention_days` in `secrets/cloud.toml` (default 90, from 7 to 3650): a daily sweep
   deletes alerts resolved earlier than that and console sessions that expired earlier than that,

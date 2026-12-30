@@ -17,11 +17,14 @@
 
 use pos_cloud_api::version::UpdateOutcome;
 use pos_cloud_config::config_tree::{
-    ConfigLevel, ConfigTree, ConfigTreeStore, StructuralValidator, SyncOutcome, TreeHead,
-    VersionLookup,
+    ConfigLevel, ConfigTree, ConfigTreeState, ConfigTreeStore, StructuralValidator, SyncOutcome,
+    TreeHead, VersionLookup, merge::apply_merge_patch,
 };
+use pos_cloud_config::publish::{publish_automatically, publish_config_nodes};
+use pos_fakes::FakeClock;
 use pos_ports::config_store::ConfigUpdate;
 use pos_proto::ids::{ConfigVersionId, StoreId, TenantId};
+use pos_proto::time::Timestamp;
 use pos_proto::ulid::Ulid;
 use store_postgres::PostgresStore;
 
@@ -165,4 +168,85 @@ async fn the_history_is_kept_apart_polled_cheaply_and_trimmed_by_the_setting() {
         published.get(4..).expect("in range"),
         "41 kept, not 25"
     );
+}
+
+/// Two people as the people publish writes them. Nobody real.
+fn staff() -> serde_json::Value {
+    serde_json::json!([
+        { "id": "01J0000000000000000000EMP1", "code": "C01", "name": "Fake One", "permissions": [], "pin_phc": "$argon2id$fake1" },
+        { "id": "01J0000000000000000000EMP2", "code": "C02", "name": "Fake Two", "permissions": [], "pin_phc": null },
+    ])
+}
+
+/// ADR-0362 decision 2: whoever publishes, a person or the cloud by itself, the version before keeps each
+/// member of staff as their id, and a store on it is still sent the whole list.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[expect(
+    clippy::result_large_err,
+    reason = "the composing closure's Err is an axum Response, the shape publish_automatically takes"
+)]
+async fn a_superseded_version_keeps_ids_alone_and_a_store_behind_gets_the_whole_staff_list() {
+    let url = std::env::var("DATABASE_URL").expect("DATABASE_URL names the test database");
+    let database = PostgresStore::connect(&url).expect("connect");
+    database.migrate().await.expect("migrate");
+    let trees = database.config_trees();
+    let (tenant, store, _) = ids();
+    let clock = FakeClock::new(
+        Timestamp::from_milliseconds_since_epoch(1_800_000_000_000).expect("a time"),
+    );
+
+    let node = |key: &str, value: serde_json::Value| vec![(key.to_owned(), value)];
+    let people = node("permissions", serde_json::json!({ "staff": staff() }));
+    let tabs = node("tabs", serde_json::json!({}));
+    let mut published = Vec::new();
+    for nodes in [people, tabs] {
+        let id = publish_config_nodes(&trees, &clock, tenant, store, ConfigLevel::Store, nodes)
+            .await
+            .expect("publishes");
+        published.push(id);
+    }
+    let automatic = publish_automatically(&trees, &clock, tenant, store, |_| {
+        Ok(node(
+            "revoked_devices",
+            serde_json::json!({ "device_ids": [] }),
+        ))
+    })
+    .await
+    .expect("publishes");
+    let last = publish_automatically(&trees, &clock, tenant, store, |_| {
+        Ok(node("erasures", serde_json::json!({ "subject_ids": [] })))
+    })
+    .await
+    .expect("publishes");
+    published.push(automatic);
+
+    let ids_alone = serde_json::json!([
+        { "id": "01J0000000000000000000EMP1" }, { "id": "01J0000000000000000000EMP2" },
+    ]);
+    // What a store that pulled the first version holds: the document as it was sent, not as it is kept.
+    let as_sent = serde_json::json!({ "permissions": { "staff": staff() } });
+    for held in published {
+        let state: ConfigTreeState = trees
+            .load_for_sync(tenant, store, Some(held))
+            .await
+            .expect("load")
+            .expect("a tree")
+            .record;
+        let kept = state.history.first().expect("the held version");
+        assert_eq!(kept.id, held);
+        assert_eq!(kept.effective["permissions"]["staff"], ids_alone, "{held}");
+        let tree = ConfigTree::from_state(store, StructuralValidator, state);
+        let current = tree.current_effective().expect("published").clone();
+        assert_eq!(current["permissions"]["staff"], staff(), "the current one");
+        let SyncOutcome::Deliver(ConfigUpdate::Delta(delta)) = tree.update_for(Some(held)) else {
+            panic!("a store within K is sent a delta");
+        };
+        assert_eq!(delta.to_config_version_id, last);
+        let patch: serde_json::Value =
+            serde_json::from_str(delta.patch.as_json()).expect("a patch is JSON");
+        assert_eq!(patch["permissions"]["staff"], staff(), "whole, never ids");
+        let mut applied = as_sent.clone();
+        apply_merge_patch(&mut applied, &patch);
+        assert_eq!(applied["permissions"], current["permissions"]);
+    }
 }

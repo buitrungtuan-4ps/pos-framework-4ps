@@ -176,7 +176,7 @@ A cell may run more than one `pos_cloud` node over its one PostgreSQL ([ADR-0309
 
 | Runs on one node at a time (leased) | Runs on every node |
 |---|---|
-| `ingest_cursor` (with `[nats]`), `rollup_projector`, `retention`, `operational_retention`, `archive_retention` (with archives), `event_archive` (unless `[event_archive]` turns off both halves), `webhook_dispatcher`, `alert_evaluator`, `scheduled_publish`, `people_republish`, `einvoice_submitter`, `key_reseal` (with keys) | the config wake sender (the saves this node made), the package catch-up worker (this node's requests), the metrics heartbeat, the cell-directory reload |
+| `ingest_cursor` (with `[nats]`), `rollup_projector`, `retention`, `operational_retention`, `people_retention`, `archive_retention` (with archives), `event_archive` (unless `[event_archive]` turns off both halves), `webhook_dispatcher`, `alert_evaluator`, `scheduled_publish`, `people_republish`, `einvoice_submitter`, `key_reseal` (with keys) | the config wake sender (the saves this node made), the package catch-up worker (this node's requests), the metrics heartbeat, the cell-directory reload |
 
 A new periodic job goes in one of these two columns in the pull request that adds it.
 
