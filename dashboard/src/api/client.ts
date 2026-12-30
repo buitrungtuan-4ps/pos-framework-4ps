@@ -4,9 +4,8 @@
 // comes back as a non-2xx with a plain-text (or, for a rejected config publish, a JSON) reason;
 // this surfaces it as an `ApiError` the screens show without guessing.
 
-import type { AssignmentTarget, AuditFilter, ConfigLevel } from "./queries";
+import { type AssignmentTarget, type AuditFilter, type ConfigLevel, publishTo } from "./queries";
 import type { ItemListFilter, ListFilter, PageRequest, TrailOrder } from "./queries";
-import { publishTo } from "./queries";
 import type {
   AdminRole,
   ETag,
