@@ -41,6 +41,8 @@ struct Batch {
 struct Cloud {
     events: Arc<Mutex<Events>>,
     asked: Arc<Mutex<Vec<(String, Value)>>>,
+    /// Whether it is out of reach once a store has sent events again.
+    gone_after_events: Arc<Mutex<bool>>,
 }
 
 impl Cloud {
@@ -98,6 +100,10 @@ impl HttpTransport for Cloud {
         let read: Value = serde_json::from_slice(&body).expect("JSON");
         let answer = self.answer(route, &read, &body);
         let mut asked = self.asked.lock().expect("lock");
+        let gone = *self.gone_after_events.lock().expect("lock");
+        if gone && asked.iter().any(|(route, _)| route == "events") {
+            return Err(TransportError::new("the line is down"));
+        }
         asked.push((route.to_owned(), read));
         Ok(HttpResponse {
             status: 200,
@@ -220,7 +226,7 @@ async fn an_equal_log_costs_one_request_and_what_is_not_sent_yet_costs_none() {
     );
     assert_eq!(newest["last_event_id"], json!(sent.last()));
     assert_eq!(newest["last_hash"].as_str().map(str::len), Some(64));
-    assert_eq!(body["resent"], false);
+    assert_eq!(body.get("resent"), None, "nothing was sent again");
 }
 
 #[tokio::test]
@@ -278,7 +284,7 @@ async fn what_the_cloud_lost_is_sent_again_and_only_that() {
             "reconcile/days"
         ]
     );
-    assert_eq!(asked.last().expect("a last request").1["resent"], true);
+    assert_eq!(asked.last().expect("a last request").1["resent"], 2);
     let held = shop.cloud.events.lock().expect("lock").clone();
     assert_eq!(held, whole, "the events the store committed, link and all");
 }
@@ -304,7 +310,36 @@ async fn a_day_the_store_no_longer_holds_is_still_compared_and_said_to_be_short(
     let asked = shop.cloud.asked.lock().expect("lock").clone();
     let last = &asked.last().expect("a last request").1;
     assert_eq!(
-        last["resent"], true,
+        last["resent"], 1,
         "the cloud is told that this is all there is"
+    );
+}
+
+/// What was sent again is told even when the line went down before it could be: the next comparison finds the
+/// day whole, and still says so.
+#[tokio::test]
+async fn what_was_sent_again_is_told_after_the_line_went_down() {
+    let shop = Shop::open().await;
+    let sent = shop.send().await;
+    shop.cloud.lose(sent[1]);
+    let compare = LogCompare::new(Arc::clone(&shop.edge), shop.cloud.clone(), Duration::ZERO);
+    *shop.cloud.gone_after_events.lock().expect("lock") = true;
+    assert!(compare.compare_once(in_days(1)).await.is_err());
+    *shop.cloud.gone_after_events.lock().expect("lock") = false;
+    shop.cloud.routes();
+
+    let told = Compared::Differed {
+        resent: 1,
+        days_left: 0,
+    };
+    assert_eq!(
+        compare.compare_once(in_days(1)).await.expect("compares"),
+        told
+    );
+    let asked = shop.cloud.asked.lock().expect("lock").clone();
+    assert_eq!(asked.last().expect("a last request").1["resent"], 1);
+    assert_eq!(
+        compare.compare_once(in_days(1)).await.expect("compares"),
+        Compared::Equal
     );
 }

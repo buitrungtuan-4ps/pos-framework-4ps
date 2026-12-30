@@ -6,6 +6,7 @@
 use std::sync::{Arc, Mutex};
 
 use axum::http::StatusCode;
+use pos_cloud::alerts::missing::{GapsAcknowledged, MissingEvents, MissingFuture};
 use pos_cloud::alerts::{AlertKind, AlertRecord, AlertStore, AlertStoreError, ReadModels};
 use pos_cloud::audit::AuditSink;
 use pos_cloud::audit::NoopAuditRecorder;
@@ -17,6 +18,7 @@ use pos_fakes::FakeStore;
 use pos_proto::ids::{StoreId, TenantId};
 use pos_proto::time::Timestamp;
 use pos_proto::ulid::Ulid;
+use store_postgres::{StoreGapsRow, StoreResentRow};
 use tower::ServiceExt;
 
 use crate::{
@@ -360,7 +362,8 @@ fn alerts_app_with_audit(
         FakeConfigTrees::default(),
         FakeWebhooks::default(),
     );
-    http::router(app).merge(http::alerts_router(alerts, admin, clock(), audit))
+    let days = Arc::new(FakeDays::default());
+    http::router(app).merge(http::alerts_router(alerts, days, admin, clock(), audit))
 }
 
 #[tokio::test]
@@ -524,4 +527,145 @@ async fn acknowledging_a_chain_break_closes_it_and_the_audit_trail_says_who() {
         offline.after.is_none(),
         "an ordinary acknowledgement resolves nothing"
     );
+}
+
+/// One store short of a day until somebody acknowledges it, and one that sent events again.
+#[derive(Debug, Default)]
+struct FakeDays {
+    said: Mutex<Vec<GapsAcknowledged>>,
+}
+
+impl MissingEvents for FakeDays {
+    fn stores(&self) -> MissingFuture<'_, Vec<StoreGapsRow>> {
+        let short = StoreGapsRow {
+            tenant_id: tenant().to_string(),
+            store_id: "store-x".to_owned(),
+            days: 1,
+            first_day: "2026-12-01".to_owned(),
+            last_day: "2026-12-01".to_owned(),
+            missing: 3,
+        };
+        let answered = !self.said.lock().expect("lock").is_empty();
+        Box::pin(async move { Ok(if answered { Vec::new() } else { vec![short] }) })
+    }
+
+    fn resent_since(&self, _since_ms: i64) -> MissingFuture<'_, Vec<StoreResentRow>> {
+        let run = |events, ran_at_ms| StoreResentRow {
+            tenant_id: tenant().to_string(),
+            store_id: "store-y".to_owned(),
+            events,
+            ran_at_ms,
+        };
+        Box::pin(async move { Ok(vec![run(4, 10), run(5, 20)]) })
+    }
+
+    fn acknowledge(&self, said: GapsAcknowledged) -> MissingFuture<'_, u64> {
+        self.said.lock().expect("lock").push(said);
+        Box::pin(async move { Ok(1) })
+    }
+}
+
+/// ADR-0381 decisions 5 and 6: events sent again warn, for the reports, until a person closes it, and days that
+/// cannot be repaired stand as Critical until a person says why they stay. Neither is raised again after.
+#[tokio::test]
+async fn the_comparisons_alerts_are_closed_by_a_person_the_missing_days_with_a_reason() {
+    let alerts = FakeAlerts::default();
+    let days = Arc::new(FakeDays::default());
+    let audit = FakeAudit::default();
+    let admin = provisioned_admin();
+    let app = app_all(
+        Cloud::new(FakeStore::new()),
+        FakeRollups::default(),
+        FakeKeys::default(),
+        admin.clone(),
+        FakeConfigTrees::default(),
+        FakeWebhooks::default(),
+    );
+    let router = http::router(app).merge(http::alerts_router(
+        alerts.clone(),
+        days.clone(),
+        admin,
+        clock(),
+        Arc::new(AuditSink::new(audit.clone())),
+    ));
+    let cookie = admin_cookie(&router).await;
+    let raise = async || {
+        let tenants = [tenant()];
+        let mut firing =
+            pos_cloud::alerts::missing::missing_alerts(Some(days.as_ref()), &tenants).await;
+        let resent = pos_cloud::alerts::missing::resent_alerts(
+            Some(days.as_ref()),
+            &alerts,
+            &tenants,
+            1_000,
+        );
+        firing.extend(resent.await.expect("the closed alerts are read"));
+        let mut next = 0;
+        let mint = || {
+            next += 1;
+            format!("days-{next}")
+        };
+        let (opened, _) = pos_cloud::alerts::reconcile(&alerts, seen_ago(0), &firing, mint)
+            .await
+            .expect("reconcile");
+        opened
+            .into_iter()
+            .map(|alert| (alert.kind, alert.dedup_key, alert.severity.as_str()))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        raise().await,
+        [
+            (AlertKind::EventsMissing, "store-x".to_owned(), "critical"),
+            (AlertKind::EventsResent, "store-y".to_owned(), "warning"),
+        ]
+    );
+    let active = alerts.list_active().await.expect("active");
+    let resent = active
+        .iter()
+        .find(|alert| alert.kind == AlertKind::EventsResent)
+        .expect("the warning");
+    assert_eq!(resent.detail["events"], 9, "both comparisons");
+
+    let acknowledge = async |id: &str, body: serde_json::Value| {
+        let request = post_with_cookie(&format!("/admin/alerts/{id}/ack"), &body, &cookie);
+        let answered = router.clone().oneshot(request).await;
+        answered.expect("route the ack").status()
+    };
+    let long = "x".repeat(281);
+    for refused in [
+        serde_json::json!({}),
+        serde_json::json!({ "reason": "  " }),
+        serde_json::json!({ "reason": long }),
+    ] {
+        assert_eq!(
+            acknowledge("days-1", refused).await,
+            StatusCode::BAD_REQUEST
+        );
+    }
+    assert!(
+        days.said.lock().expect("lock").is_empty(),
+        "nothing was said"
+    );
+    let why = serde_json::json!({ "reason": " The box burned down. " });
+    assert_eq!(acknowledge("days-1", why).await, StatusCode::NO_CONTENT);
+    let none = serde_json::json!({});
+    assert_eq!(acknowledge("days-2", none).await, StatusCode::NO_CONTENT);
+
+    let said = days.said.lock().expect("lock").clone();
+    assert_eq!(said.len(), 1);
+    assert_eq!(said[0].store_id, "store-x");
+    assert_eq!(said[0].reason, "The box burned down.");
+    assert_eq!(raise().await, [], "neither is raised again");
+    assert!(alerts.list_active().await.expect("active").is_empty());
+    let history = alerts.list_recent(10).await.expect("history");
+    assert_eq!(history.len(), 2, "both stay in the history");
+    let entries = audit.entries.lock().expect("lock").clone();
+    let entry = entries
+        .iter()
+        .find(|entry| entry.entity_id == "days-1")
+        .expect("audited");
+    assert!(!entry.actor.admin_id.is_empty(), "who");
+    let after = entry.after.as_ref().expect("what was said");
+    assert_eq!(after["reason"], "The box burned down.");
 }

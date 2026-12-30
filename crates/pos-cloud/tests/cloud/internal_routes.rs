@@ -11,8 +11,8 @@ use axum::http::{Request, StatusCode};
 use pos_cloud::auth::admin::AdminRole;
 use pos_cloud::http;
 use pos_cloud::reconcile::{
-    DayGap, DayStore, HeldDay, ReconcileError, ReconcileRun, ReconcileRunStore, ReconcileStore,
-    StoreDay,
+    DayComparison, DayGap, DayStore, HeldDay, ReconcileError, ReconcileRun, ReconcileRunStore,
+    ReconcileStore, StoreDay,
 };
 use pos_proto::Timestamp;
 use pos_proto::ids::{EventId, StoreId, TenantId};
@@ -167,16 +167,18 @@ impl DayStore for FakeReconcile {
         &self,
         _tenant: TenantId,
         _store: StoreId,
-        gaps: &[DayGap],
+        found: &DayComparison,
         keep: bool,
         _now: Timestamp,
     ) -> Result<(), ReconcileError> {
         let mut kept = self.gaps.lock().expect("lock");
         if keep {
-            *kept = gaps.to_vec();
+            kept.clone_from(&found.gaps);
         } else {
             kept.retain(|kept| {
-                gaps.iter()
+                found
+                    .gaps
+                    .iter()
                     .any(|gap| gap.business_date == kept.business_date)
             });
         }

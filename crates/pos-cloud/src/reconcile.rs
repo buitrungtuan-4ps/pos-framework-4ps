@@ -94,6 +94,8 @@ pub struct DayComparison {
     /// Those of them the cloud is short of, or holds another last event of. Not among them is a day the
     /// cloud only holds more of, which is what a replaced box leaves behind.
     pub gaps: Vec<DayGap>,
+    /// The days compared that are no gap.
+    pub whole: Vec<BusinessDate>,
 }
 
 /// Compares `store`'s days with those the cloud holds. A day not in `held` is not compared: its month is
@@ -118,6 +120,8 @@ pub fn compare_days(store: &[StoreDay], held: &[HeldDay]) -> DayComparison {
                 store_events: day.events,
                 cloud_events: cloud.events,
             });
+        } else {
+            found.whole.push(day.business_date);
         }
         if cloud.events != day.events || !same_end {
             found.differing.push(day.business_date);
@@ -141,7 +145,8 @@ pub trait DayStore {
         days: &[StoreDay],
     ) -> impl Future<Output = Result<Vec<HeldDay>, ReconcileError>> + Send;
 
-    /// Lets go of the store's kept gaps that are not among `gaps`, and with `keep` keeps those that are.
+    /// Lets go of the store's kept gaps `found` says are whole, and of the others it does not name unless a
+    /// person acknowledged them. With `keep`, keeps those it names.
     ///
     /// # Errors
     ///
@@ -150,7 +155,7 @@ pub trait DayStore {
         &self,
         tenant: TenantId,
         store: StoreId,
-        gaps: &[DayGap],
+        found: &DayComparison,
         keep: bool,
         now: Timestamp,
     ) -> impl Future<Output = Result<(), ReconcileError>> + Send;
@@ -169,6 +174,8 @@ pub struct ReconcileRun {
     pub candidates_offered: u32,
     /// How many of them the cloud was missing — the ids it asked the edge to re-push.
     pub missing_found: u32,
+    /// How many events the store said it had sent again, once a comparison of days ends (ADR-0381).
+    pub events_resent: u32,
     /// When the diff ran, stamped from the server clock.
     pub ran_at: Timestamp,
 }

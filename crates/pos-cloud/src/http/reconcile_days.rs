@@ -32,10 +32,10 @@ const MAX_COMPARED_DAYS: usize = 100;
 pub(crate) struct StoreDaysRequest {
     /// The store's newest business days but the current one, each once.
     days: Vec<StoreDayBody>,
-    /// Whether the store has already sent again what the cloud asked for, so a day still short is kept and
-    /// raises the alert.
+    /// How many events the store has sent again, once it has sent all it can of what the cloud asked for: a
+    /// day still short is then kept and raises the alert. Absent when it asks first.
     #[serde(default)]
-    resent: bool,
+    resent: Option<u32>,
 }
 
 /// One business day of a store's log: a count and where it ends, never an event.
@@ -105,8 +105,8 @@ fn days_of(request: &StoreDaysRequest) -> Result<Vec<StoreDay>, Response> {
     ),
     request_body(
         content = StoreDaysRequest, description = "`days`: at most 100 business days, each with its count of events and its last \
-                       event's id and chain hash; `resent`: whether the store has already sent again \
-                       what was asked for (ADR-0381)",
+                       event's id and chain hash; `resent`: once it has sent again all it can, how \
+                       many events that was (ADR-0381)",
         content_type = "application/json",
     ),
     responses(
@@ -156,7 +156,15 @@ where
         Ok(days) => days,
         Err(refusal) => return refusal,
     };
-    match compare(&state, grant.tenant(), store_id, &days, request.resent).await {
+    match compare(
+        &state,
+        grant.tenant(),
+        store_id,
+        &days,
+        request.resent.is_some(),
+    )
+    .await
+    {
         Ok(found) => {
             let offered = days
                 .iter()
@@ -167,7 +175,8 @@ where
                 .iter()
                 .map(|gap| gap.store_events.saturating_sub(gap.cloud_events))
                 .fold(0, u32::saturating_add);
-            record_run(&state, grant.tenant(), store_id, offered, missing).await;
+            let counts = (offered, missing, request.resent.unwrap_or(0));
+            record_run(&state, grant.tenant(), store_id, counts).await;
             let differing = found.differing.iter().map(ToString::to_string).collect();
             (StatusCode::OK, Json(StoreDaysResponse { differing })).into_response()
         }
@@ -197,7 +206,7 @@ where
     let now = state.clock.now();
     state
         .store
-        .settle_gaps(tenant, store, &found.gaps, resent, now)
+        .settle_gaps(tenant, store, &found, resent, now)
         .await?;
     Ok(found)
 }

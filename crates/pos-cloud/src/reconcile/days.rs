@@ -7,7 +7,7 @@ use pos_proto::Timestamp;
 use pos_proto::ids::{StoreId, TenantId};
 use store_postgres::PostgresReconcile;
 
-use super::{DayGap, DayStore, HeldDay, ReconcileError, StoreDay};
+use super::{DayComparison, DayStore, HeldDay, ReconcileError, StoreDay};
 
 impl DayStore for PostgresReconcile {
     async fn held_days(
@@ -46,11 +46,12 @@ impl DayStore for PostgresReconcile {
         &self,
         tenant: TenantId,
         store: StoreId,
-        gaps: &[DayGap],
+        found: &DayComparison,
         keep: bool,
         now: Timestamp,
     ) -> Result<(), ReconcileError> {
-        let rows: Vec<store_postgres::DayGapRow> = gaps
+        let rows: Vec<store_postgres::DayGapRow> = found
+            .gaps
             .iter()
             .map(|gap| store_postgres::DayGapRow {
                 business_date: gap.business_date.to_string(),
@@ -58,10 +59,11 @@ impl DayStore for PostgresReconcile {
                 cloud_events: i64::from(gap.cloud_events),
             })
             .collect();
+        let whole: Vec<String> = found.whole.iter().map(ToString::to_string).collect();
         self.settle_day_gaps(
             &tenant.to_string(),
             &store.to_string(),
-            &rows,
+            (&rows, &whole),
             keep,
             now.as_milliseconds_since_epoch(),
         )

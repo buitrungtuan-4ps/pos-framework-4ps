@@ -8,6 +8,7 @@
 //! events it still holds, sends again those the cloud lacks over the ordinary event route, and then says so,
 //! so that a day still short raises an alert. No event leaves the box that the cloud did not ask for.
 
+use core::sync::atomic::{AtomicU32, Ordering};
 use core::time::Duration;
 use std::sync::Arc;
 
@@ -64,7 +65,7 @@ pub enum Compared {
     /// Some days differed.
     Differed {
         /// How many events were sent again.
-        resent: u64,
+        resent: u32,
         /// How many days still differ.
         days_left: usize,
     },
@@ -112,13 +113,17 @@ pub struct LogCompare<T> {
     transport: T,
     link: HttpLink<T>,
     pace: Duration,
+    /// How many events were sent again that the cloud has not been told of, also over a failed comparison.
+    resent: AtomicU32,
 }
 
 /// What the days route is sent.
 #[derive(serde::Serialize)]
 struct DaysWire<'a> {
     days: &'a [DayWire],
-    resent: bool,
+    /// How many events were sent again, once all that could be were.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    resent: Option<u32>,
 }
 
 #[derive(serde::Serialize)]
@@ -159,6 +164,7 @@ impl<T: HttpTransport + Clone> LogCompare<T> {
             transport,
             link,
             pace,
+            resent: AtomicU32::new(0),
         }
     }
 
@@ -177,22 +183,23 @@ impl<T: HttpTransport + Clone> LogCompare<T> {
             return Ok(Compared::NotYet);
         };
         let days: Vec<DayWire> = totals.into_iter().map(DayWire::from).collect();
-        let differing = self.ask_days(&days, false).await?;
-        if differing.is_empty() {
+        let differing = self.ask_days(&days, None).await?;
+        if differing.is_empty() && self.resent.load(Ordering::Relaxed) == 0 {
             return Ok(Compared::Equal);
         }
-        let mut resent = 0_u64;
         for day in differing {
-            self.resend(day, &mut resent).await?;
+            self.resend(day).await?;
         }
-        let days_left = self.ask_days(&days, true).await?.len();
+        let resent = self.resent.load(Ordering::Relaxed);
+        let days_left = self.ask_days(&days, Some(resent)).await?.len();
+        self.resent.store(0, Ordering::Relaxed);
         Ok(Compared::Differed { resent, days_left })
     }
 
     async fn ask_days(
         &self,
         days: &[DayWire],
-        resent: bool,
+        resent: Option<u32>,
     ) -> Result<Vec<BusinessDate>, CompareError> {
         let answer: DifferingWire = self
             .post("reconcile/days", &DaysWire { days, resent })
@@ -201,7 +208,7 @@ impl<T: HttpTransport + Clone> LogCompare<T> {
     }
 
     /// Sends again the events of `day` the store still holds and the cloud does not, counting them.
-    async fn resend(&self, day: BusinessDate, resent: &mut u64) -> Result<(), CompareError> {
+    async fn resend(&self, day: BusinessDate) -> Result<(), CompareError> {
         let store_id = self.edge.store_id();
         let mut held = Vec::new();
         let mut after = Some(0);
@@ -215,13 +222,13 @@ impl<T: HttpTransport + Clone> LogCompare<T> {
             let asked = serde_json::json!({ "event_ids": ids });
             let answer: MissingWire = self.post("reconcile", &asked).await?;
             for batch in answer.missing.chunks(BATCH) {
-                self.publish(batch, resent).await?;
+                self.publish(batch).await?;
             }
         }
         Ok(())
     }
 
-    async fn publish(&self, ids: &[EventId], resent: &mut u64) -> Result<(), CompareError> {
+    async fn publish(&self, ids: &[EventId]) -> Result<(), CompareError> {
         let events = self
             .edge
             .store()
@@ -229,11 +236,7 @@ impl<T: HttpTransport + Clone> LogCompare<T> {
         let events = events.await.map_err(failed)?;
         let mut left = events.as_slice();
         while !left.is_empty() {
-            if *resent == 0 {
-                self.handshake().await?;
-            } else {
-                tokio::time::sleep(self.pace).await;
-            }
+            self.handshake().await?;
             // A batch too large for one request goes in as many as it takes.
             let accepted = self.link.publish(left).await.map_err(failed)?.accepted;
             let taken = usize::try_from(accepted).unwrap_or(usize::MAX);
@@ -241,7 +244,11 @@ impl<T: HttpTransport + Clone> LogCompare<T> {
                 return Err(failed("the cloud took none of the events it asked for"));
             }
             left = left.get(taken..).unwrap_or_default();
-            *resent = resent.saturating_add(u64::from(accepted));
+            // Taken by one comparison at a time, so a load and a store lose nothing.
+            let resent = self.resent.load(Ordering::Relaxed);
+            self.resent
+                .store(resent.saturating_add(accepted), Ordering::Relaxed);
+            tokio::time::sleep(self.pace).await;
         }
         Ok(())
     }

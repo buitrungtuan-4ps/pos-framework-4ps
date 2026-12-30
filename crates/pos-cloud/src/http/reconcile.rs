@@ -265,7 +265,7 @@ where
         Ok(missing) => {
             let offered = u32::try_from(candidates.len()).unwrap_or(u32::MAX);
             let found = u32::try_from(missing.len()).unwrap_or(u32::MAX);
-            record_run(state, tenant_id, store_id, offered, found).await;
+            record_run(state, tenant_id, store_id, (offered, found, 0)).await;
             (
                 StatusCode::OK,
                 Json(ReconcileResponse {
@@ -287,8 +287,7 @@ pub(super) async fn record_run<Rec, A, C, K>(
     state: &ReconcileState<Rec, A, C, K>,
     tenant_id: TenantId,
     store_id: StoreId,
-    candidates_offered: u32,
-    missing_found: u32,
+    (candidates_offered, missing_found, events_resent): (u32, u32, u32),
 ) where
     Rec: ReconcileRunStore,
     C: ClockSource,
@@ -302,6 +301,7 @@ pub(super) async fn record_run<Rec, A, C, K>(
         store: store_id,
         candidates_offered,
         missing_found,
+        events_resent,
         ran_at: now,
     };
     if let Err(error) = state.store.record_run(tenant_id, &run).await {
@@ -340,6 +340,8 @@ struct ReconcileRunView {
     candidates_offered: u32,
     /// How many of them the cloud was missing (asked the edge to re-push); zero means fully in sync.
     missing_found: u32,
+    /// How many events the store had sent again when it asked (ADR-0381).
+    events_resent: u32,
     /// Unix ms of the diff.
     ran_at_ms: i64,
 }
@@ -351,6 +353,7 @@ impl ReconcileRunView {
             store_id: run.store.to_string(),
             candidates_offered: run.candidates_offered,
             missing_found: run.missing_found,
+            events_resent: run.events_resent,
             ran_at_ms: run.ran_at.as_milliseconds_since_epoch(),
         }
     }
@@ -370,7 +373,8 @@ impl ReconcileRunView {
         (status = 200, body = [ReconcileRunView], description = "The runs, newest first, as an array: each with `run_id`, \
                                       `store_id`, `candidates_offered` (the events the store \
                                       offered), `missing_found` (how many of them the cloud lacked \
-                                      and asked for again; zero is in sync) and `ran_at_ms`"),
+                                      and asked for again; zero is in sync), `events_resent` (how many the \
+                                      store had sent again) and `ran_at_ms`"),
         (status = 400, description = "tenant_id is absent or not a ULID, or store_id is not a ULID", body = crate::openapi_admin::ErrorResponse),
         (status = 401, description = "No session", body = crate::openapi_admin::ErrorResponse),
         (status = 403, description = "The role lacks console.data.read", body = crate::openapi_admin::ErrorResponse),

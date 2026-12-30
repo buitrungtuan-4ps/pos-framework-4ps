@@ -84,7 +84,8 @@ pub struct ReadModels<Rg, Fl, Wh> {
     pub unserved_orders: Option<Arc<dyn super::unserved::UnservedOrders>>,
     /// Where vendors' and partners' orders expire, which raise `orders_expired` (ADR-0377), or `None`.
     pub expired_orders: Option<Arc<dyn super::expired::ExpiredOrders>>,
-    /// Where the days short of a store's events are kept, which raise `events_missing` (ADR-0381), or `None`.
+    /// What the daily comparisons left behind, which raises `events_missing` and `events_resent` (ADR-0381), or
+    /// `None`.
     pub missing_events: Option<Arc<dyn super::missing::MissingEvents>>,
 }
 
@@ -261,6 +262,11 @@ where
     firing.extend(super::expired::expired_alerts(expired, &tenant_ids, now_ms).await);
     let missing = models.missing_events.as_deref();
     firing.extend(super::missing::missing_alerts(missing, &tenant_ids).await);
+    firing.extend(
+        super::missing::resent_alerts(missing, alerts, &tenant_ids, now_ms)
+            .await
+            .map_err(|e| e.to_string())?,
+    );
     let mut salt = 0_u128;
     let (opened, resolved) = reconcile(alerts, now, &firing, || {
         salt += 1;

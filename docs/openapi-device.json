@@ -1722,7 +1722,7 @@
           }
         ],
         "requestBody": {
-          "description": "`days`: at most 100 business days, each with its count of events and its last event's id and chain hash; `resent`: whether the store has already sent again what was asked for (ADR-0381)",
+          "description": "`days`: at most 100 business days, each with its count of events and its last event's id and chain hash; `resent`: once it has sent again all it can, how many events that was (ADR-0381)",
           "content": {
             "application/json": {
               "schema": {
@@ -3622,8 +3622,13 @@
             "description": "The store's newest business days but the current one, each once."
           },
           "resent": {
-            "type": "boolean",
-            "description": "Whether the store has already sent again what the cloud asked for, so a day still short is kept and\nraises the alert."
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "How many events the store has sent again, once it has sent all it can of what the cloud asked for: a\nday still short is then kept and raises the alert. Absent when it asks first.",
+            "minimum": 0
           }
         }
       },

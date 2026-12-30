@@ -130,7 +130,7 @@ pub use event_archive::{
     ArchiveMonth, ArchiveRunRow, MonthTable, PartitionEnsured, PartitionState, RetentionPolicyRow,
     StoredEvent,
 };
-pub use event_days::{DayGapRow, HeldDayRow, StoreGapsRow};
+pub use event_days::{DayGapRow, HeldDayRow, StoreGapsRow, StoreResentRow};
 pub use fee_rules::{FeeRuleRow, FeeRuleSlot, FeeRuleWrite, PostgresFeeRules};
 pub use fleet::{FleetStoreRow, PostgresFleet};
 pub use floor::{

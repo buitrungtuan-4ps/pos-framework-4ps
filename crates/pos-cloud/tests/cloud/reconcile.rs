@@ -312,7 +312,7 @@ fn held(events: &[EventEnvelope<RawPayload>]) -> Vec<HeldDay> {
 }
 
 /// A store's totals, as it sends them.
-fn totals(events: &[EventEnvelope<RawPayload>], resent: bool) -> serde_json::Value {
+fn totals(events: &[EventEnvelope<RawPayload>], resent: Option<u32>) -> serde_json::Value {
     let days: Vec<_> = held(events)
         .iter()
         .map(|day| {
@@ -370,7 +370,7 @@ async fn ask_days(store: &FakeReconcile, body: &serde_json::Value) -> (StatusCod
 async fn a_stores_days_are_compared_and_a_day_still_short_is_kept() {
     let mut log = three_days();
     // The cloud stamps the owner on what it stores (ADR-0101), and still finds the store's own hash.
-    let sent = totals(&log, false);
+    let sent = totals(&log, None);
     for event in &mut log {
         event.tenant_id = tenant();
     }
@@ -391,7 +391,7 @@ async fn a_stores_days_are_compared_and_a_day_still_short_is_kept() {
     assert_eq!(ask_days(&store, &sent).await.1, day_2);
     assert_eq!(kept(), [], "the store may still hold it");
     let mut again = sent.clone();
-    again["resent"] = true.into();
+    again["resent"] = 4.into();
     assert_eq!(ask_days(&store, &again).await.1, day_2);
     let gap = DayGap {
         business_date: BusinessDate::from_ymd(2026, 12, 2).expect("a date"),
@@ -404,13 +404,14 @@ async fn a_stores_days_are_compared_and_a_day_still_short_is_kept() {
     assert_eq!(ask_days(&store, &sent).await.1, Vec::<String>::new());
     assert_eq!(kept(), [], "the day is whole again");
 
-    // The runs are in the history: six events compared, and one missing in the second and the third.
+    // The runs are in the history: six events compared, one missing in the second and the third, and in the
+    // third what the store says it sent again.
     let runs: Vec<_> = store
         .recorded()
         .iter()
-        .map(|(_, run)| (run.candidates_offered, run.missing_found))
+        .map(|(_, run)| (run.candidates_offered, run.missing_found, run.events_resent))
         .collect();
-    assert_eq!(runs, [(6, 0), (6, 1), (6, 1), (6, 0)]);
+    assert_eq!(runs, [(6, 0, 0), (6, 1, 0), (6, 1, 4), (6, 0, 0)]);
 }
 
 /// The rest of ADR-0381 decisions 4 and 7: another last event is a difference whatever the count, more than
@@ -426,7 +427,7 @@ async fn a_changed_end_is_a_gap_more_is_not_and_an_archived_day_is_left_out() {
     days.remove(2);
     let store = FakeReconcile::default();
     *store.days.lock().expect("lock") = days;
-    let (status, differing) = ask_days(&store, &totals(&log, true)).await;
+    let (status, differing) = ask_days(&store, &totals(&log, Some(0))).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(differing, ["2026-12-02", "2026-12-01"], "newest first");
     let kept = store.gaps.lock().expect("lock").clone();
@@ -436,7 +437,7 @@ async fn a_changed_end_is_a_gap_more_is_not_and_an_archived_day_is_left_out() {
 
 #[tokio::test]
 async fn a_stores_days_are_refused_to_a_stranger_and_when_they_do_not_read() {
-    let body = totals(&three_days(), false);
+    let body = totals(&three_days(), None);
     let store = FakeReconcile::default();
     let keys = FakeKeys::default();
     let router = http::reconcile_router(
