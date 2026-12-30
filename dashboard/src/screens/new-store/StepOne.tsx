@@ -8,6 +8,7 @@
 import { createEffect, type JSXElement, Show } from "solid-js";
 
 import type { Brand, Country, Store } from "../../api/schemas";
+import { PlaceField } from "../../components/PlaceField";
 import { Card, SelectField, TextField } from "../../components/ui";
 import { t } from "../../i18n";
 import { countryName } from "../../lib/setting-source";
@@ -27,7 +28,7 @@ function TemplateField(props: { value: string; onChange: (choice: string) => voi
     // ADR-0262 decision 6: a starter or another store fills the new store's authoring; nothing is
     // applied until HQ applies it from the pending-changes bar.
     <>
-      <SelectField
+      <PlaceField
         label={t("wizard.copyFrom")}
         value={props.value}
         options={[
@@ -35,6 +36,7 @@ function TemplateField(props: { value: string; onChange: (choice: string) => voi
           ...props.stores.map((row) => ({ value: row.store_id, label: t("wizard.copyStore", { name: row.name }) })),
         ]}
         onChange={props.onChange}
+        optional
         placeholder={t("wizard.copyNone")}
         hint={t("wizard.copyHint")}
       />

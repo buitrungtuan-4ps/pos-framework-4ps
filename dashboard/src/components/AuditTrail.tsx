@@ -8,16 +8,13 @@ import { createResource, For, Show } from "solid-js";
 import { api } from "../api/client";
 import type { AuditEntry } from "../api/schemas";
 import { t } from "../i18n";
+import { ageSeconds } from "../lib/clock";
 import { formatInstant, formatRelativeAge } from "../lib/format";
 import { Skeleton, StatusBadge } from "./ui";
 import { auditSentence } from "../lib/audit-words";
 
 /** How many entries one panel pulls; a Detail view's history is short, so this is generous. */
 const AUDIT_PANEL_LIMIT = 50;
-
-function ageSeconds(atMs: number): number {
-  return Math.max(0, (Date.now() - atMs) / 1000);
-}
 
 export function AuditTrail(props: { entityType: string; entityId?: string }) {
   const [entries] = createResource(

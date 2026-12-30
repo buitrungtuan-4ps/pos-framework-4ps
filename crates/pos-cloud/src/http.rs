@@ -128,6 +128,7 @@ pub(crate) mod ota_rollout;
 mod packages;
 mod reason_codes;
 pub(crate) mod reconcile;
+pub(crate) mod reconcile_days;
 pub(crate) mod registry;
 mod release_schedule;
 mod settings;
@@ -301,7 +302,8 @@ pub use translations::translation_router;
 // The error envelope and its helpers live in pos-cloud-api; `crate::http::api_error` and the rest
 // stay importable from here.
 use pos_cloud_reports::revenue::{
-    admin_export_revenue, admin_export_revenue_fees, admin_export_revenue_tax, admin_revenue_daily,
+    admin_export_revenue, admin_export_revenue_fees, admin_export_revenue_tax,
+    admin_revenue_by_store, admin_revenue_daily,
 };
 use pos_cloud_reports::rollups::{
     admin_daily_rollups, admin_export_rollups, admin_rollups_reset, daily_rollups,

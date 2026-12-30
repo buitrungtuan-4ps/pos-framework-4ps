@@ -144,6 +144,16 @@ describe("the bar's settings pair", () => {
 });
 
 describe("the review", () => {
+  it("applies one change to every store it is pending at in one request", async () => {
+    const api = calls();
+    const stores = Array.from({ length: 200 }, (_, at) => `STORE${at}`);
+    const same = (id: string) => id;
+    render(() => <SettingsReview tenant={TENANT} stores={stores} names={{ store: same, brand: same, group: same }} onApplied={vi.fn()} calls={api} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Apply this change" }));
+    await waitFor(() => expect(api.publishSettings).toHaveBeenCalled());
+    expect(api.publishSettings.mock.calls).toEqual([[TENANT, stores]]);
+  });
+
   beforeEach(() => setLocale("en"));
   afterEach(() => cleanup());
 
@@ -156,9 +166,9 @@ describe("the review", () => {
       effectiveConfig: async () => ({ shift: { blind_close: false } }),
       effectiveSettings: async () => [{ setting_key: "shift.blind_close", value: true, ...TENANT_SLOT }],
       listAudit: async () => [audit(`shift.blind_close SETTING_SCOPE_TENANT ${TENANT}`, "setting.set", { value: true, published: false }, Date.now())],
-      publishSettings: vi.fn(async (_tenant: string, store?: string) => {
+      publishSettings: vi.fn(async (_tenant: string, stores: readonly string[]) => {
         applied = true;
-        return { stores: [{ store_id: store ?? "", outcome: "SETTING_PUBLISH_APPLIED" }] };
+        return { stores: stores.map((store_id) => ({ store_id, outcome: "SETTING_PUBLISH_APPLIED" })) };
       }),
     } as never;
   }
@@ -180,7 +190,7 @@ describe("the review", () => {
     fireEvent.click(screen.getByRole("button", { name: "Apply this change" }));
     // Every store took it, so the setting is named as applied.
     await waitFor(() => expect(onApplied).toHaveBeenCalledWith(expect.stringMatching(/./u)));
-    expect(api.publishSettings).toHaveBeenCalledWith(TENANT, STORE_A);
+    expect(api.publishSettings).toHaveBeenCalledWith(TENANT, [STORE_A]);
     await waitFor(() => expect(screen.getByText("No setting is saved and not applied any more.")).toBeTruthy());
   });
 });

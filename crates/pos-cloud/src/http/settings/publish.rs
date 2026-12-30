@@ -8,17 +8,16 @@ use axum::extract::State;
 use axum::http::HeaderMap;
 use axum::response::Response;
 use pos_cloud_api::console::{audit_action, require_permission};
-use pos_cloud_api::response::parse_ulid_fields;
+use pos_cloud_api::response::{parse_ulid_fields, to_its_end};
 use pos_proto::determinism::ClockSource;
 use pos_proto::ids::{ConfigVersionId, StoreId, TenantId};
 
-use super::presets::SettingsStoreRequest;
 use super::{SettingsState, publish_results_response};
 use crate::auth::admin::AdminStore;
 use crate::auth::console_rbac::ConsolePermission;
 use crate::config_tree::{ConfigLevel, ConfigTreeState, ConfigTreeStore};
 use crate::http::setting_refusal::ConfirmCheck;
-use crate::http::{load_tree_for_write, not_found, publish_nodes};
+use crate::http::{load_tree_for_write, publish_nodes};
 use crate::registry::RegistryStore;
 use crate::settings::SettingsStore;
 use crate::store_groups::StoreGroupStore;
@@ -28,8 +27,21 @@ use pos_cloud_config::package_pin::{
     with_content,
 };
 use pos_cloud_config::packages::PackageStore as _;
+use pos_cloud_config::route::stores_named;
 // Moved to pos-cloud-config; imported here, so the settings routes keep reaching it.
 pub(in crate::http) use pos_cloud_config::route::TenantLayout;
+
+/// A `POST /admin/settings/publish` body: the tenant, and one store, several, or without either,
+/// every store.
+#[derive(Debug, Clone, serde::Deserialize, utoipa::ToSchema)]
+pub(super) struct PublishSettingsRequest {
+    tenant_id: String,
+    #[serde(default)]
+    store_id: Option<String>,
+    /// Several stores, in one publish. Not with `store_id`.
+    #[serde(default)]
+    store_ids: Option<Vec<String>>,
+}
 
 #[utoipa::path(
     post,
@@ -37,14 +49,16 @@ pub(in crate::http) use pos_cloud_config::route::TenantLayout;
     security(("session_cookie" = [])),
     extensions(("x-permission" = json!("console.config.publish"))),
     request_body(
-        content = SettingsStoreRequest, description = "The tenant, and optionally one store. Without a store, every store of the \
-                       tenant is republished",
+        content = PublishSettingsRequest, description = "The tenant, and optionally one store in `store_id` or several in `store_ids`. \
+                       Without either, every store of the tenant is republished. The publish runs \
+                       to its end when the caller goes away",
         content_type = "application/json",
     ),
     responses(
         (status = 200, body = StoresPublished<SettingPublishResult>, description = "Each store's resolved settings republished, with the same \
                                       per-store outcomes as a write"),
-        (status = 400, description = "tenant_id or store_id is not a ULID", body = crate::openapi_admin::ErrorResponse),
+        (status = 400, description = "tenant_id, store_id or a store_ids entry is not a ULID, \
+                                      store_ids is empty, or both were sent", body = crate::openapi_admin::ErrorResponse),
         (status = 401, description = "No session", body = crate::openapi_admin::ErrorResponse),
         (status = 403, description = "The role lacks console.config.publish", body = crate::openapi_admin::ErrorResponse),
         (status = 404, description = "The tenant has no such store", body = crate::openapi_admin::ErrorResponse),
@@ -53,8 +67,8 @@ pub(in crate::http) use pos_cloud_config::route::TenantLayout;
     ),
     tag = "settings",
 )]
-/// `POST /admin/settings/publish` — republishes the settings of one store, or of every store of the
-/// tenant.
+/// `POST /admin/settings/publish` — republishes the settings of one store, of several, or of every
+/// store of the tenant.
 ///
 /// A write republishes every store it reaches by itself. What it cannot see is a store that moved:
 /// a store given another brand, or added to or removed from a store group, keeps the values it was
@@ -63,7 +77,7 @@ pub(in crate::http) use pos_cloud_config::route::TenantLayout;
 pub(super) async fn admin_publish_settings<St, Rg, Grp, Cfg, A, C>(
     State(state): State<SettingsState<St, Rg, Grp, Cfg, A, C>>,
     headers: HeaderMap,
-    Json(request): Json<SettingsStoreRequest>,
+    Json(request): Json<PublishSettingsRequest>,
 ) -> Response
 where
     St: SettingsStore + SettingsPackages + Clone + Send + Sync + 'static,
@@ -99,33 +113,31 @@ where
         Ok(layout) => layout,
         Err(refusal) => return refusal,
     };
-    let stores: Vec<StoreId> = match request.store_id.as_deref().map(str::trim) {
-        None | Some("") => layout.stores.iter().map(|store| store.store_id).collect(),
-        Some(text) => {
-            let store_id = match parse_ulid_fields([("store_id", text)]) {
-                Ok([store_id]) => StoreId::new(store_id),
-                Err(refusal) => return refusal,
-            };
-            if layout.placement(store_id).is_none() {
-                return not_found("store");
-            }
-            vec![store_id]
-        }
+    let stores = match stores_named(
+        request.store_id.as_deref(),
+        request.store_ids.as_deref(),
+        &layout.stores,
+    ) {
+        Ok(stores) => stores,
+        Err(refusal) => return refusal,
     };
-    let results = publish_settings_to(&state, tenant_id, &layout, &stores).await;
-    audit_action(
-        &state.audit,
-        &state.clock,
-        &context,
-        Some(tenant_id),
-        "setting.publish",
-        "tenant",
-        &tenant_id.to_string(),
-        None,
-        Some(serde_json::json!({ "stores": stores.len() })),
-    )
-    .await;
-    publish_results_response(&results)
+    to_its_end(async move {
+        let results = publish_settings_to(&state, tenant_id, &layout, &stores).await;
+        audit_action(
+            &state.audit,
+            &state.clock,
+            &context,
+            Some(tenant_id),
+            "setting.publish",
+            "tenant",
+            &tenant_id.to_string(),
+            None,
+            Some(serde_json::json!({ "stores": stores.len() })),
+        )
+        .await;
+        publish_results_response(&results)
+    })
+    .await
 }
 
 /// How one store's settings publish went, as its token.

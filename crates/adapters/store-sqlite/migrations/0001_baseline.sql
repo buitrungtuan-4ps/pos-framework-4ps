@@ -18,6 +18,20 @@ CREATE TABLE events (
 ) WITHOUT ROWID;
 CREATE UNIQUE INDEX idx_events_store_id_seq ON events (store_id, seq);
 
+-- One row per business day: how many events were committed for it, and the last of them. It stays when
+-- the events age out, so the cloud's log can still be compared.
+-- ADR-0381.
+CREATE TABLE event_days (
+    store_id TEXT NOT NULL,
+    business_date TEXT NOT NULL,
+    events INTEGER NOT NULL,
+    first_seq INTEGER NOT NULL,
+    last_seq INTEGER NOT NULL,
+    last_event_id TEXT NOT NULL,
+    last_hash TEXT NOT NULL,
+    PRIMARY KEY (store_id, business_date)
+) WITHOUT ROWID;
+
 -- One row per committed event waiting to be sent to the cloud, with its type.
 -- ADR-0026, ADR-0264.
 CREATE TABLE outbox (

@@ -63,7 +63,11 @@ use crate::dashboard::projector::StoreCatalog;
 use pos_core::lease::LeaseGeneration;
 
 use crate::connections::{Connection, ConnectionStore, ConnectionStoreError};
-use crate::fleet::{FleetRow, FleetStore, FleetStoreError, OtaReportStore, PrintAgentStanding};
+use pos_cloud_api::paged::ListFilter;
+
+use crate::fleet::{
+    FleetRow, FleetSort, FleetStore, FleetStoreError, OtaReportStore, PrintAgentStanding,
+};
 use crate::lease::{
     LeaseBump, LeaseBumpOutcome, LeaseStore, LeaseStoreError, Region, RegionAcknowledgement,
     RegionAcknowledgementError, RegionAcknowledgementStore, RegionWrite, RetireOutcome,
@@ -531,12 +535,12 @@ impl ReconcileRunStore for PostgresReconcile {
         // pathological manifest records as i32::MAX rather than overflowing.
         let offered = i32::try_from(run.candidates_offered).unwrap_or(i32::MAX);
         let missing = i32::try_from(run.missing_found).unwrap_or(i32::MAX);
+        let resent = i32::try_from(run.events_resent).unwrap_or(i32::MAX);
         self.record_reconcile_run(
             &run.run_id,
             &tenant.to_string(),
             &run.store.to_string(),
-            offered,
-            missing,
+            (offered, missing, resent),
             run.ran_at.as_milliseconds_since_epoch(),
         )
         .await
@@ -576,6 +580,7 @@ impl ReconcileRunStore for PostgresReconcile {
                     store,
                     candidates_offered: u32::try_from(row.candidates_offered).unwrap_or(0),
                     missing_found: u32::try_from(row.missing_found).unwrap_or(0),
+                    events_resent: u32::try_from(row.events_resent).unwrap_or(0),
                     ran_at,
                 })
             })
@@ -907,6 +912,25 @@ impl FleetStore for PostgresFleet {
             .await
             .map_err(|error| FleetStoreError::new(error.to_string()))?;
         rows.into_iter().map(fleet_row).collect()
+    }
+
+    async fn list_fleet_page(
+        &self,
+        tenant: TenantId,
+        page: PageRequest,
+        filter: &ListFilter<FleetSort>,
+    ) -> Result<Page<FleetRow>, FleetStoreError> {
+        let (rows, total) = self
+            .list_page(
+                &tenant.to_string(),
+                filter.search.as_deref(),
+                (filter.sort.0, filter.descending),
+                (i64::from(page.limit()), i64::from(page.offset())),
+            )
+            .await
+            .map_err(|error| FleetStoreError::new(error.to_string()))?;
+        let rows = rows.into_iter().map(fleet_row).collect::<Result<_, _>>()?;
+        Ok(Page::new(rows, u32::try_from(total).unwrap_or(u32::MAX)))
     }
 
     async fn store_detail(

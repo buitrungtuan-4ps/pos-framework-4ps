@@ -6,6 +6,10 @@
 //! decision 5). The feed reads events in the order they arrive, so it can read a `billing.bill.voided`
 //! first. It holds the void, and applies it when it records the invoice. A void of a bill that never
 //! had an invoice stays held.
+//!
+//! A void of an invoice the vendor has not numbered yet
+//! ([ADR-0251](../../../../docs/adr/0251-a-vendor-numbered-invoice-waits-for-its-number-and-the-store-learns-it.md)
+//! decision 3) is held here too, so the store's other bills go on, and is applied once the number is known.
 
 use std::collections::BTreeMap;
 use std::sync::Mutex;
@@ -17,7 +21,8 @@ use super::feed::{FeedError, FeedFuture};
 
 /// The held voids: a table in `store-postgres`, or [`InMemoryHeldVoids`] in tests.
 pub trait HeldVoids: Send + Sync {
-    /// Holds a void. One already held for the bill stays as it is.
+    /// Holds a void. One already held for the bill stays as it is, but for waiting for a number, which
+    /// it may start to.
     fn hold(&self, row: HeldVoidRow) -> FeedFuture<'_, ()>;
     /// The void held for a bill, if any.
     fn held(
@@ -26,6 +31,9 @@ pub trait HeldVoids: Send + Sync {
         store: StoreId,
         bill_id: String,
     ) -> FeedFuture<'_, Option<HeldVoidRow>>;
+    /// The store's voids that waited for the number of their invoice and need not any more, oldest first
+    /// and a bounded number at a time. May include one that still waits, which applying leaves held.
+    fn numbered(&self, tenant: TenantId, store: StoreId) -> FeedFuture<'_, Vec<HeldVoidRow>>;
     /// Lets go of the void held for a bill, once it is applied.
     fn release(&self, tenant: TenantId, store: StoreId, bill_id: String) -> FeedFuture<'_, ()>;
 }
@@ -47,6 +55,14 @@ impl HeldVoids for store_postgres::PostgresHeldVoids {
     ) -> FeedFuture<'_, Option<HeldVoidRow>> {
         Box::pin(async move {
             Self::held(self, &tenant.to_string(), &store.to_string(), &bill_id)
+                .await
+                .map_err(text)
+        })
+    }
+
+    fn numbered(&self, tenant: TenantId, store: StoreId) -> FeedFuture<'_, Vec<HeldVoidRow>> {
+        Box::pin(async move {
+            Self::numbered(self, &tenant.to_string(), &store.to_string())
                 .await
                 .map_err(text)
         })
@@ -80,12 +96,13 @@ impl InMemoryHeldVoids {
 impl HeldVoids for InMemoryHeldVoids {
     fn hold(&self, row: HeldVoidRow) -> FeedFuture<'_, ()> {
         let done = self.with(|rows| {
-            rows.entry((
+            let waits = row.waits_for_number;
+            let key = (
                 row.tenant_id.clone(),
                 row.store_id.clone(),
                 row.bill_id.clone(),
-            ))
-            .or_insert(row);
+            );
+            rows.entry(key).or_insert(row).waits_for_number |= waits;
         });
         Box::pin(async move { done })
     }
@@ -99,6 +116,21 @@ impl HeldVoids for InMemoryHeldVoids {
         let key = (tenant.to_string(), store.to_string(), bill_id);
         let held = self.with(|rows| rows.get(&key).cloned());
         Box::pin(async move { held })
+    }
+
+    fn numbered(&self, tenant: TenantId, store: StoreId) -> FeedFuture<'_, Vec<HeldVoidRow>> {
+        let (tenant, store) = (tenant.to_string(), store.to_string());
+        let waiting = self.with(|rows| {
+            let mut waiting: Vec<HeldVoidRow> = rows
+                .values()
+                .filter(|row| row.tenant_id == tenant && row.store_id == store)
+                .filter(|row| row.waits_for_number)
+                .cloned()
+                .collect();
+            waiting.sort_by_key(|row| row.held_at_ms);
+            waiting
+        });
+        Box::pin(async move { waiting })
     }
 
     fn release(&self, tenant: TenantId, store: StoreId, bill_id: String) -> FeedFuture<'_, ()> {

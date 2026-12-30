@@ -375,6 +375,7 @@ From [`docs/openapi-admin.json`](../openapi-admin.json).
 | GET | `/admin/reconcile` | `admin_reconcile_runs` | `session_cookie` | `console.data.read` | [`crates/pos-cloud/src/http/reconcile.rs`](../../crates/pos-cloud/src/http/reconcile.rs) |
 | GET | `/admin/recovery-codes` | `admin_recovery_codes_status` | `session_cookie` | `self` | [`crates/pos-cloud/src/http/admin/security.rs`](../../crates/pos-cloud/src/http/admin/security.rs) |
 | POST | `/admin/recovery-codes` | `admin_generate_recovery_codes` | `session_cookie` | `self` | [`crates/pos-cloud/src/http/admin/security.rs`](../../crates/pos-cloud/src/http/admin/security.rs) |
+| GET | `/admin/reports/revenue-by-store` | `admin_revenue_by_store` | `session_cookie` | `console.reports.revenue` | [`crates/pos-cloud-reports/src/revenue.rs`](../../crates/pos-cloud-reports/src/revenue.rs) |
 | POST | `/admin/role-presets` | `admin_add_role_presets` | `session_cookie` | `console.people.manage` | [`crates/pos-cloud/src/http/registry/role_presets.rs`](../../crates/pos-cloud/src/http/registry/role_presets.rs) |
 | GET | `/admin/roles` | `admin_list_roles` | `session_cookie` | `console.data.read` | [`crates/pos-cloud-people/src/routes/roles.rs`](../../crates/pos-cloud-people/src/routes/roles.rs) |
 | POST | `/admin/roles` | `admin_create_role` | `session_cookie` | `console.people.manage` | [`crates/pos-cloud-people/src/routes/roles.rs`](../../crates/pos-cloud-people/src/routes/roles.rs) |
@@ -481,6 +482,7 @@ From [`docs/openapi-device.json`](../openapi-device.json).
 | GET | `/sync/stores/{store_id}/orders` | `pull_orders` | `device_credential` (relay_orders) | — | [`crates/pos-cloud/src/relay/sync.rs`](../../crates/pos-cloud/src/relay/sync.rs) |
 | POST | `/sync/stores/{store_id}/orders/{queued_id}/ack` | `ack_order` | `device_credential` (relay_orders) | — | [`crates/pos-cloud/src/relay/sync.rs`](../../crates/pos-cloud/src/relay/sync.rs) |
 | POST | `/sync/stores/{store_id}/reconcile` | `store_reconcile` | `device_credential` (read_config) | — | [`crates/pos-cloud/src/http/reconcile.rs`](../../crates/pos-cloud/src/http/reconcile.rs) |
+| POST | `/sync/stores/{store_id}/reconcile/days` | `store_reconcile_days` | `device_credential` (read_config) | — | [`crates/pos-cloud/src/http/reconcile_days.rs`](../../crates/pos-cloud/src/http/reconcile_days.rs) |
 | POST | `/sync/stores/{store_id}/report` | `receive_store_report` | `device_credential` (read_config) | — | [`crates/pos-cloud/src/http/ota/report.rs`](../../crates/pos-cloud/src/http/ota/report.rs) |
 | POST | `/sync/stores/{store_id}/store-lan-intermediate` | `renew_store_lan_intermediate` | `device_credential` (read_config) | — | [`crates/pos-cloud/src/http/store_lan.rs`](../../crates/pos-cloud/src/http/store_lan.rs) |
 | GET | `/sync/stores/{store_id}/subjects/{subject_id}` | `read_recipient` | `device_credential` (relay_orders) | — | [`crates/pos-cloud/src/connectors/recipient.rs`](../../crates/pos-cloud/src/connectors/recipient.rs) |

@@ -129,6 +129,7 @@ fn a_held_void_waits_for_its_bill_and_is_let_go_of() {
             void_event_id: "E1".to_owned(),
             applied_kind: Some("REPLACEMENT".to_owned()),
             held_at_ms: 10,
+            waits_for_number: false,
         };
         voids.hold(&row).await.expect("hold");
         let later = HeldVoidRow {
@@ -147,6 +148,64 @@ fn a_held_void_waits_for_its_bill_and_is_let_go_of() {
         voids.release(TENANT_A, STORE, "B1").await.expect("release");
         let read = voids.held(TENANT_A, STORE, "B1").await.expect("held");
         assert_eq!(read, None);
+    });
+}
+
+/// A void that waits for its invoice's number is read once the vendor gives it, or refuses the invoice, and
+/// not before. One held before its invoice arrived may start to wait, and keeps the void it was held for.
+#[test]
+fn a_held_void_is_read_once_its_invoice_has_a_number() {
+    block_on(async {
+        let (store, _admin) = prepared().await.expect("prepare the database");
+        let (voids, submissions) = (store.einvoice_held_voids(), store.einvoice_submissions());
+        let held = |bill: &str, waits_for_number| HeldVoidRow {
+            tenant_id: TENANT_A.to_owned(),
+            store_id: STORE.to_owned(),
+            bill_id: bill.to_owned(),
+            void_event_id: format!("V-{bill}"),
+            applied_kind: None,
+            held_at_ms: 10,
+            waits_for_number,
+        };
+        // B1 is numbered below, B2 refused, B3 never answered, and B4 never had an invoice.
+        for void in [
+            held("B1", false),
+            held("B1", true),
+            held("B2", true),
+            held("B3", true),
+            held("B4", false),
+        ] {
+            voids.hold(&void).await.expect("hold");
+        }
+        let pending = |bill: &str| SubmissionRow {
+            bill_id: bill.to_owned(),
+            invoice_number: format!("PENDING/I-{bill}"),
+            ..row(&format!("I-{bill}"), 10)
+        };
+        for bill in ["B1", "B2", "B3"] {
+            submissions.record(&pending(bill)).await.expect("record");
+        }
+        let numbered = async |tenant| {
+            let read = voids.numbered(tenant, STORE).await.expect("numbered");
+            read.into_iter()
+                .map(|void| void.bill_id)
+                .collect::<Vec<_>>()
+        };
+        assert!(numbered(TENANT_A).await.is_empty(), "none has a number");
+
+        let given = SubmissionRow {
+            invoice_number: "V/00000001".to_owned(),
+            state: "SUBMITTED".to_owned(),
+            ..pending("B1")
+        };
+        let refused = SubmissionRow {
+            state: "REJECTED".to_owned(),
+            ..pending("B2")
+        };
+        submissions.settle(&given).await.expect("settle");
+        submissions.settle(&refused).await.expect("settle");
+        assert_eq!(numbered(TENANT_A).await, ["B1", "B2"]);
+        assert!(numbered(TENANT_B).await.is_empty(), "its tenant only");
     });
 }
 

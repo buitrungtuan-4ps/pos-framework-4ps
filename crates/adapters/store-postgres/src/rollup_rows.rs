@@ -16,7 +16,7 @@ use tokio_postgres::Transaction;
 
 use crate::event_archive::DETACHED_MONTHS;
 use crate::log_position;
-use crate::store::{pool_unavailable, unavailable};
+use crate::store::{pool_unavailable, unavailable, window_total};
 
 /// The rollup read model over a shared pool. Built by [`PostgresStore::rollups`](crate::PostgresStore::rollups).
 #[derive(Clone, Debug)]
@@ -122,6 +122,42 @@ fn day_of(row: &tokio_postgres::Row) -> RollupDayText {
         vendors: row.get(4),
     }
 }
+
+/// What one store took over a window, in one currency's minor units.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StoreRevenueRow {
+    /// The store.
+    pub store_id: String,
+    /// Its name.
+    pub name: String,
+    /// The currency of `net`, empty for a store that settled nothing.
+    pub currency_code: String,
+    /// Settled bills.
+    pub bills: i64,
+    /// What guests owed on them.
+    pub net: i64,
+}
+
+/// `totals`: each active store's bills and takings per currency, over the newest `$4` of its days
+/// between `$2` and `$3`.
+const STORE_REVENUE: &str = "WITH dated AS ( \
+         SELECT store_id, revenue, \
+                row_number() OVER (PARTITION BY store_id ORDER BY business_date DESC) AS newest \
+         FROM rollup_days \
+         WHERE tenant_id = $1 AND revenue IS NOT NULL \
+           AND ($2::text IS NULL OR business_date >= $2::text::date) \
+           AND ($3::text IS NULL OR business_date <= $3::text::date) \
+     ), days AS ( \
+         SELECT store_id, day.currency_code, day.bills, day.net \
+         FROM dated, jsonb_to_record(revenue) AS day(currency_code text, bills bigint, net bigint) \
+         WHERE newest <= $4 AND day.currency_code <> '' \
+     ), totals AS ( \
+         SELECT s.store_id, s.name, COALESCE(d.currency_code, '') AS currency_code, \
+                COALESCE(sum(d.bills), 0)::bigint AS bills, COALESCE(sum(d.net), 0)::bigint AS net \
+         FROM stores s LEFT JOIN days d ON d.store_id = s.store_id \
+         WHERE s.tenant_id = $1 AND s.status = 'active' \
+         GROUP BY s.store_id, s.name, d.currency_code \
+     )";
 
 impl PostgresRollups {
     /// Where the store's cursor stands, or `None` where it has no head row yet. Reads no JSON.
@@ -304,6 +340,50 @@ impl PostgresRollups {
             .rev()
             .map(|row| (row.get(0), row.get(1)))
             .collect())
+    }
+
+    /// What each of the tenant's active stores took between `from` and `to` (inclusive, either
+    /// open) over the newest `days` of its trading days there, the highest first, and how many
+    /// rows there are. A store that took nothing is a row of zeros, and one that traded in two
+    /// currencies is a row for each: amounts of two currencies are never added up.
+    ///
+    /// # Errors
+    ///
+    /// [`PortError::unavailable`] if the database cannot be reached.
+    pub async fn revenue_by_store(
+        &self,
+        tenant: TenantId,
+        (from, to, days): (Option<&str>, Option<&str>, i64),
+        (limit, offset): (i64, i64),
+    ) -> Result<(Vec<StoreRevenueRow>, i64), PortError> {
+        let connection = self.pool.get().await.map_err(pool_unavailable)?;
+        let tenant = tenant.to_string();
+        let rows = connection
+            .query(
+                &format!(
+                    "{STORE_REVENUE} SELECT store_id, name, currency_code, bills, net, \
+                     count(*) OVER() FROM totals \
+                     ORDER BY net DESC, name, store_id, currency_code LIMIT $5 OFFSET $6"
+                ),
+                &[&tenant, &from, &to, &days, &limit, &offset],
+            )
+            .await
+            .map_err(unavailable)?;
+        let total = window_total(
+            &connection,
+            &rows,
+            &format!("{STORE_REVENUE} SELECT count(*) FROM totals"),
+            &[&tenant, &from, &to, &days],
+        )
+        .await?;
+        let read = |row: &tokio_postgres::Row| StoreRevenueRow {
+            store_id: row.get(0),
+            name: row.get(1),
+            currency_code: row.get(2),
+            bills: row.get(3),
+            net: row.get(4),
+        };
+        Ok((rows.iter().map(read).collect(), total))
     }
 
     /// The store's newest business date with figures in `column`, if any.

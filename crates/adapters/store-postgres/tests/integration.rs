@@ -145,7 +145,7 @@ impl EventStoreHarness for StoreHarness {
                  catalog_items, catalog_layout_buttons, catalog_menu_sections, catalog_menus, \
                  catalog_menu_price_rules, catalog_modifier_group_assignments, catalog_modifier_group_options, \
                  catalog_modifier_groups, catalog_placements, catalog_tax_classes, catalog_tax_rate_versions, \
-                 catalog_tax_rates, config_node_drafts, config_tree_versions, config_trees, custom_subjects, custom_value_cursors, custom_values, device_claims, device_credentials, device_proposals, devices, einvoice_feed_cursors, einvoice_held_voids, einvoice_submissions, \
+                 catalog_tax_rates, config_node_drafts, config_tree_versions, config_trees, custom_subjects, custom_value_cursors, custom_values, device_claims, device_credentials, device_proposals, devices, einvoice_feed_cursors, einvoice_held_voids, einvoice_submissions, event_day_gaps, \
                  employee_scope_assignments, employee_store_assignments, employees, event_archive_holds, event_archive_runs, event_outbox, event_retention_policies, events, fee_rules, floor_areas, floor_tables, \
                  gateway_calls, gateway_endpoints, \
                  integration_connections, integration_runs, inventory_items, kitchen_stations, media_assets, order_queue, ota_releases, \
@@ -219,7 +219,7 @@ async fn prepared() -> Setup<(PostgresStore, Client)> {
              catalog_items, catalog_layout_buttons, catalog_menu_sections, catalog_menus, \
                  catalog_menu_price_rules, catalog_modifier_group_assignments, catalog_modifier_group_options, \
              catalog_modifier_groups, catalog_placements, catalog_tax_classes, catalog_tax_rate_versions, \
-             catalog_tax_rates, config_node_drafts, config_tree_versions, config_trees, custom_subjects, custom_value_cursors, custom_values, device_claims, device_credentials, device_proposals, devices, einvoice_feed_cursors, einvoice_held_voids, einvoice_submissions, \
+             catalog_tax_rates, config_node_drafts, config_tree_versions, config_trees, custom_subjects, custom_value_cursors, custom_values, device_claims, device_credentials, device_proposals, devices, einvoice_feed_cursors, einvoice_held_voids, einvoice_submissions, event_day_gaps, \
              employee_scope_assignments, employee_store_assignments, employees, event_archive_holds, event_archive_runs, event_outbox, event_retention_policies, events, fee_rules, floor_areas, floor_tables, \
              gateway_calls, gateway_endpoints, \
              integration_connections, integration_runs, inventory_items, kitchen_stations, media_assets, order_queue, ota_releases, \
@@ -744,6 +744,12 @@ mod floor_tree;
 
 #[path = "integration/catalog_item_pages.rs"]
 mod catalog_item_pages;
+
+#[path = "integration/store_revenue.rs"]
+mod store_revenue;
+
+#[path = "integration/store_pages.rs"]
+mod store_pages;
 
 #[path = "integration/catalog_keyed_rows.rs"]
 mod catalog_keyed_rows;

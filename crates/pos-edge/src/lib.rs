@@ -60,6 +60,7 @@ pub mod held_request;
 pub mod http;
 pub mod installer;
 pub mod invoice_loop;
+pub mod log_compare;
 pub mod note_loop;
 pub mod order_in;
 pub mod origins;

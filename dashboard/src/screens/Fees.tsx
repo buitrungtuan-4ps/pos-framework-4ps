@@ -60,6 +60,7 @@ import { createAdminResource, failureOf } from "../lib/resource";
 import { RequireContext } from "../lib/scoped";
 import { formatAmount } from "../state/money";
 import { storeId, tenantId } from "../state/session";
+import { PlaceField } from "../components/PlaceField";
 import {
   Banner,
   Button,
@@ -832,22 +833,16 @@ export function Fees() {
     const at = scope();
     const id = target();
     const targets = reached().map((row) => row.store_id);
+    if (at !== TENANT && targets.length === 0) {
+      return;
+    }
     write(
-      async () => {
-        if (at === TENANT) {
-          return api.publishFees(tenantId());
-        }
-        const answers: FeePublishResult[] = [];
-        for (const store of at === STORE ? [id] : targets) {
-          answers.push(...(await api.publishFees(tenantId(), store)).stores);
-        }
-        return { stores: answers };
-      },
+      () => api.publishFees(tenantId(), at === TENANT ? undefined : at === STORE ? id : targets),
       () => toast.ok(t("fees.republished")),
     );
   };
 
-  /** Publishes again to each store the last write did not reach, one at a time, and folds the answers in. */
+  /** Publishes again to each store the last write did not reach, in one request, and folds the answers in. */
   const publishAgain = () => {
     const shown = report();
     if (shown === null) {
@@ -861,10 +856,7 @@ export function Fees() {
     }
     write(
       async () => {
-        const answers: FeePublishResult[] = [];
-        for (const store of again) {
-          answers.push(...(await api.publishFees(tenantId(), store)).stores);
-        }
+        const answers = (await api.publishFees(tenantId(), again)).stores;
         return {
           stores: shown.stores.map(
             (row) => answers.find((answer) => sameId(answer.store_id, row.store_id)) ?? row,
@@ -1226,11 +1218,10 @@ export function Fees() {
             <p class="text-sm text-ink">{t("fees.previewAt", { store: storeName(previewStore()) })}</p>
           }
         >
-          <SelectField
-            label={t("fees.previewStore")}
-            value={previewStore()}
+          <PlaceField
+            label={t("fees.previewStore")} value={previewStore()}
             options={reached().map((row) => ({ value: row.store_id, label: row.name }))}
-            onChange={setPreviewStore}
+            onChange={setPreviewStore} placeholder={t("fees.previewStore")}
           />
         </Show>
         <SelectField

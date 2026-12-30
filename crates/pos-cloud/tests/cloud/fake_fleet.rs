@@ -7,13 +7,17 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use pos_cloud::audit::{AuditRecorder, NoopAuditRecorder};
-use pos_cloud::fleet::{FleetRow, FleetStore, FleetStoreError};
+use pos_cloud::fleet::{FleetRow, FleetSort, FleetStore, FleetStoreError};
 use pos_cloud::health::{TaskHealth, TaskHealthError, TaskHealthStore};
+use pos_cloud::paging::{Page, PageRequest};
 use pos_cloud::{Cloud, http};
+use pos_cloud_api::paged::ListFilter;
 use pos_fakes::FakeStore;
 use pos_proto::ids::{StoreId, TenantId};
 use pos_proto::time::Timestamp;
+use store_postgres::FleetOrder;
 
+use crate::fake_registry::window;
 use crate::{
     FakeAdmin, FakeConfigTrees, FakeKeys, FakeRollups, FakeWebhooks, NOW_MS, app_all, clock,
 };
@@ -43,6 +47,24 @@ impl FleetStore for FakeFleet {
             .filter(|(row_tenant, _)| *row_tenant == tenant)
             .map(|(_, row)| row.clone())
             .collect())
+    }
+
+    async fn list_fleet_page(
+        &self,
+        tenant: TenantId,
+        page: PageRequest,
+        filter: &ListFilter<FleetSort>,
+    ) -> Result<Page<FleetRow>, FleetStoreError> {
+        let mut rows = self.list_fleet(tenant).await?;
+        let needle = filter.search.clone().unwrap_or_default().to_lowercase();
+        rows.retain(|row| row.name.to_lowercase().contains(&needle));
+        if filter.sort == FleetSort(FleetOrder::Backlog) {
+            rows.sort_by_key(|row| row.relay_backlog);
+        }
+        if filter.descending {
+            rows.reverse();
+        }
+        Ok(window(rows, page))
     }
 
     async fn store_detail(

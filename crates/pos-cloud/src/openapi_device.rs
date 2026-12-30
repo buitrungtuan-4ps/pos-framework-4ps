@@ -56,6 +56,7 @@ use pos_cloud_api::error_schema::{ErrorBody, ErrorDetail, ErrorResponse};
         crate::http::edge_publish_events,
         crate::http::edge_events_hello,
         crate::http::reconcile::store_reconcile,
+        crate::http::reconcile_days::store_reconcile_days,
         crate::relay::sync::pull_orders,
         crate::relay::sync::ack_order,
         crate::connectors::recipient::read_recipient,

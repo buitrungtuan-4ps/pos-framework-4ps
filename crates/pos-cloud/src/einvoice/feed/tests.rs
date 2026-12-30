@@ -32,7 +32,7 @@ use crate::dashboard::projector::StoreCatalog;
 use crate::einvoice::corrections::{Corrector, StoreEInvoice};
 use crate::einvoice::due::{SubmitReport, submit_due};
 use crate::einvoice::feed::FeedFuture;
-use crate::einvoice::held_voids::InMemoryHeldVoids;
+use crate::einvoice::held_voids::{HeldVoids, InMemoryHeldVoids};
 use crate::einvoice::requests::{CorrectionRequests as _, InMemoryCorrectionRequests};
 use crate::einvoice::sandbox::{SandboxEInvoice, SandboxMode};
 use crate::einvoice::symbols::{
@@ -745,11 +745,10 @@ async fn a_void_of_a_pending_invoice_is_corrected_once_the_vendor_has_numbered_i
     append(&events, &batch).await;
     let submissions = InMemorySubmissions::default();
     let corrector = corrector("EINVOICE_KIND_ADJUSTMENT").await;
-    assert!(
-        feed_store(&events, &submissions, &corrector, tenant(), store(), NOW_MS)
-            .await
-            .is_err(),
-        "a correction names the number it corrects, so it waits"
+    assert_eq!(
+        feed_store(&events, &submissions, &corrector, tenant(), store(), NOW_MS).await,
+        Ok(1),
+        "the invoice alone: a correction names the number it corrects, so it waits"
     );
     let provider = SandboxEInvoice::new();
     submit_due(&submissions, &Recorded::default(), &provider, NOW_MS, ONE)
@@ -782,6 +781,152 @@ async fn a_void_of_a_pending_invoice_is_corrected_once_the_vendor_has_numbered_i
         Some(original.invoice_number.as_str())
     );
     assert_eq!(correction.total_minor, -165_000);
+}
+
+/// One bill's wait for the vendor's number stops no other bill of the store, whichever of its void and its
+/// invoice arrived first, and the wait takes no correction number.
+#[tokio::test]
+async fn a_void_that_waits_for_the_vendors_number_stops_no_other_bill() {
+    let events = FakeStore::new();
+    let submissions = InMemorySubmissions::default();
+    let corrector = corrector("EINVOICE_KIND_ADJUSTMENT").await;
+    // Bills 1 and 2 wait for the vendor, 2 voided before its invoice arrived. Bill 3 has the store's own
+    // number, and is voided after them.
+    let mut invoices = vendor_log(&[1, 2]);
+    let second = invoices.remove(1);
+    let mut batch = invoices;
+    batch.extend([voided(1, 0xF0 << 100), voided(2, 0xF1 << 100), second]);
+    batch.push(log(2, &[3]).remove(2));
+    batch.push(voided(3, 0xF2 << 100));
+    append(&events, &batch).await;
+    let feed =
+        async |at| feed_store(&events, &submissions, &corrector, tenant(), store(), at).await;
+    assert_eq!(
+        feed(NOW_MS).await,
+        Ok(4),
+        "three invoices and one correction"
+    );
+    let corrected = async || {
+        let mut rows = submissions.list(tenant(), None, false).await.expect("list");
+        rows.retain(|row| row.corrects_invoice_number.is_some());
+        rows.sort_by(|a, b| a.invoice_number.cmp(&b.invoice_number));
+        let bill =
+            |row: &store_postgres::SubmissionRow| (row.invoice_number.clone(), row.bill_id.clone());
+        rows.iter().map(bill).collect::<Vec<_>>()
+    };
+    let numbered = |sequence: u32, bill: u128| {
+        let bill = BillId::new(Ulid::from_u128(bill)).to_string();
+        (format!("1K26TAA/{sequence:08}"), bill)
+    };
+    assert_eq!(corrected().await, [numbered(1, 3)]);
+    assert_eq!(feed(NOW_MS + 1).await, Ok(0), "the vendor has not answered");
+
+    submit_due(
+        &submissions,
+        &Recorded::default(),
+        &SandboxEInvoice::new(),
+        NOW_MS + 1,
+        ONE,
+    )
+    .await
+    .expect("numbers both");
+    assert_eq!(feed(NOW_MS + 2).await, Ok(2));
+    assert_eq!(feed(NOW_MS + 3).await, Ok(0), "each once");
+    let all = [numbered(1, 3), numbered(2, 1), numbered(3, 2)];
+    assert_eq!(
+        corrected().await,
+        all,
+        "each took the next number when it was recorded"
+    );
+}
+
+/// Held voids whose rows cannot be let go of until told otherwise, as when the cloud stops in between.
+#[derive(Default)]
+struct StopsBeforeRelease {
+    voids: InMemoryHeldVoids,
+    releases: std::sync::atomic::AtomicBool,
+}
+
+impl HeldVoids for StopsBeforeRelease {
+    fn hold(&self, row: store_postgres::HeldVoidRow) -> FeedFuture<'_, ()> {
+        self.voids.hold(row)
+    }
+
+    fn held(
+        &self,
+        tenant: TenantId,
+        store: StoreId,
+        bill_id: String,
+    ) -> FeedFuture<'_, Option<store_postgres::HeldVoidRow>> {
+        self.voids.held(tenant, store, bill_id)
+    }
+
+    fn numbered(
+        &self,
+        tenant: TenantId,
+        store: StoreId,
+    ) -> FeedFuture<'_, Vec<store_postgres::HeldVoidRow>> {
+        self.voids.numbered(tenant, store)
+    }
+
+    fn release(&self, tenant: TenantId, store: StoreId, bill_id: String) -> FeedFuture<'_, ()> {
+        if self.releases.load(std::sync::atomic::Ordering::SeqCst) {
+            return self.voids.release(tenant, store, bill_id);
+        }
+        Box::pin(async { Err("the cloud stopped".to_owned()) })
+    }
+}
+
+/// A stop between recording a held void's correction and letting go of the void leaves one correction, and the
+/// next pass lets go: for a void that waited for a number, and for one that waited for its invoice.
+#[tokio::test]
+async fn a_stop_before_a_held_void_is_let_go_of_corrects_its_invoice_once() {
+    let voids = Arc::new(StopsBeforeRelease::default());
+    let corrector = Corrector {
+        voids: Arc::clone(&voids) as Arc<dyn HeldVoids>,
+        ..corrector("EINVOICE_KIND_ADJUSTMENT").await
+    };
+    let (events, submissions) = (FakeStore::new(), InMemorySubmissions::default());
+    // Bill 1 waits for the vendor's number. Bill 2 has the store's own, and its void arrives first.
+    let mut batch = vendor_log(&[1]);
+    batch.extend([voided(1, 0xF0 << 100), voided(2, 0xF1 << 100)]);
+    append(&events, &batch).await;
+    let feed =
+        async |at| feed_store(&events, &submissions, &corrector, tenant(), store(), at).await;
+    assert_eq!(feed(NOW_MS).await, Ok(1), "both voids are held");
+    submit_due(
+        &submissions,
+        &Recorded::default(),
+        &SandboxEInvoice::new(),
+        NOW_MS,
+        ONE,
+    )
+    .await
+    .expect("numbers bill 1");
+    append(&events, &log(1, &[2])[1..]).await;
+
+    let corrections = async || {
+        let mut rows = submissions.list(tenant(), None, false).await.expect("list");
+        rows.retain(|row| row.corrects_invoice_number.is_some());
+        let mut bills: Vec<_> = rows.iter().map(|row| row.bill_id.clone()).collect();
+        bills.sort();
+        bills
+    };
+    let both = [1, 2].map(|bill| BillId::new(Ulid::from_u128(bill)).to_string());
+    assert!(feed(NOW_MS + 1).await.is_err(), "bill 2's void stays held");
+    assert_eq!(corrections().await, both);
+    let held = async |bill: &String| {
+        let held = voids.held(tenant(), store(), bill.clone()).await;
+        held.expect("read").is_some()
+    };
+    assert!(held(&both[0]).await && held(&both[1]).await);
+
+    voids
+        .releases
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+    assert_eq!(feed(NOW_MS + 2).await, Ok(0), "nothing is recorded again");
+    assert_eq!(corrections().await, both, "one correction each");
+    assert!(!held(&both[0]).await && !held(&both[1]).await);
 }
 
 /// `voided` with the kind the store applied written on the void (ADR-0256).

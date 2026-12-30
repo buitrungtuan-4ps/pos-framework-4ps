@@ -18,6 +18,7 @@ import { type MessageKey, t } from "../i18n";
 import { formatInstant } from "../lib/format";
 import { onScopedContext, RequireContext } from "../lib/scoped";
 import { tenantId } from "../state/session";
+import { PlaceField } from "../components/PlaceField";
 import {
   Banner,
   Button,
@@ -25,7 +26,6 @@ import {
   CheckboxField,
   PageHeader,
   Skeleton,
-  SelectField,
   StatusBadge,
 } from "../components/ui";
 import {
@@ -266,12 +266,12 @@ export function ApiKeys() {
           dirty={() => chosen().size > 0 || forStore() !== "" || partner.dirty()}
         >
           {partner.fields()}
-          <SelectField
+          <PlaceField
             label={t("apiKeys.storeLabel")}
             value={forStore()}
             options={stores().map((store) => ({ value: store.store_id, label: store.name }))}
             onChange={setForStore}
-            placeholder={t("apiKeys.tenantWide")}
+            optional placeholder={t("apiKeys.tenantWide")}
             hint={t("apiKeys.storeHint")}
           />
           <fieldset class="flex flex-col gap-2">

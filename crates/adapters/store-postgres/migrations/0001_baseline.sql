@@ -823,8 +823,9 @@ ALTER TABLE einvoice_feed_cursors ENABLE ROW LEVEL SECURITY;
 CREATE POLICY einvoice_feed_cursors_tenant_isolation ON einvoice_feed_cursors USING ((tenant_id = current_setting('app.tenant_id'::text, true)));
 GRANT SELECT,INSERT,UPDATE ON TABLE einvoice_feed_cursors TO app_tenant;
 
--- One row per voided bill whose invoice has not arrived: the void is applied when it does.
--- ADR-0349. No personal data.
+-- One row per voided bill whose invoice has not arrived, or waits for the vendor's number: the void is
+-- applied when it does, or has it.
+-- ADR-0349, ADR-0251. No personal data.
 CREATE TABLE einvoice_held_voids (
     tenant_id text NOT NULL,
     store_id text NOT NULL,
@@ -832,11 +833,13 @@ CREATE TABLE einvoice_held_voids (
     void_event_id text NOT NULL,
     applied_kind text,
     held_at_ms bigint NOT NULL,
+    waits_for_number boolean NOT NULL,
     CONSTRAINT einvoice_held_voids_pkey PRIMARY KEY (tenant_id, store_id, bill_id)
 );
+CREATE INDEX einvoice_held_voids_waiting ON einvoice_held_voids USING btree (tenant_id, store_id, held_at_ms) WHERE (waits_for_number);
 ALTER TABLE einvoice_held_voids ENABLE ROW LEVEL SECURITY;
 CREATE POLICY einvoice_held_voids_tenant_isolation ON einvoice_held_voids USING ((tenant_id = current_setting('app.tenant_id'::text, true)));
-GRANT SELECT,INSERT,DELETE ON TABLE einvoice_held_voids TO app_tenant;
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE einvoice_held_voids TO app_tenant;
 
 -- One row per e-invoice a store issued or the cloud recorded as a correction, with its submission
 -- state.
@@ -964,6 +967,24 @@ CREATE TABLE event_archive_holds (
     CONSTRAINT event_archive_holds_month_check CHECK ((EXTRACT(day FROM month) = (1)::numeric)),
     CONSTRAINT event_archive_holds_pkey PRIMARY KEY (month)
 );
+
+-- One row per store and business day whose events the cloud is short of, and the store cannot send
+-- again. Goes when the day is found whole; one nobody acknowledged goes too once it is no longer compared.
+-- ADR-0381. No personal data.
+CREATE TABLE event_day_gaps (
+    tenant_id text NOT NULL,
+    store_id text NOT NULL,
+    business_date date NOT NULL,
+    store_events bigint NOT NULL,
+    cloud_events bigint NOT NULL,
+    noticed_at_ms bigint NOT NULL,
+    acknowledged_at_ms bigint,
+    acknowledged_reason text,
+    CONSTRAINT event_day_gaps_pkey PRIMARY KEY (tenant_id, store_id, business_date)
+);
+ALTER TABLE event_day_gaps ENABLE ROW LEVEL SECURITY;
+CREATE POLICY event_day_gaps_tenant_isolation ON event_day_gaps USING ((tenant_id = current_setting('app.tenant_id'::text, true)));
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE event_day_gaps TO app_tenant;
 
 -- One row per store-month of events written to the object store and verified.
 -- ADR-0308, ADR-0149.
@@ -1414,9 +1435,11 @@ CREATE TABLE reconcile_runs (
     store_id text NOT NULL,
     candidates_offered integer NOT NULL,
     missing_found integer NOT NULL,
+    events_resent integer NOT NULL,
     ran_at bigint NOT NULL,
     CONSTRAINT reconcile_runs_pkey PRIMARY KEY (run_id)
 );
+CREATE INDEX reconcile_runs_resent ON reconcile_runs USING btree (ran_at) WHERE (events_resent > 0);
 CREATE INDEX reconcile_runs_by_store ON reconcile_runs USING btree (tenant_id, store_id, ran_at DESC);
 ALTER TABLE reconcile_runs ENABLE ROW LEVEL SECURITY;
 CREATE POLICY reconcile_runs_tenant_isolation ON reconcile_runs USING ((tenant_id = current_setting('app.tenant_id'::text, true)));
@@ -1772,6 +1795,8 @@ CREATE TABLE stores (
 );
 CREATE INDEX stores_by_brand ON stores USING btree (brand_id);
 CREATE INDEX stores_by_tenant ON stores USING btree (tenant_id);
+CREATE INDEX stores_by_tenant_name ON stores USING btree (tenant_id, name, store_id);
+CREATE INDEX stores_by_tenant_newest ON stores USING btree (tenant_id, created_at DESC, store_id DESC);
 ALTER TABLE stores ENABLE ROW LEVEL SECURITY;
 CREATE POLICY stores_tenant_isolation ON stores USING ((tenant_id = current_setting('app.tenant_id'::text, true)));
 GRANT SELECT,INSERT,UPDATE ON TABLE stores TO app_tenant;

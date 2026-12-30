@@ -33,6 +33,7 @@ vi.mock("../src/api/client", async (original) => ({
   ApiError: (await original<typeof import("../src/api/client")>()).ApiError,
   api: {
     listStores: () => listStores(),
+    listStoresPage: () => listStores().then((items: unknown[]) => ({ items, total: items.length, limit: 12, offset: 0 })),
     listBrands: () => Promise.resolve(BRANDS),
     listTenants: () => Promise.resolve([TENANT]),
     listStoreGroups: () => listStoreGroups(),

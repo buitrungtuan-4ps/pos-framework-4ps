@@ -589,6 +589,56 @@ async fn a_rule_a_store_could_not_apply_is_refused_and_a_store_that_cannot_keeps
     assert!(store_fees(&config_trees, third).await.is_none());
 }
 
+/// One publish names several stores and reaches those alone, each once; a list that names nobody, a
+/// list beside a single store, and a store of nobody's are refused before anything is published.
+#[tokio::test]
+async fn a_publish_names_several_stores_in_one_request() {
+    let (router, _, _, _) = fees_app();
+    let cookie = admin_cookie(&router).await;
+    let [first, second, _] = fees_stores();
+    let publish = |body: serde_json::Value| {
+        let router = router.clone();
+        let mut body = body;
+        body["tenant_id"] = tenant_scope_id().into();
+        let request = post_with_cookie("/admin/fees/publish", &body, &cookie);
+        async move { router.oneshot(request).await.expect("route the publish") }
+    };
+
+    let named = [second.to_string(), first.to_string(), second.to_string()];
+    let published = publish(serde_json::json!({ "store_ids": named })).await;
+    assert_eq!(published.status(), StatusCode::OK);
+    let body = json_body(published).await;
+    let reached: Vec<_> = body["stores"]
+        .as_array()
+        .expect("a list of stores")
+        .iter()
+        .map(|store| store["store_id"].as_str().expect("an id").to_owned())
+        .collect();
+    assert_eq!(reached, named[..2]);
+
+    let nobody = StoreId::new(Ulid::from_u128(0x0BAD)).to_string();
+    for (body, status) in [
+        (
+            serde_json::json!({ "store_ids": [] }),
+            StatusCode::BAD_REQUEST,
+        ),
+        (
+            serde_json::json!({ "store_ids": ["x"] }),
+            StatusCode::BAD_REQUEST,
+        ),
+        (
+            serde_json::json!({ "store_ids": [named[0]], "store_id": named[0] }),
+            StatusCode::BAD_REQUEST,
+        ),
+        (
+            serde_json::json!({ "store_ids": [named[0], nobody] }),
+            StatusCode::NOT_FOUND,
+        ),
+    ] {
+        assert_eq!(publish(body.clone()).await.status(), status, "{body}");
+    }
+}
+
 #[tokio::test]
 async fn a_rule_is_refused_field_by_field() {
     let (router, _, _, _) = fees_app();
