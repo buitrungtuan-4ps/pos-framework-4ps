@@ -391,3 +391,58 @@ fn an_event_that_arrives_late_is_folded_once() {
         rows.with(|state| assert_eq!(state.rows, RollupRows::from_stored(whole(&log))));
     });
 }
+
+/// Rows that outlived a loss from the log count an event twice when it comes back: a pass knows an event by its
+/// position, and this one has a new one. That is what the `events_resent` alert warns of (ADR-0381 decision 5).
+#[test]
+fn a_lost_event_that_is_sent_again_is_counted_twice_until_the_rows_are_built_again() {
+    let mut trading = Trading {
+        events: Vec::new(),
+        day: 2,
+        shift: 1,
+        till: 1,
+    };
+    trading.settle(0x51, 100_000);
+    let bill = as_log(&trading.events);
+    let elsewhere = fixtures::activations(store(), 9, 2);
+    let bills = |rows: &RowFake| {
+        let mut bills = Vec::new();
+        rows.with(|state| {
+            let days = state.rows.days.values();
+            bills = days
+                .filter_map(|day| day.revenue.as_ref().map(|revenue| revenue.bills))
+                .collect();
+        });
+        bills
+    };
+    run(async {
+        let settings = PassSettings::default();
+        let key = (tenant(), store());
+        let commit = async |log: &FakeStore, events: &[EventEnvelope<RawPayload>]| {
+            let mut tx = log.begin().await.expect("begin");
+            log.append(&mut tx, events).await.expect("append");
+            tx.commit().await.expect("commit");
+        };
+        let (before, rows) = (FakeStore::new(), RowFake::default());
+        commit(&before, &bill).await;
+        project_rows(&before, &rows, key, &settings)
+            .await
+            .expect("project");
+        assert_eq!(bills(&rows), [1]);
+
+        // The log after the loss: another event stands where the bill's stood, and the bill comes after.
+        let after = FakeStore::new();
+        commit(&after, &elsewhere).await;
+        commit(&after, &bill).await;
+        project_rows(&after, &rows, key, &settings)
+            .await
+            .expect("project again");
+        assert_eq!(bills(&rows), [2], "counted twice");
+
+        let rebuilt = RowFake::default();
+        project_rows(&after, &rebuilt, key, &settings)
+            .await
+            .expect("build again");
+        assert_eq!(bills(&rebuilt), [1], "the reset puts it right");
+    });
+}

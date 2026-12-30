@@ -322,3 +322,86 @@ fn an_unreadable_invoice_stops_the_delete() {
     block_on(fixture.store.prune_events(store_id(), far_future())).expect_err("refused");
     assert_eq!(fixture.kept(), 3);
 }
+
+/// ADR-0381: each business day is counted with its commit, a repeat is not, and the total outlives the events.
+#[test]
+fn a_business_days_total_outlives_its_events() {
+    let fixture = Fixture::new();
+    let day = |day| BusinessDate::from_ymd(2026, 1, day).expect("date");
+    let on = |n: u128, date| EventEnvelope {
+        business_date: date,
+        ..envelope(n)
+    };
+    let commit = |events: Vec<EventEnvelope<RawPayload>>| {
+        block_on(async {
+            let mut tx = fixture.store.begin().await.expect("begin");
+            fixture
+                .store
+                .append(&mut tx, &events)
+                .await
+                .expect("append");
+            tx.commit().await.expect("commit");
+        });
+    };
+    let totals = |before, limit| {
+        block_on(fixture.store.day_totals(store_id(), before, limit)).expect("totals")
+    };
+    // An event of the first day arrives after the second has begun, and one is committed twice.
+    commit(vec![on(1, day(1)), on(2, day(1))]);
+    commit(vec![on(3, day(2)), on(4, day(1)), on(4, day(1))]);
+    assert_eq!(totals(day(3), 100), None, "events wait to be sent");
+    fixture.acknowledge(4);
+    let brief = |days: Option<Vec<store_sqlite::DayTotal>>| -> Vec<_> {
+        let days = days.expect("nothing waits");
+        let of = |day: &store_sqlite::DayTotal| (day.business_date, day.events, day.last_event_id);
+        days.iter().map(of).collect()
+    };
+    let (first, second) = (
+        (day(1), 3, envelope(4).event_id),
+        (day(2), 1, envelope(3).event_id),
+    );
+    let all = totals(day(3), 100);
+    assert_eq!(brief(all.clone()), [second, first], "newest first");
+    assert_eq!(brief(totals(day(2), 100)), [first], "the days before one");
+    assert_eq!(brief(totals(day(3), 1)), [second], "the newest of them");
+
+    let held = |date| {
+        block_on(fixture.store.day_events(store_id(), date, 0))
+            .expect("the day's events")
+            .event_ids
+    };
+    assert_eq!(held(day(1)), [1, 2, 4].map(|n| envelope(n).event_id));
+    assert_eq!(fixture.prune(far_future()), 3, "all but the head");
+    assert_eq!(totals(day(3), 100), all, "the totals stay");
+    assert_eq!(held(day(1)), [envelope(4).event_id]);
+    assert!(held(day(2)).is_empty());
+    let kept = block_on(
+        fixture
+            .store
+            .events_by_id(store_id(), vec![envelope(1).event_id, envelope(4).event_id]),
+    );
+    let kept: Vec<_> = kept
+        .expect("read")
+        .iter()
+        .map(|event| event.event_id)
+        .collect();
+    assert_eq!(kept, [envelope(4).event_id], "only what it still holds");
+}
+
+/// A long day is read a part at a time, and every part of it.
+#[test]
+fn a_long_days_events_are_read_in_parts() {
+    let fixture = Fixture::new();
+    fixture.append(1, 2_300);
+    let day = BusinessDate::from_ymd(2026, 1, 1).expect("date");
+    let (mut ids, mut parts, mut after) = (Vec::new(), 0, Some(0));
+    while let Some(from) = after {
+        let part = block_on(fixture.store.day_events(store_id(), day, from)).expect("a part");
+        ids.extend(part.event_ids);
+        after = part.next;
+        parts += 1;
+    }
+    assert_eq!(parts, 3);
+    let committed: Vec<_> = (1..=2_300).map(|n| envelope(n).event_id).collect();
+    assert_eq!(ids, committed);
+}

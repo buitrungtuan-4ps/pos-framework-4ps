@@ -1468,6 +1468,11 @@ async fn choose_sync_key<V: KeyVault>(vault: &V, from_env: Option<String>) -> Op
     vault_text(vault, SecretName::DeviceCredential).await
 }
 
+/// This box's device credential, from the box's own vault, for a loop that starts beside [`serve`].
+pub(crate) async fn device_credential() -> Option<String> {
+    vault_text(&OsVault::from_env(), SecretName::DeviceCredential).await
+}
+
 /// A vault secret as trimmed text, or `None` when it is absent, unreadable, not UTF-8, or blank.
 async fn vault_text<V: KeyVault>(vault: &V, name: SecretName) -> Option<String> {
     let secret = vault.load(name).await.ok().flatten()?;

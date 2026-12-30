@@ -66,7 +66,7 @@ pub enum AlertKind {
     /// Recomputing a store's chained log found it disagreeing with itself — a fork or a broken link
     /// ([ADR-0132](../../../../docs/adr/0132-the-cloud-recomputes-the-chain-it-holds.md) decision 5).
     ///
-    /// The one kind that never clears by itself: a broken chain does not heal, so the alert stays
+    /// Never clears by itself: a broken chain does not heal, so the alert stays
     /// open until a person acknowledges it ([`AlertKind::clears_itself`]).
     ChainBroken,
     /// A store's e-invoice is not with the provider and its deadline is near or past
@@ -90,6 +90,14 @@ pub enum AlertKind {
     /// ([ADR-0377](../../../../docs/adr/0377-a-vendor-or-partner-order-the-store-was-not-handed-expires.md)
     /// decision 8). Clears 24 hours after the last.
     OrdersExpired,
+    /// The cloud is short of events a store committed, and the store can no longer send them again
+    /// ([ADR-0381](../../../../docs/adr/0381-a-store-compares-its-log-with-the-clouds-once-a-day.md)
+    /// decision 6). Clears once a comparison finds no such day, or a person acknowledged each with a reason.
+    EventsMissing,
+    /// A store sent again events the cloud had lost, so the store's reports may count them twice until they
+    /// are built again ([ADR-0357](../../../../docs/adr/0357-the-rollup-reset-empties-the-stores-rows.md)).
+    /// Stays until a person closes it: nothing says that the reports are right.
+    EventsResent,
 }
 
 impl AlertKind {
@@ -107,6 +115,8 @@ impl AlertKind {
         Self::EventsArrivedLate,
         Self::OrdersUnserved,
         Self::OrdersExpired,
+        Self::EventsMissing,
+        Self::EventsResent,
     ];
 
     /// The stable wire/storage token (matches the serde representation).
@@ -125,6 +135,8 @@ impl AlertKind {
             Self::EventsArrivedLate => "events_arrived_late",
             Self::OrdersUnserved => "orders_unserved",
             Self::OrdersExpired => "orders_expired",
+            Self::EventsMissing => "events_missing",
+            Self::EventsResent => "events_resent",
         }
     }
 
@@ -147,19 +159,21 @@ impl AlertKind {
             | Self::StoreDiskLow
             | Self::EventsArrivedLate
             | Self::OrdersUnserved
-            | Self::OrdersExpired => AlertSeverity::Warning,
+            | Self::OrdersExpired
+            | Self::EventsResent => AlertSeverity::Warning,
             // Critical, and unlike `StoreOffline` it does not vary with where the edge runs.
             // ADR-0110 established that a stale heartbeat means different things in different
             // placements — an in-store box gone quiet is very likely still taking money. A stalled
             // print agent does not admit that reading: in every placement it means paper that was
             // promised is not coming and the kitchen has not been told.
             // A chain break is a store's books disagreeing with themselves: data integrity, by
-            // definition.
+            // definition. So are the cloud's books short of a day's events.
             Self::ProjectorUnhealthy
             | Self::JetstreamCapacity
             | Self::PrintAgentStalled
             | Self::ChainBroken
-            | Self::EInvoiceOverdue => AlertSeverity::Critical,
+            | Self::EInvoiceOverdue
+            | Self::EventsMissing => AlertSeverity::Critical,
         }
     }
 
@@ -172,12 +186,12 @@ impl AlertKind {
 
     /// Whether the evaluator resolves an open alert of this kind once its condition stops firing.
     ///
-    /// True for every kind but [`AlertKind::ChainBroken`]. A store coming back online *is* the
+    /// True for every kind but [`AlertKind::ChainBroken`] and [`AlertKind::EventsResent`]. A store coming back online *is* the
     /// offline alert's answer; nothing a store does afterwards un-breaks its chain, so that alert
     /// closes only when a person acknowledges (or resolves) it from the console.
     #[must_use]
     pub const fn clears_itself(self) -> bool {
-        !matches!(self, Self::ChainBroken)
+        !matches!(self, Self::ChainBroken | Self::EventsResent)
     }
 }
 
@@ -284,11 +298,11 @@ mod tests {
     }
 
     #[test]
-    fn only_a_chain_break_waits_for_a_person() {
+    fn a_chain_break_and_events_sent_again_wait_for_a_person() {
         for kind in AlertKind::ALL {
             assert_eq!(
                 kind.clears_itself(),
-                *kind != AlertKind::ChainBroken,
+                !matches!(kind, AlertKind::ChainBroken | AlertKind::EventsResent),
                 "{kind:?}"
             );
         }
