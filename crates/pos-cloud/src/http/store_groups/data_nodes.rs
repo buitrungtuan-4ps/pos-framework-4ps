@@ -28,7 +28,7 @@ use crate::http::config_nodes::tax_nodes;
 use crate::http::fees::{FeePublishOutcome, TenantFeeRules, fees_left_behind};
 use crate::http::floor::floor_nodes;
 use crate::http::inventory::inventory_nodes;
-use crate::http::people::{permissions_nodes, store_locale};
+use crate::http::people::{ChainPeople, permissions_nodes, permissions_nodes_of, store_locale};
 use crate::http::reason_codes::{reason_code_error_response, reason_code_nodes};
 use crate::inventory::InventoryStore;
 use crate::people::{AssignmentStore, EmployeeStore, RoleTemplateStore};
@@ -317,6 +317,8 @@ struct PermissionsBatchPlan<'a, P, Cfg> {
     people: &'a P,
     config_trees: &'a Cfg,
     tenant_id: TenantId,
+    /// The chain's people, where they are read once for every store: a plan that only compares.
+    chain: Option<ChainPeople>,
 }
 
 impl<P, Cfg> BatchNodePlan for PermissionsBatchPlan<'_, P, Cfg>
@@ -334,9 +336,11 @@ where
     ) -> BoxFuture<'_, Result<Vec<(String, serde_json::Value)>, Response>> {
         Box::pin(async move {
             let locale = store_locale(self.config_trees, self.tenant_id, store_id).await?;
-            permissions_nodes(self.people, self.tenant_id, store_id, locale)
-                .await
-                .map(|(nodes, _staff)| nodes)
+            match &self.chain {
+                Some(chain) => permissions_nodes_of(self.people, chain, store_id, locale).await,
+                None => permissions_nodes(self.people, self.tenant_id, store_id, locale).await,
+            }
+            .map(|(nodes, _staff)| nodes)
         })
     }
 }
@@ -363,8 +367,24 @@ where
             people: &self.people,
             config_trees: &self.config_trees,
             tenant_id,
+            chain: None,
         })
             as Box<dyn BatchNodePlan + 'a>)))
+    }
+
+    fn plan_to_compare<'a>(
+        &'a self,
+        tenant_id: TenantId,
+        _arguments: &serde_json::Value,
+    ) -> BoxFuture<'a, Result<Box<dyn BatchNodePlan + 'a>, Response>> {
+        Box::pin(async move {
+            Ok(Box::new(PermissionsBatchPlan {
+                people: &self.people,
+                config_trees: &self.config_trees,
+                tenant_id,
+                chain: Some(ChainPeople::read(&self.people, tenant_id).await?),
+            }) as Box<dyn BatchNodePlan + 'a>)
+        })
     }
 }
 

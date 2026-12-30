@@ -193,7 +193,11 @@ where
                 compiled.push(ChainNode {
                     key,
                     nothing_authored,
-                    plan: planned(node.plan(tenant_id, &serde_json::Value::Null).await).await?,
+                    plan: planned(
+                        node.plan_to_compare(tenant_id, &serde_json::Value::Null)
+                            .await,
+                    )
+                    .await?,
                 });
             }
             Ok(Box::new(Chain {
@@ -341,7 +345,7 @@ impl<Cfg> Chain<'_, Cfg> {
             .node(MENU)
             .ok_or_else(|| "no compile is registered for the menu".to_owned())?;
         let arguments = serde_json::json!({ "menu_id": menu_id });
-        let plan = Arc::new(planned(node.plan(self.tenant_id, &arguments).await).await?);
+        let plan = Arc::new(planned(node.plan_to_compare(self.tenant_id, &arguments).await).await?);
         if menus.len() >= MENUS_KEPT {
             menus.pop_front();
         }

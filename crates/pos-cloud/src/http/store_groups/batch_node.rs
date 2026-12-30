@@ -88,6 +88,16 @@ pub trait BatchNode: Send + Sync {
         tenant_id: TenantId,
         arguments: &serde_json::Value,
     ) -> BoxFuture<'a, Result<Box<dyn BatchNodePlan + 'a>, Response>>;
+
+    /// The plan a check of a chain's pending changes compares every store with (ADR-0382). It compiles the
+    /// same nodes, and may keep what a plan that writes has to read again for each store.
+    fn plan_to_compare<'a>(
+        &'a self,
+        tenant_id: TenantId,
+        arguments: &serde_json::Value,
+    ) -> BoxFuture<'a, Result<Box<dyn BatchNodePlan + 'a>, Response>> {
+        self.plan(tenant_id, arguments)
+    }
 }
 
 /// The compiled half of a batch: what to write, once per member.
