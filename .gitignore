@@ -41,3 +41,5 @@ config.toml
 /dashboard/playwright-report/
 /dashboard/node_modules/
 /dashboard/dist/
+# What `tsc -b` remembers between runs.
+*.tsbuildinfo
