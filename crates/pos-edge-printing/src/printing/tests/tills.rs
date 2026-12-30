@@ -21,7 +21,7 @@ use printer_escpos::{Transport, TransportStatus, Unreachable};
 
 use crate::app::{EdgeSession, ReceiptLine};
 use crate::paper_labels::{ENGLISH, VIETNAMESE};
-use crate::printing::tests::language::a_bilingual_bill;
+use crate::printing::tests::language::{a_bilingual_bill, characters};
 use crate::printing::tests::receipts::sold;
 use crate::printing::tests::{device, event_id, session_with, station, store_id, totals_of};
 use crate::printing::{
@@ -368,7 +368,7 @@ fn a_tills_second_language_replaces_the_stores_and_none_is_a_choice() {
             &TillPrinting::of(till),
             &VIETNAMESE,
             true,
-            42,
+            characters(42),
             &lines,
             &lines,
             &totals,
