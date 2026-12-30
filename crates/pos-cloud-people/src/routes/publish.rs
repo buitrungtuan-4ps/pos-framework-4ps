@@ -25,7 +25,8 @@ use super::requests::people_error_response;
 use crate::audit::AuditRecorder;
 use crate::auth::admin::{AdminContext, AdminStore, system_actor};
 use crate::auth::console_rbac::ConsolePermission;
-use crate::config_tree::{ConfigLevel, ConfigTreeStore};
+use crate::config_tree::merge::merge_layers;
+use crate::config_tree::{ConfigLevel, ConfigTreeState, ConfigTreeStore};
 use crate::grants::{Grant, GrantResolution, GrantStore, assignment_scope};
 use crate::people::{
     Assignment, AssignmentStore, Employee, EmployeeStore, RoleTemplate, RoleTemplateStore,
@@ -278,6 +279,28 @@ pub struct StoreLocale {
     pub currency: Option<CurrencyCode>,
 }
 
+impl StoreLocale {
+    /// What `tree`'s layers publish; neither, for a store with no tree.
+    #[must_use]
+    pub fn in_tree(tree: Option<&ConfigTreeState>) -> Self {
+        let Some(tree) = tree else {
+            return Self::default();
+        };
+        // The one node, merged as the whole document is.
+        let nodes: Vec<&serde_json::Value> = tree
+            .layers
+            .iter()
+            .filter_map(|layer| layer.get("locale"))
+            .collect();
+        let locale = merge_layers(&nodes);
+        let field = |name: &str| locale.get(name)?.as_str();
+        Self {
+            country: field("country_code").and_then(|code| CountryCode::parse(code).ok()),
+            currency: field("currency_code").and_then(|code| CurrencyCode::parse(code).ok()),
+        }
+    }
+}
+
 /// The country a store's published `locale` names, which a country grant reaches it by
 /// (ADR-0296 decision 6); `None` for a store with no tree or no country.
 ///
@@ -313,20 +336,7 @@ where
 {
     // Its layers, and no version but the current: a load brings every version a delta can start from.
     match config_trees.load_for_sync(tenant_id, store_id, None).await {
-        Ok(tree) => Ok(tree.map_or_else(StoreLocale::default, |tree| {
-            let effective = tree.record.effective();
-            let field = |name: &str| {
-                effective
-                    .get("locale")?
-                    .get(name)?
-                    .as_str()
-                    .map(str::to_owned)
-            };
-            StoreLocale {
-                country: field("country_code").and_then(|code| CountryCode::parse(&code).ok()),
-                currency: field("currency_code").and_then(|code| CurrencyCode::parse(&code).ok()),
-            }
-        })),
+        Ok(tree) => Ok(StoreLocale::in_tree(tree.as_ref().map(|tree| &tree.record))),
         Err(error) => {
             tracing::error!(%error, "a store's locale could not be read for its roster");
             Err(service_unavailable("configuration"))

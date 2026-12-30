@@ -89,7 +89,7 @@ fn preview_config_nodes(
     preview_written(
         state_before,
         level,
-        written_nodes(state_before, level, nodes.to_vec()),
+        &written_nodes(state_before, level, nodes.to_vec()),
     )
 }
 
@@ -108,53 +108,147 @@ pub(in crate::http) fn written_nodes(
 }
 
 /// The dry run of writing exactly `nodes` ([`written_nodes`]) on `level`.
-pub(in crate::http) fn preview_written(
+fn preview_written(
     state_before: Option<&ConfigTreeState>,
     level: ConfigLevel,
-    nodes: Vec<(String, serde_json::Value)>,
+    nodes: &[(String, serde_json::Value)],
 ) -> Result<ConfigPreview, Vec<String>> {
-    use serde_json::Value;
-    let index = ConfigLevel::ORDER
-        .iter()
-        .position(|candidate| *candidate == level)
-        .unwrap_or(2);
-    let empty = || Value::Object(serde_json::Map::new());
-    // The four authored layers as stored (all empty when the store has no tree yet).
-    let layers: [Value; 4] = state_before.map_or_else(
-        || [empty(), empty(), empty(), empty()],
-        |s| s.layers.clone(),
-    );
-    // The effective document the store currently holds — what a sync delta is computed against.
-    let (from_version_id, current) = state_before
-        .and_then(|s| s.history.last())
-        .map_or((None, empty()), |v| {
-            (Some(v.id.to_string()), v.effective.clone())
-        });
+    StoreDocument::of(state_before).preview(level, nodes)
+}
 
-    // Set each node on its layer, leaving the layer's other keys intact, exactly as the publish
-    // route does before composing.
-    let mut layers = layers;
-    if let Some(layer) = layers.get_mut(index) {
-        if !layer.is_object() {
-            *layer = empty();
-        }
-        if let Value::Object(map) = layer {
-            for (node_key, node_value) in nodes {
-                map.insert(node_key, node_value);
+/// A store's document, composed once for however many dry runs are made against it: the console asks for
+/// one node, and a check of a chain's pending changes for every node (ADR-0382).
+///
+/// Layers merge key by key, so a node written on one of them changes that node of the composed document
+/// and no other, and only that node is composed and compared again.
+pub(in crate::http) struct StoreDocument<'a> {
+    state: Option<&'a ConfigTreeState>,
+    /// The layers as they stand, merged.
+    composed: serde_json::Map<String, serde_json::Value>,
+    /// What publishing the layers as they stand would change: nothing, but for a tree whose layers
+    /// were written without a version.
+    standing: serde_json::Map<String, serde_json::Value>,
+    /// Whether the layers as they stand validate, once a dry run has needed it.
+    validity: Option<Result<(), Vec<String>>>,
+}
+
+impl<'a> StoreDocument<'a> {
+    /// Composes the store's layers, all empty when it has no tree yet.
+    pub(in crate::http) fn of(state: Option<&'a ConfigTreeState>) -> Self {
+        use serde_json::Value;
+        let layers: Vec<&Value> =
+            state.map_or_else(Vec::new, |state| state.layers.iter().collect());
+        let composed = match merge_layers(&layers) {
+            Value::Object(composed) => composed,
+            _ => serde_json::Map::new(),
+        };
+        let mut document = Self {
+            state,
+            composed: serde_json::Map::new(),
+            standing: serde_json::Map::new(),
+            validity: None,
+        };
+        for (key, value) in &composed {
+            if let Some(patch) = document.change_of(key, value) {
+                document.standing.insert(key.clone(), patch);
             }
+        }
+        if let Some(Value::Object(running)) = document.running() {
+            let gone = running.keys().filter(|key| !composed.contains_key(*key));
+            let gone: Vec<String> = gone.cloned().collect();
+            document
+                .standing
+                .extend(gone.into_iter().map(|key| (key, Value::Null)));
+        }
+        document.composed = composed;
+        document
+    }
+
+    /// The document the store holds, which a sync delta is computed against.
+    fn running(&self) -> Option<&'a serde_json::Value> {
+        let version = self.state?.history.last()?;
+        Some(&version.effective)
+    }
+
+    /// What a sync would send for one node that becomes `value`, or `None` when nothing.
+    fn change_of(&self, key: &str, value: &serde_json::Value) -> Option<serde_json::Value> {
+        match self.running().and_then(|running| running.get(key)) {
+            None => Some(value.clone()),
+            Some(running) if running == value => None,
+            Some(running) => Some(diff(running, value)),
         }
     }
 
-    let candidate = merge_layers(&[&layers[0], &layers[1], &layers[2], &layers[3]]);
-    CapabilityValidator.validate(&candidate)?;
+    /// The dry run of writing `nodes` on `level`, its other keys left intact, as the publish does.
+    pub(in crate::http) fn preview(
+        &mut self,
+        level: ConfigLevel,
+        nodes: &[(String, serde_json::Value)],
+    ) -> Result<ConfigPreview, Vec<String>> {
+        use serde_json::Value;
+        let written: std::collections::BTreeMap<&String, &Value> =
+            nodes.iter().map(|(key, value)| (key, value)).collect();
+        let mut patch = self.standing.clone();
+        let mut replaced: Vec<(String, Option<Value>)> = Vec::new();
+        for (key, value) in written {
+            let on = |at: ConfigLevel| {
+                if at == level {
+                    return Some(value);
+                }
+                self.state?.layer(at).get(key)
+            };
+            let parts: Vec<&Value> = ConfigLevel::ORDER.into_iter().filter_map(on).collect();
+            let becomes = merge_layers(&parts);
+            patch.remove(key);
+            if let Some(change) = self.change_of(key, &becomes) {
+                patch.insert(key.clone(), change);
+            }
+            if self.composed.get(key) != Some(&becomes) {
+                replaced.push((key.clone(), self.composed.insert(key.clone(), becomes)));
+            }
+        }
+        // The candidate stands in the composed document while it is validated, whole.
+        let valid = if replaced.is_empty() {
+            self.standing_validity()
+        } else {
+            let candidate = Value::Object(core::mem::take(&mut self.composed));
+            let valid = CapabilityValidator.validate(&candidate);
+            if let Value::Object(composed) = candidate {
+                self.composed = composed;
+            }
+            for (key, before) in replaced {
+                match before {
+                    Some(before) => self.composed.insert(key, before),
+                    None => self.composed.remove(&key),
+                };
+            }
+            valid
+        };
+        valid?;
+        let unchanged = patch.is_empty();
+        Ok(ConfigPreview {
+            from_version_id: self
+                .state
+                .and_then(|state| state.history.last())
+                .map(|version| version.id.to_string()),
+            diff: Value::Object(patch),
+            unchanged,
+        })
+    }
 
-    let patch = diff(&current, &candidate);
-    let unchanged = matches!(&patch, Value::Object(map) if map.is_empty());
-    Ok(ConfigPreview {
-        from_version_id,
-        diff: patch,
-        unchanged,
-    })
+    /// Whether the layers as they stand validate, found out once.
+    fn standing_validity(&mut self) -> Result<(), Vec<String>> {
+        if let Some(known) = &self.validity {
+            return known.clone();
+        }
+        let standing = serde_json::Value::Object(core::mem::take(&mut self.composed));
+        let valid = CapabilityValidator.validate(&standing);
+        if let serde_json::Value::Object(composed) = standing {
+            self.composed = composed;
+        }
+        self.validity = Some(valid.clone());
+        valid
+    }
 }
 
 // --- The generic publish preview (`/admin/config/preview`, roadmap-v3 F11) -----------------------
@@ -574,4 +668,99 @@ where
             admin,
             clock,
         })
+}
+
+#[cfg(test)]
+mod tests {
+    use pos_proto::ids::ConfigVersionId;
+    use pos_proto::ulid::Ulid;
+    use serde_json::{Value, json};
+
+    use super::{CapabilityValidator, ConfigLevel, ConfigTreeState, StoreDocument};
+    use crate::config_tree::merge::{diff, merge_layers};
+    use crate::config_tree::validate::ConfigValidator as _;
+
+    /// A tree whose current version is `running`.
+    fn tree(layers: [Value; 4], running: Value) -> ConfigTreeState {
+        let mut tree: ConfigTreeState = serde_json::from_value(json!({
+            "layers": [{}, {}, {}, {}],
+            "history": [{ "id": ConfigVersionId::new(Ulid::from_u128(1)).to_string(), "effective": running }],
+            "k": 20
+        }))
+        .expect("a tree");
+        tree.layers = layers;
+        tree
+    }
+
+    /// The dry run in one piece: the whole candidate composed anew and compared with what the store runs.
+    fn whole(
+        state: &ConfigTreeState,
+        at: usize,
+        nodes: &[(String, Value)],
+    ) -> Result<Value, Vec<String>> {
+        let mut layers = state.layers.clone();
+        for (key, value) in nodes {
+            layers[at][key] = value.clone();
+        }
+        let candidate = merge_layers(&[&layers[0], &layers[1], &layers[2], &layers[3]]);
+        CapabilityValidator.validate(&candidate)?;
+        let running = &state.history.last().expect("a version").effective;
+        Ok(diff(running, &candidate))
+    }
+
+    /// Dry runs against one composed document answer what composing the whole of it for each would, in
+    /// whatever order they are made.
+    #[test]
+    fn a_dry_run_against_a_composed_document_is_the_whole_one() {
+        let layers = [
+            json!({ "qr": { "enabled": false, "poll": 3 }, "shift": { "a": 1 } }),
+            json!({ "shift": { "b": 2 } }),
+            json!({ "tax": { "rates": [] }, "shift": { "a": 5 }, "floor": { "areas": [1, 2] } }),
+            json!({ "tax": { "till": true } }),
+        ];
+        let runs = merge_layers(&layers.each_ref());
+        // One the layers left behind, one they gained, and one they changed, without a version.
+        let mut drifted = runs.clone();
+        drifted["gone"] = json!(1);
+        drifted["floor"] = json!({ "areas": [1], "old": true });
+        drifted.as_object_mut().expect("an object").remove("qr");
+        let node = |key: &str, value: Value| (key.to_owned(), value);
+        let writes = [
+            (2, vec![node("tax", json!({ "rates": [] }))]),
+            (2, vec![node("tax", json!({ "rates": [8] }))]),
+            (
+                2,
+                vec![
+                    node("shift", json!({ "a": null })),
+                    node("new", json!({ "x": { "y": 1 } })),
+                ],
+            ),
+            (
+                0,
+                vec![node("shift", json!({ "a": 9 })), node("qr", json!("off"))],
+            ),
+            (0, vec![node("tax", json!({ "rates": [1], "till": false }))]),
+            // Refused by the validator, and the document is as it was afterwards.
+            (
+                2,
+                vec![node("revoked_devices", json!({ "device_idz": [] }))],
+            ),
+            (2, vec![node("floor", json!({ "areas": [1], "old": true }))]),
+        ];
+        let mut refused = 0;
+        for running in [runs, drifted, json!({})] {
+            let state = tree(layers.clone(), running);
+            let mut document = StoreDocument::of(Some(&state));
+            for (at, nodes) in writes.iter().chain(&writes) {
+                let answer = document.preview(ConfigLevel::ORDER[*at], nodes);
+                let expected = whole(&state, *at, nodes);
+                refused += usize::from(expected.is_err());
+                if let Ok(preview) = &answer {
+                    assert_eq!(preview.unchanged, preview.diff == json!({}));
+                }
+                assert_eq!(answer.map(|preview| preview.diff), expected, "{nodes:?}");
+            }
+        }
+        assert_eq!(refused, 6, "the refusal is one of the cases");
+    }
 }

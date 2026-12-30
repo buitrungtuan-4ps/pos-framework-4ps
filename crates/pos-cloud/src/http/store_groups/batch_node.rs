@@ -116,6 +116,16 @@ pub trait BatchNodePlan: Send + Sync {
         store_id: StoreId,
     ) -> BoxFuture<'_, Result<Vec<(String, serde_json::Value)>, Response>>;
 
+    /// [`Self::compile_for`], for a caller that has read the store's tree already. A plan that would
+    /// read it itself takes what it needs from this one.
+    fn compile_on<'a>(
+        &'a self,
+        store_id: StoreId,
+        _tree: Option<&'a ConfigTreeState>,
+    ) -> BoxFuture<'a, Result<Vec<(String, serde_json::Value)>, Response>> {
+        self.compile_for(store_id)
+    }
+
     /// Adds to `nodes` what a member's write sets beside them, composed on the member's tree as
     /// each attempt of the write reads it, and says what the member's report should say of it when
     /// the write leaves some of it behind.

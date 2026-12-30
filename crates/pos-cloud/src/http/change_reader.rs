@@ -14,7 +14,7 @@ use sha2::{Digest as _, Sha256};
 use tokio::sync::Mutex;
 
 use super::config_drafts::DraftNodes;
-use super::config_publish::{preview_written, written_nodes};
+use super::config_publish::{StoreDocument, written_nodes};
 use super::settings::{SettingsCompile, SettingsPlan};
 use super::store_groups::{BatchNode, BatchNodePlan};
 use crate::change_checks::{Boxed, ChainAuthoring, ChainReader, Found, FoundChange};
@@ -287,9 +287,10 @@ where
             // Composing and comparing whole documents is work for a processor, and this task shares its
             // threads with the requests.
             let compared = tokio::task::spawn_blocking(move || {
+                let mut document = StoreDocument::of(tree.as_deref());
                 candidates
                     .into_iter()
-                    .filter_map(|candidate| compared(tree.as_deref(), candidate))
+                    .filter_map(|candidate| compared(tree.as_deref(), &mut document, candidate))
                     .collect::<Vec<_>>()
             })
             .await
@@ -364,7 +365,7 @@ async fn composed(
         Ok(plan) => plan,
         Err(words) => return Err(Refusal::Refused(words.clone())),
     };
-    let mut nodes = match plan.compile_for(store_id).await {
+    let mut nodes = match plan.compile_on(store_id, tree).await {
         Ok(nodes) => nodes,
         Err(response) => return Err(refusal_of(response).await),
     };
@@ -373,14 +374,17 @@ async fn composed(
 }
 
 /// What publishing `candidate` would change, or `None` when nothing.
-fn compared(tree: Option<&ConfigTreeState>, candidate: Candidate) -> Option<FoundChange> {
+fn compared(
+    tree: Option<&ConfigTreeState>,
+    document: &mut StoreDocument<'_>,
+    candidate: Candidate,
+) -> Option<FoundChange> {
     let Candidate { node, level, nodes } = candidate;
     let nodes = written_nodes(tree, level, nodes);
-    let digest = digest_of(&nodes);
-    let found = match preview_written(tree, level, nodes) {
+    let found = match document.preview(level, &nodes) {
         Ok(preview) if preview.unchanged => return None,
         Ok(preview) => Found::Change {
-            digest,
+            digest: digest_of(&nodes),
             fields: preview.diff.as_object().map_or(0, serde_json::Map::len),
         },
         Err(violations) => Found::Refused(shortened(&violations.join("; "))),

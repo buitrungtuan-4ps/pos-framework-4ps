@@ -368,12 +368,13 @@ impl StoreFeeRules<'_> {
         tree: Option<&ConfigTreeState>,
         writing: &[(String, serde_json::Value)],
     ) -> FeesOnTree {
-        let sent = crate::fees::for_store(
-            self.rules,
-            &self.placement,
-            self.categories,
-            &facts_on_tree(tree, writing),
-        );
+        // Facts are read out of the whole document, menu included, and a chain without rules asks none.
+        let facts = if self.rules.is_empty() {
+            StoreFacts::from_document(&serde_json::Value::Null)
+        } else {
+            facts_on_tree(tree, writing)
+        };
+        let sent = crate::fees::for_store(self.rules, &self.placement, self.categories, &facts);
         if !sent.faults.is_empty() {
             return FeesOnTree::Refused(
                 sent.faults
