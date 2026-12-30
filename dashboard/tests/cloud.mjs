@@ -365,6 +365,59 @@ export async function stopCloud() {
 }
 
 /**
+ * A bill with an issued e-invoice, and a manager's request to correct it, sent as the store sends them:
+ * its own events, over the sync route, with a key of that store. Fake ids and amounts.
+ */
+async function sendInvoicedBill(cloud, tenant_id, store_id) {
+  const { token } = await cloud.call("POST", "/admin/api-keys", {
+    tenant_id,
+    store_id,
+    scopes: ["publish_events"],
+    label: "Replay store box",
+  });
+  const now = new Date().toISOString();
+  const bill_id = "01KBBBBBBBBBBBBBBBBBBBBBBB";
+  const total = { currency_code: "VND", amount_minor: 165_000 };
+  const event = (event_id, event_type, data) => ({
+    event_id,
+    event_type,
+    event_time: now,
+    business_date: now.slice(0, 10),
+    schema_version: 1,
+    tenant_id,
+    brand_id: "01KAAAAAAAAAAAAAAAAAAAAAA1",
+    store_id,
+    device_id: "01KAAAAAAAAAAAAAAAAAAAAAA2",
+    employee_id: "01KAAAAAAAAAAAAAAAAAAAAAA3",
+    data,
+  });
+  const response = await fetch(`${cloud.baseURL}/sync/stores/${store_id}/events`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+    body: JSON.stringify({
+      events: [
+        event("01KAAAAAAAAAAAAAAAAAAAAAB1", "fiscal.invoice.issued", {
+          bill_id,
+          invoice: {
+            kind: "EINVOICE_KIND_ORIGINAL",
+            invoice_symbol: "1C26TAA",
+            invoice_sequence: 1,
+            issued_on: now.slice(0, 10),
+            total,
+          },
+        }),
+        event("01KAAAAAAAAAAAAAAAAAAAAAB2", "fiscal.correction.requested", {
+          request: { bill_id, amount: total, kind: "EINVOICE_KIND_ADJUSTMENT" },
+        }),
+      ],
+    }),
+  });
+  if (!response.ok) {
+    throw new Error(`the store's events were refused: ${response.status} ${await response.text()}`);
+  }
+}
+
+/**
  * The shop, the catalogue and the cohort the declared flows act on.
  *
  * Written over `/admin` with the owner's session rather than into the database, so a fixture that
@@ -485,5 +538,6 @@ export async function seedFixtures(cloud) {
       }),
     );
   }
+  await sendInvoicedBill(cloud, tenant.tenant_id, store.store_id);
   return { tenant, store, item, menu, group, pkg, versions };
 }

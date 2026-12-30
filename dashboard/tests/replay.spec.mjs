@@ -6,7 +6,7 @@
 // steps `scripts/step-tasks.mjs` names, in order, and asserts the flow reaches its stated outcome.
 //
 // That shape is what catches the hole the static gate cannot see. Insert a required picker into the
-// cohort publish and the declared four clicks no longer end in a report — the fourth lands on a
+// cohort publish and the declared clicks no longer end in a report — the last lands on a
 // screen that refuses — so this goes red **with the declaration untouched**.
 //
 // # The rules it follows
@@ -20,13 +20,10 @@
 //   act there is entering a number, so the harness fills it.
 // * **A nav or link step is `[data-nav="<screen>"]`.** The sidebar entry and the one in-app link a
 //   flow follows carry the same attribute, so both kinds of step click the same way.
-// * **A closed nav group is opened first, and that is a finding rather than a fixture.** The sidebar
-//   is an accordion: one group open at a time, the rest `hidden`. So an operator sitting on the
-//   store overview reaches Stores, Catalog or Config in *two* clicks — open the group, then the
-//   entry — while the declaration counts one. The harness opens the group so the flow can run, and
-//   this note is the record of what it had to do. Whether D7's ceilings should count that click, or
-//   the nav should stop hiding entries, is a decision for `docs/cloud-admin-ux-plan.md`, not for
-//   this file to make quietly.
+// * **It opens nothing that is not declared** ([ADR-0378](../../docs/adr/0378-the-console-click-gate-counts-menu-headings-and-row-menus.md)).
+//   A flow starts on the store overview with the menu as a first visit finds it: one group open, the
+//   rest closed. A menu heading and a row's action menu are clicks a person makes, so they are declared
+//   steps, and a step that a closed heading hides fails here.
 // * **A precondition is not a click.** Signing in, choosing the working context, and typing a name
 //   into the wizard's first field are how the harness reaches the starting line — the budget counts
 //   clicks from the screen with the flow already available. They live in `PRECONDITIONS`, not in the
@@ -91,8 +88,8 @@ async function openConsole(browser) {
 /**
  * Opens the sidebar group holding `screen`, when that group is closed.
  *
- * See the note at the top: this is the harness paying a click the declaration does not count, so the
- * flow can proceed. It is deliberately not silent in the record.
+ * For the tests below that check a screen and count nothing. A declared flow never comes through here:
+ * `walk` clicks only its declared steps.
  */
 async function openNavGroupFor(page, screen) {
   const entry = page.locator(`[data-nav="${screen}"]`).first();
@@ -103,8 +100,7 @@ async function openNavGroupFor(page, screen) {
   if (await entry.isVisible()) {
     return;
   }
-  // An engineer's screen sits in a group under the collapsed "Kỹ thuật" heading, so that heading
-  // is opened first: one more click the declaration does not count, recorded the same way.
+  // An engineer's screen sits in a group under the collapsed "Kỹ thuật" heading, opened first.
   const technical = page.locator('[data-nav-section="technical"]');
   if ((await technical.locator(`[data-nav="${screen}"]`).count()) > 0) {
     const heading = technical.locator("> button[aria-expanded]");
@@ -122,26 +118,36 @@ async function openNavGroupFor(page, screen) {
   await expect(entry).toBeVisible();
 }
 
-/**
- * Opens the first row's action menu, when the step's control lives behind one.
- *
- * The same class of finding as the nav accordion, and the same posture: a row with several verbs
- * keeps them behind a kebab (V19), so reaching one of them costs a click the declaration does not
- * count. The harness pays it and says so here rather than leaving the flow unrunnable.
- */
-async function openRowMenu(page) {
-  // The row's menu, not the screen's: a list screen also carries kebabs on its panels (the
-  // organisation card has one), and the flows here act on a row.
-  const closed = 'button[data-row-actions][aria-expanded="false"]';
-  const inARow = page.locator(`tbody ${closed}`).first();
-  const kebab = (await inARow.count()) > 0 ? inARow : page.locator(closed).first();
-  if ((await kebab.count()) === 0) {
-    return;
+/** Clicks the heading or the row's menu a step opens; `false` when the step is another kind. */
+async function pressOpener(page, step, description) {
+  let target;
+  if (step.heading !== undefined) {
+    target = page.locator(`[data-nav-section="${step.heading}"] > button[aria-expanded]`);
+  } else if (step.group !== undefined) {
+    target = page.locator(`button[aria-controls="nav-group-${step.group}"]`);
+  } else if (step.rowMenu !== undefined) {
+    // The first row's menu, not the screen's: a list screen also carries menus on its panels.
+    target = page.locator("tbody button[data-row-actions]").first();
+  } else {
+    return false;
   }
-  await kebab.click();
+  await expect(target, `${description} opens a heading or a menu that is not on the screen`).toBeVisible();
+  await expect(target, `${description} opens what is already open — the declaration counts a click nobody needs`).toHaveAttribute("aria-expanded", "false");
+  await target.click();
+  return true;
 }
 
-/** How long a screen has to render its own controls before the harness looks behind a row menu. */
+/** Clicks the sidebar entry or the in-app link to `screen`, which must be in view. */
+async function pressEntry(page, screen, description) {
+  const entry = page.locator(`[data-nav="${screen}"]`).first();
+  await expect(
+    entry,
+    `${description} clicks the entry for \`${screen}\`, and it is not in view — a menu heading nobody declared hides it, or it moved`,
+  ).toBeVisible();
+  await entry.click();
+}
+
+/** How long a picker has to fill, and to close, before the harness goes on. */
 const SETTLE_MS = 3_000;
 
 /** Clicks the step's element, in the way that element is operated. */
@@ -151,18 +157,22 @@ async function press(page, action, description, value) {
   const selector =
     value === undefined ? `[data-step="${action}"]` : `[data-step="${action}"][data-step-value="${value}"]`;
   const target = page.locator(selector).first();
-  // A lazily-routed screen paints a moment after the click that navigated to it, so wait for the
-  // control before concluding it is hidden behind something.
-  await target.waitFor({ state: "visible", timeout: SETTLE_MS }).catch(() => openRowMenu(page));
   await expect(
     target,
-    `${description} clicks \`${action}\`${value === undefined ? "" : ` (${value})`}, and nothing on screen offers it — the flow grew a step, or the declaration is stale`,
+    `${description} clicks \`${action}\`${value === undefined ? "" : ` (${value})`}, and nothing on screen offers it — a menu hides it, the flow grew a step, or the declaration is stale`,
   ).toBeVisible();
   const tag = await target.evaluate((node) => node.tagName.toLowerCase());
   if (tag === "input") {
     // A money field: the act is entering an amount, and 150 000 is simply a different price from
     // the seeded one, so the save has something to write.
     await target.fill("150000");
+    return;
+  }
+  if (tag === "select") {
+    // A native picker: opening it and choosing are the one step. The first real choice, once loaded.
+    const choice = target.locator('option:not([value=""])').first();
+    await choice.waitFor({ state: "attached" });
+    await target.selectOption(await choice.getAttribute("value"));
     return;
   }
   // Asked *before* the click, for two reasons. It is what the control says about itself, rather
@@ -238,19 +248,19 @@ async function press(page, action, description, value) {
  */
 const AFTER_STEP = {
   "Publish a new package's first version from the designer": async (page, index) => {
-    if (index === 1) {
+    if (index === 3) {
       // The new-package dialog's one field is the package's name.
       await page.locator('[data-step="setPackageName"]').fill("Designer replay");
-    } else if (index === 2) {
+    } else if (index === 4) {
       // A new package opens a blank draft, whose version needs a name before it publishes.
       await page.locator('[data-step="setVersionLabel"]').fill("First");
     }
   },
   "Publish one menu to a whole cohort of shops": async (page, index) => {
-    if (index === 1) {
+    if (index === 2) {
       // The new release's first field is its name.
       await page.getByRole("textbox", { name: /^(Tên|Name)\b/ }).first().fill("Thực đơn mới (replay)");
-    } else if (index === 4) {
+    } else if (index === 5) {
       // The menu step took the picker's first row, and which menu that is depends on what other
       // tests have created: the quote replay's own menu carries option links that this store's
       // release cannot take, and the publish gate (#1628) rightly refuses it. The flow publishes
@@ -261,8 +271,8 @@ const AFTER_STEP = {
     }
   },
   "Provision a new store and get its installer": async (page, index) => {
-    if (index === 1) {
-      // Step 2 followed the link into the wizard; its first field is the shop's name.
+    if (index === 2) {
+      // Step 3 followed the link into the wizard; its first field is the shop's name.
       await page.locator('input[type="text"]').first().fill("Xuân Thuỷ");
     }
   },
@@ -290,6 +300,26 @@ async function pinPackage(fields) {
   }
 }
 
+/** Leaves the seeded menu's channels with typed prices only. */
+async function clearPriceRules() {
+  const path = `/admin/catalog/menus/${fixtures.menu.menu_id}/price-rules`;
+  const rules = await cloud.call("GET", `${path}?tenant_id=${fixtures.tenant.tenant_id}`);
+  for (const rule of rules) {
+    await cloud.call("DELETE", `${path}/${rule.sales_channel}?tenant_id=${fixtures.tenant.tenant_id}`);
+  }
+}
+
+/** Writes a role that grants nothing, as the role editor would. */
+async function addRole(name) {
+  await cloud.call("POST", "/admin/roles", {
+    tenant_id: fixtures.tenant.tenant_id,
+    name,
+    permissions: [],
+    permissions_with_approval: [],
+    discount_ceiling_minor: null,
+  });
+}
+
 /** The seeded package versions' ids, oldest first. */
 const versionIds = () => fixtures.versions.map((version) => version.content.package_version_id);
 
@@ -297,7 +327,42 @@ const versionIds = () => fixtures.versions.map((version) => version.content.pack
 let sizeGroupId = null;
 let calzone = null;
 
+/** Waits until `path` lists something: the cloud reads a store's events every half minute. */
+async function untilListed(path) {
+  await expect.poll(async () => (await cloud.call("GET", path)).length, { timeout: 75_000 }).toBeGreaterThan(0);
+}
+
 const PRECONDITIONS = {
+  // A setting saved and not applied, one no other test reads. The take-away rule an earlier flow
+  // wrote goes first: the seeded store has no tax rate for take-away, so its menu would be refused.
+  "Apply everything that is pending": async () => {
+    await clearPriceRules();
+    // A chain that wrote no reasons is told the reasons check got no answer, so it writes one.
+    await cloud.call("POST", "/admin/reason-codes", {
+      tenant_id: fixtures.tenant.tenant_id,
+      code: "REPLAY",
+      display_name: "Wrong item",
+      name_translations: {},
+      applies_to: ["REASON_ACTION_VOID_LINE"],
+      sort: 0,
+      active: true,
+    });
+    await cloud.call("PUT", "/admin/settings", {
+      tenant_id: fixtures.tenant.tenant_id,
+      setting_key: "qr.status_shows_reason",
+      scope: "SETTING_SCOPE_STORE",
+      scope_id: fixtures.store.store_id,
+      value: true,
+      publish: false,
+    });
+  },
+  // The invoice and the request the seeded store sent (`seedFixtures`) have been read from its log.
+  "Correct an issued e-invoice": () => untilListed(`/admin/einvoices?tenant_id=${fixtures.tenant.tenant_id}`),
+  "Approve a store's correction request": () =>
+    untilListed(`/admin/einvoices/correction-requests?tenant_id=${fixtures.tenant.tenant_id}&status=PENDING`),
+  // A role to give, and to archive.
+  "Add a person, give them a role and publish it to the store": () => addRole("Replay cashier"),
+  "Archive a role": () => addRole("Replay seasonal cashier"),
   // A Size group whose one option is priced as its item, attached to a calzone (ADR-0291):
   // the flow gives that option a price of its own.
   "Give an option a price of its own and save its group": async () => {
@@ -339,13 +404,7 @@ const PRECONDITIONS = {
   },
   // The menu's channels start with typed prices only, whichever walk of this flow ran before, so
   // the rule the flow adds is take-away's (the first free channel after dine-in).
-  "Make a channel's prices follow dine-in plus an amount": async () => {
-    const path = `/admin/catalog/menus/${fixtures.menu.menu_id}/price-rules`;
-    const rules = await cloud.call("GET", `${path}?tenant_id=${fixtures.tenant.tenant_id}`);
-    for (const rule of rules) {
-      await cloud.call("DELETE", `${path}/${rule.sales_channel}?tenant_id=${fixtures.tenant.tenant_id}`);
-    }
-  },
+  "Make a channel's prices follow dine-in plus an amount": () => clearPriceRules(),
   // A partner's key to rotate (ADR-0287).
   "Rotate a partner's API key": async () => {
     await cloud.call("POST", "/admin/api-keys", {
@@ -395,12 +454,9 @@ async function walk(page, declared, upTo = declared.steps.length) {
   await PRECONDITIONS[declared.task]?.();
   for (const [index, step] of declared.steps.slice(0, upTo).entries()) {
     const description = `step ${index + 1} of "${declared.task}"`;
-    if (step.nav !== undefined) {
-      await openNavGroupFor(page, step.nav);
-      await page.locator(`[data-nav="${step.nav}"]`).first().click();
-    } else if (step.link !== undefined) {
-      await page.locator(`[data-nav="${step.link.to}"]`).first().click();
-    } else {
+    if (step.nav !== undefined || step.link !== undefined) {
+      await pressEntry(page, step.nav ?? step.link.to, description);
+    } else if (!(await pressOpener(page, step, description))) {
       await press(page, step.action, description, step.value);
     }
     await AFTER_STEP[declared.task]?.(page, index);
@@ -513,7 +569,7 @@ test("the option-group preview shows what POS Cloud prices the unsaved draft at"
   const declared = replayed.find((task) => task.task.startsWith("Give an option a price"));
   const { context, page } = await openConsole(browser);
   // The catalog and its Modifiers tab, as the option-price flow reaches them.
-  await walk(page, declared, 2);
+  await walk(page, declared, 3);
   await page.locator("tr", { hasText: "Crust" }).locator('[data-step="openEditGroup"]').click();
   const drawer = page.locator('[role="dialog"]').first();
   await drawer.locator("select").first().selectOption({ label: "Quote preview" });
@@ -578,7 +634,7 @@ test("a placement's sale windows are saved and cleared from its editor", async (
   const { context, page } = await openConsole(browser);
   // The catalog's Menus tab as the price flow reaches it, then the seeded menu and its placement by
   // name: the flow takes the first menu, and other tests add menus of their own.
-  await walk(page, declared, 2);
+  await walk(page, declared, 3);
   await page.locator("tr", { hasText: fixtures.menu.name }).locator('[data-step="openMenuDetail"]').click();
   const row = page.locator("tr", { hasText: fixtures.item.name });
   await row.locator('[data-step="openEditPlacement"]').click();
@@ -626,13 +682,13 @@ test("a price in a two-decimal currency is typed as the price", async ({ browser
   expect(declared, "the price-change flow is the one that reaches a money field").toBeDefined();
 
   const { context, page } = await openConsole(browser);
-  // The first four declared clicks end on the placement editor, which is where the money is.
-  await walk(page, declared, 4);
+  // The first five declared clicks end on the placement editor, which is where the money is.
+  await walk(page, declared, 5);
 
   // Scoped to the open drawer, and found by the option it carries rather than by its label, so the
   // test depends on neither the language the console booted in nor what else is on the screen.
   const editor = page.locator('[role="dialog"]').first();
-  await expect(editor, "the fourth click opens the placement editor").toBeVisible();
+  await expect(editor, "the fifth click opens the placement editor").toBeVisible();
   const currency = editor
     .locator("select")
     .filter({ has: page.locator('option[value="INR"]') })
@@ -672,11 +728,11 @@ test("a fee is tried on a sample bill before it is saved", async ({ browser }) =
   expect(declared, "the fee flow is the one with a sample bill in it").toBeDefined();
 
   const { context, page } = await openConsole(browser);
-  // Every declared click but the last, which would save: the seventh shows the bill.
+  // Every declared click but the last, which would save: the one before it shows the bill.
   await walk(page, declared, declared.steps.length - 1);
 
   const bill = page.locator('[data-preview="sample-bill"]').first();
-  await expect(bill, "the seventh click asked for a sample bill, and none was drawn").toBeVisible();
+  await expect(bill, "the last click asked for a sample bill, and none was drawn").toBeVisible();
   await expect(bill, "the sample bill carries the fee the editor holds").toContainText("150000");
   await context.close();
 });
