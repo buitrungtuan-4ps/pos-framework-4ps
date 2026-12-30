@@ -132,22 +132,18 @@ async fn a_check_gives_way_to_a_publish_that_came_due_and_not_to_one_that_failed
         next: Instant::now(),
         last_ms: i64::MIN,
     };
-    let mut passed = async || {
+    let mut made = async || {
         passes.give_way().await;
         activator.task_health.0.load(Ordering::Relaxed)
     };
     schedule("fails", 5).await;
-    assert_eq!(passed().await, 1, "the first pass is due at once");
+    assert_eq!(made().await, 1, "the first pass is due at once");
     schedule("later", 20).await;
-    assert_eq!(passed().await, 1, "nothing has come due");
+    assert_eq!(made().await, 1, "nothing has come due");
     activator.clock.set(at(25));
-    assert_eq!(passed().await, 2, "a publish came due inside the interval");
+    assert_eq!(made().await, 2, "a publish came due inside the interval");
     activator.clock.set(at(30));
-    assert_eq!(
-        passed().await,
-        2,
-        "two that failed are not a reason to pass"
-    );
+    assert_eq!(made().await, 2, "two that failed are not a reason to pass");
     tokio::time::advance(interval).await;
-    assert_eq!(passed().await, 3, "the interval is over");
+    assert_eq!(made().await, 3, "the interval is over");
 }

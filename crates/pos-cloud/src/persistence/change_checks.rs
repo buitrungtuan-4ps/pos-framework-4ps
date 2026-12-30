@@ -14,6 +14,10 @@ use crate::change_checks::{
     CheckStatus, Found, FoundChange, NewChangeCheck, NodeCounts, StoreToCheck,
 };
 
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "it is what every `map_err` here calls, and that hands the error over"
+)]
 fn failed(error: PortError) -> ChangeCheckError {
     ChangeCheckError::new(error.to_string())
 }
