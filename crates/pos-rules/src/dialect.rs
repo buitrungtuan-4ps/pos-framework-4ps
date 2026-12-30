@@ -7,8 +7,8 @@
 //! macro still parses as a plain call that fails only when it runs. So every node is checked here,
 //! at compile time, before a condition is published or applied.
 
-use cel::IdedExpr;
 use cel::common::ast::{EntryExpr, Expr, LiteralValue, operators};
+use cel::{IdedExpr, ParseErrors};
 
 use crate::RuleError;
 use crate::facts::Variable;
@@ -92,6 +92,23 @@ pub(crate) fn bracket_depth(source: &str) -> usize {
         }
     }
     deepest
+}
+
+/// The start of what the parser says of a chain, such as `a.a.a`, longer than it will follow. It has
+/// no kind of its own to match on; `tests.rs` holds the wording.
+const PARSER_TOO_DEEP: &str = "Recursion limit of";
+
+/// Why the parser refused a condition: too deep, or not CEL.
+pub(crate) fn unparsed(refused: &ParseErrors) -> RuleError {
+    if refused
+        .errors
+        .iter()
+        .any(|error| error.msg.starts_with(PARSER_TOO_DEEP))
+    {
+        RuleError::TooDeep
+    } else {
+        RuleError::Syntax(refused.to_string())
+    }
 }
 
 /// The index just past the string literal opening at `at` with `quote`, triple-quoted or not.
