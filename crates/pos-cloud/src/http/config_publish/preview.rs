@@ -220,7 +220,9 @@ struct NodePreview {
                                       shown prices. `unchanged` is computed before redaction. For \
                                       `settings`, `unchanged: false` means a value saved with \
                                       publish: false (or a store that moved) is not yet live \
-                                      there. Not audited"),
+                                      there. For `reason_codes`, a tenant with none of its own and \
+                                      a store that holds none answers `unchanged: true`: the store \
+                                      stays on the framework's set. Not audited"),
         (status = 400, description = "tenant_id or store_id is absent or not a ULID, node is not one \
                                       the batch publish knows, or the node's own publish would \
                                       refuse the arguments — with that publish's own words", body = crate::openapi_admin::ErrorResponse),
@@ -319,6 +321,12 @@ where
         return unknown_batch_node(&state.nodes, &request.node);
     };
 
+    match nothing_to_publish(&state.config_trees, (tenant_id, store_id), node.as_ref()).await {
+        Ok(true) => return nothing_waiting(&state, (tenant_id, store_id), request.node).await,
+        Ok(false) => {}
+        Err(refusal) => return refusal,
+    }
+
     // Compile exactly as the publish would: plan the tenant-wide half, then the store's own. Both
     // refusals are the publish's own words — an unpublishable instruction should read the same
     // whether it was discovered by previewing or by pressing the button.
@@ -344,6 +352,28 @@ where
     )
 }
 
+/// Whether neither the tenant has authored anything of `node` nor the store's layers hold it, for a
+/// node whose publish refuses an empty list: there is no change to show, and none was refused. A store
+/// that still holds a list the tenant has since emptied is not that, and gets the publish's refusal.
+async fn nothing_to_publish<Cfg>(
+    config_trees: &Cfg,
+    (tenant_id, store_id): (TenantId, StoreId),
+    node: &dyn BatchNode,
+) -> Result<bool, Response>
+where
+    Cfg: ConfigTreeStore,
+{
+    if !node.nothing_authored(tenant_id).await? {
+        return Ok(false);
+    }
+    let loaded = load_tree_for_write(config_trees, tenant_id, store_id).await?;
+    Ok(!loaded.state.is_some_and(|tree| {
+        tree.layers
+            .iter()
+            .any(|layer| layer.get(node.key()).is_some())
+    }))
+}
+
 /// A `draft: true` preview: the store's draft of `node` compiled by the node's own code and diffed
 /// against what the store runs, or `unchanged: true` when it has no draft (ADR-0331 decision 4).
 async fn preview_draft<Cfg, A, C>(
@@ -357,11 +387,11 @@ where
 {
     let body = match draft_arguments(state, (tenant_id, store_id), &node).await {
         Ok(Some(body)) => body,
-        Ok(None) => return nothing_drafted(state, (tenant_id, store_id), node).await,
+        Ok(None) => return nothing_waiting(state, (tenant_id, store_id), node).await,
         Err(refusal) => return refusal,
     };
     let Some(compile) = state.drafts.compile_of(&node) else {
-        return nothing_drafted(state, (tenant_id, store_id), node).await;
+        return nothing_waiting(state, (tenant_id, store_id), node).await;
     };
     let compiled = match compile.compile(tenant_id, store_id, &body).await {
         Ok(compiled) => compiled,
@@ -404,8 +434,8 @@ async fn draft_arguments<Cfg, A, C>(
         .map(|draft| draft.body))
 }
 
-/// A `draft: true` preview of a node the store has no draft of: nothing would change.
-async fn nothing_drafted<Cfg, A, C>(
+/// A preview of a node with nothing waiting, neither a draft nor anything authored: nothing would change.
+async fn nothing_waiting<Cfg, A, C>(
     state: &ConfigPreviewState<Cfg, A, C>,
     (tenant_id, store_id): (TenantId, StoreId),
     node: String,

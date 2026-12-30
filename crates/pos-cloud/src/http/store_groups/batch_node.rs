@@ -67,6 +67,13 @@ pub trait BatchNode: Send + Sync {
         &[]
     }
 
+    /// Whether the tenant has authored nothing of a node whose publish refuses an empty list, so a
+    /// store that holds none of it either has nothing waiting. A preview asks this before it
+    /// compiles; a publish still refuses. `false` for a node that publishes an empty list.
+    fn nothing_authored(&self, _tenant_id: TenantId) -> BoxFuture<'_, Result<bool, Response>> {
+        Box::pin(async { Ok(false) })
+    }
+
     /// Reads the tenant-wide authoring model once, before any store is touched.
     ///
     /// A refusal here refuses the **whole batch** and writes nothing, because it means the
