@@ -41,6 +41,16 @@ pub struct PendingOrderRow {
     pub payload: serde_json::Value,
 }
 
+/// The refusal class of an order that expired before its store was handed it (ADR-0348 decision 5).
+pub const EXPIRED: &str = "expired";
+
+/// What an expired order's `outcome` holds: a refusal, in the shape the store reports one.
+const EXPIRED_OUTCOME: &str = r#"{"outcome":"rejected","status":"expired","message":"the store was not handed the order in time"}"#;
+
+/// The rows a pull or a read may expire: waiting, past their time, and never handed to the store. Every
+/// writer tests these same facts under the row's lock, so a row is handed over or expired, never both.
+const OVERDUE: &str = "status = 'pending' AND handed_at IS NULL AND expires_at < now()";
+
 /// The order-queue store over a shared pool. Built by
 /// [`PostgresStore::order_queue`](crate::PostgresStore::order_queue).
 #[derive(Clone, Debug)]
@@ -57,6 +67,10 @@ impl PostgresOrderQueue {
     /// one already there when the `(tenant, store, sales_channel, external_reference)` key has been
     /// seen before. The pre-existing row wins; the incoming offer is discarded.
     ///
+    /// An order with `expires_after_secs` is refused as [`EXPIRED`] once that long has passed and no pull
+    /// has handed it to the store; `None` waits for ever. The same offer sent again opens an expired row
+    /// afresh, since the store never saw it.
+    ///
     /// The `$6::text::jsonb` cast pins the bound payload's inference to `text` before jsonb, the same
     /// reason the config-tree and rollup tables cast their bound documents.
     ///
@@ -72,15 +86,27 @@ impl PostgresOrderQueue {
         external_reference: &str,
         queued_id: &str,
         payload: &serde_json::Value,
+        expires_after_secs: Option<u32>,
     ) -> Result<OrderQueueRow, PortError> {
+        let expires_after = expires_after_secs.map(i64::from);
+        // A row overdue but not yet marked is marked first, so the insert below finds it expired.
+        let _known = self
+            .outcome(tenant_id, store_id, sales_channel, external_reference)
+            .await?;
         let connection = self.pool.get().await.map_err(pool_unavailable)?;
         let payload_json = serde_json::to_string(payload).map_err(encode)?;
         connection
             .execute(
                 "INSERT INTO order_queue \
-                 (tenant_id, store_id, sales_channel, external_reference, queued_id, payload) \
-                 VALUES ($1, $2, $3, $4, $5, $6::text::jsonb) \
-                 ON CONFLICT (tenant_id, store_id, sales_channel, external_reference) DO NOTHING",
+                 (tenant_id, store_id, sales_channel, external_reference, queued_id, payload, \
+                  expires_at) \
+                 VALUES ($1, $2, $3, $4, $5, $6::text::jsonb, \
+                         now() + $7::bigint * interval '1 second') \
+                 ON CONFLICT (tenant_id, store_id, sales_channel, external_reference) \
+                 DO UPDATE SET status = 'pending', outcome = NULL, created_at = now(), \
+                     payload = EXCLUDED.payload, expires_at = EXCLUDED.expires_at \
+                 WHERE order_queue.status = 'reported' AND order_queue.handed_at IS NULL \
+                 AND order_queue.outcome ->> 'status' = 'expired'",
                 &[
                     &tenant_id,
                     &store_id,
@@ -88,6 +114,7 @@ impl PostgresOrderQueue {
                     &external_reference,
                     &queued_id,
                     &payload_json,
+                    &expires_after,
                 ],
             )
             .await
@@ -109,7 +136,7 @@ impl PostgresOrderQueue {
     }
 
     /// Loads a queued order's current standing by its full idempotency key, or `None` if the key has
-    /// never been queued.
+    /// never been queued. An order found overdue is expired first.
     ///
     /// # Errors
     ///
@@ -125,13 +152,38 @@ impl PostgresOrderQueue {
         let connection = self.pool.get().await.map_err(pool_unavailable)?;
         let row = connection
             .query_opt(
-                "SELECT queued_id, status, outcome::text FROM order_queue \
-                 WHERE tenant_id = $1 AND store_id = $2 AND sales_channel = $3 \
-                 AND external_reference = $4",
+                &format!(
+                    "SELECT queued_id, status, outcome::text, ({OVERDUE}) IS TRUE FROM order_queue \
+                     WHERE tenant_id = $1 AND store_id = $2 AND sales_channel = $3 \
+                     AND external_reference = $4"
+                ),
                 &[&tenant_id, &store_id, &sales_channel, &external_reference],
             )
             .await
             .map_err(unavailable)?;
+        if let Some(row) = &row
+            && row.get(3)
+        {
+            // Lost to a pull at this moment, the update changes nothing and the order is on its way.
+            let queued_id: String = row.get(0);
+            let expired = connection
+                .execute(
+                    &format!(
+                        "UPDATE order_queue SET status = 'reported', outcome = $3::text::jsonb \
+                         WHERE tenant_id = $1 AND queued_id = $2 AND {OVERDUE}"
+                    ),
+                    &[&tenant_id, &queued_id, &EXPIRED_OUTCOME],
+                )
+                .await
+                .map_err(unavailable)?;
+            if expired > 0 {
+                return Ok(Some(OrderQueueRow {
+                    queued_id,
+                    status: "reported".to_owned(),
+                    outcome: Some(decode(EXPIRED_OUTCOME)?),
+                }));
+            }
+        }
         match row {
             Some(row) => Ok(Some(OrderQueueRow {
                 queued_id: row.get(0),
@@ -143,7 +195,8 @@ impl PostgresOrderQueue {
     }
 
     /// The store's pending orders, oldest first, up to `limit` — each the device's handle and the
-    /// order payload to act on.
+    /// order payload to act on. Each is marked handed over, and an overdue one is expired instead
+    /// (ADR-0348 decision 3).
     ///
     /// # Errors
     ///
@@ -155,16 +208,36 @@ impl PostgresOrderQueue {
         store_id: &str,
         limit: i64,
     ) -> Result<Vec<PendingOrderRow>, PortError> {
-        let connection = self.pool.get().await.map_err(pool_unavailable)?;
-        let rows = connection
+        let mut connection = self.pool.get().await.map_err(pool_unavailable)?;
+        let transaction = connection.transaction().await.map_err(unavailable)?;
+        transaction
+            .execute(
+                &format!(
+                    "UPDATE order_queue SET status = 'reported', outcome = $3::text::jsonb \
+                     WHERE tenant_id = $1 AND store_id = $2 AND {OVERDUE}"
+                ),
+                &[&tenant_id, &store_id, &EXPIRED_OUTCOME],
+            )
+            .await
+            .map_err(unavailable)?;
+        // Locked in the pull's own order. A row a read expired while this waited for it is `reported` by
+        // then, and the lock tests `status` again.
+        let rows = transaction
             .query(
-                "SELECT queued_id, payload::text FROM order_queue \
-                 WHERE tenant_id = $1 AND store_id = $2 AND status = 'pending' \
-                 ORDER BY created_at ASC LIMIT $3",
+                "WITH handed AS ( \
+                     SELECT queued_id FROM order_queue \
+                     WHERE tenant_id = $1 AND store_id = $2 AND status = 'pending' \
+                     ORDER BY created_at ASC LIMIT $3 FOR UPDATE \
+                 ), marked AS ( \
+                     UPDATE order_queue SET handed_at = COALESCE(handed_at, now()) \
+                     WHERE tenant_id = $1 AND queued_id IN (SELECT queued_id FROM handed) \
+                     RETURNING queued_id, payload, created_at \
+                 ) SELECT queued_id, payload::text FROM marked ORDER BY created_at ASC",
                 &[&tenant_id, &store_id, &limit],
             )
             .await
             .map_err(unavailable)?;
+        transaction.commit().await.map_err(unavailable)?;
         let mut orders = Vec::with_capacity(rows.len());
         for row in rows {
             orders.push(PendingOrderRow {
