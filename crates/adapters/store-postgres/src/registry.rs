@@ -15,7 +15,7 @@ use deadpool_postgres::Pool;
 
 use pos_ports::PortError;
 
-use crate::store::{RowUpdate, pool_unavailable, unavailable};
+use crate::store::{RowUpdate, pool_unavailable, unavailable, window_total};
 
 /// A tenant as listed — the root of the tree.
 #[derive(Clone, Debug)]
@@ -94,6 +94,55 @@ pub struct DeviceRow {
 #[derive(Clone, Debug)]
 pub struct PostgresRegistry {
     pool: Pool,
+}
+
+/// The orders a page of stores comes in. Each is made total by the store id.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum StoreOrder {
+    /// Newest first when not reversed: the whole-set read's own order.
+    #[default]
+    Newest,
+    /// By name.
+    Name,
+    /// By the brand's name, a store under no brand first.
+    Brand,
+    /// By status.
+    Status,
+}
+
+/// The `ORDER BY` for one order and direction: always a literal, and always total.
+const fn store_order(order: StoreOrder, descending: bool) -> &'static str {
+    match (order, descending) {
+        (StoreOrder::Newest, false) => "ORDER BY s.created_at DESC, s.store_id DESC",
+        (StoreOrder::Newest, true) => "ORDER BY s.created_at ASC, s.store_id ASC",
+        (StoreOrder::Name, false) => "ORDER BY s.name ASC, s.store_id ASC",
+        (StoreOrder::Name, true) => "ORDER BY s.name DESC, s.store_id DESC",
+        (StoreOrder::Brand, false) => "ORDER BY COALESCE(b.name, '') ASC, s.store_id ASC",
+        (StoreOrder::Brand, true) => "ORDER BY COALESCE(b.name, '') DESC, s.store_id DESC",
+        (StoreOrder::Status, false) => "ORDER BY s.status ASC, s.store_id ASC",
+        (StoreOrder::Status, true) => "ORDER BY s.status DESC, s.store_id DESC",
+    }
+}
+
+/// Which stores (`s`) a page's search, `$2`, matches: a substring of the name in any case. The
+/// needle is bound and never a pattern, so `%` is looked for as typed. The fleet's page shares it.
+pub(crate) const STORE_SEARCH: &str =
+    "($2::text IS NULL OR position(lower($2) in lower(s.name)) > 0)";
+
+/// How many stores a search matches, for a page past the last one, which has no row to say it.
+pub(crate) const STORE_COUNT: &str = "SELECT count(*) FROM stores s WHERE s.tenant_id = $1 \
+     AND ($2::text IS NULL OR position(lower($2) in lower(s.name)) > 0)";
+
+/// Reads one row of either store read, whose first six columns are the same.
+fn store_row(row: &tokio_postgres::Row) -> StoreRow {
+    StoreRow {
+        store_id: row.get(0),
+        tenant_id: row.get(1),
+        brand_id: row.get(2),
+        name: row.get(3),
+        status: row.get(4),
+        version: row.get(5),
+    }
 }
 
 impl PostgresRegistry {
@@ -314,17 +363,38 @@ impl PostgresRegistry {
             )
             .await
             .map_err(unavailable)?;
-        Ok(rows
-            .iter()
-            .map(|row| StoreRow {
-                store_id: row.get(0),
-                tenant_id: row.get(1),
-                brand_id: row.get(2),
-                name: row.get(3),
-                status: row.get(4),
-                version: row.get(5),
-            })
-            .collect())
+        Ok(rows.iter().map(store_row).collect())
+    }
+
+    /// One page of a tenant's stores whose name holds `search`, in the order asked for, with how
+    /// many matched (ADR-0098).
+    ///
+    /// # Errors
+    ///
+    /// [`PortError::unavailable`] if the database cannot be reached.
+    pub async fn fetch_stores_page(
+        &self,
+        tenant_id: &str,
+        search: Option<&str>,
+        (order, descending): (StoreOrder, bool),
+        (limit, offset): (i64, i64),
+    ) -> Result<(Vec<StoreRow>, i64), PortError> {
+        let connection = self.pool.get().await.map_err(pool_unavailable)?;
+        let order_by = store_order(order, descending);
+        let rows = connection
+            .query(
+                &format!(
+                    "SELECT s.store_id, s.tenant_id, s.brand_id, s.name, s.status, s.xmin::text, \
+                     count(*) OVER() FROM stores s \
+                     LEFT JOIN brands b ON b.tenant_id = s.tenant_id AND b.brand_id = s.brand_id \
+                     WHERE s.tenant_id = $1 AND {STORE_SEARCH} {order_by} LIMIT $3 OFFSET $4"
+                ),
+                &[&tenant_id, &search, &limit, &offset],
+            )
+            .await
+            .map_err(unavailable)?;
+        let total = window_total(&connection, &rows, STORE_COUNT, &[&tenant_id, &search]).await?;
+        Ok((rows.iter().map(store_row).collect(), total))
     }
 
     /// Renames a store, (re)assigns or clears its brand, and sets its status, within its tenant.

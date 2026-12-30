@@ -1795,6 +1795,8 @@ CREATE TABLE stores (
 );
 CREATE INDEX stores_by_brand ON stores USING btree (brand_id);
 CREATE INDEX stores_by_tenant ON stores USING btree (tenant_id);
+CREATE INDEX stores_by_tenant_name ON stores USING btree (tenant_id, name, store_id);
+CREATE INDEX stores_by_tenant_newest ON stores USING btree (tenant_id, created_at DESC, store_id DESC);
 ALTER TABLE stores ENABLE ROW LEVEL SECURITY;
 CREATE POLICY stores_tenant_isolation ON stores USING ((tenant_id = current_setting('app.tenant_id'::text, true)));
 GRANT SELECT,INSERT,UPDATE ON TABLE stores TO app_tenant;

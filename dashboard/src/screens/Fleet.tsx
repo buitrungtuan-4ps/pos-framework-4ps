@@ -13,6 +13,7 @@ import { formatCount, formatRelativeAge } from "../lib/format";
 import { configVerdict, onlineVerdict, type Tone } from "../lib/posture";
 import { ageAt } from "../lib/clock";
 import { createAdminResource, failureOf } from "../lib/resource";
+import { createServerTable } from "../lib/server-table";
 import { RequireContext } from "../lib/scoped";
 import { tenantId } from "../state/session";
 import { Banner, Button, Card, PageHeader, Skeleton, StatusBadge } from "../components/ui";
@@ -81,19 +82,15 @@ function lastSeen(row: FleetStore): string {
 }
 
 export function Fleet() {
-  // The fleet and the background-task health as one state, on an interval, revalidated on focus.
+  // The fleet and the background-task health, on an interval, revalidated on focus.
   // This is the screen an operator opens during an incident, so it keeps itself true without being
   // asked — and the staleness bound means alt-tabbing back costs one request, not one per tab.
-  const fleet = createAdminResource(
-    async (tenant) => {
-      // Independent reads (fleet is tenant-scoped, health is fleet-wide), so fetch them together.
-      const [stores, health] = await Promise.all([api.listFleet(tenant), api.taskHealth()]);
-      return { stores, health };
-    },
-    { scope: "tenant", intervalMs: POLL_MS, revalidateOnFocus: true, rowKey: "store_id" },
-  );
-  const stores = () => fleet.value()?.stores ?? null;
-  const health = () => fleet.value()?.health ?? null;
+  // A page of the fleet, so a poll costs the same at ten stores and at a thousand.
+  const watched = { intervalMs: POLL_MS, revalidateOnFocus: true } as const;
+  const table = createServerTable<FleetStore>((tenant, page, filter) => api.listFleetPage(tenant, page, filter), { ...watched, rowKey: "store_id" });
+  const fleet = table.resource;
+  const tasks = createAdminResource((_tenant) => api.taskHealth(), { scope: "tenant", ...watched });
+  const health = tasks.value;
   const [selected, setSelected] = createSignal<FleetStore | null>(null);
   // The lease bump (ADR-0108) is the one destructive act on this screen: it supersedes whatever box
   // holds the store's current generation, which stops it taking updates. It therefore asks for the
@@ -354,13 +351,13 @@ export function Fleet() {
     {
       key: "name",
       header: t("fleet.store"),
-      sortValue: (row) => row.name,
+      sortField: "name",
       cell: (row) => <span class="font-medium text-ink">{row.name}</span>,
     },
     {
       key: "online",
       header: t("fleet.presence"),
-      sortValue: (row) => (row.online ? 1 : 0),
+      sortField: "last_seen",
       cell: (row) => (
         <div class="flex flex-wrap items-center gap-1">
           {onlineBadge(row)}
@@ -371,19 +368,19 @@ export function Fleet() {
     {
       key: "lastSeen",
       header: t("fleet.lastSeen"),
-      sortValue: (row) => row.last_seen_at_ms ?? 0,
+      sortField: "last_seen",
       cell: (row) => <span class="text-sm text-ink-muted">{lastSeen(row)}</span>,
     },
     {
       key: "config",
       header: t("fleet.config"),
-      sortValue: (row) => (row.config_current ? 1 : 0),
+      sortField: "config",
       cell: (row) => configBadge(row),
     },
     {
       key: "backlog",
       header: t("fleet.backlog"),
-      sortValue: (row) => row.relay_backlog,
+      sortField: "backlog",
       cell: (row) => (
         <div class="flex flex-wrap items-baseline gap-2">
           <span class="text-ink">{formatCount(row.relay_backlog)}</span>
@@ -402,7 +399,7 @@ export function Fleet() {
       header: t("fleet.outbox"),
       // A store that never reported sorts below every store that did: "did not say" is not a count,
       // and sorting it as zero would bury a silent box among the healthiest rows.
-      sortValue: (row) => row.outbox_depth ?? -1,
+      sortField: "outbox",
       cell: (row) => (
         <div class="flex flex-wrap items-baseline gap-2">
           <Show
@@ -454,6 +451,7 @@ export function Fleet() {
               </Show>
             }
           >
+            <Show when={failureOf(tasks)}>{(message) => <Banner tone="danger" message={message()} />}</Show>
             <Show
               when={health()}
               fallback={<Skeleton label={t("common.loading")} rows={4} />}
@@ -494,15 +492,16 @@ export function Fleet() {
               {(message) => <Banner tone="danger" message={message()} />}
             </Show>
             <Show
-              when={stores()}
+              when={fleet.value()}
               fallback={<Skeleton label={t("common.loading")} rows={4} />}
             >
               {(loaded) => (
                 <DataTable
                   columns={columns()}
-                  rows={loaded()}
+                  rows={loaded().items}
                   searchText={(row) => row.name}
-                  pageSize={12}
+                  serverTotal={loaded().total} onPage={table.onPage}
+                  {...table.asks}
                   empty={<EmptyState title={t("fleet.empty")} description={t("fleet.emptyHint")} />}
                   actionsHeader={t("common.actions")}
                   actions={(row) => (

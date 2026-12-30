@@ -16,6 +16,7 @@ import { apiMessage } from "../lib/errors";
 import { namesBy, SCOPE_KINDS, scopeKindLabel, scopeName, type ScopeNames } from "../lib/grant-scope";
 import { CLIENT_PAGE_SIZE, type Column, ConfirmDialog, DataTable, Drawer, EmptyState } from "./kit";
 import { toast } from "./Toast";
+import { PlaceField } from "./PlaceField";
 import { Banner, Button, SelectField, Skeleton } from "./ui";
 import { chainStores } from "../lib/registry";
 
@@ -115,7 +116,7 @@ function AddGrant(props: {
         }}
       />
       <Show when={kind() !== "GRANT_SCOPE_TENANT"}>
-        <SelectField
+        <PlaceField
           label={t("grants.where")}
           value={place()}
           options={props.places?.options[kind()] ?? []}

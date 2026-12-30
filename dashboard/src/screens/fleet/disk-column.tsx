@@ -61,7 +61,7 @@ export function diskColumn(): Column<FleetStore> {
   return {
     key: "disk",
     header: t("fleet.disk"),
-    sortValue: diskRank,
+    sortField: "disk",
     cell: (row) => <DiskCell row={row} />,
   };
 }

@@ -7,6 +7,7 @@ use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use pos_cloud_api::console::{audit_action, mint_ulid, require_permission};
+use pos_cloud_api::paged::{ListOrPage, PagedListQuery, paged_ok};
 use pos_cloud_api::response::{parse_ulid_fields, ulid_refusal};
 use pos_proto::determinism::ClockSource;
 use pos_proto::ids::{StoreId, TenantId};
@@ -18,8 +19,8 @@ use super::{
 use crate::auth::admin::AdminStore;
 use crate::auth::console_rbac::ConsolePermission;
 use crate::http::{
-    Json, RegistryTenantQuery, entity_status_refusal, if_match, not_found, parse_entity_status,
-    parse_optional_ulid, version_mismatch, versioned_created, versioned_ok,
+    Json, entity_status_refusal, if_match, not_found, parse_entity_status, parse_optional_ulid,
+    version_mismatch, versioned_created, versioned_ok,
 };
 use crate::registry::{BrandId, EntityStatus, RegistryStore, StoreRecord};
 use crate::starting_settings::NewStoreValues;
@@ -33,23 +34,33 @@ use crate::version::Versioned;
     security(("session_cookie" = [])),
     params(
         ("tenant_id" = String, Query, description = "The tenant whose stores to list (a 26-character ULID)"),
+        ("limit" = Option<String>, Query, description = "How many stores, from 1 to 500. Absent, \
+                                                        every store"),
+        ("offset" = Option<String>, Query, description = "How many stores to skip. Needs `limit`"),
+        ("q" = Option<String>, Query, description = "Only stores whose name holds this text, in \
+                                                    any case. Needs `limit`"),
+        ("sort" = Option<String>, Query, description = "`newest` (the default), `name`, `brand` or `status`. Needs `limit`"),
+        ("order" = Option<String>, Query, description = "`asc` (the default) or `desc`. Needs `limit`"),
     ),
     responses(
-        (status = 200, body = [Versioned<StoreRecord>], description = "The tenant's stores, as an array: `store_id`, `tenant_id`, \
+        (status = 200, body = ListOrPage<Versioned<StoreRecord>>, description = "Without `limit`, every store as an array; with it, a page: \
+                                      `items`, `total`, `limit` and `offset`. Each store has `store_id`, `tenant_id`, \
                                       `brand_id` (absent for a store under no brand), `name` and \
                                       `status`, each with its `etag`"),
-        (status = 400, description = "tenant_id is absent or not a ULID", body = crate::openapi_admin::ErrorResponse),
+        (status = 400, description = "tenant_id is absent or not a ULID, limit or offset is not an \
+                                      integer in range, sort or order is not one listed, or one \
+                                      of the four was sent without a limit", body = crate::openapi_admin::ErrorResponse),
         (status = 401, description = "No session", body = crate::openapi_admin::ErrorResponse),
         (status = 403, description = "The role lacks console.data.read", body = crate::openapi_admin::ErrorResponse),
         (status = 503, description = "The registry store failed", body = crate::openapi_admin::ErrorResponse),
     ),
     tag = "registry",
 )]
-/// A super-admin lists a tenant's stores.
+/// A super-admin lists a tenant's stores, every one or a page of them.
 pub(super) async fn admin_list_stores<Rg, A, C>(
     State(state): State<RegistryState<Rg, A, C>>,
     headers: HeaderMap,
-    Query(query): Query<RegistryTenantQuery>,
+    Query(query): Query<PagedListQuery>,
 ) -> Response
 where
     Rg: RegistryStore + Clone + Send + Sync + 'static,
@@ -70,6 +81,20 @@ where
         Ok([tenant_id]) => TenantId::new(tenant_id),
         Err(refusal) => return refusal,
     };
+    let asked = match query.page() {
+        Ok(asked) => asked,
+        Err(refusal) => return refusal,
+    };
+    if let Some((page, filter)) = asked {
+        return match state
+            .registry
+            .list_stores_page(tenant_id, page, &filter)
+            .await
+        {
+            Ok(read) => paged_ok(read, page),
+            Err(error) => registry_error_response(&error),
+        };
+    }
     match state.registry.list_stores(tenant_id).await {
         Ok(stores) => (StatusCode::OK, Json(stores)).into_response(),
         Err(error) => registry_error_response(&error),

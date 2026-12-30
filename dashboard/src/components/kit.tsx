@@ -278,7 +278,7 @@ export function DataTable<T>(props: {
    * Its presence is what makes the search box server-backed. The caller is expected to reset to the
    * first page — a page-four offset means nothing once the set it indexed into has changed — and to
    * debounce: this fires on every keystroke, because the component cannot know what a request costs
-   * the caller.
+   * the caller. A search that matched nothing says so, and does not show `empty`.
    */
   onQuery?: (text: string) => void;
   /**
@@ -424,7 +424,7 @@ export function DataTable<T>(props: {
           class="min-h-touch w-full max-w-xs rounded-token border border-line bg-surface-raised px-3 text-sm text-ink"
         />
       </Show>
-      <Show when={props.rows.length > 0} fallback={props.empty}>
+      <Show when={props.rows.length > 0 || (serverQueried() && query().trim())} fallback={props.empty}>
         <Show
           when={total() > 0}
           fallback={<p class="py-4 text-sm text-ink-muted">{t("table.noMatch")}</p>}

@@ -16,15 +16,11 @@ import {
 } from "../api/cell";
 import { t } from "../i18n";
 import { apiMessage } from "../lib/errors";
+import { ageSeconds } from "../lib/clock";
 import { formatRelativeAge } from "../lib/format";
 import { onScopedContext } from "../lib/scoped";
 import { storeId, tenantId } from "../state/session";
 import { Button, Card, TextArea } from "./ui";
-
-/** Whole seconds since a Unix-ms instant, clamped at zero. */
-function ageSeconds(atMs: number): number {
-  return Math.max(0, (Date.now() - atMs) / 1000);
-}
 
 /** The recorded answer: its reason, and how long ago. Who answered is in the audit trail. */
 function Answered(props: { answer: CellAcknowledgement }) {

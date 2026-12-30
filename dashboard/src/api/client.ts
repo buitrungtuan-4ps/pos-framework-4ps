@@ -4,8 +4,8 @@
 // comes back as a non-2xx with a plain-text (or, for a rejected config publish, a JSON) reason;
 // this surfaces it as an `ApiError` the screens show without guessing.
 
-import type { AssignmentTarget, AuditFilter, ConfigLevel } from "./queries";
-import type { ItemListFilter, PageRequest, TrailOrder } from "./queries";
+import { type AssignmentTarget, type AuditFilter, type ConfigLevel, publishTo } from "./queries";
+import type { ItemListFilter, ListFilter, PageRequest, TrailOrder } from "./queries";
 import type {
   AdminRole,
   ETag,
@@ -511,6 +511,15 @@ const tenantPageQuery = (tenantId: string, page?: PageRequest) => {
     }
   }
   return parts.join("&");
+};
+
+/** A page's bounds, search and order: what every list that sorts and searches on the server takes. */
+const filteredPageQuery = (tenantId: string, page: PageRequest, filter: ListFilter) => {
+  const params = new URLSearchParams(tenantPageQuery(tenantId, page));
+  if (filter.q) params.set("q", filter.q);
+  if (filter.sort) params.set("sort", filter.sort);
+  if (filter.order) params.set("order", filter.order);
+  return params.toString();
 };
 
 /**
@@ -1292,6 +1301,9 @@ export const api = {
     }),
   listStores: (tenantId: string) =>
     requestJson<Store[]>("GET", `/admin/stores?${tenantQuery(tenantId)}`),
+  // One page for the Stores table; the pickers and the name look-ups read every store above.
+  listStoresPage: (tenantId: string, page: PageRequest, filter: ListFilter) =>
+    requestJson<Page<Store>>("GET", `/admin/stores?${filteredPageQuery(tenantId, page, filter)}`),
   // The answer carries `new_store_values` when the cloud gave the store the owner's new-store values
   // itself (ADR-0266 decision 1); without it, the caller applies them with `applySettingPresets`.
   createStore: (tenantId: string, name: string, brandId?: string) =>
@@ -1781,11 +1793,8 @@ export const api = {
       store_id: storeId,
     }),
   // Republishes one store's resolved settings, or every store of the tenant without `storeId`.
-  publishSettings: (tenantId: string, storeId?: string) =>
-    requestJson<SettingPublishReport>("POST", "/admin/settings/publish", {
-      tenant_id: tenantId,
-      ...(storeId ? { store_id: storeId } : {}),
-    }),
+  publishSettings: (tenantId: string, stores?: string | readonly string[]) =>
+    requestJson<SettingPublishReport>("POST", "/admin/settings/publish", publishTo(tenantId, stores)),
   // Fees (ADR-0159): a rule written once, at the tenant, a brand or one store, and every store it
   // reaches republished in the same request — each answering how its publish went, so a `200` is
   // not "every store charges it". A rule's rate and amount are prices, so the reads and the sample
@@ -1828,11 +1837,8 @@ export const api = {
       `/admin/fees/effective?${tenantQuery(tenantId)}&store_id=${encodeURIComponent(storeId)}`,
     ),
   // Republishes one store's fees, or every store of the tenant without `storeId`.
-  publishFees: (tenantId: string, storeId?: string) =>
-    requestJson<FeePublishReport>("POST", "/admin/fees/publish", {
-      tenant_id: tenantId,
-      ...(storeId ? { store_id: storeId } : {}),
-    }),
+  publishFees: (tenantId: string, stores?: string | readonly string[]) =>
+    requestJson<FeePublishReport>("POST", "/admin/fees/publish", publishTo(tenantId, stores)),
   // A sample bill at one store with `rules` in place: writes and publishes nothing.
   previewFees: (
     tenantId: string,
@@ -2062,16 +2068,11 @@ export const api = {
     ),
   // One page of the item master, searched and ordered by the server (ADR-0098 B3-3). The table is
   // the only consumer that wants a window; `listItems` below stays for the pickers and the compiler.
-  listItemsPage: (tenantId: string, page: PageRequest, filter: ItemListFilter = {}) => {
-    const params = new URLSearchParams(tenantPageQuery(tenantId, page));
-    if (filter.q) params.set("q", filter.q);
-    if (filter.sort) params.set("sort", filter.sort);
-    if (filter.order) params.set("order", filter.order);
-    return requestJson<Page<CatalogItem>>(
+  listItemsPage: (tenantId: string, page: PageRequest, filter: ItemListFilter = {}) =>
+    requestJson<Page<CatalogItem>>(
       "GET",
-      `/admin/catalog/items?${params.toString()}`,
-    );
-  },
+      `/admin/catalog/items?${filteredPageQuery(tenantId, page, filter)}`,
+    ),
   listItems: (tenantId: string) =>
     requestJson<CatalogItem[]>("GET", `/admin/catalog/items?${tenantQuery(tenantId)}`),
   createItem: (
@@ -2331,6 +2332,9 @@ export const api = {
   // fleet-wide server state (the loops run once per cloud). Both are behind console.data.read.
   listFleet: (tenantId: string) =>
     requestJson<FleetStore[]>("GET", `/admin/fleet?${tenantQuery(tenantId)}`),
+  // One page, for the tables that poll: what a re-read costs does not grow with the chain.
+  listFleetPage: (tenantId: string, page: PageRequest, filter: ListFilter) =>
+    requestJson<Page<FleetStore>>("GET", `/admin/fleet?${filteredPageQuery(tenantId, page, filter)}`),
   fleetStore: (tenantId: string, storeId: string) =>
     requestJson<FleetStore>(
       "GET",

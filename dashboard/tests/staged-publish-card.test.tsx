@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { SettingsHistory } from "../src/screens/SettingsHistory";
 import { selectTenant } from "../src/state/session";
+import { pickPlace } from "./pick-place";
 
 const TENANT = { id: "01M22190WCY5PS7KCA7ET7H679", name: "Fake Pizza Tenant" };
 const STORE = { store_id: "01STRAAAAAAAAAAAAAAAAAAAAA", name: "Fake Store One" };
@@ -68,7 +69,7 @@ describe("the staged publish card after Publish", () => {
     const staged = await screen.findByRole("combobox", { name: "Correction of a voided invoiced bill" });
     fireEvent.change(staged, { target: { value: "EINVOICE_CORRECTION_KIND_REPLACEMENT" } });
     expect((staged as HTMLSelectElement).value).toBe("EINVOICE_CORRECTION_KIND_REPLACEMENT");
-    fireEvent.change(select("Publish to"), { target: { value: `SETTING_SCOPE_STORE:${STORE.store_id}` } });
+    pickPlace("Publish to", `store ${STORE.name}`);
     const readsBefore = listAudit.mock.calls.length;
 
     fireEvent.click(screen.getByRole("button", { name: "Publish 1 staged change" }));
