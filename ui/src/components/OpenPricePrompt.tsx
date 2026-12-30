@@ -3,6 +3,7 @@
 
 import { Show, createSignal } from "solid-js";
 
+import { Button } from "../../../packages/ui-kit/src/Button";
 import { t } from "../i18n";
 import { money, parseWhole } from "../lib/money";
 import { cancelPricing, priceTyped, pricingItem } from "../state/sell";
@@ -42,12 +43,12 @@ export function OpenPricePrompt() {
           <p class="text-xl font-semibold tabular-nums">{typed() === "" ? "—" : typed()}</p>
           <Keypad value={typed()} onChange={setTyped} />
           <div class="mt-2 grid grid-cols-2 gap-2">
-            <button type="button" class="min-h-touch rounded-token bg-primary font-semibold text-primary-ink disabled:opacity-50" disabled={!within()} data-step="sellAtPrice" onClick={() => sellAtPrice()}>
+            <Button kind="primary" disabled={!within()} data-step="sellAtPrice" onClick={() => sellAtPrice()}>
               {t("order.open_price_add")}
-            </button>
-            <button type="button" class="min-h-touch rounded-token border border-line" onClick={() => done(false)}>
+            </Button>
+            <Button onClick={() => done(false)}>
               {t("common.cancel")}
-            </button>
+            </Button>
           </div>
         </div>
       )}

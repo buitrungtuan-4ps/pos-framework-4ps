@@ -109,7 +109,7 @@ function LanguageButton() {
 
 /** The row the button opens, under the status bar: the language, the theme and the text size. */
 export function DeviceMenuPanel() {
-  // Read each time the row opens: a kitchen board draws dark whatever the device chose.
+  // Read each time the row opens: a kitchen board has a theme of its own.
   const [dark, setDark] = createSignal(false);
   createEffect(() => void (open() && setDark(drawnDark())));
   const cycleTheme = () => {
@@ -135,13 +135,12 @@ export function DeviceMenuPanel() {
             {t("language.ai_draft_short")}
           </span>
         </Show>
-        <button
-          type="button"
-          class={control}
+        <Button
+          class="shrink-0"
           onClick={cycleTheme}
         >
           {t(dark() ? "status.theme_light" : "status.theme_dark")}
-        </button>
+        </Button>
         <TextScaleButton />
       </section>
     </Show>

@@ -364,6 +364,99 @@ test.describe("guest page", () => {
     await expect(page.getByRole("heading", { name: "Menu" })).toBeVisible({ timeout: 15_000 });
   });
 
+  const BUSY = { en: "The restaurant is busy right now.", vi: "Nhà hàng đang bận.", ja: "ただいま混み合っております。" };
+  const busy = (seconds) => ({
+    status: 429,
+    headers: { "retry-after": String(seconds) },
+    json: { error: { code: 429, status: "RESOURCE_EXHAUSTED" } },
+  });
+
+  test("a menu read turned away as busy says so, and waits as long as it was asked to", async ({ page }) => {
+    await serve(page, []);
+    const reads = [];
+    await page.route(`${ORIGIN}/v1/qr/menu?*`, (route) => {
+      reads.push(Date.now());
+      return reads.length === 1 ? route.fulfill(busy(5)) : route.fallback();
+    });
+    await page.goto(`${ORIGIN}/qr/#t=${TOKEN}`);
+    // Said as how things stand, not as a failure.
+    await expect(page.getByRole("status").filter({ hasText: BUSY.en })).toBeVisible();
+    await expect(page.getByRole("alert")).toHaveCount(0);
+    // A page shown again does not ask before the wait is over.
+    await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+    await page.waitForTimeout(1_000);
+    expect(reads).toHaveLength(1);
+    await expect(page.getByRole("heading", { name: "Menu" })).toBeVisible({ timeout: 10_000 });
+    expect(reads).toHaveLength(2);
+    expect(reads[1] - reads[0]).toBeGreaterThanOrEqual(4_900);
+  });
+
+  test("another language asked for while the shop is busy is read once the wait is over", async ({ page }) => {
+    let turnedAway = false;
+    const asked = [];
+    await serve(page, []);
+    await page.route(`${ORIGIN}/v1/qr/menu?*`, (route) => {
+      asked.push(new URL(route.request().url()).searchParams.get("lang"));
+      return turnedAway ? route.fulfill(busy(3)) : route.fallback();
+    });
+    await page.goto(`${ORIGIN}/qr/#t=${TOKEN}`);
+    await expect(page.getByRole("heading", { name: "Menu" })).toBeVisible();
+    turnedAway = true;
+    await page.getByRole("button", { name: "Tiếng Việt", exact: true }).click();
+    await expect.poll(() => asked.length).toBe(2);
+    turnedAway = false;
+    // The menu on screen stays until the one asked for is read.
+    await expect(page.locator(".item", { hasText: "Demo Pizza A" })).toBeVisible();
+    await expect(page.locator(".item", { hasText: "Bánh Demo A" })).toBeVisible({ timeout: 10_000 });
+    expect(asked).toEqual(["en-US", "vi", "vi"]);
+  });
+
+  test("an order turned away as busy is kept, held for the wait, and sent once when the guest sends it again", async ({ page }) => {
+    const orders = [];
+    const sent = [];
+    await serve(page, orders);
+    await page.route(`${ORIGIN}/v1/qr/orders`, (route) => {
+      sent.push({ at: Date.now(), reference: route.request().postDataJSON().external_reference });
+      return sent.length === 1 ? route.fulfill(busy(4)) : route.fallback();
+    });
+    await page.goto(`${ORIGIN}/qr/#t=${TOKEN}`);
+    await page.locator(".item", { hasText: "Demo Pizza A" }).getByRole("button", { name: "Add" }).click();
+    await page.locator(".choices").getByRole("button", { name: "Add" }).click();
+    const send = page.getByRole("button", { name: "Send order" });
+    await send.click();
+    const said = page.getByRole("status").filter({ hasText: BUSY.en });
+    await expect(said).toBeVisible();
+    await expect(page.getByRole("alert")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Your order (1)" })).toBeVisible();
+    // A tap during the wait sends nothing, and the page sends nothing by itself when it is over.
+    await expect(send).toHaveAttribute("aria-disabled", "true");
+    await send.click({ force: true });
+    await expect(said).toHaveCount(0, { timeout: 10_000 });
+    expect(Date.now() - sent[0].at).toBeGreaterThanOrEqual(3_900);
+    await expect(send).toHaveAttribute("aria-disabled", "false");
+    expect(sent).toHaveLength(1);
+    await send.click();
+    await expect(page.getByText("Your order is sent.")).toBeVisible();
+    expect(sent).toHaveLength(2);
+    expect(sent[1].reference).toBe(sent[0].reference);
+    expect(orders).toHaveLength(1);
+  });
+
+  for (const language of ["vi", "ja"]) {
+    test(`a busy shop is said in the words of a browser in ${language}`, async ({ browser }) => {
+      const context = await browser.newContext({ locale: language });
+      try {
+        const page = await context.newPage();
+        await serve(page, []);
+        await page.route(`${ORIGIN}/v1/qr/menu?*`, (route) => route.fulfill(busy(60)));
+        await page.goto(`${ORIGIN}/qr/#t=${TOKEN}`);
+        await expect(page.getByRole("status").filter({ hasText: BUSY[language] })).toBeVisible();
+      } finally {
+        await context.close();
+      }
+    });
+  }
+
   test("a browser without crypto.randomUUID still sends, and the pressed language looks pressed", async ({ page }) => {
     await page.addInitScript(() => {
       Object.defineProperty(Crypto.prototype, "randomUUID", { value: undefined, configurable: true });

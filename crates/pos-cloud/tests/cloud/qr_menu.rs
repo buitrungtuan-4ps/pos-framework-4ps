@@ -6,6 +6,7 @@
 //! order budget.
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use axum::http::StatusCode;
 use pos_cloud::Cloud;
@@ -215,10 +216,17 @@ async fn menu_reads_are_rate_limited_apart_from_the_tables_orders() {
         .await
         .expect("route the menu read");
     assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
+    let wait = |response: &axum::response::Response| -> Option<u64> {
+        let value = response.headers().get("retry-after")?;
+        value.to_str().ok()?.parse().ok()
+    };
+    // The clock stands still, so the whole window of 60 s is left: room again the second after it.
+    assert_eq!(wait(&response), Some(61));
 
     // The table's order budget is untouched by its reads.
     let (known, _price) = known_menu_item();
     let response = router
+        .clone()
         .oneshot(post_json(
             "/v1/qr/orders",
             &qr_body(&token, "qr-after-reads", known),
@@ -226,6 +234,17 @@ async fn menu_reads_are_rate_limited_apart_from_the_tables_orders() {
         .await
         .expect("route the QR order");
     assert_eq!(response.status(), StatusCode::CREATED);
+
+    // The order limit is 1: the next order is told when to come back too.
+    let response = router
+        .oneshot(post_json(
+            "/v1/qr/orders",
+            &qr_body(&token, "qr-after-limit", known),
+        ))
+        .await
+        .expect("route the QR order");
+    assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(wait(&response), Some(61));
 }
 
 /// A store that never set `guest_reads_per_window` reads its default, well past an order limit of 1,
@@ -631,11 +650,14 @@ async fn replicas_sharing_the_counters_hold_a_table_to_one_limit() {
     );
 }
 
-/// Shared counters whose readers wait for each other, so every request has read before any is counted.
+/// Shared counters whose first readers wait for each other, so every request has read before any is
+/// counted. A refused one reads again, for when to come back, and waits for nobody.
 #[derive(Debug)]
 struct ReadTogether {
     counters: pos_cloud::qr_http::limit::MemoryWindowCounters,
     readers: tokio::sync::Barrier,
+    /// How many of those first reads are still to come.
+    first: AtomicUsize,
 }
 
 impl WindowCounterStore for ReadTogether {
@@ -645,7 +667,14 @@ impl WindowCounterStore for ReadTogether {
     ) -> BoxFuture<'a, Result<Option<pos_cloud::qr_http::limit::WindowCounts>, String>> {
         Box::pin(async move {
             let row = self.counters.read(key).await;
-            self.readers.wait().await;
+            let first = self
+                .first
+                .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |left| {
+                    left.checked_sub(1)
+                });
+            if first.is_ok() {
+                self.readers.wait().await;
+            }
             row
         })
     }
@@ -678,6 +707,7 @@ async fn orders_sent_together_share_the_tables_limit() {
             table_limits: Arc::new(SharedLimits::new(ReadTogether {
                 counters: MemoryWindowCounters::default(),
                 readers: tokio::sync::Barrier::new(4),
+                first: 4.into(),
             })),
             ..GuestServices::default()
         },

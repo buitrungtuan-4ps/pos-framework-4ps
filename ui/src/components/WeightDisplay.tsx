@@ -7,6 +7,7 @@
 
 import { Show, createSignal, onCleanup } from "solid-js";
 
+import { Button } from "../../../packages/ui-kit/src/Button";
 import { api } from "../api/client";
 import type { ScaleResponse } from "../api/schemas";
 import { t } from "../i18n";
@@ -89,9 +90,9 @@ export function WeightDisplay() {
             >
               {t(grams() === null ? "order.weigh_add" : "order.weigh_add_typed")}
             </button>
-            <button type="button" class="min-h-touch rounded-token border border-line" onClick={close}>
+            <Button onClick={close}>
               {t("common.cancel")}
-            </button>
+            </Button>
           </div>
         </div>
       )}

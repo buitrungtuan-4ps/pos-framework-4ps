@@ -6,6 +6,7 @@
 
 import { Show } from "solid-js";
 
+import { Button } from "../../../packages/ui-kit/src/Button";
 import { t, type MessageKey } from "../i18n";
 import { holdsOwn } from "../state/permissions";
 import type { MoneyPhase } from "../state/money-act";
@@ -48,14 +49,13 @@ export function PendingSettle(props: {
         {t(props.phase === "sending" ? act().doing : props.phase === "checking" ? "pay.checking" : act().unreachable)}
       </p>
       <Show when={props.phase === "unreachable" && holdsOwn("billing.bill.void")}>
-        <button
-          type="button"
-          class="mt-4 min-h-touch w-full rounded-token border border-line"
+        <Button
+          class="mt-4 w-full"
           data-step="lookUpLater"
           onClick={() => props.onLeave()}
         >
           {t("pay.look_up_later")}
-        </button>
+        </Button>
       </Show>
     </div>
   );

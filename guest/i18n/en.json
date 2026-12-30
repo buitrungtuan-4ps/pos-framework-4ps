@@ -37,7 +37,7 @@
   "guest.status_received": "The restaurant has your order and will confirm it shortly.",
   "guest.status_refused": "The restaurant could not take your order. Please ask a member of staff.",
   "guest.status_sent": "Your order is with the kitchen.",
-  "guest.too_many": "Too many orders from this table. Please wait a moment and try again.",
+  "guest.too_many": "The restaurant is busy right now. Please wait a moment.",
   "guest.total_note": "The restaurant confirms the final price.",
   "guest.unavailable_item": "A dish no longer on the menu"
 }
