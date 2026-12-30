@@ -84,7 +84,6 @@ fn choice(menu_item_id: MenuItemId) -> OrderLineChoice {
         modifier_menu_item_ids: Vec::new(),
         seat: None,
         course_id: None,
-        note_present: false,
         typed_unit_price: None,
         weight_source: None,
     }
@@ -133,7 +132,6 @@ fn the_table_path_refuses_an_item_outside_its_windows() {
             seat: None,
             course_id: None,
             modifier_menu_item_ids: Vec::new(),
-            note_present: false,
         };
         let refused = edge.add_line(actor(), table, draft).await;
         assert!(

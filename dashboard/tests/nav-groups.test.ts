@@ -44,14 +44,20 @@ describe("the grouping itself", () => {
     expect([...new Set(filed)].sort()).toEqual([...filed].sort());
     // A screen is out of the nav only when it is opened from another (`OPENED_FROM`): the wizard
     // through Stores (scripts/step-budget.mjs pins that flow), activation through Devices, the
-    // layout, pictures and stock through the menu, and every other settings screen through the
+    // pictures and stock through the menu, and every other settings screen through the
     // Settings area (step 4.9).
     // Every other screen must be reachable from the nav.
     const unfiled = (Object.keys(SCREENS) as ScreenId[]).filter((id) => !filed.includes(id));
     expect(unfiled.sort()).toEqual(
-      ["activation", "channels", "config", "inventory", "layout", "media", "newStore", "settings", "settingsHistory", "storeSettings", "storeTechnician", "wording"].sort(),
+      ["activation", "config", "inventory", "media", "newStore", "settings", "settingsHistory", "storeSettings", "storeTechnician", "wording"].sort(),
     );
     expect((Object.keys(OPENED_FROM) as ScreenId[]).sort()).toEqual(unfiled);
+  });
+
+  // ADR-0352: a removed screen leaves no address behind, so nothing in the console leads to one.
+  it("has no screen for a page that is gone", () => {
+    expect(Object.values(SCREENS).map((spec) => spec.path)).not.toContain("/layout");
+    expect(Object.values(SCREENS).map((spec) => spec.path)).not.toContain("/channels");
   });
 
   it("opens every unlisted screen from one HQ can reach in the nav", () => {
@@ -61,16 +67,14 @@ describe("the grouping itself", () => {
     for (const [child, parent] of Object.entries(OPENED_FROM)) {
       expect(hq, `${child} is opened from ${parent}`).toContain(parent);
     }
-    expect(navScreenOf("layout")).toBe("catalog");
+    expect(navScreenOf("media")).toBe("catalog");
     expect(navScreenOf("catalog")).toBe("catalog");
-    // Màn hình bán is a tab of Thực đơn now, so "Cũng ở đây" there names only the pictures and the stock.
-    expect(screensOpenedFrom("catalog")).toEqual(["media", "inventory"]);    // Settings live in one place (step 4.9): every other screen a store's settings are on is listed
+    expect(screensOpenedFrom("catalog")).toEqual(["media", "inventory"]);
+    // Settings live in one place (step 4.9): every other screen a store's settings are on is listed
     // under the Settings area.
-    // Channels & payments is gone (step 4.9): its address redirects into the area, which it is part of.
     expect(screensOpenedFrom("settingsArea")).toEqual(["settingsHistory", "wording", "settings", "storeSettings", "config"]);
     // The raw configuration too, once the capability flow stopped needing it in Kỹ thuật (ADR-0342).
     expect(navScreenOf("config")).toBe("settingsArea");
-    expect(navScreenOf("channels")).toBe("settingsArea");
   });
 
   it("keeps HQ's menu at twenty entries or fewer outside Kỹ thuật", () => {

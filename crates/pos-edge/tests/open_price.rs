@@ -89,7 +89,6 @@ fn the_counter_sells_an_open_price_item_at_the_typed_price_within_its_bounds() {
             modifier_menu_item_ids: Vec::new(),
             seat: None,
             course_id: None,
-            note_present: false,
             typed_unit_price: minor.map(vnd),
             weight_source: None,
         };
@@ -124,7 +123,6 @@ fn the_table_path_prices_an_open_price_line_only_within_its_bounds() {
             seat: None,
             course_id: None,
             modifier_menu_item_ids: Vec::new(),
-            note_present: false,
         };
         let refused = edge.add_line(actor(), table, draft(5_000)).await;
         assert!(out_of_range(&refused), "{refused:?}");

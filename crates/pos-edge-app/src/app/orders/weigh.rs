@@ -127,7 +127,6 @@ impl<S: EdgeStore> Edge<S> {
             modifier_menu_item_ids: Vec::new(),
             seat: None,
             course_id: None,
-            note_present: false,
             typed_unit_price: None,
             weight_source: Some(source),
         };

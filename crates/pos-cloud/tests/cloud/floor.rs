@@ -917,14 +917,6 @@ async fn table_qr_mints_a_signed_token_per_active_table() {
     .expect("archive T2");
 
     let secret = TableTokenSecret::new("a-test-secret");
-    // ADR-0332: a guest opened the active table's code at the old address.
-    let old = Arc::new(pos_cloud::old_codes::OldAddresses::default());
-    old.record(
-        mine,
-        store,
-        active,
-        pos_proto::Timestamp::from_milliseconds_since_epoch(crate::NOW_MS).expect("an instant"),
-    );
     let router = http::router(app_all(
         Cloud::new(FakeStore::new()),
         FakeRollups::default(),
@@ -933,13 +925,12 @@ async fn table_qr_mints_a_signed_token_per_active_table() {
         FakeConfigTrees::default(),
         FakeWebhooks::default(),
     ))
-    .merge(http::table_qr_router_seeing(
+    .merge(http::table_qr_router(
         floor,
         admin,
         clock(),
         secret.clone(),
         None,
-        old,
     ));
     let cookie = admin_cookie(&router).await;
 
@@ -963,7 +954,9 @@ async fn table_qr_mints_a_signed_token_per_active_table() {
     let table_ref = pos_cloud::qr::verify_table_token(&secret, token).expect("verifies");
     assert_eq!(table_ref.table_id, active);
     assert_eq!(table_ref.store_id, store);
-    assert!(tokens[0]["old_address_seen_time"].is_string(), "{body}");
+    // ADR-0352: a table is what is printed on its code, and nothing of what guests opened.
+    let keys: Vec<&String> = tokens[0].as_object().expect("a table").keys().collect();
+    assert_eq!(keys, ["label", "table_id", "token"], "{body}");
     // ADR-0330: the store's address, signed, which the sheet prints before `#t=<token>`.
     let path = body["guest_path"].as_str().expect("a guest path");
     let store_ref = path

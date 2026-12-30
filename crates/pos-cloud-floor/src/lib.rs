@@ -25,7 +25,6 @@ use pos_cloud_config::{config_tree, registry};
 
 pub mod floor_compiler;
 pub mod floorplan;
-pub mod old_codes;
 mod persistence;
 pub mod qr;
 pub mod routes;

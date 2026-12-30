@@ -170,7 +170,6 @@ fn a_weighed_item_is_never_sold_by_the_piece() {
                     seat: None,
                     course_id: None,
                     modifier_menu_item_ids: Vec::new(),
-                    note_present: false,
                 },
             )
             .await;

@@ -83,7 +83,6 @@ async fn a_bill<S: pos_edge_app::store::EdgeStore>(edge: &Edge<S>, n: u128) -> B
         seat: None,
         course_id: None,
         modifier_menu_item_ids: Vec::new(),
-        note_present: false,
     };
     edge.add_line(server(), table, dish).await.expect("adds");
     edge.open_bill(server(), table)
