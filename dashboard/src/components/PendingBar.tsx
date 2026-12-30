@@ -247,7 +247,7 @@ export function PendingBar() {
             <Button variant="secondary" onClick={() => setOpen(false)}>
               {t("action.cancel")}
             </Button>
-            <Button disabled={busy()} onClick={() => void applyAll()}>
+            <Button data-step="applyAll" disabled={busy()} onClick={() => void applyAll()}>
               {t("pending.apply")}
             </Button>
           </>
@@ -302,7 +302,7 @@ function BarRow(props: {
           </For>
         </select>
       </label>
-      <Show when={count() > 0} fallback={<Show when={props.found === null || partOf(props.found) === ""}><span role="status" class="text-ink-muted">{t(props.found === null ? "pending.checking" : "pending.none")}</span></Show>}>
+      <Show when={count() > 0} fallback={<Show when={props.found === null || partOf(props.found) === ""}><span role="status" class="text-ink-muted"><Show when={props.found} fallback={t("pending.checking")}><span data-outcome="nothing-pending">{t("pending.none")}</span></Show></span></Show>}>
         {/* The count alone is announced when it changes, not the picker beside it with every scope in it. */}
         <span role="status" class="text-ink">
           <span aria-hidden="true" class="text-danger">● </span>
