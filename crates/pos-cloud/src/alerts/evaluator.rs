@@ -77,6 +77,9 @@ pub struct ReadModels<Rg, Fl, Wh> {
     /// The e-invoice submissions whose overdue invoices raise `einvoice_overdue` (ADR-0241), or
     /// `None` for a cloud that keeps none.
     pub einvoice_submissions: Option<Arc<dyn crate::einvoice::feed::SubmissionStore>>,
+    /// Where events that arrived late are counted, which raise `events_arrived_late` (ADR-0349), or
+    /// `None` for a cloud that counts none.
+    pub late_events: Option<Arc<dyn super::late::LateEvents>>,
 }
 
 /// Reconciles the firing set against the store: opens a new alert for each firing condition that has
@@ -244,6 +247,8 @@ where
         )
         .await,
     );
+    firing
+        .extend(super::late::late_alerts(models.late_events.as_deref(), &tenant_ids, now_ms).await);
     let mut salt = 0_u128;
     let (opened, resolved) = reconcile(alerts, now, &firing, || {
         salt += 1;
@@ -251,6 +256,14 @@ where
     })
     .await
     .map_err(|e| e.to_string())?;
+    for alert in &opened {
+        tracing::warn!(
+            kind = alert.kind.as_str(),
+            scope = %alert.dedup_key,
+            summary = %alert.summary,
+            "an alert opened"
+        );
+    }
     let delivery_error = deliver_opened(channel, now, &opened).await;
     Ok(PassSummary {
         firing: firing.len(),
