@@ -21,7 +21,8 @@ import { ReloadOffer } from "./ReloadOffer";
 
 /** How long the number stays up after an order is sent, before the next guest's screen. */
 const DONE_SECONDS = 20;
-/** How long a guest has to say they are still there: what WCAG 2.2.1 asks for at least. */
+/** How long a guest has to say they are still there: what WCAG 2.2.1 asks for at least. The summary of
+ * `kiosk.abandon_seconds` in `pos-proto` and the console's help name this figure. */
 const STILL_THERE_SECONDS = 20;
 /** How long the staff form waits, untouched, before the guest's screen comes back. */
 const EXIT_SECONDS = 30;

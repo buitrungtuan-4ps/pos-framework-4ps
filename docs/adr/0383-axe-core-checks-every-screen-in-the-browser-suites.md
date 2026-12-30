@@ -1,6 +1,7 @@
 # ADR-0383 — axe-core checks every screen in the browser suites
 
-**Status** Proposed · **Owner** @maintainers-architecture · **Date** 2026-12-29 · Extends
+**Status** Accepted 2026-12-30 (design review, delegated by the owner) · **Owner**
+@maintainers-architecture · **Date** 2026-12-29 · Extends
 [ADR-0320](0320-one-ui-standard-independent-regions-css-tokens-a-kit-grown-in-slices-and-gates.md)
 
 ## Context
@@ -38,23 +39,30 @@ other work ran:
 ## Decision
 
 1. **`axe-core` becomes a development dependency of `ui/` and `dashboard/`**, at an exact version. It is never
-   imported by `src/` and reaches no store.
+   imported by `src/` and reaches no store. The version changes only in a pull request made for that, by the UI
+   maintainers, when a browser used in the suites is updated or at least once a quarter. A rule a new version adds
+   is fixed or switched off by name in that pull request.
 2. **Rules:** those tagged WCAG 2.0, 2.1 and 2.2, A and AA (`wcag2a`, `wcag2aa`, `wcag21a`, `wcag21aa`,
    `wcag22aa`), 68 today. No best-practice rule: those are advice, and would fail changes on taste.
-3. **Where:** one walk per front end that opens each screen once and checks it: the till on a terminal and a
-   phone in both themes, the console and the guest page likewise. Not after every step of every replay.
+   A rule that is off by default and that a planted fault of decision 4 needs is switched on here by name.
+3. **Where:** one walk per front end opens each screen once. Every rule runs on one form and one theme; on the
+   other theme only the contrast rule runs, since only colour differs. Not after every step of every replay. The
+   till first, then the guest page, then the console.
 4. **Any fault fails the suite. There is no baseline.** The till starts at none; a fault the first console or
    guest run finds is fixed before its check is turned on. A rule that is wrong here is switched off by name,
-   with its reason beside it.
+   with its reason beside it. A fixture page holds one of each fault the measurement planted, and a test fails
+   unless axe names each of the six it caught.
 5. **It replaces nothing.** The tests of our own for 48 px targets, focus and contrast stay, as they are stricter
-   or see what axe does not.
+   or see what axe does not. A scroll area a keyboard cannot reach, and an element that acts on a click without
+   being a button, are held by tests of our own, since axe did not name them.
 
 ## Consequences accepted
 
 - **CI:** the till's walk adds about 35 s of browser time, spread over three shards: about 12 s each,
   perhaps twice that on a CI runner. The console's and the guest page's are measured, and written here, in the
   pull request that adds them. Above one minute a shard, the walk drops a theme before it drops a screen.
-- **Licence:** MPL-2.0, which our policy warns about. It is used unchanged, for tests only, and not distributed.
+- **Licence:** MPL-2.0, which our policy warns about. It is used unchanged, for tests only, and not distributed. This record
+  holds the licence, since `deny.toml` covers Rust crates only.
 - **What it does not show:** that a screen can be used with a screen reader or a keyboard. A person still checks that.
 - **Without it:** a missing name, a missing label or unreadable text ships until a person finds it, and each fix
   holds only where someone wrote a test for it.
