@@ -68,3 +68,18 @@ other work ran:
   holds only where someone wrote a test for it.
 - **Multi-country:** names are checked in the language the walk runs in. **Performance:** none in a store.
 - **Rollback:** remove the walk and the dependency. Nothing else depends on them.
+
+## Written as it was built
+
+- **2026-12-30, the till.** `label-content-name-mismatch`, the rule for a name that leaves out the visible
+  words, runs by default in 4.14.1 when its tag is asked for. axe-core calls it experimental, so it is also
+  switched on by name.
+- **2026-12-30, the till.** No fault on its 17 screens and three open sheets, nor on the kiosk's three. On the
+  development machine the till's walk takes 5 to 11 s, the kiosk's 2 to 4 s and the fixture page under 1 s:
+  less than the 35 s above, since both themes are read on one visit. Not measured on a CI runner.
+- **2026-12-30, the guest page.** No fault in its six states (the menu, a dish's choices, the order, a refused
+  order, the order sent, no table code), on a phone. The walk takes 2 s on the development machine.
+- **2026-12-30, the console.** Two faults on its 45 screens and its sign-in page, fixed before the check was
+  turned on: a picker's button was named by its label and not by the choice drawn on it, and **Review & apply**
+  was too faint in the dark theme. The walk takes 38 s on the development machine, in the one `console-replay`
+  job. Not measured on a CI runner; if it passes a minute there, it drops the dark theme.

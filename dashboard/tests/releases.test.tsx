@@ -278,7 +278,7 @@ describe("the publish centre", () => {
 
 /** Chooses `label` in the single picker whose accessible name is `field`. */
 function choose(field: string, label: string) {
-  fireEvent.click(screen.getByRole("button", { name: field }));
+  fireEvent.click(screen.getByRole("button", { name: (name) => name.startsWith(`${field} `) }));
   fireEvent.click(screen.getByRole("option", { name: label }));
 }
 

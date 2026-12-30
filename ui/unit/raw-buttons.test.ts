@@ -8,7 +8,7 @@
 import { expect, it } from "vitest";
 
 /** The raw buttons still in the till's source, today. Lower it; never raise it. */
-const RAW_NOW = 108;
+const RAW_NOW = 96;
 
 const SOURCES: Readonly<Record<string, string>> = import.meta.glob(["../src/**/*.tsx", "!../src/kit/**"], {
   query: "?raw",

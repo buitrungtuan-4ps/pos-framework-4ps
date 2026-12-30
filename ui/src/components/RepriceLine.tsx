@@ -7,6 +7,7 @@
 
 import { Show, createSignal } from "solid-js";
 
+import { Button } from "../../../packages/ui-kit/src/Button";
 import { t } from "../i18n";
 import { ReasonList, reasonChoices } from "../kit/ReasonList";
 import { money, parseWhole } from "../lib/money";
@@ -71,14 +72,13 @@ export function RepriceLine(props: { readonly line: OrderLine; readonly billOpen
         openStep="openMenu"
         onOpenChange={(next) => openMenu(next)}
       >
-        <button
-          type="button"
-          class="min-h-touch rounded-token border border-line px-3 text-sm text-ink-muted"
+        <Button
+          kind="quiet"
           data-step="askReprice"
           onClick={() => askReprice()}
         >
           {t("order.reprice")}
-        </button>
+        </Button>
       </RowMenu>
       <Show when={open()}>
         <div ref={reveal} class="basis-full rounded-token border border-line bg-surface p-3" data-outcome="reprice-panel">

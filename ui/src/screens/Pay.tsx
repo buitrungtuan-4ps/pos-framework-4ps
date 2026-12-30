@@ -1,6 +1,7 @@
 import { Show, createMemo, createSignal, onCleanup, onMount } from "solid-js";
 import { useNavigate, useParams } from "@solidjs/router";
 
+import { Button } from "../../../packages/ui-kit/src/Button";
 import { api } from "../api/client";
 import { createApprover } from "../components/ApproverFields";
 import { DISCOUNT, DiscountPanel, useDiscount } from "../components/DiscountPanel";
@@ -505,13 +506,13 @@ export function Pay() {
           <Show
             when={otherParts().length > 0 && taken().length === 0 && can("billing.bill.split")}
           >
-            <button
-              type="button"
-              class="mt-2 min-h-touch w-full rounded-token border border-line text-sm text-ink-muted"
+            <Button
+              kind="quiet"
+              class="mt-2 w-full"
               onClick={() => putBack()}
             >
               {t("pay.put_back", { count: otherParts().length + 1 })}
-            </button>
+            </Button>
           </Show>
           <PreBill billId={billId()} check={check()} report={setError} onPrinted={() => void showBill()} />
           <Show when={fieldsOn(customData().custom_fields ?? [], BILL).length > 0}><BillDetails object={BILL} objectId={billId() ?? undefined} /></Show>
@@ -557,16 +558,16 @@ export function Pay() {
             when={discount.open()}
             fallback={
               <Show when={can("billing.discount.apply")}>
-              <button
-                type="button"
-                class="mt-6 min-h-touch w-full rounded-token border border-line text-sm text-ink-muted disabled:opacity-50"
+              <Button
+                kind="quiet"
+                class="mt-6 w-full"
                 disabled={billId() === null || reasonsFor(DISCOUNT).length === 0 || taken().length > 0}
                 aria-describedby="why-discount"
                 data-step="askDiscount"
                 onClick={() => discount.askDiscount()}
               >
                 {t("pay.discount")}
-              </button>
+              </Button>
               <Show when={taken().length > 0} fallback={<WhyNoReason action={DISCOUNT} id="why-discount" />}>
                 <span id="why-discount" class="text-sm text-ink-muted" data-outcome="why-unavailable">
                   {t("pay.why_discount_taken")}
@@ -581,16 +582,16 @@ export function Pay() {
             when={voiding.open()}
             fallback={
               <Show when={can("billing.bill.void")}>
-              <button
-                type="button"
-                class="mt-6 min-h-touch w-full rounded-token border border-line text-sm text-ink-muted disabled:opacity-50"
+              <Button
+                kind="quiet"
+                class="mt-6 w-full"
                 disabled={billId() === null || reasonsFor(VOID_BILL).length === 0}
                 aria-describedby="why-reasons"
                 data-step="askVoidBill"
                 onClick={() => voiding.askVoidBill()}
               >
                 {t("pay.void")}
-              </button>
+              </Button>
               <WhyNoReason action={VOID_BILL} id="why-reasons" />
               </Show>
             }

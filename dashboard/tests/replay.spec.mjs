@@ -34,6 +34,7 @@
 import { expect, test } from "@playwright/test";
 
 import { TASKS } from "../scripts/step-tasks.mjs";
+import { faultsOfTheConsole } from "./axe.mjs";
 import { seedFixtures, startCloud, stopCloud, totp } from "./cloud.mjs";
 
 /** The cloud, the signed-in browser state and the fixtures every test shares. */
@@ -1172,6 +1173,19 @@ test("a locale applied from its draft fills the country's pack settings, and Fil
   await expect(offer).toHaveCount(0);
   expect((await variance()).value).toBe(20000);
   await context.close();
+});
+
+test("no screen of the console has a fault axe-core or our own checks can name", async ({ browser }) => {
+  const signedOut = await browser.newContext({ ignoreHTTPSErrors: true });
+  const { context, page } = await openConsole(browser);
+  const found = await faultsOfTheConsole(await signedOut.newPage(), page, {
+    consoleURL: cloud.consoleURL,
+    tenant: fixtures.tenant.tenant_id,
+    store: fixtures.store.store_id,
+  });
+  expect(found, "faults on the screens as drawn").toEqual([]);
+  await context.close();
+  await signedOut.close();
 });
 
 test("the flows this harness skips are exactly the ones that say so", () => {
