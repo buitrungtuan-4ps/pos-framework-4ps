@@ -158,7 +158,7 @@ fn the_node_limit_holds() {
 }
 
 /// Runs `work` on a thread with room for an unoptimised parser: the default 2 MiB test thread
-/// overflows at about 16 nested brackets in a debug build (see `dialect::bracket_depth`).
+/// overflows at about 16 nested brackets in a debug build (see `nesting::bracket_depth`).
 fn on_a_big_stack(work: impl FnOnce() + Send + 'static) {
     std::thread::Builder::new()
         .stack_size(64 * 1024 * 1024)
@@ -221,6 +221,132 @@ fn nesting_without_brackets_is_answered_or_refused_without_overflow() {
     ));
 }
 
+/// Where a literal does not end, every bracket after its quote is counted, on the default test
+/// stack: each kind of quote, plain, raw and bytes, single and triple, by a line break, an unknown
+/// or short escape, or the end of the text.
+#[test]
+fn brackets_after_a_literal_that_does_not_end_are_counted() {
+    let brackets = "(".repeat(DEPTH_MAX + 1);
+    let refused = |source: String| {
+        let refusal = rules().compile(&source).err();
+        assert_eq!(refusal, Some(RuleError::TooDeep), "{source}");
+    };
+    for quote in ["'", "\"", "'''", "\"\"\""] {
+        for prefix in ["", "r", "R", "b", "B", "br", "bR"] {
+            refused(format!("order.table != {prefix}{quote}a {brackets}"));
+        }
+        for escape in [r"\q", r"\x1", r"\u12", r"\U0001", r"\08", r"\4"] {
+            refused(format!("order.table != {quote}{escape} {brackets}{quote}"));
+        }
+    }
+    for quote in ["'", "\"", "r'", "b\"", "br'"] {
+        for line_break in ["\n", "\r"] {
+            refused(format!("order.table != {quote}a{line_break}{brackets}"));
+        }
+    }
+}
+
+/// A quote in a comment opens nothing, a name before a literal does not make it raw, and a closing
+/// bracket closes only its own kind.
+#[test]
+fn brackets_are_counted_as_the_parser_meets_them() {
+    let brackets = "(".repeat(DEPTH_MAX + 1);
+    for source in [
+        format!("true // it's\n && {brackets}"),
+        format!(r"bar'\'' {brackets}"),
+        format!("true ='{brackets}'"),
+        format!("true @ '{brackets}'"),
+        format!("order.`a'{brackets}'"),
+        format!("1r'\\' {brackets}'"),
+        "[)".repeat(DEPTH_MAX + 1),
+    ] {
+        let refusal = rules().compile(&source).err();
+        assert_eq!(refusal, Some(RuleError::TooDeep), "{source}");
+    }
+    for source in [
+        format!("true // it's {brackets}"),
+        format!("true // it's\n && order.table != '{brackets}'"),
+        format!("order.table != '''a\n{brackets}'''"),
+        format!(r"order.table != 'a\n\x41\u0041\U00000041\101\?{brackets}'"),
+        format!("b'{brackets}' != br'\\q{brackets}'"),
+        format!("{}true", "[1] != [] && ".repeat(DEPTH_MAX)),
+    ] {
+        assert!(
+            super::nesting::bracket_depth(&source) <= 1,
+            "counted: {source}"
+        );
+        assert_eq!(rules().compile(&source).err(), None, "{source}");
+    }
+}
+
+/// A literal that does not end is a syntax error where few brackets follow it.
+#[test]
+fn a_literal_that_does_not_end_is_a_syntax_error() {
+    for source in [
+        "order.table != 'a",
+        "order.table != 'a\nb'",
+        r"order.table != '\q'",
+    ] {
+        let refusal = rules().compile(source).err();
+        assert!(matches!(refusal, Some(RuleError::Syntax(_))), "{source}");
+    }
+}
+
+/// Over texts put together at random from pieces of CEL and of what is not, the parser never nests
+/// deeper than was counted. It is asked by its own limit: the depth counted, one for the whole, and
+/// the one closing bracket it may step over in each of the 30 mistakes it reads past.
+#[test]
+fn the_parser_never_nests_deeper_than_was_counted() {
+    const PIECES: [&str; 40] = [
+        "(", "[", "{", "(", "[", "{", "((((", "[[[[", "size(", ")", "]", "}", "'", "\"", "'''",
+        "\"\"\"", "r'", "bR\"", "ar'", "1r'", "`", "\\", "\\'", "\\q", "\\x4", "\n", "\r", "//",
+        "=", "@", "é", " ", " ", "1", "a", "'a'", ",", ":", ".", "+",
+    ];
+    const OPERATORS_MAX: usize = 30;
+    const MISTAKES_MAX: usize = 30;
+    on_a_big_stack(|| {
+        // xorshift64 from a fixed seed, so a failure is the same on every run.
+        let mut state: u64 = 0x9E37_79B9_7F4A_7C15;
+        let mut below = |n: usize| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            usize::try_from(state % n as u64).expect("below n")
+        };
+        let (mut read, mut refused) = (0, 0);
+        for _ in 0..4_000 {
+            let mut source = String::new();
+            // A chain of operators has a limit of its own, which this must not meet.
+            let mut operators = 0;
+            for _ in 0..=below(120) {
+                let piece = *PIECES.get(below(PIECES.len())).expect("a piece");
+                let operator = matches!(piece, "." | "+");
+                operators += usize::from(operator);
+                if !operator || operators <= OPERATORS_MAX {
+                    source.push_str(piece);
+                }
+            }
+            let counted = super::nesting::bracket_depth(&source);
+            if counted > DEPTH_MAX {
+                refused += 1;
+                continue;
+            }
+            read += 1;
+            let limit = u16::try_from(counted + 1 + MISTAKES_MAX).expect("small");
+            let parsed = cel::parser::Parser::new()
+                .max_recursion_depth(limit)
+                .parse(&source);
+            let deeper = parsed
+                .is_err_and(|refusal| super::dialect::unparsed(&refusal) == RuleError::TooDeep);
+            assert!(!deeper, "counted {counted}: {source:?}");
+        }
+        assert!(
+            read > 500 && refused > 500,
+            "{read} read, {refused} refused"
+        );
+    });
+}
+
 #[test]
 fn brackets_inside_a_string_are_text() {
     let brackets = "(".repeat(DEPTH_MAX + 1);
@@ -231,7 +357,7 @@ fn brackets_inside_a_string_are_text() {
         format!(r"order.table != 'a\'{brackets}'"),
         format!(r"order.table != r'\' && order.table != '{brackets}'"),
     ] {
-        assert_eq!(super::dialect::bracket_depth(&source), 0, "{source}");
+        assert_eq!(super::nesting::bracket_depth(&source), 0, "{source}");
         assert!(rules().compile(&source).is_ok(), "{source}");
     }
 }

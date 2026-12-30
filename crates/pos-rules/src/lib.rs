@@ -32,6 +32,7 @@
 
 mod dialect;
 mod facts;
+mod nesting;
 #[cfg(test)]
 mod tests;
 
@@ -129,7 +130,7 @@ impl Rules {
         if chars > SOURCE_CHARS_MAX {
             return Err(RuleError::TooLong { chars });
         }
-        if dialect::bracket_depth(source) > DEPTH_MAX {
+        if nesting::bracket_depth(source) > DEPTH_MAX {
             return Err(RuleError::TooDeep);
         }
         guarded(|| {
