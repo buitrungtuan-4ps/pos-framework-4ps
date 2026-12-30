@@ -2,6 +2,8 @@
 // shares before the last. The edge records each as it is taken, so the bill's read, on every till,
 // says what is paid and what remains; the last share goes through the settle, which counts them.
 
+import type { Accessor } from "solid-js";
+
 import { api } from "../api/client";
 import type { CheckPrintedResponse, PaymentRequest, TakePaymentResponse } from "../api/schemas";
 import { t } from "../i18n";
@@ -61,25 +63,27 @@ export interface Share {
   readonly before: number;
 }
 
-export interface TakeAct extends MoneyAct<TakePaymentResponse> {
+export interface TakeAct extends MoneyAct<TakePaymentResponse, Share> {
   readonly take: (billId: string, share: Share, printed?: CheckPrintedResponse) => Promise<void>;
 }
 
-/** The pay screen's share of an even split: `onTaken` gets the edge's answer, or what a re-read found. */
-export function useTakeAct(onTaken: (answer: TakePaymentResponse) => void): TakeAct {
-  let sentWith = 0;
-  const act = useMoneyAct<TakePaymentResponse>({
+/** The pay screen's share of an even split: `onTaken` gets the edge's answer, or what a re-read found, and the share. */
+export function useTakeAct(
+  billOnScreen: Accessor<string | null>,
+  onTaken: (answer: TakePaymentResponse, share: Share) => void,
+): TakeAct {
+  const act = useMoneyAct<TakePaymentResponse, Share>({
     act: "take",
-    recheck: (billId) => recheckTake(billId, sentWith),
+    on: billOnScreen,
+    recheck: (billId, share) => recheckTake(billId, share.before),
     committed: onTaken,
   });
-  const take = (billId: string, share: Share, printed?: CheckPrintedResponse) => {
-    sentWith = share.before;
-    return act.run(
+  const take = (billId: string, share: Share, printed?: CheckPrintedResponse) =>
+    act.run(
       billId,
       () => takeRefusal(share.payment, share.remaining, printed),
       () => notingRates(billId, api.takePayment(billId, { payment: share.payment, split_ways: share.ways, ...ownOverride() })),
+      share,
     );
-  };
   return { ...act, take };
 }

@@ -1,6 +1,8 @@
 // Taking payment as a money act (ADR-0196, ADR-0204): the settle's predictable refusals, how the
 // till learns what came of a settle the edge did not answer, and the pay screen's hook.
 
+import type { Accessor } from "solid-js";
+
 import type { BillResponse, BuyerRequest, CheckPrintedResponse, PaymentRequest } from "../api/schemas";
 import { api } from "../api/client";
 import { t } from "../i18n";
@@ -112,7 +114,7 @@ export async function recheckSettle(billId: string): Promise<Recheck<BillRespons
   return bill.state === "BILL_STATE_OPEN" ? { refused: t("pay.not_taken") } : { refused: t("pay.ended_unconfirmed") };
 }
 
-export interface SettleAct extends MoneyAct<BillResponse> {
+export interface SettleAct extends MoneyAct<BillResponse, readonly PaymentRequest[]> {
   readonly pay: (
     billId: string,
     payments: PaymentRequest[],
@@ -122,9 +124,12 @@ export interface SettleAct extends MoneyAct<BillResponse> {
   ) => Promise<void>;
 }
 
-/** The pay screen's settle: `onSettled` gets the edge's answer, or what a re-read found. */
-export function useSettleAct(onSettled: (bill: BillResponse) => void): SettleAct {
-  const act = useMoneyAct<BillResponse>({ act: "settle", recheck: recheckSettle, committed: onSettled });
+/** The settle of the bill on screen: `onSettled` gets the edge's answer, or what a re-read found, and the payments it was sent with. */
+export function useSettleAct(
+  billOnScreen: Accessor<string | null>,
+  onSettled: (bill: BillResponse, payments: readonly PaymentRequest[]) => void,
+): SettleAct {
+  const act = useMoneyAct<BillResponse, readonly PaymentRequest[]>({ act: "settle", on: billOnScreen, recheck: recheckSettle, committed: onSettled });
   const pay = (
     billId: string,
     payments: PaymentRequest[],
@@ -136,6 +141,7 @@ export function useSettleAct(onSettled: (bill: BillResponse) => void): SettleAct
       billId,
       () => settleRefusal(payments, due, printed),
       () => notingRates(billId, settle(billId, payments, buyer)),
+      payments,
     );
   return { ...act, pay };
 }

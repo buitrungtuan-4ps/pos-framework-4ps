@@ -9,7 +9,7 @@ import { api } from "../api/client";
 import { t } from "../i18n";
 import { reasonMessage } from "../lib/errors";
 import { PRECHECKED, WRITES_PENDING } from "../package/prechecks";
-import { type MoneyAct, type MoneyPhase, type Recheck, useMoneyAct } from "./money-act";
+import { type MoneyPhase, type Recheck, useMoneyAct } from "./money-act";
 import { writesPending } from "./edge-write";
 import { applyMerged, applySplit, orderOfBill } from "./store";
 
@@ -111,6 +111,13 @@ async function sendMerge(billId: string, absorbed: string[]): Promise<true> {
   return true;
 }
 
+/** What a split was sent with: its parts, and where to find the bills they became. */
+interface SentSplit {
+  readonly parts: readonly (readonly string[])[];
+  readonly orderId: string | undefined;
+  readonly tableId: string;
+}
+
 /** The pay screen's split and merge, as one hook: which is out, and the refusal to dismiss. */
 export function useSplitActs(options: {
   readonly billId: Accessor<string | null>;
@@ -118,19 +125,19 @@ export function useSplitActs(options: {
   readonly onSplit: (partIds: string[]) => void;
   readonly onMerged: () => void;
 }) {
-  // What the act out was sent with, which its re-read compares the edge's bills against.
-  const sent: { parts: string[][]; absorbed: string[]; orderId?: string } = { parts: [], absorbed: [] };
-  const splitting: MoneyAct<string[]> = useMoneyAct<string[]>({
+  // Each is sent with what its re-read compares the edge's bills against.
+  const splitting = useMoneyAct<string[], SentSplit>({
     act: "split",
-    recheck: (source) => recheckSplit(source, sent.parts, { orderId: sent.orderId, tableId: options.tableId() }),
+    on: options.billId,
+    recheck: (source, { parts, ...where }) => recheckSplit(source, parts, where),
     committed: (partIds) => options.onSplit(partIds),
   });
-  const merging: MoneyAct<true> = useMoneyAct<true>({
+  const merging = useMoneyAct<true, readonly string[]>({
     act: "merge",
-    recheck: (survivor) => recheckMerge(survivor, sent.absorbed),
+    on: options.billId,
+    recheck: recheckMerge,
     committed: () => options.onMerged(),
   });
-  const both: readonly Pick<MoneyAct<never>, "dismiss" | "resume">[] = [splitting, merging];
   const pending = (): { phase: MoneyPhase; act: "split" | "merge" } | null =>
     splitting.phase() !== "idle"
       ? { phase: splitting.phase(), act: "split" }
@@ -140,26 +147,23 @@ export function useSplitActs(options: {
   return {
     pending,
     refusal: () => splitting.refusal() ?? merging.refusal(),
-    dismiss: () => both.forEach((act) => act.dismiss()),
-    resume: () => {
-      const id = options.billId();
-      both.forEach((act) => id !== null && act.resume(id));
+    dismiss: () => {
+      splitting.dismiss();
+      merging.dismiss();
     },
     /** Splits the bill on screen into `into`, a partition of `covered`, the lines it covers. */
     split: (covered: readonly string[], into: string[][]) => {
       const id = options.billId();
       if (id !== null) {
-        sent.parts = into;
-        sent.orderId = orderOfBill(id);
-        void splitting.run(id, () => splitRefusal(covered, into), () => sendSplit(id, into));
+        const sent = { parts: into, orderId: orderOfBill(id), tableId: options.tableId() };
+        void splitting.run(id, () => splitRefusal(covered, into), () => sendSplit(id, into), sent);
       }
     },
     /** Folds `others` into the bill on screen. */
     merge: (others: string[]) => {
       const id = options.billId();
       if (id !== null) {
-        sent.absorbed = others;
-        void merging.run(id, () => mergeRefusal(id, others), () => sendMerge(id, others));
+        void merging.run(id, () => mergeRefusal(id, others), () => sendMerge(id, others), others);
       }
     },
   };

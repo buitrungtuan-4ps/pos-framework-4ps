@@ -70,48 +70,42 @@ export async function recheckMovement(shiftId: string, sent: Sent): Promise<Rech
 
 /** The Shift screen's paid in, paid out and drop to the safe, one at a time. */
 export function useMovementAct(onMoved: (moved: Moved) => void) {
-  let sent: Sent = { kind: "paid_in", minor: 0, before: null };
-  const act = useMoneyAct<Moved>({
+  const act = useMoneyAct<Moved, Sent>({
     act: "movement",
-    recheck: (shiftId) => recheckMovement(shiftId, sent),
+    on: () => state.shift?.shiftId,
+    recheck: recheckMovement,
     committed: onMoved,
   });
-  const send = async (shiftId: string, request: () => Promise<DrawerOutcome | undefined>, keyed: Keyed): Promise<Moved> => {
+  const send = async (shiftId: string, sent: Sent, request: () => Promise<DrawerOutcome | undefined>, keyed: Keyed): Promise<Moved> => {
     if (sent.before === null) {
       const current = await api.currentShift();
       sent.before = current?.shift_id === shiftId ? totalOf(current, sent.kind) : null;
     }
     return { kind: sent.kind, minor: sent.minor, drawer: (await keyed(request)) ?? null };
   };
+  const begin = (shiftId: string, kind: MovementKind, minor: number, request: () => Promise<DrawerOutcome | undefined>, breakdown?: CountBreakdown) => {
+    const sent: Sent = { kind, minor, before: null };
+    void act.run(shiftId, () => movementRefusal(kind, minor, breakdown), (keyed) => send(shiftId, sent, request, keyed), sent);
+  };
   return {
     ...act,
     pending: (): { act: MovementKind; phase: MoneyPhase } | null =>
-      act.phase() === "idle" ? null : { act: sent.kind, phase: act.phase() },
+      act.phase() === "idle" ? null : { act: act.sent()?.kind ?? "paid_in", phase: act.phase() },
     /** A paid in or out of `minor`, for `reasonCodeId`. */
-    move: (shiftId: string, way: "in" | "out", minor: number, reasonCodeId: string) => {
-      sent = { kind: way === "in" ? "paid_in" : "paid_out", minor, before: null };
-      void act.run(
-        shiftId,
-        () => movementRefusal(sent.kind, minor),
-        (keyed) => send(shiftId, () => recordCashMovement(shiftId, way, minor, reasonCodeId), keyed),
-      );
-    },
+    move: (shiftId: string, way: "in" | "out", minor: number, reasonCodeId: string) =>
+      begin(shiftId, way === "in" ? "paid_in" : "paid_out", minor, () => recordCashMovement(shiftId, way, minor, reasonCodeId)),
     /** A drop of `minor` to the safe, counted note by note where `breakdown` says so. */
-    drop: (shiftId: string, minor: number, breakdown?: CountBreakdown, reasonCodeId?: string) => {
-      sent = { kind: "safe_drop", minor, before: null };
-      void act.run(
-        shiftId,
-        () => movementRefusal("safe_drop", minor, breakdown),
-        (keyed) => send(shiftId, () => recordSafeDrop(shiftId, minor, breakdown, reasonCodeId), keyed),
-      );
-    },
+    drop: (shiftId: string, minor: number, breakdown?: CountBreakdown, reasonCodeId?: string) =>
+      begin(shiftId, "safe_drop", minor, () => recordSafeDrop(shiftId, minor, breakdown, reasonCodeId), breakdown),
   };
 }
 
-/** The drawer opened without a sale. */
-export function useNoSaleAct(onOpened: (outcome: DrawerOutcome) => void) {
+/** The drawer opened without a sale. `resumed` is told when one left unanswered is picked up. */
+export function useNoSaleAct(onOpened: (outcome: DrawerOutcome) => void, resumed: () => void) {
   const act = useMoneyAct<DrawerOutcome>({
     act: "no_sale",
+    on: () => "no_sale",
+    resumed,
     recheck: async () => ({ refused: t("shift.no_sale_unconfirmed") }),
     committed: onOpened,
   });

@@ -12,6 +12,7 @@ import { tabsEnabled } from "../state/tabs";
 import { drawerPerTill, kdsEnabled, loadSync, state, tablesEnabled } from "../state/store";
 import { DeviceMenuButton, DeviceMenuPanel } from "./DeviceMenu";
 import { Nav, allowedDestinations } from "../kit/Nav";
+import { Notice } from "../kit/Notice";
 
 // The screens a device sees before anyone is signed in on it.
 const BEFORE_SIGN_IN: ReadonlySet<string> = new Set(["/pair", "/signin", "/setup"]);
@@ -218,6 +219,34 @@ function LinkState() {
   );
 }
 
+/**
+ * Ends the shift on this device: signs out and returns to the sign-in screen (S0b, ADR-0084). The
+ * device stays paired, so the next person only signs in, and holds nothing until they have. A sign-out
+ * the store server did not make is said: whoever walks away then would leave the till signed in.
+ */
+function SignOut(props: { readonly onStillIn: (stillIn: boolean) => void }) {
+  const signOut = async () => {
+    props.onStillIn(false);
+    try {
+      await api.signOut();
+    } catch {
+      props.onStillIn(true);
+      return;
+    }
+    await signedOut();
+    window.location.replace("/signin");
+  };
+  return (
+    <button
+      type="button"
+      class="min-h-touch shrink-0 whitespace-nowrap rounded-token border border-line px-3 text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+      onClick={() => void signOut()}
+    >
+      {t("nav.signout")}
+    </button>
+  );
+}
+
 export function StatusBar() {
   // Poll the cloud link while this device is paired. A paired device that nobody has signed in to
   // yet is refused the read, which costs nothing and leaves the bar as it was.
@@ -242,13 +271,7 @@ export function StatusBar() {
   // Whether the phone's folded menu is open. Irrelevant from a tablet up, where nothing folds.
   const [menuOpen, setMenuOpen] = createSignal(false);
 
-  // End the shift on this device: sign out and return to the sign-in screen (S0b, ADR-0084). The
-  // device stays paired, so the next person only signs in, and holds nothing until they have.
-  const signOut = async () => {
-    await api.signOut();
-    await signedOut();
-    window.location.replace("/signin");
-  };
+  const [stillIn, setStillIn] = createSignal(false);
 
   return (
     <>
@@ -334,17 +357,12 @@ export function StatusBar() {
             />
           </Show>
           <Show when={!beforeSignIn()}>
-            <button
-              type="button"
-              class="min-h-touch shrink-0 whitespace-nowrap rounded-token border border-line px-3 text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
-              onClick={() => void signOut()}
-            >
-              {t("nav.signout")}
-            </button>
+            <SignOut onStillIn={setStillIn} />
           </Show>
         </div>
         <DeviceMenuButton />
       </header>
+      <Notice message={stillIn() ? t("nav.signout_failed") : null} class="mx-4 my-2" data-outcome="sign-out-failed" />
       <DeviceMenuPanel />
     </>
   );

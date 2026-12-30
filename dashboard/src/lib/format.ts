@@ -162,7 +162,7 @@ function readerFormat(): NumberFormat {
  * the currency's width, so `1,049.5` — which is not a price anyone wrote — cannot appear where
  * `1,049.50` is meant.
  */
-export function formatMinor(amountMinor: number, exponent: number): string {
+export function formatMinor(amountMinor: number, exponent: number | null): string {
   return formatNumber(amountMinor, exponent, readerFormat());
 }
 
@@ -180,7 +180,7 @@ export function formatMinor(amountMinor: number, exponent: number): string {
  * ADR-0134. Screens call `formatAmount` from `state/money.ts`, which binds the exponent for the
  * amount's own currency; nobody has to remember to pass the right number, and nobody can pass none.
  */
-export function formatMoney(money: Money, exponent: number): string {
+export function formatMoney(money: Money, exponent: number | null): string {
   return `${formatMinor(money.amount_minor, exponent)} ${money.currency_code}`;
 }
 
@@ -214,8 +214,13 @@ function wellGrouped(whole: string, group: string): boolean {
  *
  * More decimals than the currency has is refused for the same reason. Rounding `261.456` to `261.46`
  * would be a silent decision about somebody's menu.
+ *
+ * A currency whose decimals are not known (`exponent` null) reads no figure at all.
  */
-export function parseMoney(text: string, exponent: number): number | null {
+export function parseMoney(text: string, exponent: number | null): number | null {
+  if (exponent === null) {
+    return null;
+  }
   const { group, decimal } = separators();
   // `split`/`join` rather than a regex: the separators are literal characters handed over by `Intl`,
   // and compiling them into a pattern would need escaping in exchange for nothing.

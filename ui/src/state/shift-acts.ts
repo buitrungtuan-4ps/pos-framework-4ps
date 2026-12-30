@@ -85,6 +85,7 @@ function useCloseAct() {
   const [unread, setUnread] = createSignal(false);
   const act = useMoneyAct<ClosedOutcome>({
     act: "close",
+    on: ownShift,
     recheck: recheckClose,
     committed: (outcome) => {
       const noFigures = "read" in outcome && state.shift?.state !== "SHIFT_STATE_CLOSED";
@@ -99,17 +100,18 @@ function useCloseAct() {
 /** This till's own shift acts: which is out, the refusal to dismiss, and what a close came to. */
 export function useOwnShiftActs(onDone: () => void) {
   // An answer has already been applied by the store; a re-read's shift is applied here.
-  const shiftAct = (act: string, recheck: (subject: string) => Promise<Recheck<ShiftResponse>>) =>
+  const shiftAct = (act: "open" | "count", on: () => string | undefined, recheck: (subject: string) => Promise<Recheck<ShiftResponse>>) =>
     useMoneyAct<ShiftResponse | null>({
       act,
+      on,
       recheck,
       committed: (shift) => {
         if (shift !== null) applyShift(shift);
         onDone();
       },
     });
-  const opening = shiftAct("open", recheckOpen);
-  const counting = shiftAct("count", recheckCount);
+  const opening = shiftAct("open", openSubject, recheckOpen);
+  const counting = shiftAct("count", ownShift, recheckCount);
   const close = useCloseAct();
   const closing = close.act;
   const acts = [
@@ -127,14 +129,6 @@ export function useOwnShiftActs(onDone: () => void) {
     },
     refusal: () => opening.refusal() ?? counting.refusal() ?? closing.refusal(),
     dismiss: () => acts.forEach(([, act]) => act.dismiss()),
-    resume: () => {
-      const shiftId = state.shift?.shiftId;
-      opening.resume(openSubject());
-      if (shiftId !== undefined) {
-        counting.resume(shiftId);
-        closing.resume(shiftId);
-      }
-    },
     open: (minor: number, breakdown?: CountBreakdown) =>
       void opening.run(openSubject(), () => openRefusal(state.shift, minor, breakdown), () => openShift(minor, breakdown).then(() => null)),
     count: (shiftId: string, minor: number, breakdown?: CountBreakdown) =>
@@ -145,6 +139,9 @@ export function useOwnShiftActs(onDone: () => void) {
     },
   };
 }
+
+/** This till's own shift, once it has one. */
+const ownShift = () => state.shift?.shiftId;
 
 /** Which drawer an open is for: no shift id exists until the edge opens one. */
 const openSubject = () => `open:${ownTill() ?? "store"}`;

@@ -49,7 +49,7 @@ describe("a waive the edge did not answer", () => {
     vi.spyOn(api, "billCheck").mockResolvedValue(bill(fees));
     const screen = () => {
       const waived = vi.fn();
-      return createRoot((dispose) => ({ act: useWaiveAct(waived), waived, dispose }));
+      return createRoot((dispose) => ({ act: useWaiveAct(() => null, waived), waived, dispose }));
     };
     const first = screen();
     first.act.send(billId, "fee-1", "reason-1", undefined, () => null);
