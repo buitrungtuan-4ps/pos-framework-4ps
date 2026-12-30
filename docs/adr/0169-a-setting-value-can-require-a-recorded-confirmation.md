@@ -4,6 +4,8 @@
 2026-10-14 (owner delegated approval 2026-10-14)
 · Extends [ADR-0160](0160-everything-a-store-runs-differently-is-published-configuration.md)
 · Amends [ADR-0167](0167-a-till-has-its-own-cash-drawer.md) decision 9
+· Amended by [ADR-0344](0344-each-config-node-declares-its-permission-and-every-write-path-holds-to-it.md)
+amendment 1: a rollback leaves such a setting as it is, where decision 3 refused the rollback
 · Relates to [ADR-0158](0158-the-till-enforces-each-persons-own-permissions.md) decision 9 and
 [ADR-0125](0125-a-release-is-one-decision-many-writes.md)
 
