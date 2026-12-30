@@ -11,6 +11,7 @@ import { fileURLToPath } from "node:url";
 
 import { expect, test } from "@playwright/test";
 
+import { walkOf } from "./axe.mjs";
 import { expectDialogsInView, expectReachable, expectResultInView } from "./visibility.mjs";
 
 const GUEST = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "guest");
@@ -878,5 +879,32 @@ test.describe("guest page", () => {
     await page.goto(`${ORIGIN}/qr/`);
     await page.reload();
     await expect(page.getByText("This table code is not recognised.")).toBeVisible();
+  });
+});
+
+// The guest page's walk (ADR-0383), on the phone it is made for.
+test.describe("guest page as drawn", () => {
+  test.use({ locale: "en-US", viewport: { width: 390, height: 844 } });
+
+  test("no state of the guest page has a fault axe-core or our own checks can name", async ({ page }) => {
+    const walk = await walkOf(page);
+    await serve(page, []);
+    let refused = true;
+    await page.route(`${ORIGIN}/v1/qr/orders`, (route) => (refused ? route.fulfill({ status: 409, json: {} }) : route.fallback()));
+    await page.goto(`${ORIGIN}/qr/#t=${TOKEN}`);
+    await walk.check("the menu", ".item");
+    await page.locator(".item", { hasText: "Demo Pizza A" }).getByRole("button", { name: "Add" }).click();
+    await walk.check("a dish's choices", ".choices");
+    await page.locator(".choices").getByRole("button", { name: "Add" }).click();
+    await openOrder(page);
+    await walk.check("the order", "#sheet .line");
+    await page.getByRole("button", { name: "Send order" }).click();
+    await walk.check("a refused order", '[role="alert"]');
+    refused = false;
+    await page.getByRole("button", { name: "Send order" }).click();
+    await walk.check("the order sent", "text=Your order is sent.");
+    await page.goto(`${ORIGIN}/qr/`);
+    await walk.check("no table code", '[role="alert"], .error');
+    walk.end();
   });
 });

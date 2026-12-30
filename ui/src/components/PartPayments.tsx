@@ -6,6 +6,7 @@
 
 import { For, Show } from "solid-js";
 
+import { Button } from "../../../packages/ui-kit/src/Button";
 import type { CheckPayment, CheckResponse } from "../api/schemas";
 import { t, type MessageKey } from "../i18n";
 import { clockTime } from "../lib/clock-time";
@@ -78,13 +79,13 @@ export function PartPayments(props: {
           )}
         </Show>
         <Show when={props.ways !== null && payments().length === 0}>
-          <button
-            type="button"
-            class="mt-2 min-h-touch w-full rounded-token border border-line text-sm text-ink-muted"
+          <Button
+            kind="quiet"
+            class="mt-2 w-full"
             onClick={() => props.onCancel()}
           >
             {t("pay.split_cancel")}
-          </button>
+          </Button>
         </Show>
       </div>
     </Show>
