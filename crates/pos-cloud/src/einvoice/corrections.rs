@@ -19,9 +19,11 @@ use pos_proto::ids::{StoreId, TenantId};
 use pos_proto::locale::CountryCode;
 use pos_proto::time::Timestamp;
 use pos_proto::ulid::Ulid;
-use store_postgres::{HeldVoidRow, SubmissionRow};
+use store_postgres::{HeldVoidRow, RecordOutcome, SubmissionRow};
 
-use super::feed::{FeedFuture, STATE_PENDING, SubmissionStore, kind_token};
+use super::feed::{
+    FeedFuture, STATE_PENDING, STATE_REJECTED, SubmissionStore, is_taken, kind_token,
+};
 use super::symbols::{SymbolLedger, allocate};
 use crate::config_tree::ConfigTreeStore;
 use crate::http::config_nodes::utc_year;
@@ -161,8 +163,13 @@ pub async fn record_correction(
         ..original.clone()
     };
     let unreachable = |_| CorrectionError::Unavailable("e-invoice submissions");
-    if submissions.record(row.clone()).await.map_err(unreachable)? {
-        return Ok((row, true));
+    match submissions.record(row.clone()).await.map_err(unreachable)? {
+        RecordOutcome::New => return Ok((row, true)),
+        // Another correction took this number meanwhile: asked again, this one takes the next.
+        RecordOutcome::NumberTaken => {
+            return Err(CorrectionError::Unavailable("e-invoice submissions"));
+        }
+        RecordOutcome::Known => {}
     }
     // The id was recorded meanwhile, by a request sent twice: that one stands, and the caller sees
     // whether it is this correction.
@@ -345,7 +352,13 @@ pub async fn correct_voided_bill(
         corrector.voids.hold(held).await?;
         return Ok(false);
     };
-    if super::vendor_numbers::is_pending(&original.invoice_number) {
+    let pending = super::vendor_numbers::is_pending(&original.invoice_number);
+    if is_taken(&original.invoice_number) || (pending && original.state == STATE_REJECTED) {
+        // It has no number of its own and never will, so there is nothing a correction could name.
+        tracing::error!(store = %store, invoice_id = %original.invoice_id, "a voided bill's invoice was refused before it had a number; HQ settles it with the provider");
+        return Ok(false);
+    }
+    if pending {
         // A correction names the number it corrects, so it waits for the vendor's (ADR-0251
         // decision 3): the feed keeps its cursor, and the submitter numbers the original first.
         return Err("the voided bill's invoice waits for the vendor's number".to_owned());

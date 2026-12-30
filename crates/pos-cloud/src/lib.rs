@@ -122,6 +122,7 @@ pub mod ota;
 mod outbound;
 mod persistence;
 pub mod providers;
+mod published_nodes;
 pub mod qr_http;
 pub mod reason_codes;
 pub mod reconcile;

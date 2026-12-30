@@ -308,12 +308,22 @@ spec:
             limits:
               cpu: "1"
               memory: 384Mi
+          # Takes no request while its database does not answer; restarted only when it does not answer itself.
           readinessProbe:
             httpGet:
-              path: /health
+              path: /ready
               port: 8080
             initialDelaySeconds: 5
             periodSeconds: 10
+            timeoutSeconds: 3
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8080
+            initialDelaySeconds: 30
+            periodSeconds: 20
+            timeoutSeconds: 3
+            failureThreshold: 6
           volumeMounts:
             - name: pos-cloud-config
               mountPath: /etc/pos-cloud
