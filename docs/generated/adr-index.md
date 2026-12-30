@@ -10,6 +10,8 @@ A citation is `ADR-NNNN`, or a link to `adr/NNNN-…`, in a tracked file under `
 - [ADR-0126](../adr/0126-when-an-agent-may-merge.md) When an agent may press merge
 - [ADR-0152](../adr/0152-a-receipt-number-belongs-to-a-series-and-each-country-sets-its-rules.md) A receipt number belongs to a series, and each country sets the series' rules
 - [ADR-0155](../adr/0155-a-qr-payment-is-confirmed-by-its-gateway-through-the-cloud.md) A QR payment is confirmed by its gateway through the cloud, and by hand when it cannot be
+- [ADR-0156](../adr/0156-a-store-issues-its-e-invoice-and-the-cloud-submits-it.md) A store issues its e-invoice from a range, and the cloud submits it
+- [ADR-0162](../adr/0162-a-bill-is-taxed-at-the-rates-of-one-stated-moment.md) A bill is taxed at the rates of one stated moment, and the country says which
 - [ADR-0182](../adr/0182-a-signed-cell-moved-config-node.md) A signed "cell moved" config node
 - [ADR-0199](../adr/0199-a-function-is-signed-pure-webassembly-that-returns-a-decision.md) A function is signed, pure WebAssembly that returns a decision
 - [ADR-0205](../adr/0205-a-refusal-any-act-can-meet-is-not-listed-per-act.md) A refusal any act can meet is not listed per act
@@ -26,7 +28,6 @@ A citation is `ADR-NNNN`, or a link to `adr/NNNN-…`, in a tracked file under `
 - [ADR-0310](../adr/0310-the-event-bus-port-opens-only-when-the-deployer-opts-in.md) The event bus's port opens only when the deployer opts in
 - [ADR-0311](../adr/0311-a-staff-phone-keeps-a-short-lived-token-in-the-os-key-store-and-is-issued-through-mdm.md) A staff phone keeps a short-lived token in the OS key store, and is issued through MDM
 - [ADR-0338](../adr/0338-making-one-setting-live-takes-five-clicks-the-fifth-is-the-review.md) Making one setting live takes five clicks, and the fifth is the review
-- [ADR-0355](../adr/0355-a-bill-keeps-the-terms-it-opened-with.md) A bill keeps the terms it opened with, and a setting says whether its rates may be taken again
 
 ## Citations of ADRs that do not exist
 

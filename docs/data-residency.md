@@ -47,7 +47,7 @@ the configuration described.
 | Reports, rollups and CSV export | No: counts and money only | The cell; a CSV goes to the admin's browser | An admin downloads from abroad |
 | Tenant webhooks and the `/v1/events` feed | No: they carry the event log | Any HTTPS destination the tenant registers ([ADR-0032](adr/0032-webhooks.md)) | The destination is abroad |
 | Courier booking (recipient name, phone, address) | Yes | Sent from the cell to the courier, a processor; each vendor connection records the country its vendor processes data in (`processing_country`) and flags one outside the cell's | The courier processes abroad |
-| E-invoice submission (buyer fields) | Yes | Sent from the cell to the e-invoice provider ([ADR-0156](adr/0156-a-store-issues-its-e-invoice-and-the-cloud-submits-it.md)) | The provider processes abroad |
+| E-invoice submission (buyer fields) | Yes | Sent from the cell to the e-invoice provider ([ADR-0225](adr/0225-a-vietnamese-store-issues-its-e-invoice-and-the-cloud-submits-it.md)) | The provider processes abroad |
 | Hosted edge placement (the whole store) | Yes | Wherever the admin chose; the region is recorded and shown beside the store's country ([ADR-0114](adr/0114-region-is-required-recorded-visible.md)) | The region differs from the store's country |
 | HQ reporting across cells | No: only daily aggregates cross a cell boundary, never personal data | Each cell; HQ reads rollups through `/v1` | Always, by design, and only aggregates |
 
