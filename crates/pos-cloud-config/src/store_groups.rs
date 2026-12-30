@@ -639,7 +639,7 @@ mod tests {
 
     #[test]
     fn every_outcome_round_trips_through_its_wire_token() {
-        // The token is a CHECK constraint in migration 0061 and a discriminator the console reads,
+        // The token is a CHECK constraint in the schema and a discriminator the console reads,
         // so a variant that does not round-trip is a row the database refuses or a badge the screen
         // cannot draw.
         for outcome in [

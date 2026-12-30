@@ -584,7 +584,7 @@ fn the_reversed_trail_partitions_the_same_set_and_is_still_served_by_the_index()
     });
 }
 
-/// Migration 0042's index carries the trail's whole order, tiebreaker included, so a page needs
+/// `audit_log_by_tenant_newest` carries the trail's whole order, tiebreaker included, so a page needs
 /// no sort step above the scan.
 ///
 /// `audit_log`'s read was already ordered totally (`at DESC, id DESC`) — this is the one paged

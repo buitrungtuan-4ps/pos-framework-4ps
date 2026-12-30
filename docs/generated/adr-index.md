@@ -30,7 +30,6 @@ A citation is `ADR-NNNN`, or a link to `adr/NNNN-…`, in a tracked file under `
 - [ADR-0311](../adr/0311-a-staff-phone-keeps-a-short-lived-token-in-the-os-key-store-and-is-issued-through-mdm.md) A staff phone keeps a short-lived token in the OS key store, and is issued through MDM
 - [ADR-0338](../adr/0338-making-one-setting-live-takes-five-clicks-the-fifth-is-the-review.md) Making one setting live takes five clicks, and the fifth is the review
 - [ADR-0363](../adr/0363-events-reach-the-cloud-over-https-only-and-a-cell-runs-no-bus.md) Events reach the cloud over HTTPS only, and a cell runs no bus
-- [ADR-0375](../adr/0375-a-new-stores-starter-content-comes-from-its-country-pack.md) A new store's starter content comes from its country pack
 - [ADR-0378](../adr/0378-the-console-click-gate-counts-menu-headings-and-row-menus.md) The console's click gate counts menu headings and row menus
 - [ADR-0379](../adr/0379-a-guests-network-address-has-a-budget-held-only-in-memory.md) A guest's network address has a budget beside the table's, and is held only in memory
 

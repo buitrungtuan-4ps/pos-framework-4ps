@@ -107,8 +107,7 @@ fn replaces_wholesale_under_its_version_and_stays_tenant_scoped() {
     });
 }
 
-/// A rate's named parts survive the round trip through the `components` column (migration 0050,
-/// [ADR-0104](../../../../../docs/adr/0104-multi-component-and-inclusive-tax.md)).
+/// A rate's named parts survive the round trip through the `components` column ([ADR-0104](../../../../../docs/adr/0104-multi-component-and-inclusive-tax.md)).
 ///
 /// India is the case: an intra-state invoice must print CGST and SGST separately, because the
 /// halves go to different governments. A row saved with no breakdown reads back as `[]` — which
@@ -161,8 +160,8 @@ fn a_rates_named_parts_survive_the_round_trip() {
 
 /// The four ways a save is refused, and the proof that none of them touched the rate rows.
 ///
-/// This is the case the `xmin`-on-the-row scheme cannot cover, and the reason migration 0039
-/// exists: a replace deletes and reinserts every rate row, so no rate row's version survives one
+/// This is the case the `xmin`-on-the-row scheme cannot cover, and the reason
+/// `catalog_tax_rate_versions` exists: a replace deletes and reinserts every rate row, so no rate row's version survives one
 /// to be compared against. The version row is what does.
 #[test]
 fn a_stale_garbled_or_already_taken_save_is_refused_and_writes_nothing() {

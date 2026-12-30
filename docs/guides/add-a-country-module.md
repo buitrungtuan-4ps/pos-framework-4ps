@@ -128,6 +128,12 @@ half-finished country fails CI rather than looking finished.
   store's e-invoice symbol only where `allocate_invoice_symbol` answers
   ([ADR-0269](../adr/0269-the-console-shows-a-countrys-content-from-its-pack.md)), so a new country
   needs no console change for its own content.
+- **A starter for a new store** — `starter()` lists tax classes, reason codes and kitchen stations the
+  new-store wizard offers ([ADR-0375](../adr/0375-a-new-stores-starter-content-comes-from-its-country-pack.md)).
+  Every name has English and may have other languages, and is generic to a restaurant. Give a class
+  the same rate constant the rate table uses, on every channel. Leave out a rate the law grants for a
+  time and set `has_dated_rate`, so the wizard tells HQ to add it. Empty by default. Each class name
+  and rate is to be confirmed by the country's accountant.
 - **`Fiscalization`** — if the country has electronic tax invoices, implement the port
   (allocate-range / issue / look-up / reconcile). Its contract suite in `pos-contract-tests` is the
   spec. Invoices key on the **calendar** date, never the business date.

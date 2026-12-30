@@ -241,7 +241,7 @@ impl NewGrant {
     }
 }
 
-/// Persists and reads grants and the tenant's grant resolution (migration 0118). The supertrait of
+/// Persists and reads grants and the tenant's grant resolution. The supertrait of
 /// [`AssignmentStore`](crate::people::AssignmentStore): one store holds both, as `PostgresPeople`
 /// does, and its errors are the assignment store's.
 pub trait GrantStore {

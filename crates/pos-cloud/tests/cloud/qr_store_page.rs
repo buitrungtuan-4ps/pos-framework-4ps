@@ -6,12 +6,13 @@
 //! page's own read can tell it drew the same menu.
 
 use axum::http::{StatusCode, header};
-use pos_cloud::qr::mint_store_ref;
+use pos_cloud::qr::{TableTokenSecret, mint_store_ref, mint_table_token};
+use pos_cloud::qr_http::qr_router;
+use pos_fakes::FakeIntake;
 use tower::ServiceExt;
 
 use crate::{
-    FakeConfigTrees, FakeIntake, NOW_MS, TableTokenSecret, clock, get, mint_table_token,
-    order_store, qr_router, qr_table, seed_versions, tenant, text_body,
+    FakeConfigTrees, NOW_MS, clock, get, order_store, qr_table, seed_versions, tenant, text_body,
 };
 
 /// A store with QR ordering on, one dish, and the Vietnamese pack's money format.

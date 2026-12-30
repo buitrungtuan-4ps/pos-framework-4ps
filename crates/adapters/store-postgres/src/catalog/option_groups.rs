@@ -2,8 +2,8 @@
 // Proprietary and confidential. Internal use only. See LICENSE.
 
 //! A modifier group's option and assignment rows
-//! ([ADR-0291](../../../../../docs/adr/0291-one-master-item-and-option-groups-carry-their-rules-on-the-link.md),
-//! migration 0116): read beside the groups, and replaced whole in the transaction that writes one.
+//! ([ADR-0291](../../../../../docs/adr/0291-one-master-item-and-option-groups-carry-their-rules-on-the-link.md)):
+//! read beside the groups, and replaced whole in the transaction that writes one.
 
 use pos_ports::PortError;
 

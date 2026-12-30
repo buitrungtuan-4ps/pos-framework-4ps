@@ -3,7 +3,7 @@
 
 //! Voucher instances over PostgreSQL (Track M3, [ADR-0077](../../../../docs/adr/0077-campaigns-and-scheduling.md)).
 //!
-//! One row per minted voucher code (`vouchers`, migration 0033). This adapter keeps only the SQL and
+//! One row per minted voucher code (`vouchers`). This adapter keeps only the SQL and
 //! returns plain rows; `pos-cloud` implements its `VoucherStore` seam over this type. A batch inserts
 //! in one transaction so a code collision (caught by the `(tenant_id, code)` unique constraint) fails
 //! the whole batch rather than half-minting. Tenant scoping is an explicit `WHERE tenant_id = $1` (the
@@ -121,7 +121,7 @@ impl PostgresVouchers {
     /// a total that never held. The exception is an empty window, which carries no count at all and
     /// so has no rows for a second count to contradict; [`window_total`] handles it.
     ///
-    /// The window itself is served by `vouchers_by_campaign_newest` (migration 0040), whose column
+    /// The window itself is served by `vouchers_by_campaign_newest`, whose column
     /// order is this query's: the two equality columns, then `created_at DESC, voucher_id DESC`. That
     /// makes the index walk the sort, so `LIMIT` stops the scan early instead of truncating a sort
     /// of every matching row.

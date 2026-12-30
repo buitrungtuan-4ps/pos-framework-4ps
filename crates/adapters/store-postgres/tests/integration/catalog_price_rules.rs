@@ -2,7 +2,7 @@
 // Proprietary and confidential. Internal use only. See LICENSE.
 
 //! A menu's channel price rules: upsert by (menu, channel, price list), list, delete, tenant
-//! isolation (ADR-0292, migration 0117; ADR-0300, migration 0121).
+//! isolation (ADR-0292; ADR-0300).
 
 use store_postgres::CatalogPriceRuleRow;
 

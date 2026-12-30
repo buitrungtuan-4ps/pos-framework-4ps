@@ -7,11 +7,12 @@
 //! On the paused clock and the shipped hold of twenty seconds, so how soon an answer came says what
 //! ended the request: the wake at once, the fallback read at five seconds, the hold at twenty.
 
-use core::time::Duration;
 use std::sync::Arc;
 
 use axum::Router;
 use axum::http::StatusCode;
+use core::time::Duration;
+use pos_cloud::auth::apikey::Scope;
 use pos_cloud::relay::config_news::{ConfigNews, NEWS_SPACING, TreeHeads};
 use pos_cloud::relay::{
     OrderQueueId, OrderQueueStore as _, QueuedOrderPayload, orders_sync_router,
@@ -23,8 +24,8 @@ use tokio::time::Instant;
 use tower::ServiceExt as _;
 
 use crate::{
-    FakeConfigTrees, FakeKeys, FakeOrderQueue, NOW_MS, Scope, clock, get, issue_store_key,
-    json_body, order_store, seed_versions, tenant,
+    FakeConfigTrees, FakeKeys, FakeOrderQueue, NOW_MS, clock, get, issue_store_key, json_body,
+    order_store, seed_versions, tenant,
 };
 
 const HEADER: &str = "pos-config-version-id";

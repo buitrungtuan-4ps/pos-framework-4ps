@@ -2,7 +2,7 @@
 // Proprietary and confidential. Internal use only. See LICENSE.
 
 //! Where tenant keys are kept: every version of each tenant's key, wrapped by the environment key
-//! (ADR-0217 decision 1, `store-postgres` migration 0100). The store holds wrapped bytes only.
+//! (ADR-0217 decision 1). The store holds wrapped bytes only.
 
 use core::future::Future;
 use std::collections::BTreeMap;

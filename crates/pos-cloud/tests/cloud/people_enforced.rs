@@ -682,7 +682,7 @@ async fn an_update_that_leaves_approval_out_keeps_it_less_what_it_now_grants_dir
     let people = FakePeople::default();
     let config = FakeConfigTrees::default();
     let (_alice, cashier) = seed_a_cashier(&people, store_id()).await;
-    // The Cashier as migration 0074 leaves one: the direct list as it was, and two acts with approval.
+    // A Cashier with its direct list as it was, and two acts with approval.
     people.roles.rows.lock().expect("lock")[0]
         .record
         .permissions_with_approval = vec![

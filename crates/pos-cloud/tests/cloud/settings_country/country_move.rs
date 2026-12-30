@@ -9,17 +9,17 @@
 use std::sync::Arc;
 
 use axum::http::StatusCode;
-use pos_cloud::Cloud;
 use pos_cloud::audit::NoopAuditRecorder;
-use pos_cloud::http;
 use pos_cloud::registry::{EntityStatus, StoreRecord};
 use pos_cloud::version::{Version, Versioned};
+use pos_cloud::{Cloud, http};
+use pos_fakes::FakeStore;
 use pos_proto::ids::StoreId;
 use pos_proto::ulid::Ulid;
 use tower::ServiceExt;
 
 use crate::{
-    FakeConfigTrees, FakeKeys, FakeRegistry, FakeRollups, FakeSettings, FakeStore, FakeStoreGroups,
+    FakeConfigTrees, FakeKeys, FakeRegistry, FakeRollups, FakeSettings, FakeStoreGroups,
     FakeWebhooks, admin_cookie, app_all, clock, provisioned_admin, put_with_cookie, tenant,
     tenant_layer_node, translations,
 };

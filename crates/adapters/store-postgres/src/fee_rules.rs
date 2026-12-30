@@ -5,7 +5,7 @@
 //! ([ADR-0159](../../../../docs/adr/0159-a-fee-is-configuration.md) decision 1).
 //!
 //! One row per `(tenant, scope, scope_id, fee_id)`; the `doc` column is the rule as authored, as
-//! `jsonb` (`fee_rules`, migration 0075). This adapter keeps only the SQL and hands back the raw
+//! `jsonb` (`fee_rules`). This adapter keeps only the SQL and hands back the raw
 //! JSON text; `pos-cloud` implements its `FeeRuleStore` seam over this type and does the
 //! (de)serialisation, so no cloud-domain type reaches the adapter — the split `settings` uses.
 //! Tenant scoping is an explicit `WHERE tenant_id = $1` (the cloud connects as the trusted pool

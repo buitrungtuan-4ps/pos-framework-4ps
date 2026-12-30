@@ -4,7 +4,7 @@
 //! A tenant's packages and their published versions over PostgreSQL
 //! ([ADR-0189](../../../../docs/adr/0189-a-store-runs-a-package-version-hq-pins.md) decision 1).
 //!
-//! `packages` and `package_versions` (migration 0089) hold each row's whole record as `jsonb` in
+//! `packages` and `package_versions` hold each row's whole record as `jsonb` in
 //! `doc`. This adapter keeps only the SQL and hands back the raw JSON text; `pos-cloud-config`
 //! implements its `PackageStore` seam over this type and does the (de)serialisation, the split
 //! `settings` uses. There is no update and no delete: a published version never changes. Tenant

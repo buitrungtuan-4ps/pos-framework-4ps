@@ -2,10 +2,9 @@
 // Proprietary and confidential. Internal use only. See LICENSE.
 
 //! A menu's channel price rules
-//! ([ADR-0292](../../../../../docs/adr/0292-a-channels-prices-derive-from-one-base-and-every-order-prices-through-one-engine.md),
-//! migration 0117), keyed by (menu, channel, price list)
-//! ([ADR-0300](../../../../../docs/adr/0300-a-delivery-app-may-sell-from-its-own-price-list-derived-from-the-same-base.md),
-//! migration 0121).
+//! ([ADR-0292](../../../../../docs/adr/0292-a-channels-prices-derive-from-one-base-and-every-order-prices-through-one-engine.md)),
+//! keyed by (menu, channel, price list)
+//! ([ADR-0300](../../../../../docs/adr/0300-a-delivery-app-may-sell-from-its-own-price-list-derived-from-the-same-base.md)).
 
 use pos_ports::PortError;
 

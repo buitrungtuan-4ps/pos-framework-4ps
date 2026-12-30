@@ -48,9 +48,11 @@ use pos_proto::receipt::ReceiptSection;
 
 pub mod offline;
 mod setting_defaults;
+mod starter;
 pub mod tax_class;
 
 pub use setting_defaults::{SettingDefault, SettingDefaultValue};
+pub use starter::{StarterContent, StarterName, StarterReasonCode, StarterTaxClass};
 
 /// One country's obligations, bundled.
 ///
@@ -122,6 +124,13 @@ pub trait CountryModule: Send + Sync + 'static {
     /// Empty by default, so a pack that says nothing changes nothing.
     fn setting_defaults(&self) -> Vec<SettingDefault> {
         Vec::new()
+    }
+
+    /// The tax classes, reason codes and stations a new store in this country may start from
+    /// ([ADR-0375](../../../docs/adr/0375-a-new-stores-starter-content-comes-from-its-country-pack.md)),
+    /// which the new-store wizard offers. Empty by default: a pack that says nothing is offered none.
+    fn starter(&self) -> StarterContent {
+        StarterContent::default()
     }
 
     /// The setting values this country's law forbids a store to run
@@ -540,6 +549,10 @@ mod tests {
         // The trait's default, which every pack written before ADR-0183 takes: it changes nothing a
         // new store is given.
         assert!(Stub::of(CountryCode::VN).setting_defaults().is_empty());
+        assert_eq!(
+            Stub::of(CountryCode::VN).starter(),
+            crate::StarterContent::default()
+        );
         // Nor forbids one (ADR-0223), so a registry of such packs forbids nothing.
         assert!(Stub::of(CountryCode::VN).forbidden_settings().is_empty());
         assert!(!registry(&[CountryCode::VN]).forbids(

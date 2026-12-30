@@ -1,7 +1,7 @@
 // Copyright (c) 2026 Pizza 4P's. All rights reserved.
 // Proprietary and confidential. Internal use only. See LICENSE.
 
-//! A tenant's setting values (ADR-0160, migration 0072).
+//! A tenant's setting values (ADR-0160).
 
 use super::{TENANT_A, TENANT_B, block_on, prepared};
 

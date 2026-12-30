@@ -41,7 +41,7 @@ async fn stock(catalog: &PostgresCatalog, tenant: &str, count: u32) {
 /// It shipped because nothing in this suite had ever called `insert_item`: the console tests run
 /// against the fake, which has no parameter types to get wrong, and this file only exercised
 /// placements. Every other `jsonb` parameter in the tree already carried the double cast; these
-/// two, added with the per-locale names column (migration 0029), did not.
+/// two, added with the per-locale names column, did not.
 #[test]
 fn an_items_per_locale_names_round_trip_through_a_create_and_an_update() {
     block_on(async {
@@ -390,11 +390,11 @@ fn every_offered_order_partitions_the_master_in_both_directions() {
     });
 }
 
-/// Migration 0044's index carries the *name* order, so `?sort=name` stops a scan rather than
-/// sorting the whole master — the economy 0043 bought for the default order, kept for the second.
+/// `catalog_items_by_tenant_name` carries the *name* order, so `?sort=name` stops a scan rather than
+/// sorting the whole master — the economy `catalog_items_by_tenant_newest` bought for the default order, kept for the second.
 ///
 /// This is the guard that makes offering a second order safe: without it, a query parameter
-/// reintroduces exactly the cost 0043 exists to remove.
+/// reintroduces exactly the cost the default order's index exists to remove.
 #[test]
 fn the_name_sorted_page_is_served_by_its_own_index() {
     block_on(async {
@@ -439,7 +439,7 @@ fn the_name_sorted_page_is_served_by_its_own_index() {
     });
 }
 
-/// Migration 0043's index carries the read's whole order, so `LIMIT` stops the scan instead of
+/// `catalog_items_by_tenant_newest` carries the read's whole order, so `LIMIT` stops the scan instead of
 /// truncating a sort of every item a chain sells.
 #[test]
 fn the_paged_item_query_is_served_by_the_index_and_not_by_a_sort() {

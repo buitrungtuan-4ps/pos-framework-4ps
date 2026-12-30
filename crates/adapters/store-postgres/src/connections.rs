@@ -5,7 +5,7 @@
 //! ([ADR-0153](../../../../docs/adr/0153-a-vendor-is-a-provider-the-cloud-chooses.md)).
 //!
 //! One row per `(tenant, entity_id)`; the `doc` column is the whole connection record as `jsonb`
-//! (`integration_connections`, migration 0070), its secret fields already sealed by `pos-cloud`.
+//! (`integration_connections`), its secret fields already sealed by `pos-cloud`.
 //! This adapter keeps only the SQL and hands back the raw JSON text; `pos-cloud` implements its
 //! `ConnectionStore` seam over this type and does the (de)serialisation and the sealing, so neither
 //! a cloud-domain type nor a key reaches the adapter — the split `reason_codes` uses. Tenant scoping

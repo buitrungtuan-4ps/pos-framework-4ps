@@ -3,8 +3,8 @@
 
 //! The per-(tax class × sales channel) tax rate table over PostgreSQL (Track M4, [ADR-0074](../../../../docs/adr/0074-localization-and-tax.md)).
 //!
-//! One row per `(tenant, tax_class, sales_channel)` with the rate in basis points (`catalog_tax_rates`,
-//! migration 0028). This adapter keeps only the SQL and returns plain rows; `pos-cloud` implements its
+//! One row per `(tenant, tax_class, sales_channel)` with the rate in basis points (`catalog_tax_rates`).
+//! This adapter keeps only the SQL and returns plain rows; `pos-cloud` implements its
 //! `TaxRateStore` seam over this type and assembles the rows into the `tax` config node. Tenant scoping
 //! is an explicit `WHERE tenant_id = $1` (the cloud connects as the trusted pool owner, which bypasses
 //! RLS; the migration's policy is the second line), exactly as the catalog adapter does. A save
@@ -28,7 +28,7 @@ pub struct TaxRateRow {
     /// The rate in basis points (10% is 1000), bounded [0, 10000] by the table's CHECK.
     pub rate_bps: i32,
     /// How the rate is broken out on the invoice, as the JSON text of a `pos_proto::TaxComponent`
-    /// list — `[{"name":"CGST","rate":250}]` (migration 0050, ADR-0104).
+    /// list — `[{"name":"CGST","rate":250}]` (ADR-0104).
     ///
     /// Text rather than a decoded type, because this adapter's job is SQL: `pos-cloud` owns the
     /// shape on both sides of it, exactly as it owns what a `sales_channel` token means. `[]` is the
@@ -52,7 +52,7 @@ impl PostgresTaxRates {
     /// Lists a tenant's tax-rate rows, ordered by class then channel for a stable read, together
     /// with **the version the table was read at** — `None` if this tenant has never saved rates.
     ///
-    /// The version comes from the tenant's row in `catalog_tax_rate_versions` (migration 0039), not
+    /// The version comes from the tenant's row in `catalog_tax_rate_versions`, not
     /// from any rate row. It cannot come from a rate row: a save replaces the whole table, deleting
     /// every row and its `xmin` with it, so there would be nothing left to compare against
     /// ([ADR-0095](../../../../docs/adr/0095-conditional-writes-for-collections.md)).

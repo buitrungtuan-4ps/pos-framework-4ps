@@ -2,16 +2,17 @@
 //
 // ux-global #2 and #7: a partner opening Japan was offered Vietnam's VAT preset and told about
 // Vietnam's e-invoice symbol. The facts now come from the country's pack on `GET /admin/countries`,
-// and the VN preset is data naming its country, so each country sees its own content or nothing.
+// and the starter is its pack's too (ADR-0375), so each country sees its own content or nothing.
 
 import { cleanup, render, screen } from "@solidjs/testing-library";
 import { createSignal } from "solid-js";
 import { afterEach, describe, expect, it } from "vitest";
 
 import type { Country } from "../src/api/schemas";
+import { t } from "../src/i18n";
 import { usesSymbols } from "../src/screens/EInvoices";
 import { countryFacts } from "../src/screens/new-store/CountryFacts";
-import { PRESET_VN, StepOne } from "../src/screens/new-store/StepOne";
+import { STARTER, StepOne } from "../src/screens/new-store/StepOne";
 
 const BASE = {
   display_name: "",
@@ -23,6 +24,7 @@ const BASE = {
   cash_denominations: [],
   cash_count_denominations: [],
   setting_defaults: [],
+  starter: { tax_classes: [], reason_codes: [], stations: [], has_dated_rate: false },
   currency_exponent: 0,
 };
 
@@ -36,6 +38,7 @@ const VIETNAM = {
   tax_registration_label: "MST",
   timezone: "Asia/Ho_Chi_Minh",
   einvoice_symbols: true,
+  starter: { tax_classes: [], reason_codes: [], stations: [{ en: "Kitchen", translations: {} }], has_dated_rate: true },
 } as Country;
 
 const JAPAN = {
@@ -88,12 +91,12 @@ describe("the e-invoice screen follows the store's country", () => {
 });
 
 describe("step 1", () => {
-  function mount(initial: string) {
+  function mount(initial: string, vietnam = VIETNAM) {
     const [country, setCountry] = createSignal(initial);
-    const [template, setTemplate] = createSignal(initial === "VN" ? PRESET_VN : "");
+    const [template, setTemplate] = createSignal(initial === "VN" ? STARTER : "");
     render(() => (
       <StepOne
-        countries={[VIETNAM, JAPAN]}
+        countries={[vietnam, JAPAN]}
         country={country()}
         onCountry={setCountry}
         name=""
@@ -117,7 +120,7 @@ describe("step 1", () => {
     expect(labels[0]).toMatch(/^Country/);
   });
 
-  it("offers the VN preset for Vietnam only, and lets it go when the country changes", () => {
+  it("offers a starter only where the pack states one, and lets it go when the country changes", () => {
     const { setCountry, template } = mount("VN");
     expect(screen.getByRole("option", { name: /Vietnam starter/ })).toBeTruthy();
     expect(screen.getByTestId("country-facts").textContent).toContain("MST");
@@ -125,5 +128,13 @@ describe("step 1", () => {
     expect(screen.queryByRole("option", { name: /Vietnam starter/ })).toBeNull();
     expect(template()).toBe("");
     expect(screen.getByTestId("country-facts").textContent).toContain("登録番号");
+  });
+
+  it("asks for an accountant, and names a rate the law grants for a time only for a country with one", () => {
+    mount("VN");
+    expect(screen.getByTestId("starter-notes").textContent).toBe(t("wizard.starterConfirm") + t("wizard.starterDatedRate"));
+    cleanup();
+    mount("VN", { ...VIETNAM, starter: { ...VIETNAM.starter, has_dated_rate: false } });
+    expect(screen.getByTestId("starter-notes").textContent).toBe(t("wizard.starterConfirm"));
   });
 });

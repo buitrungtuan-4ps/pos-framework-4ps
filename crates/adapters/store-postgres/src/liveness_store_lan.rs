@@ -2,8 +2,7 @@
 // Proprietary and confidential. Internal use only. See LICENSE.
 
 //! How many of a store's paired devices use HTTP and HTTPS, as its heartbeat says, on its liveness
-//! row ([ADR-0281](../../../../docs/adr/0281-the-store-lan-speaks-https-under-the-deployments-own-ca.md),
-//! migration 0113).
+//! row ([ADR-0281](../../../../docs/adr/0281-the-store-lan-speaks-https-under-the-deployments-own-ca.md)).
 
 use pos_ports::PortError;
 use pos_proto::ids::{StoreId, TenantId};

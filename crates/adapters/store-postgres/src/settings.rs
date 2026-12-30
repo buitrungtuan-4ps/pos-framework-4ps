@@ -6,7 +6,7 @@
 //! decision 3).
 //!
 //! One row per `(tenant, setting_key, scope, scope_id)`; the `doc` column is the whole value as
-//! `jsonb` (`setting_values`, migration 0072). This adapter keeps only the SQL and hands back the raw
+//! `jsonb` (`setting_values`). This adapter keeps only the SQL and hands back the raw
 //! JSON text; `pos-cloud` implements its `SettingsStore` seam over this type and does the
 //! (de)serialisation, so no cloud-domain type reaches the adapter — the split `connections` uses.
 //! Tenant scoping is an explicit `WHERE tenant_id = $1` (the cloud connects as the trusted pool

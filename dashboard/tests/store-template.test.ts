@@ -1,11 +1,11 @@
-// A new store from a template (ADR-0262 decision 6): the "Vietnam starter" preset and a copy of
+// A new store from a template (ADR-0262 decision 6): its country's starter and a copy of
 // another store fill authoring only, add nothing that is already there, and touch no personal data
 // or credential — the calls they may make are the whole list below.
 
 import { describe, expect, it } from "vitest";
 
-import type { TemplateApi } from "../src/lib/store-template";
-import { applyVnPreset, copyFromStore } from "../src/lib/store-template";
+import type { Starter, TemplateApi } from "../src/lib/store-template";
+import { applyStarter, copyFromStore } from "../src/lib/store-template";
 
 type Row = Record<string, unknown>;
 
@@ -60,21 +60,42 @@ function fakeCloud(seed: { stations?: Row[]; areas?: Row[]; tables?: Row[]; clas
   return { api, calls };
 }
 
-describe("the Vietnam starter preset", () => {
-  it("adds VAT 8% and 10% on every channel, reason codes and two stations", async () => {
+const STARTER: Starter = {
+  tax_classes: [{ name: { en: "VAT 10%", translations: { vi: "Thuế GTGT 10%" } }, rate_bps: 1000 }],
+  reason_codes: [
+    { code: "WRONG_ORDER", name: { en: "Ordered by mistake", translations: { vi: "Gọi nhầm món" } }, applies_to: ["REASON_ACTION_VOID_LINE"] },
+  ],
+  stations: [
+    { en: "Kitchen", translations: { vi: "Bếp" } },
+    { en: "Bar", translations: { vi: "Quầy bar" } },
+  ],
+  has_dated_rate: true,
+};
+
+describe("a country's starter", () => {
+  it("adds the pack's rate on every channel, its reason codes and its stations, in the person's language", async () => {
     const { api, calls } = fakeCloud();
-    const report = await applyVnPreset(api, "t", "s");
-    expect(report).toEqual({ taxClasses: 2, taxRates: 10, reasonCodes: 5, stations: 2, areas: 0, tables: 0, staged: [] });
-    expect(calls).toContain("rates:10@\"r1\"");
-    expect(calls).toContain("station:s:Bếp pizza*");
-    expect(calls).toContain("station:s:Quầy bar");
+    const report = await applyStarter(api, "t", "s", STARTER, "vi");
+    expect(report).toEqual({ taxClasses: 1, taxRates: 5, reasonCodes: 1, stations: 2, areas: 0, tables: 0, staged: [] });
+    expect(calls).toEqual(["taxClass:Thuế GTGT 10%", "rates:5@\"r1\"", "code:WRONG_ORDER", "station:s:Bếp*", "station:s:Quầy bar"]);
+    expect((await api.listTaxRates("t")).value.map((rate) => rate.rate_bps)).toEqual([1000, 1000, 1000, 1000, 1000]);
+    expect((await api.listReasonCodes("t")).map((row) => row.display_name)).toEqual(["Gọi nhầm món"]);
   });
 
-  it("adds nothing a second time", async () => {
+  it("is written in English where the pack has no words in the person's language", async () => {
     const { api, calls } = fakeCloud();
-    await applyVnPreset(api, "t", "s");
+    await applyStarter(api, "t", "s", STARTER, "ja");
+    expect(calls).toContain("taxClass:VAT 10%");
+    expect(calls).toContain("station:s:Kitchen*");
+  });
+
+  it("adds nothing a second time, nor when a second person applies it in another language", async () => {
+    const { api, calls } = fakeCloud();
+    await applyStarter(api, "t", "s", STARTER, "vi");
     calls.length = 0;
-    expect(await applyVnPreset(api, "t", "s")).toEqual({ taxClasses: 0, taxRates: 0, reasonCodes: 0, stations: 0, areas: 0, tables: 0, staged: [] });
+    const nothing = { taxClasses: 0, taxRates: 0, reasonCodes: 0, stations: 0, areas: 0, tables: 0, staged: [] };
+    expect(await applyStarter(api, "t", "s", STARTER, "vi")).toEqual(nothing);
+    expect(await applyStarter(api, "t", "s", STARTER, "en")).toEqual(nothing);
     expect(calls).toEqual([]);
   });
 });
