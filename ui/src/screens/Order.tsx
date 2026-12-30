@@ -1,6 +1,7 @@
 import { For, Show, batch, createMemo, createSignal } from "solid-js";
 import { useLocation, useNavigate, useParams, useSearchParams } from "@solidjs/router";
 
+import { Button } from "../../../packages/ui-kit/src/Button";
 import { api } from "../api/client";
 import { t } from "../i18n";
 import { createChangedLine } from "../lib/changed-line";
@@ -606,27 +607,26 @@ export function Order() {
           <span class="text-sm text-ink-muted">{t(tableStateKey(tableState(params.id)))}</span>
         </Show>
         <Show when={movable()}>
-          <button
-            type="button"
-            class="ms-auto min-h-touch whitespace-nowrap rounded-token border border-line px-3 text-sm text-ink-muted"
+          <Button
+            kind="quiet"
+            class="ms-auto"
             aria-expanded={moving()}
             data-step="openMove"
             onClick={() => openMove()}
           >
             {t("order.move_table")}
-          </button>
+          </Button>
         </Show>
         <Show when={billCount() > 0 && can("billing.bill.open")}>
-          <button
-            type="button"
-            class="min-h-touch whitespace-nowrap rounded-token border border-line px-3 text-sm text-ink-muted"
-            classList={{ "ms-auto": !movable() }}
+          <Button
+            kind="quiet"
+            class={movable() ? "" : "ms-auto"}
             data-step="printPreBill"
             disabled={print.printing()}
             onClick={() => void printPreBill()}
           >
             {t(print.printing() ? "common.sending" : "order.pre_bill")}
-          </button>
+          </Button>
         </Show>
       </div>,
     order_notices: () => <>
@@ -712,20 +712,19 @@ export function Order() {
                       when={line.state === "ORDER_LINE_STATE_FIRED" || onBill()}
                       fallback={
                         <Show when={!stepped(line)}>
-                          <button type="button" class="min-h-touch rounded-token border border-line px-3 text-sm text-ink-muted" data-step="removeLine" onClick={() => void guard(() => removeLine(line.orderLineId))}>{t("order.remove")}</button>
+                          <Button kind="quiet" data-step="removeLine" onClick={() => void guard(() => removeLine(line.orderLineId))}>{t("order.remove")}</Button>
                         </Show>
                       }
                     >
-                      <button
-                        type="button"
-                        class="min-h-touch rounded-token border border-line px-3 text-sm text-ink-muted disabled:opacity-50"
+                      <Button
+                        kind="quiet"
                         disabled={reasonsFor(VOID_LINE).length === 0}
                         aria-describedby="why-reasons"
                         data-step="askVoid"
                         onClick={() => askVoid(line)}
                       >
                         {t("order.void")}
-                      </button>
+                      </Button>
                     </Show>
                   </Show>
                   {/* A new price before the bill opens (ADR-0219), in the row's menu. */}

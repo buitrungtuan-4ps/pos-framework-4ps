@@ -107,4 +107,11 @@ describe("the button", () => {
     expect(secondary.className).toContain("border-line");
     expect(secondary.className).toContain("min-h-touch");
   });
+
+  it("draws a quiet button small and muted, bordered, and still a finger's height", () => {
+    const { classList } = draw({ onClick: () => undefined, kind: "quiet" });
+    for (const drawn of ["border-line", "text-sm", "text-ink-muted", "min-h-touch"]) {
+      expect(classList.contains(drawn), drawn).toBe(true);
+    }
+  });
 });
