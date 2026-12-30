@@ -12,7 +12,7 @@ import type { DraftNode } from "../api/config-drafts";
 import type { ConfigDraft } from "../api/schemas";
 
 /** A node compiled from the chain's own authoring, previewed with no arguments. */
-export type CompiledNode = "tax" | "menu" | "settings" | "reason_codes" | "inventory" | "floor" | "permissions" | "campaigns";
+export type CompiledNode = "tax" | "menu" | "settings" | "reason_codes" | "inventory" | "floor" | "permissions";
 
 /** A node the bar carries: a compiled one, or one a store keeps a saved draft of (ADR-0331). */
 export type PendingNode = CompiledNode | DraftNode;
@@ -38,7 +38,6 @@ const NODES: Readonly<Record<PendingNode, "draft" | "compiled">> = {
   inventory: "compiled",
   floor: "compiled",
   permissions: "compiled",
-  campaigns: "compiled",
   capabilities: "draft",
 };
 

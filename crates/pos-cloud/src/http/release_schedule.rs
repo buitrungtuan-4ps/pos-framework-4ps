@@ -9,6 +9,8 @@ use std::sync::Arc;
 
 use axum::response::Response;
 
+use pos_cloud_config::node_register::is_withdrawn;
+use pos_cloud_config::publish::not_applied;
 use pos_proto::ErrorStatus;
 use pos_proto::ids::{StoreId, TenantId};
 
@@ -84,6 +86,9 @@ pub(super) fn settle_nodes<'r>(
         let Some(node) = nodes.iter().find(|candidate| candidate.key() == asked.node) else {
             return Err(unknown_batch_node(nodes, &asked.node));
         };
+        if is_withdrawn(node.key()) {
+            return Err(not_applied(node.key()));
+        }
         carried.push((Arc::clone(node), &asked.arguments));
     }
     Ok(carried)

@@ -64,7 +64,6 @@ export const ICON_NAMES = [
   "languages",
   "layers",
   "layout-grid",
-  "megaphone",
   "menu",
   "monitor-check",
   "monitor-smartphone",
@@ -221,13 +220,6 @@ const GLYPHS: Record<IconName, () => JSX.Element> = {
       <path d="M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z" />
       <path d="M2 12.13a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9a1 1 0 0 0 .59-.92" />
       <path d="M2 16.87a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9a1 1 0 0 0 .59-.92" />
-    </>
-  ),
-  "megaphone": () => (
-    <>
-      <path d="M11 6a13 13 0 0 0 8.4-2.8A1 1 0 0 1 21 4v12a1 1 0 0 1-1.6.8A13 13 0 0 0 11 14H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z" />
-      <path d="M6 14a12 12 0 0 0 2.4 7.2 2 2 0 0 0 3.2-2.4A8 8 0 0 1 10 14" />
-      <path d="M8 6v8" />
     </>
   ),
   "monitor-check": () => (

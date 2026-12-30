@@ -17,7 +17,8 @@ use super::redaction::config_redacted_for;
 use crate::auth::admin::AdminRole;
 use crate::auth::console_rbac::role_grants;
 use crate::config_tree::{CapabilityValidator, ConfigTree, PublishedVersion};
-use pos_cloud_config::node_register::{ConfigNode, NODES, NodeKind, node};
+use pos_cloud_config::node_register::{ConfigNode, NODES, NodeKind, is_withdrawn, node};
+use pos_cloud_config::publish::not_applied;
 
 /// The field of the `einvoice` node the cloud writes the vendors' numbers in (ADR-0251 decision 4).
 const VENDOR_NUMBERS: &str = "vendor_numbers";
@@ -76,7 +77,12 @@ pub(in crate::http) fn layer_write(
                     "is written by the cloud from its own records and cannot be typed",
                 ));
             }
-            Some(entry) => held(role, entry)?,
+            Some(entry) => {
+                held(role, entry)?;
+                if is_withdrawn(&key) {
+                    return Err(not_applied(&key));
+                }
+            }
         }
         changed.push(key);
     }
@@ -121,8 +127,8 @@ pub(in crate::http) fn restore_choices(
 }
 
 /// Puts back into `restored` the nodes a rollback leaves as they are, and names the ones an earlier
-/// version would have changed (decision 5): what the cloud compiles from its own records, and the
-/// software rollout.
+/// version would have changed (decision 5): what the cloud compiles from its own records, the
+/// software rollout, and a node no store applies (ADR-0366).
 fn keep_current(restored: &mut Value, current: &Value) -> Vec<String> {
     let Some(document) = restored.as_object_mut() else {
         return Vec::new();
@@ -130,7 +136,7 @@ fn keep_current(restored: &mut Value, current: &Value) -> Vec<String> {
     let mut kept = Vec::new();
     for entry in NODES
         .iter()
-        .filter(|entry| entry.kind != NodeKind::Authored)
+        .filter(|entry| entry.kind != NodeKind::Authored || is_withdrawn(entry.key))
     {
         let now = current.get(entry.key);
         if document.get(entry.key) == now {
@@ -306,7 +312,7 @@ mod tests {
         };
         for change in [
             |layer: &mut serde_json::Value| layer["menu"] = json!({ "items": [] }),
-            |layer: &mut serde_json::Value| layer["campaigns"] = json!({ "campaigns": [] }),
+            |layer: &mut serde_json::Value| layer["inventory"] = json!({ "ingredients": [] }),
         ] {
             let refused = edit(AdminRole::Ops, change).expect_err("Ops does not author this node");
             assert_eq!(refused, StatusCode::FORBIDDEN);
@@ -319,6 +325,25 @@ mod tests {
         let write = edit(AdminRole::Ops, removed).expect("nothing is written");
         assert!(write.changed.is_empty());
         assert_eq!(write.layer, stored());
+    }
+
+    #[test]
+    fn campaigns_are_left_as_they_stand_and_never_written() {
+        let holding = json!({ "tips_enabled": true, "campaigns": { "campaigns": [] } });
+        let mut beside = holding.clone();
+        beside["tips_enabled"] = json!(false);
+        let write = layer_write(AdminRole::Owner, &holding, beside).expect("a flag is set");
+        assert_eq!(write.changed, ["tips_enabled"]);
+        assert_eq!(write.layer["campaigns"], holding["campaigns"]);
+
+        let mut changed = holding.clone();
+        changed["campaigns"]["note"] = json!(1);
+        let refused = layer_write(AdminRole::Owner, &holding, changed).expect_err("not applied");
+        assert_eq!(refused.status(), StatusCode::CONFLICT);
+
+        let mut restored = json!({ "tips_enabled": false, "campaigns": { "note": "earlier" } });
+        assert_eq!(keep_current(&mut restored, &holding), ["campaigns"]);
+        assert_eq!(restored["campaigns"], holding["campaigns"]);
     }
 
     #[test]
