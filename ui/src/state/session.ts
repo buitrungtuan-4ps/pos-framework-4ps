@@ -15,7 +15,7 @@
 
 import { createSignal } from "solid-js";
 
-import type { SessionState } from "../api/client";
+import { cardAnswerWaitIs, type SessionState } from "../api/client";
 import { publishDeviceClass } from "../lib/device-class";
 import { load } from "./engine";
 import { clearSnapshot } from "./snapshot";
@@ -46,6 +46,10 @@ export { employeeId, idleLockSeconds, locked, openingFloatMinor, roleIds, signed
 // as it covers the screen, and a board, which is never covered, goes on taking the tap that leads to
 // sign-in. The store server refuses the act whatever the till shows.
 export function takeSession(session: SessionState): void {
+  // The store's, whoever is signed in.
+  if (session.card_answer_wait_seconds !== undefined) {
+    cardAnswerWaitIs(session.card_answer_wait_seconds);
+  }
   if (signedIn() && !session.signed_in) {
     setSignInLapsed(true);
     return;

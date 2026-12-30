@@ -8,7 +8,7 @@
 
 import { Match, Show, Switch, createEffect, createSignal, on, onCleanup, onMount } from "solid-js";
 
-import { ApiError, api } from "../api/client";
+import { ApiError, api, cardAnswerWaitIs, type SessionState } from "../api/client";
 import { adoptStoreLanguage, t } from "../i18n";
 import { abandon, card, choosing, loadKioskReasons, phase, readKioskMenu } from "../state/kiosk";
 import { applyLocale } from "../state/store";
@@ -103,12 +103,16 @@ export function KioskApp() {
     timer = setTimeout(expire, (exiting() ? EXIT_SECONDS : phase() === "done" ? DONE_SECONDS : abandonSeconds) * 1000);
   };
   createEffect(on([phase, exiting, card, choosing], touch));
+  const takeWaits = (session: SessionState) => {
+    abandonSeconds = session.kiosk_abandon_seconds ?? 120;
+    if (session.card_answer_wait_seconds !== undefined) cardAnswerWaitIs(session.card_answer_wait_seconds);
+  };
   const start = async () => {
     const session = await api.session();
     adoptStoreLanguage(session.display_language);
     if (session.signed_in && (session.permissions ?? []).includes(EXIT)) return home();
     if (!session.signed_in) await api.kioskSignIn();
-    abandonSeconds = session.kiosk_abandon_seconds ?? 120;
+    takeWaits(session);
     const [locale] = await Promise.all([api.locale(), readKioskMenu(), loadKioskReasons()]);
     applyLocale(locale);
     setReady("ready");
@@ -125,7 +129,9 @@ export function KioskApp() {
     });
   // A read that fails leaves the menu as it was; the next one asks again.
   const readAgain = () => {
-    if (ready() === "ready") void readKioskMenu().catch(() => undefined);
+    if (ready() !== "ready") return;
+    void readKioskMenu().catch(() => undefined);
+    void api.session().then(takeWaits, () => undefined);
   };
   createEffect(on(phase, (now) => now === "start" && readAgain(), { defer: true }));
   onMount(() => {
