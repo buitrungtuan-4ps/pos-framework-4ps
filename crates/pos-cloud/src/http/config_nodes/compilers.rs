@@ -14,7 +14,6 @@ use pos_proto::origins::PublishedOrigins;
 use serde::Deserialize;
 
 use super::parse_known_tokens;
-use super::qr::QrBusinessHoursRequest;
 
 // --- The settings-node compilers, shared with the batch fan-out (ADR-0122 §3) ------------------
 //
@@ -98,20 +97,12 @@ pub(in crate::http) struct QrGuardrailFields {
     pub(in crate::http) staff_confirmation_required: bool,
     pub(in crate::http) per_table_limit: u32,
     pub(in crate::http) rate_window_secs: u64,
-    pub(in crate::http) business_hours: Option<QrBusinessHoursRequest>,
 }
 
 /// Compiles the `qr` node: the guardrails around QR ordering (ADR-0116), and `enabled` when the
 /// caller sent one. The publish then sets `enabled` to the store's switch
 /// ([`crate::qr_ordering::align`]), so the node always carries it.
-#[expect(
-    clippy::result_large_err,
-    reason = "the refusal *is* an axum Response by design — the route's own, factored out so the \
-              batch fan-out refuses identically rather than by a second copy of the rule"
-)]
-pub(in crate::http) fn qr_guardrail_node(
-    fields: &QrGuardrailFields,
-) -> Result<serde_json::Value, Response> {
+pub(in crate::http) fn qr_guardrail_node(fields: &QrGuardrailFields) -> serde_json::Value {
     let mut node = serde_json::json!({
         "staff_confirmation_required": fields.staff_confirmation_required,
         "per_table_limit": fields.per_table_limit,
@@ -120,33 +111,7 @@ pub(in crate::http) fn qr_guardrail_node(
     if let (Some(enabled), serde_json::Value::Object(map)) = (fields.enabled, &mut node) {
         map.insert("enabled".to_owned(), serde_json::Value::Bool(enabled));
     }
-    if let Some(hours) = fields.business_hours.as_ref() {
-        let mut out_of_range: Vec<(&str, &str)> = Vec::with_capacity(2);
-        if hours.open_hour > 23 {
-            out_of_range.push(("open_hour", "OUT_OF_RANGE"));
-        }
-        if hours.close_hour > 23 {
-            out_of_range.push(("close_hour", "OUT_OF_RANGE"));
-        }
-        if !out_of_range.is_empty() {
-            return Err(api_error_with_details(
-                ErrorStatus::InvalidArgument,
-                "open_hour and close_hour must be in 0..=23",
-                &out_of_range,
-            ));
-        }
-        if let serde_json::Value::Object(map) = &mut node {
-            map.insert(
-                "business_hours".to_owned(),
-                serde_json::json!({
-                    "open_hour": hours.open_hour,
-                    "close_hour": hours.close_hour,
-                    "tz_offset_minutes": hours.tz_offset_minutes,
-                }),
-            );
-        }
-    }
-    Ok(node)
+    node
 }
 
 /// The `503` for the impossible case that a channels/tender node fails to serialise.

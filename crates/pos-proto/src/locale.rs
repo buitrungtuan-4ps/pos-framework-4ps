@@ -630,6 +630,9 @@ pub struct LocalePack {
     pub tax_rate_table: TaxRateTable,
     /// How numbers are written.
     pub number_format: NumberFormat,
+    /// How a date is written, on paper
+    /// ([ADR-0370](../../../docs/adr/0370-a-country-says-how-a-date-is-written.md)).
+    pub date_format: DateFormat,
     /// The `en`-relative language a fresh store starts in, as a BCP 47 tag.
     ///
     /// `en` is always present as a fallback (`docs/pos-spec.md` §9), so this names the *preferred*
@@ -851,6 +854,11 @@ pub struct PublishedLocale {
     /// every surface used before the node could say otherwise.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub number_format: Option<PublishedNumberFormat>,
+    /// How this store's country writes a date
+    /// ([ADR-0370](../../../docs/adr/0370-a-country-says-how-a-date-is-written.md)). Absent, or one
+    /// this release cannot write, is `YYYY-MM-DD`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub date_format: Option<PublishedDateFormat>,
     /// The language of the store's country, from the cloud's pack for it (ADR-0105), which a receipt
     /// set to `RECEIPT_LANGUAGE_COUNTRY` prints in (ADR-0160). Absent for a cloud that predates the
     /// field, and such a receipt prints in the display language.
@@ -923,6 +931,9 @@ impl PublishedNumberFormat {
     /// or `Rs`, not a word; a longer one is dropped and the money falls back to its ISO code.
     pub const MAX_SYMBOL_CHARS: usize = 4;
 }
+
+mod dates;
+pub use dates::{DateFormat, DateOrder, PublishedDateFormat};
 
 mod settings;
 pub use settings::{LocaleSettings, TaxPoint};

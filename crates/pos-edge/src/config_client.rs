@@ -650,6 +650,8 @@ where
 }
 
 #[cfg(test)]
+mod paper_dates_tests;
+#[cfg(test)]
 mod tests {
     /// A fixed 16-byte salt, so a hashed fixture is deterministic. Tests only.
     const SALT: &[u8] = b"a-fixed-test-slt";
@@ -860,7 +862,7 @@ mod tests {
 
     #[test]
     fn a_printing_node_is_applied_a_malformed_one_keeps_the_last_and_an_absent_one_resets() {
-        use pos_proto::printing::{PublishedPrinting, ReceiptLanguage};
+        use pos_proto::printing::{PaperLanguage, PublishedPrinting, ReceiptLanguage};
 
         let base = EdgeSession::bootstrap();
         assert_eq!(
@@ -877,7 +879,7 @@ mod tests {
         );
         assert_eq!(
             english.printing.receipt_language(),
-            ReceiptLanguage::English
+            ReceiptLanguage::In(PaperLanguage::EN)
         );
         assert!(!english.printing.receipt_printed_on_settle());
 

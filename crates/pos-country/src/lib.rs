@@ -427,6 +427,7 @@ mod tests {
                 currency_exponent: 0,
                 tax_rate_table: TaxRateTable::new(),
                 number_format: NumberFormat::default(),
+                date_format: pos_proto::locale::DateFormat::ISO,
                 default_language: TranslationKey::new("en"),
                 default_retention_days: 365,
                 prices_include_tax: false,

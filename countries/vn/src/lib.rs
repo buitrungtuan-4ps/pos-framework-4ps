@@ -26,7 +26,8 @@ use pos_country::tax_class;
 use pos_country::{CountryModule, SettingDefault, SettingDefaultValue};
 use pos_proto::SalesChannel;
 use pos_proto::locale::{
-    CountryCode, LocalePack, NumberFormat, SymbolPosition, TaxRate, TaxRateTable,
+    CountryCode, DateFormat, DateOrder, LocalePack, NumberFormat, SymbolPosition, TaxRate,
+    TaxRateTable,
 };
 use pos_proto::money::CurrencyCode;
 use pos_proto::receipt::ReceiptSection;
@@ -92,6 +93,13 @@ impl CountryModule for Vietnam {
                 digits_per_group: 3,
                 currency_symbol: Some("₫".to_owned()),
                 symbol_position: Open::from_known(SymbolPosition::After),
+            },
+            // 28/12/2026 (ADR-0370). Not yet confirmed by an accountant for a tax invoice, so a receipt
+            // keeps `YYYY-MM-DD` until it is.
+            date_format: DateFormat {
+                date_order: DateOrder::DayMonthYear,
+                separator: '/',
+                invoice_confirmed: false,
             },
             default_language: TranslationKey::new("vi"),
             // A default, not a determination. Vietnam's PDPD (Decree 13/2023) puts the duty on the

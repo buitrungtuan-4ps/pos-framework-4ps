@@ -9,7 +9,9 @@ use pos_proto::fees::PublishedFees;
 use pos_proto::ids::MenuItemId;
 use pos_proto::menu::{MenuCatalog, MenuEntry, ModifierChoice};
 use pos_proto::money::{CurrencyCode, Money};
-use pos_proto::printing::{PublishedPrinting, ReceiptLanguage, ReceiptSecondLanguage};
+use pos_proto::printing::{
+    PaperLanguage, PublishedPrinting, ReceiptLanguage, ReceiptSecondLanguage,
+};
 use pos_proto::store_profile::StoreProfile;
 use pos_proto::text::DisplayName;
 use pos_proto::ulid::Ulid;
@@ -226,7 +228,7 @@ fn a_second_language_names_what_the_menu_and_the_fees_rule_translate_and_nothing
             .with(entry(2, "Trà đá", None))
             .with(entry(3, "Thêm trứng", Some("Egg"))),
         fees: rules,
-        printing: second_in(ReceiptSecondLanguage::English),
+        printing: second_in(ReceiptSecondLanguage::In(PaperLanguage::EN)),
         ..EdgeSession::bootstrap()
     };
     let (lines, totals) = a_bilingual_bill();
@@ -262,8 +264,8 @@ fn a_second_language_names_what_the_menu_and_the_fees_rule_translate_and_nothing
     // those are its Vietnamese names, printed where the English differs from them.
     let session = EdgeSession {
         printing: PublishedPrinting {
-            receipt_language: Open::from_known(ReceiptLanguage::English),
-            ..second_in(ReceiptSecondLanguage::Vietnamese)
+            receipt_language: Open::from_known(ReceiptLanguage::In(PaperLanguage::EN)),
+            ..second_in(ReceiptSecondLanguage::In(PaperLanguage::VI))
         },
         ..session
     };
@@ -290,7 +292,7 @@ fn a_second_language_names_what_the_menu_and_the_fees_rule_translate_and_nothing
     // second language is the receipt's own; and where none is set.
     assert_eq!(second(&session, &ENGLISH, false, &printed), None);
     let same = EdgeSession {
-        printing: second_in(ReceiptSecondLanguage::Vietnamese),
+        printing: second_in(ReceiptSecondLanguage::In(PaperLanguage::VI)),
         ..session.clone()
     };
     assert_eq!(second(&same, &VIETNAMESE, true, &lines), None);
