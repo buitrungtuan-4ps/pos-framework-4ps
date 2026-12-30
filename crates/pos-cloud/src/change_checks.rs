@@ -16,6 +16,7 @@ use core::future::Future;
 use core::pin::Pin;
 
 use pos_proto::ids::{StoreId, TenantId};
+use pos_proto::locale::CountryCode;
 
 /// The refusal of a store that was archived after the check listed it.
 pub const STORE_ARCHIVED: &str = "STORE_ARCHIVED";
@@ -41,6 +42,8 @@ pub enum CheckScope {
     Chain,
     /// The active stores of one brand, by its id.
     Brand(String),
+    /// The active stores that published one country, by its code.
+    Country(CountryCode),
     /// The active stores of one store group, by its id.
     Group(String),
     /// One store.

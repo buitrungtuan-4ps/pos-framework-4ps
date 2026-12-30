@@ -24,6 +24,8 @@ pub struct NewChangeCheckRow<'a> {
     pub tenant_id: &'a str,
     /// The brand it was asked for, if any.
     pub brand_id: Option<&'a str>,
+    /// The country it was asked for, if any.
+    pub country_code: Option<&'a str>,
     /// The store group it was asked for, if any.
     pub group_id: Option<&'a str>,
     /// The one store it was asked for, if any.
@@ -47,6 +49,8 @@ pub struct ChangeCheckRow {
     pub status: String,
     /// The brand it was asked for, if any.
     pub brand_id: Option<String>,
+    /// The country it was asked for, if any.
+    pub country_code: Option<String>,
     /// The store group it was asked for, if any.
     pub group_id: Option<String>,
     /// The one store it was asked for, if any.
@@ -127,7 +131,7 @@ pub struct PostgresChangeChecks {
 
 const COLUMNS: &str = "id, tenant_id, status, target_brand_id, target_group_id, target_store_id, \
      checked_nodes, created_by, (extract(epoch from created_at) * 1000)::bigint, \
-     (extract(epoch from updated_at) * 1000)::bigint";
+     (extract(epoch from updated_at) * 1000)::bigint, target_country_code";
 
 fn row_from(row: &tokio_postgres::Row) -> ChangeCheckRow {
     ChangeCheckRow {
@@ -141,6 +145,7 @@ fn row_from(row: &tokio_postgres::Row) -> ChangeCheckRow {
         created_by: row.get(7),
         created_at_ms: row.get(8),
         updated_at_ms: row.get(9),
+        country_code: row.get(10),
     }
 }
 
@@ -163,8 +168,8 @@ impl PostgresChangeChecks {
         let started = transaction
             .execute(
                 "INSERT INTO releases (id, tenant_id, name, status, kind, target_brand_id, \
-                 target_group_id, target_store_id, checked_nodes, created_by) \
-                 VALUES ($1, $2, '', 'CHECKING', 'CHANGES', $3, $4, $5, $6, $7) \
+                 target_group_id, target_store_id, checked_nodes, created_by, target_country_code) \
+                 VALUES ($1, $2, '', 'CHECKING', 'CHANGES', $3, $4, $5, $6, $7, $8) \
                  ON CONFLICT (tenant_id) WHERE kind = 'CHANGES' \
                  AND status = ANY (ARRAY['CHECKING', 'APPLYING']) DO NOTHING",
                 &[
@@ -175,6 +180,7 @@ impl PostgresChangeChecks {
                     &check.store_id,
                     &check.nodes,
                     &check.created_by,
+                    &check.country_code,
                 ],
             )
             .await

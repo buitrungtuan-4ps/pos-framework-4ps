@@ -1463,6 +1463,7 @@ CREATE TABLE releases (
     target_brand_id text,
     target_store_id text,
     checked_nodes text[],
+    target_country_code text,
     CONSTRAINT releases_pkey PRIMARY KEY (tenant_id, id)
 );
 CREATE INDEX releases_by_tenant ON releases USING btree (tenant_id, created_at DESC);
