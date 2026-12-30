@@ -26,7 +26,7 @@
     "@solidjs/router": "^1.0.0",
     "intl-messageformat": "^12.1.4",
     "qrcode-generator": "2.0.4",
-    "solid-js": "^1.9.17"
+    "solid-js": "^1.9.21"
   },
   "devDependencies": {
     "@playwright/test": "^1.66.1",
