@@ -10,13 +10,14 @@ import type { ConfigVersion, SettingDefinition } from "../../api/schemas";
 import { t } from "../../i18n";
 import { apiMessage } from "../../lib/errors";
 import { formatInstant } from "../../lib/format";
-import { createAdminResource, failureOf } from "../../lib/resource";
+import { createAdminResource } from "../../lib/resource";
 import { RequireContext } from "../../lib/scoped";
 import type { SettingChange } from "../../lib/settings-history";
 import { type VersionChange, auditHref, auditWindow, authorOf, versionChanges } from "../../lib/settings-versions";
 import { storeId, tenantId } from "../../state/session";
 import { Banner, Button, Skeleton, StatusBadge } from "../../components/ui";
 import { EmptyState } from "../../components/kit";
+import { Region } from "../../components/Region";
 import { FOCUS_RING } from "../settings-area/GroupList";
 import { titleOf, valueWords } from "./words";
 
@@ -29,9 +30,6 @@ type Opened =
 
 /** The store's versions and the register they are compared over. */
 async function loadVersions(tenant: string, store: string) {
-  if (!store) {
-    return null;
-  }
   const [versions, catalogue] = await Promise.all([api.configVersions(tenant, store), api.settingsCatalogue()]);
   return { versions, catalogue };
 }
@@ -139,8 +137,7 @@ export function ByVersion(props: { writes: readonly SettingChange[] }) {
   return (
     <RequireContext need="store">
       <p class="mt-4 max-w-measure text-sm text-ink-muted">{t("settingsHistory.versions.intro")}</p>
-      <Show when={failureOf(read)}>{(message) => <Banner tone="danger" message={message()} />}</Show>
-      <Show when={read.value()} fallback={<Show when={!failureOf(read)}><Skeleton label={t("common.loading")} rows={4} /></Show>}>
+      <Region of={read}>
         {(loaded) => (
           <Show when={versions().length > 0} fallback={<EmptyState title={t("settingsHistory.versions.empty")} />}>
             <ol class="mt-4 flex flex-col gap-2" data-testid="settings-versions">
@@ -159,7 +156,7 @@ export function ByVersion(props: { writes: readonly SettingChange[] }) {
             </ol>
           </Show>
         )}
-      </Show>
+      </Region>
     </RequireContext>
   );
 }
