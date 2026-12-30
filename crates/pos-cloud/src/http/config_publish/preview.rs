@@ -681,7 +681,7 @@ mod tests {
     use crate::config_tree::validate::ConfigValidator as _;
 
     /// A tree whose current version is `running`.
-    fn tree(layers: [Value; 4], running: Value) -> ConfigTreeState {
+    fn tree(layers: [Value; 4], running: &Value) -> ConfigTreeState {
         let mut tree: ConfigTreeState = serde_json::from_value(json!({
             "layers": [{}, {}, {}, {}],
             "history": [{ "id": ConfigVersionId::new(Ulid::from_u128(1)).to_string(), "effective": running }],
@@ -749,7 +749,7 @@ mod tests {
         ];
         let mut refused = 0;
         for running in [runs, drifted, json!({})] {
-            let state = tree(layers.clone(), running);
+            let state = tree(layers.clone(), &running);
             let mut document = StoreDocument::of(Some(&state));
             for (at, nodes) in writes.iter().chain(&writes) {
                 let answer = document.preview(ConfigLevel::ORDER[*at], nodes);
