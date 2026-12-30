@@ -96,15 +96,17 @@ async function drawnIn(page, colorScheme) {
 }
 
 /**
- * Checks the screen now drawn under every rule in the light theme, then its contrast in the dark one,
- * and leaves it light. Each fault is a line naming the screen, so a walk can list them all at its end.
+ * Checks the screen now drawn: every rule in the light theme, contrast alone in the dark one. The theme it
+ * is already in goes first, so a walk changes theme once a screen. Each fault is a line naming the screen,
+ * so a walk can list them all at its end.
  */
 export async function screenFaults(page, axeSource, screen) {
-  const lines = (theme, found) => found.map(({ rule, target }) => `${screen} (${theme}): ${rule} at ${target}`);
-  await drawnIn(page, "light");
-  const light = lines("light", await faults(page, axeSource));
-  await drawnIn(page, "dark");
-  const dark = lines("dark", await faults(page, axeSource, { contrastOnly: true }));
-  await drawnIn(page, "light");
-  return [...light, ...dark];
+  const dark = await page.evaluate(() => matchMedia("(prefers-color-scheme: dark)").matches);
+  const lines = [];
+  for (const theme of dark ? ["dark", "light"] : ["light", "dark"]) {
+    await drawnIn(page, theme);
+    const found = await faults(page, axeSource, { contrastOnly: theme === "dark" });
+    lines.push(...found.map(({ rule, target }) => `${screen} (${theme}): ${rule} at ${target}`));
+  }
+  return lines;
 }
