@@ -6,6 +6,7 @@
 
 import type { AssignmentTarget, AuditFilter, ConfigLevel } from "./queries";
 import type { ItemListFilter, ListFilter, PageRequest, TrailOrder } from "./queries";
+import { publishTo } from "./queries";
 import type {
   AdminRole,
   ETag,
@@ -495,12 +496,6 @@ const subjectUrl = (
   tail: "" | "/export" | "/erase" | "/stores" = "",
 ): `/admin/subjects/${string}?${string}` =>
   `/admin/subjects/${encodeURIComponent(subjectId)}${tail}?${tenantQuery(tenantId)}`;
-
-/** The stores a publish names: one, several in one request, or without either, every store. */
-const publishTo = (tenantId: string, stores?: string | readonly string[]) => ({
-  tenant_id: tenantId,
-  ...(typeof stores === "object" ? { store_ids: [...stores] } : stores ? { store_id: stores } : {}),
-});
 
 /**
  * `tenant_id` plus the paging bounds, when a caller wants a page (ADR-0098).

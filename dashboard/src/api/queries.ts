@@ -83,3 +83,9 @@ export type AssignmentTarget =
   | { readonly kind: "store"; readonly storeId: string }
   | { readonly kind: "group"; readonly groupId: string }
   | { readonly kind: "tenant" };
+
+/** The stores a publish names: one, several in one request, or without either, every store. */
+export const publishTo = (tenantId: string, stores?: string | readonly string[]) => ({
+  tenant_id: tenantId,
+  ...(typeof stores === "object" ? { store_ids: [...stores] } : stores ? { store_id: stores } : {}),
+});
