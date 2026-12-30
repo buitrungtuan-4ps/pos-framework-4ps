@@ -68,10 +68,10 @@ fn an_overdue_order_expires_and_a_handed_one_never_does() {
             age(&admin, reference).await;
         }
         assert!(expired(&standing(&queue, "read").await), "by a read");
-        let again: Vec<_> = queue
-            .pull_pending(TENANT, SHOP, 10)
-            .await
-            .expect("pull")
+        let pulled = queue.pull_pending(TENANT, SHOP, 10).await.expect("pull");
+        let late: Vec<_> = pulled.iter().map(|row| row.late).collect();
+        assert_eq!(late, [true, false], "handed before, and overdue since");
+        let again: Vec<_> = pulled
             .into_iter()
             .filter_map(|row| row.payload.get("reference").cloned())
             .collect();
@@ -85,6 +85,18 @@ fn an_overdue_order_expires_and_a_handed_one_never_does() {
         send(&queue, "handed", "QUEUED00000000000000000006", Some(60)).await;
         let last = queue.pull_pending(TENANT, SHOP, 10).await.expect("pull");
         assert_eq!(last.len(), 3);
+
+        // The store looked, holds no such order, and says so: the guest may send it again.
+        let refusal =
+            serde_json::json!({ "outcome": "rejected", "status": ORDER_EXPIRED, "message": "" });
+        assert!(
+            queue
+                .record_outcome(TENANT, SHOP, "QUEUED00000000000000000001", &refusal)
+                .await
+                .expect("report")
+        );
+        let row = send(&queue, "handed", "QUEUED00000000000000000007", Some(60)).await;
+        assert_eq!(row.status, "pending");
     });
 }
 

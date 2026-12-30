@@ -39,6 +39,9 @@ pub struct PendingOrderRow {
     pub queued_id: String,
     /// The order as the sales channel offered it.
     pub payload: serde_json::Value,
+    /// The store was handed it before, and its time has passed since: the store makes nothing new of it
+    /// (ADR-0348 decision 4).
+    pub late: bool,
 }
 
 /// The refusal class of an order that expired before its store was handed it (ADR-0348 decision 5).
@@ -231,8 +234,8 @@ impl PostgresOrderQueue {
                  ), marked AS ( \
                      UPDATE order_queue SET handed_at = COALESCE(handed_at, now()) \
                      WHERE tenant_id = $1 AND queued_id IN (SELECT queued_id FROM handed) \
-                     RETURNING queued_id, payload, created_at \
-                 ) SELECT queued_id, payload::text FROM marked ORDER BY created_at ASC",
+                     RETURNING queued_id, payload, created_at, expires_at \
+                 ) SELECT queued_id, payload::text, (expires_at < now()) IS TRUE FROM marked ORDER BY created_at ASC",
                 &[&tenant_id, &store_id, &limit],
             )
             .await
@@ -243,6 +246,7 @@ impl PostgresOrderQueue {
             orders.push(PendingOrderRow {
                 queued_id: row.get(0),
                 payload: decode(row.get(1))?,
+                late: row.get(2),
             });
         }
         Ok(orders)
@@ -278,6 +282,9 @@ impl PostgresOrderQueue {
     /// pending row matched — a second report for the same order finds nothing pending and returns
     /// `false`.
     ///
+    /// A store that answers [`EXPIRED`] holds no such order, so the row reads as one never handed over and
+    /// the guest may send it again.
+    ///
     /// The `$4::text::jsonb` cast pins the bound outcome's inference to `text` before jsonb, the same
     /// reason the config-tree and rollup tables cast their bound documents.
     ///
@@ -296,7 +303,9 @@ impl PostgresOrderQueue {
         let outcome_json = serde_json::to_string(outcome).map_err(encode)?;
         let updated = connection
             .execute(
-                "UPDATE order_queue SET status = 'reported', outcome = $4::text::jsonb \
+                "UPDATE order_queue SET status = 'reported', outcome = $4::text::jsonb, \
+                     handed_at = CASE WHEN $4::text::jsonb ->> 'status' = 'expired' \
+                                      THEN NULL ELSE handed_at END \
                  WHERE tenant_id = $1 AND store_id = $2 AND queued_id = $3 AND status = 'pending'",
                 &[&tenant_id, &store_id, &queued_id, &outcome_json],
             )

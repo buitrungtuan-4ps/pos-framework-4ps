@@ -265,7 +265,43 @@ fn pending_qr_order(queued_id: &str, reference: &str) -> PendingOrderDto {
             }],
             placed_at_ms: 1_700_000_000_000,
         },
+        late: false,
     }
+}
+
+/// ADR-0348 decision 4: an order handed over before and expired since is looked for, never made. The one
+/// the store holds is reported again, and the one it does not hold is refused as expired.
+#[test]
+fn a_late_order_is_looked_for_and_never_made() {
+    let edge = edge();
+    let first = FakeTransport::with(vec![pending_qr_order("q-1", "held")]);
+    let client = RelayClient::new(first.clone(), intake_over(Arc::clone(&edge)));
+    assert_eq!(run_ready(client.pump_once()).expect("pump"), 1);
+    let StoreOutcome::Accepted(made) = first.acks()[0].1.clone() else {
+        panic!("the first is made");
+    };
+
+    let late = |queued_id: &str, reference: &str| PendingOrderDto {
+        late: true,
+        ..pending_qr_order(queued_id, reference)
+    };
+    let again = FakeTransport::with(vec![late("q-1", "held"), late("q-2", "never-seen")]);
+    let told = Told::default();
+    let client = RelayClient::new(again.clone(), intake_over(edge)).telling(told.clone());
+    assert_eq!(run_ready(client.pump_once()).expect("pump"), 2);
+    let acks = again.acks();
+    match &acks[0].1 {
+        StoreOutcome::Accepted(record) => {
+            assert_eq!(record.order_id, made.order_id);
+            assert!(!record.created);
+        }
+        StoreOutcome::Rejected { status, .. } => panic!("refused: {status}"),
+    }
+    match &acks[1].1 {
+        StoreOutcome::Rejected { status, .. } => assert_eq!(status, "expired"),
+        StoreOutcome::Accepted(record) => panic!("made {}", record.order_id),
+    }
+    assert!(told.0.lock().expect("lock").is_empty());
 }
 
 #[test]
