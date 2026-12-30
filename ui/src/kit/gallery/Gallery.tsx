@@ -315,7 +315,7 @@ function Kitchen(): JSX.Element {
   );
 }
 
-/** The three kinds and two heights, and the states a press, a disabled act and an act out paint. */
+/** The four kinds and two heights, and the states a press, a disabled act and an act out paint. */
 function Buttons(): JSX.Element {
   const none = (): void => undefined;
   // The pressed paint, held on: in use it lasts as long as the finger does.
@@ -333,6 +333,13 @@ function Buttons(): JSX.Element {
         <div class="flex flex-wrap gap-2">
           <Button kind="danger" onClick={none}>{BUTTON_LABELS.danger}</Button>
           <Button kind="danger" disabled onClick={none}>{BUTTON_LABELS.danger}</Button>
+        </div>
+      </Specimen>
+      <Specimen name="Button/quiet">
+        <div class="flex flex-wrap gap-2">
+          <Button kind="quiet" onClick={none}>{BUTTON_LABELS.quiet}</Button>
+          <Button kind="quiet" disabled onClick={none}>{BUTTON_LABELS.quiet}</Button>
+          <Button onClick={none}>{BUTTON_LABELS.secondary}</Button>
         </div>
       </Specimen>
       <Specimen name="Button/pressed">
