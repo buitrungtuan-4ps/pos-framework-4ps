@@ -42,6 +42,9 @@ function cellKey(taxClassId: string, channel: string): string {
   return `${taxClassId}|${channel}`;
 }
 
+/** The id of the text saying what is wrong with a cell. */
+const problemId = (taxClassId: string, channel: string) => `tax-problem-${cellKey(taxClassId, channel)}`;
+
 /** A basis-points rate as a percent string for the input (`1000` → `"10"`, `850` → `"8.5"`). */
 function bpsToPercent(bps: number): string {
   return String(bps / 100);
@@ -145,6 +148,22 @@ function misnamed(caught: unknown): boolean {
     caught instanceof ApiError &&
     caught.status === 400 &&
     caught.details.some((detail) => detail.field === "rates" && detail.reason === "INVALID_FORMAT")
+  );
+}
+
+/** The grid's header: the tax class, then one column per channel. */
+function GridHead() {
+  return (
+    <thead>
+      <tr class="border-b border-line text-ink-muted">
+        <th class="py-2 pr-4 font-medium">{t("taxRates.taxClass")}</th>
+        <For each={SALES_CHANNELS}>
+          {(channel) => (
+            <th class="py-2 pr-4 font-medium">{t(CHANNEL_LABEL[channel])}</th>
+          )}
+        </For>
+      </tr>
+    </thead>
   );
 }
 
@@ -256,6 +275,9 @@ export function TaxRates() {
     return read !== undefined && read === (breakdowns()[key] ?? "");
   };
 
+  /** The id of the text under a cell that says what is wrong with it, while there is one. */
+  const shownProblem = (taxClassId: string, channel: KnownSalesChannel) =>
+    stillMarked(taxClassId, channel) || cellProblem(taxClassId, channel) ? problemId(taxClassId, channel) : undefined;
   const cellProblem = (taxClassId: string, channel: KnownSalesChannel): MessageKey | null => {
     const key = cellKey(taxClassId, channel);
     return problemOf(cells()[key] ?? "", breakdowns()[key] ?? "");
@@ -347,16 +369,7 @@ export function TaxRates() {
                 }
               >
                 <table class="w-full text-left text-sm">
-                  <thead>
-                    <tr class="border-b border-line text-ink-muted">
-                      <th class="py-2 pr-4 font-medium">{t("taxRates.taxClass")}</th>
-                      <For each={SALES_CHANNELS}>
-                        {(channel) => (
-                          <th class="py-2 pr-4 font-medium">{t(CHANNEL_LABEL[channel])}</th>
-                        )}
-                      </For>
-                    </tr>
-                  </thead>
+                  <GridHead />
                   <tbody>
                     <For each={classes()}>
                       {(taxClass) => (
@@ -372,6 +385,7 @@ export function TaxRates() {
                                     value={cells()[cellKey(taxClass.tax_class_id, channel)] ?? ""}
                                     onInput={(value) => grid.set("rate", cellKey(taxClass.tax_class_id, channel), value)}
                                     theirs={grid.theirs("rate", cellKey(taxClass.tax_class_id, channel))}
+                                    errorId={shownProblem(taxClass.tax_class_id, channel)}
                                   />
                                   <span aria-hidden="true" class="text-ink-muted">
                                     %
@@ -384,6 +398,7 @@ export function TaxRates() {
                                   value={breakdowns()[cellKey(taxClass.tax_class_id, channel)] ?? ""}
                                   onInput={(value, input) => setBreakdown(taxClass.tax_class_id, channel, value, input)}
                                   theirs={grid.theirs("breakdown", cellKey(taxClass.tax_class_id, channel))}
+                                  errorId={shownProblem(taxClass.tax_class_id, channel)}
                                 />
                                 {/* A marked row says what its name costs until it is renamed,
                                     which the check below would only call a misnamed part. */}
@@ -392,12 +407,12 @@ export function TaxRates() {
                                   fallback={
                                     <Show when={cellProblem(taxClass.tax_class_id, channel)}>
                                       {(problem) => (
-                                        <p class="mt-1 w-40 text-xs text-danger">{t(problem())}</p>
+                                        <p id={problemId(taxClass.tax_class_id, channel)} class="mt-1 w-40 text-xs text-danger">{t(problem())}</p>
                                       )}
                                     </Show>
                                   }
                                 >
-                                  <p class="mt-1 w-40 text-xs text-danger">
+                                  <p id={problemId(taxClass.tax_class_id, channel)} class="mt-1 w-40 text-xs text-danger">
                                     {t("taxRates.breakdownMarked")}
                                   </p>
                                 </Show>

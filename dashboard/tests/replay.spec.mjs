@@ -132,7 +132,7 @@ async function openNavGroupFor(page, screen) {
 async function openRowMenu(page) {
   // The row's menu, not the screen's: a list screen also carries kebabs on its panels (the
   // organisation card has one), and the flows here act on a row.
-  const closed = 'button[aria-haspopup="true"][aria-expanded="false"]';
+  const closed = 'button[data-row-actions][aria-expanded="false"]';
   const inARow = page.locator(`tbody ${closed}`).first();
   const kebab = (await inARow.count()) > 0 ? inARow : page.locator(closed).first();
   if ((await kebab.count()) === 0) {

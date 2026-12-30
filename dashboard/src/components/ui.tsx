@@ -714,7 +714,7 @@ function ChipRow(props: {
               <span>{option.label}</span>
               <button
                 type="button"
-                class="rounded-full px-1 text-ink-muted transition-colors hover:text-ink disabled:cursor-not-allowed disabled:opacity-50"
+                class="min-h-6 min-w-6 rounded-full px-1 text-ink-muted transition-colors hover:text-ink disabled:cursor-not-allowed disabled:opacity-50"
                 disabled={props.disabled}
                 aria-label={`${props.removeLabel}: ${option.label}`}
                 onClick={() => props.onRemove(option.value)}
@@ -1090,11 +1090,14 @@ export function NumberField(props: {
   step?: number;
   placeholder?: string;
   hint?: string;
+  /** Why the number typed cannot be used, already translated: shown under the field and read with it. */
+  error?: string;
   disabled?: boolean;
   /** The step gate's mark, on the input itself (`scripts/step-tasks.mjs`). */
   "data-step"?: string;
 }) {
   const hintId = createUniqueId();
+  const errorId = createUniqueId();
   return (
     <label class="block">
       <span class="mb-1 block text-sm font-medium text-ink">{props.label}</span>
@@ -1108,7 +1111,8 @@ export function NumberField(props: {
         step={props.step}
         placeholder={props.placeholder}
         disabled={props.disabled}
-        aria-describedby={props.hint ? hintId : undefined}
+        aria-describedby={[props.hint && hintId, props.error && errorId].filter(Boolean).join(" ") || undefined}
+        aria-invalid={props.error ? "true" : undefined}
         value={props.value === null ? "" : String(props.value)}
         onInput={(event) => {
           const raw = event.currentTarget.value.trim();
@@ -1126,6 +1130,9 @@ export function NumberField(props: {
             {hint()}
           </span>
         )}
+      </Show>
+      <Show when={props.error}>
+        {(message) => <span id={errorId} class="mt-1 block text-sm text-danger">{message()}</span>}
       </Show>
     </label>
   );
@@ -1208,6 +1215,8 @@ export function CellField(props: {
   /** A Tailwind width class, because a grid's columns are sized by the grid, not by the cell. */
   class?: string;
   disabled?: boolean;
+  /** The id of the text that says what is wrong with the cell, while it is shown. */
+  errorId?: string;
   /** The id of a note about the cell. */
   describedBy?: string;
 }) {
@@ -1217,7 +1226,8 @@ export function CellField(props: {
         props.class ?? "w-full"
       }`}
       aria-label={props.label}
-      aria-describedby={props.describedBy}
+      aria-invalid={props.errorId ? "true" : undefined}
+      aria-describedby={[props.describedBy, props.errorId].filter(Boolean).join(" ") || undefined}
       placeholder={props.placeholder}
       disabled={props.disabled}
       value={props.value}

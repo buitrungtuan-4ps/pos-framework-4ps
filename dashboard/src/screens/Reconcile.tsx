@@ -20,6 +20,7 @@ import { type Column, ConfirmDialog, DataTable, EmptyState } from "../components
 import { toast } from "../components/Toast";
 import { apiMessage } from "../lib/errors";
 import type { ReconcileRun, Store } from "../api/schemas";
+import { chainStores } from "../lib/registry";
 
 /** How often the history re-reads, so a fresh reconciliation shows without a manual refresh. */
 const POLL_MS = 30_000;
@@ -36,7 +37,7 @@ export function Reconcile() {
     async (tenant, store) => {
       const [runs, stores] = await Promise.all([
         api.listReconcileRuns(tenant, store || undefined),
-        api.listStores(tenant),
+        chainStores(api, tenant),
       ]);
       return {
         runs,

@@ -22,9 +22,9 @@ vi.mock("../src/api/client", () => ({
     listStores: () => Promise.resolve([]),
     listCountries: () => Promise.resolve([]),
   },
-  ApiError: class ApiError extends Error {},
-  // The pending bar reads each store's drafts.
+  // The bar of changes not applied asks for the store's drafts.
   requestJson: () => Promise.resolve({ drafts: [] }),
+  ApiError: class ApiError extends Error {},
 }));
 
 const CHAIN = "01M22190WCY5PS7KCA7ET7H679";

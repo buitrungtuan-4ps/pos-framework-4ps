@@ -22,16 +22,16 @@ describe("RowActions component", () => {
 
     const trigger = screen.getByRole("button", { name: "Actions" });
     expect(trigger.getAttribute("aria-expanded")).toBe("false");
-    expect(screen.queryByRole("menu")).toBeNull();
+    expect(screen.queryByRole("group", { name: "Actions" })).toBeNull();
 
     fireEvent.click(trigger);
     expect(trigger.getAttribute("aria-expanded")).toBe("true");
-    expect(screen.getByRole("menu")).not.toBeNull();
+    expect(screen.getByRole("group", { name: "Actions" })).not.toBeNull();
     expect(screen.getByRole("button", { name: "Edit" })).not.toBeNull();
 
     fireEvent.click(trigger);
     expect(trigger.getAttribute("aria-expanded")).toBe("false");
-    expect(screen.queryByRole("menu")).toBeNull();
+    expect(screen.queryByRole("group", { name: "Actions" })).toBeNull();
   });
 
   it("closes the menu on outside click via pointerdown", () => {
@@ -46,12 +46,12 @@ describe("RowActions component", () => {
 
     const trigger = screen.getByRole("button", { name: "Actions" });
     fireEvent.click(trigger);
-    expect(screen.getByRole("menu")).not.toBeNull();
+    expect(screen.getByRole("group", { name: "Actions" })).not.toBeNull();
 
     const outside = screen.getByTestId("outside");
     fireEvent.pointerDown(outside);
 
-    expect(screen.queryByRole("menu")).toBeNull();
+    expect(screen.queryByRole("group", { name: "Actions" })).toBeNull();
   });
 
   it("restores focus to trigger button when dismissed with Escape key", () => {
@@ -71,7 +71,24 @@ describe("RowActions component", () => {
 
     fireEvent.keyDown(window, { key: "Escape" });
 
-    expect(screen.queryByRole("menu")).toBeNull();
+    expect(screen.queryByRole("group", { name: "Actions" })).toBeNull();
     expect(document.activeElement).toBe(trigger);
+  });
+
+  it("promises no ARIA menu: its entries are ordinary buttons, reached with Tab", () => {
+    // `role="menu"` tells a screen reader to expect `menuitem`s and to move with the arrow keys.
+    // Neither was there, so the entries were announced as nothing and the keys did nothing.
+    render(() => (
+      <RowActions label="Actions">
+        <button type="button">Edit</button>
+      </RowActions>
+    ));
+    const trigger = screen.getByRole("button", { name: "Actions" });
+    expect(trigger.hasAttribute("aria-haspopup")).toBe(false);
+    fireEvent.click(trigger);
+    expect(document.querySelector('[role="menu"]')).toBeNull();
+    expect(document.getElementById(trigger.getAttribute("aria-controls") ?? "")).toBe(
+      screen.getByRole("group", { name: "Actions" }),
+    );
   });
 });
