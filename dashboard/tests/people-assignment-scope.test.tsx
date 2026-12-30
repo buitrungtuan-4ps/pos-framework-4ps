@@ -79,6 +79,7 @@ const ROWS = [
 
 const createAssignment = vi.fn();
 const removeAssignment = vi.fn();
+const createEmployee = vi.fn();
 
 vi.mock("../src/api/client", () => ({
   api: {
@@ -87,6 +88,7 @@ vi.mock("../src/api/client", () => ({
     listStoreGroups: () => Promise.resolve([GROUP]),
     listEmployeesPage: () => Promise.resolve({ items: [BAO], total: 1, limit: 12, offset: 0 }),
     listAssignmentsByStore: () => Promise.resolve(ROWS),
+    createEmployee: (...args: unknown[]) => createEmployee(...args),
     createAssignment: (...args: unknown[]) => createAssignment(...args),
     removeAssignment: (...args: unknown[]) => removeAssignment(...args),
     publishPermissions: vi.fn(),
@@ -176,6 +178,35 @@ describe("where an assignment reaches", () => {
 
     await waitFor(() => expect(createAssignment).toHaveBeenCalledTimes(1));
     expect(createAssignment.mock.calls[0]![2]).toEqual({ kind: "tenant" });
+  });
+
+  /** Adds a person through the dialog, as the header's button opens it. */
+  async function addPerson() {
+    createEmployee.mockResolvedValue({ id: "01EMPNEWAAAAAAAAAAAAAAAAAA" });
+    fireEvent.click(screen.getByRole("button", { name: messages["people.addEmployee"]! }));
+    const type = (key: string, value: string) =>
+      fireEvent.input(screen.getByPlaceholderText(messages[key]!), { target: { value } });
+    type("people.codePlaceholder", "C09");
+    type("people.namePlaceholder", "Dung");
+    fireEvent.click(screen.getByRole("button", { name: messages["action.create"]! }));
+    await waitFor(() => expect(createEmployee).toHaveBeenCalledTimes(1));
+  }
+
+  it("starts the assign form on the person just added, and drops them with the tenant", async () => {
+    await mount();
+    await addPerson();
+    expect(await screen.findByText("Dung (C09)")).toBeTruthy();
+    selectTenant("01M22190WCY5PS7KCA7ET7H670", "Another chain");
+    await waitFor(() => expect(screen.queryByText("Dung (C09)")).toBeNull());
+  });
+
+  it("leaves a person already chosen in the assign form", async () => {
+    await mount();
+    await chooseBaoAsCashier();
+    await addPerson();
+    fireEvent.click(await screen.findByRole("button", { name: messages["people.assign"]! }));
+    await waitFor(() => expect(createAssignment).toHaveBeenCalledTimes(1));
+    expect(createAssignment.mock.calls[0]![1]).toBe(BAO.employee_id);
   });
 
   it("opens a role's editor when a link names the role", async () => {
