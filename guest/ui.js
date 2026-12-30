@@ -1,8 +1,7 @@
 // Copyright (c) 2026 Pizza 4P's. All rights reserved.
 // Proprietary and confidential. Internal use only. See LICENSE.
 
-// What the regions share: words, DOM building, the token, and the menu's bounds and money in integer
-// minor units (ADR-0324 decisions 3, 4). Everything is built from DOM nodes, never from markup.
+// What the regions share (ADR-0324 decisions 3, 4). Everything is built from DOM nodes, never markup.
 
 import { formatMoney } from "./money.js";
 import { get } from "./store.js";
@@ -72,7 +71,7 @@ export function flash(node) {
   node.classList.add("added");
 }
 
-// A language's own name, such as "Tiếng Việt" for `vi`, where the browser knows it.
+// A language's own name, where the browser knows it.
 export function languageName(language) {
   try {
     const name = new Intl.DisplayNames([language], { type: "language" }).of(language);
@@ -82,7 +81,6 @@ export function languageName(language) {
   }
 }
 
-// Names joined as the page's language joins a list ("A, B and C").
 export function listOf(names) {
   try {
     return new Intl.ListFormat(get("uiLanguage"), { type: "conjunction" }).format(names);
@@ -103,7 +101,14 @@ export const REFUSALS = {
 // On a send, `FAILED_PRECONDITION` is most often a dish just run out, or a store just closed: say both.
 export const SEND_REFUSALS = { ...REFUSALS, FAILED_PRECONDITION: "guest.not_now" };
 
+// The seconds a `429` asks to wait, at most an hour, or 0.
+export function askedToWait(response) {
+  const asked = response?.status === 429 ? Number(response.headers.get("retry-after")) : 0;
+  return asked > 0 ? Math.min(asked, 3600) : 0;
+}
+
 export async function refusalOf(response, refusals = REFUSALS) {
+  if (response.status === 429) return "guest.too_many";
   try {
     const body = await response.json();
     return refusals[body?.error?.status] || "guest.error";
@@ -132,9 +137,8 @@ function exponentOf(code) {
   }
 }
 
-// Money drawn by the till's own integer formatter, `money.js` from `packages/shared/format/`, served
-// beside this file (ADR-0322 decision 4, ADR-0324 decision 4): the store's published format, its
-// marks checked here because the menu answer passes the node through whole.
+// Money by the till's own formatter (ADR-0322 decision 4), in the store's published format, its marks
+// checked here because the menu answer passes the node through whole.
 export function price(money) {
   if (!Number.isSafeInteger(money.amount_minor)) return String(money.amount_minor);
   const published = get("menu")?.number_format || {};
