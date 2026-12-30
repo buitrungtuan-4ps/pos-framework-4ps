@@ -31,9 +31,14 @@ export interface VoidSettledAct extends MoneyAct<VoidSettledResponse | null> {
 export function useVoidSettledAct(
   billId: string,
   onVoided: (voided: VoidSettledResponse | null) => void,
+  /** Told when a void left on the bill is picked up. */
+  resumed: () => void,
 ): VoidSettledAct {
   const [refusedReason, setRefusedReason] = createSignal<string | null>(null);
   const act = useMoneyAct<VoidSettledResponse | null>({
+    act: "void_settled",
+    on: () => billId,
+    resumed,
     recheck: recheckVoidSettled,
     committed: onVoided,
     refusalMessage: (caught) => {

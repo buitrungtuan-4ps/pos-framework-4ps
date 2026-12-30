@@ -193,8 +193,8 @@ describe("exponentFor", () => {
     expect(exponentFor("INR")).toBe(2);
     expect(exponentFor("USD")).toBe(2);
     expect(exponentFor("VND")).toBe(0);
-    // Unknown to both: the arithmetic-neutral answer rather than a claim.
-    expect(exponentFor("BHD")).toBe(0);
+    // Unknown to both: no answer, rather than a number a typed price would be out by.
+    expect(exponentFor("BHD")).toBeNull();
   });
 
   it("binds the exponent to the amount's own currency, so one screen can draw two", () => {
@@ -280,5 +280,25 @@ describe("MoneyField", () => {
     const { input, emitted } = mount("INR", null);
     fireEvent.input(input, { target: { value: "2,6.1.5" } });
     expect(emitted.at(-1)).toBeNull();
+  });
+});
+
+// A country list that did not load names no currency, and the compiled-in table names four.
+describe("a currency whose decimals nobody has said", () => {
+  beforeEach(() => rememberCurrencies([]));
+
+  it("is drawn without a figure, and a typed one is refused", () => {
+    expect(exponentFor("BHD")).toBeNull();
+    expect(formatAmount({ amount_minor: 12_000, currency_code: "BHD" })).toBe("— BHD");
+    expect(parseAmount("120", "BHD")).toBeNull();
+    expect(parseAmount("120", "INR")).toBe(12_000);
+  });
+
+  it("has a field that takes no typing until the country list has loaded", () => {
+    const { getByRole } = render(() => <MoneyField label="Price" currencyCode="BHD" value={null} onChange={() => undefined} />);
+    const field = getByRole("textbox") as HTMLInputElement;
+    expect(field.disabled).toBe(true);
+    rememberCurrencies(countries());
+    expect(field.disabled).toBe(false);
   });
 });

@@ -225,6 +225,8 @@ describe("the Channel prices tab", () => {
 
     fireEvent.click(screen.getByRole("radio", { name: "+ %" }));
     fireEvent.input(screen.getByLabelText(/^Percent added/), { target: { value: "18" } });
+    // An amount can be typed once the menu's prices have said the currency, and so its decimals.
+    await waitFor(() => expect((screen.getByLabelText(/^Round to/) as HTMLInputElement).disabled).toBe(false));
     fireEvent.input(screen.getByLabelText(/^Round to/), { target: { value: "1000" } });
     fireEvent.blur(screen.getByLabelText(/^Round to/));
 

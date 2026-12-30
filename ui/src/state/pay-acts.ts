@@ -27,6 +27,13 @@ export function tenderOut(acts: { busy: () => string | null }, card: { busy: () 
   return acts.busy() ?? (card.busy() ? "PAYMENT_METHOD_CARD" : null);
 }
 
+/** The change `payments` are owed between them. */
+const changeOf = (payments: readonly PaymentRequest[]) =>
+  payments.reduce(
+    (sum, p) => sum + p.tendered.amount_minor - p.applied_to_bill.amount_minor - (p.tip?.amount_minor ?? 0),
+    0,
+  );
+
 export function usePayActs(options: {
   readonly billId: Accessor<string | null>;
   readonly onSettled: (bill: BillResponse, change: number) => void;
@@ -34,20 +41,15 @@ export function usePayActs(options: {
   /** A share taken that left the bill open, with the change it was owed. */
   readonly onTaken: (answer: TakePaymentResponse, change: number) => void;
 }) {
-  let paid: PaymentRequest[] = [];
-  const change = () =>
-    paid.reduce(
-      (sum, p) => sum + p.tendered.amount_minor - p.applied_to_bill.amount_minor - (p.tip?.amount_minor ?? 0),
-      0,
-    );
-  const settling = useSettleAct((bill) => options.onSettled(bill, change()));
+  const settling = useSettleAct(options.billId, (bill, payments) => options.onSettled(bill, changeOf(payments)));
   // A share that turned out to cover what remained settled the bill, as a settle does.
-  const taking = useTakeAct((answer) => {
+  const taking = useTakeAct(options.billId, (answer, share) => {
+    const change = changeOf([share.payment]);
     if (answer.settled !== undefined) {
       applySettled(answer.bill_id, answer.settled);
-      options.onSettled(answer.settled, change());
+      options.onSettled(answer.settled, change);
     } else {
-      options.onTaken(answer, change());
+      options.onTaken(answer, change);
     }
   });
   const voiding = useVoidAct(options.billId, (voided) => options.onVoided(voided));
@@ -59,6 +61,8 @@ export function usePayActs(options: {
         : voiding.phase() !== "idle"
           ? { phase: voiding.phase(), act: "void" }
           : null;
+  /** The tender the act out was sent with, on this screen or the one that left it. */
+  const tender = () => (pending()?.act === "settle" ? settling.sent()?.at(-1) : pending()?.act === "take" ? taking.sent()?.payment : undefined);
   const refusal = () => settling.refusal() ?? taking.refusal() ?? voiding.refusal();
   return {
     pending,
@@ -73,15 +77,7 @@ export function usePayActs(options: {
      * ("refused"), so every tender is disabled and only the one sent says it is working.
      */
     busy: (): string | null =>
-      pending() !== null ? (paid.at(-1)?.method ?? "void") : refusal() !== null ? "refused" : null,
-    resume: () => {
-      const id = options.billId();
-      if (id !== null) {
-        settling.resume(id);
-        taking.resume(id);
-        voiding.resume(id);
-      }
-    },
+      pending() !== null ? (tender()?.method ?? "void") : refusal() !== null ? "refused" : null,
     pay: (
       payments: PaymentRequest[],
       due: number,
@@ -90,7 +86,6 @@ export function usePayActs(options: {
     ) => {
       const id = options.billId();
       if (id !== null) {
-        paid = payments;
         void settling.pay(id, payments, due, buyer, printed);
       }
     },
@@ -98,7 +93,6 @@ export function usePayActs(options: {
     take: (share: Share, printed?: CheckPrintedResponse) => {
       const id = options.billId();
       if (id !== null) {
-        paid = [share.payment];
         void taking.take(id, share, printed);
       }
     },

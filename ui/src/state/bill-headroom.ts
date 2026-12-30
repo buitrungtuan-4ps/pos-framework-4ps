@@ -11,9 +11,9 @@
 import { createSignal, type Accessor } from "solid-js";
 
 import { api } from "../api/client";
-import { discountHeadroom, offersHeadroom } from "../lib/discount-headroom";
+import { discountHeadroom, offersHeadroom, wholeHeadroom } from "../lib/discount-headroom";
 import { discountCeiling } from "./permissions";
-import { state as store } from "./store";
+import { state as store, wholeUnit } from "./store";
 
 export function useBillHeadroom(options: {
   billId: Accessor<string | null>;
@@ -26,8 +26,11 @@ export function useBillHeadroom(options: {
   const [refusedWith, setRefusedWith] = createSignal<string | null>(null);
   let sentWith: string | null = null;
   const headroom = () => discountHeadroom(discountCeiling(), seen() ?? options.discounted?.() ?? null);
+  // What the field can be filled with: the headroom in whole units, as an amount is typed.
+  const offered = () => wholeHeadroom(headroom(), wholeUnit());
   const offers = (amount: number | null) =>
-    store.discountEntry !== "DISCOUNT_ENTRY_RATE" && offersHeadroom(amount, headroom(), refusedWith() !== null);
+    store.discountEntry !== "DISCOUNT_ENTRY_RATE" &&
+    offersHeadroom(amount, offered(), refusedWith() !== null);
   const redraw = () => {
     const id = options.billId();
     if (id !== null) {
@@ -36,6 +39,7 @@ export function useBillHeadroom(options: {
   };
   return {
     headroom,
+    offered,
     /** What a typed amount is held to: what is left, or the ceiling from an edge too old to say. */
     limit: () => headroom() ?? discountCeiling(),
     refusedWith,
@@ -45,16 +49,17 @@ export function useBillHeadroom(options: {
      */
     offers,
     /**
-     * "Apply what is left instead" (ADR-0325 decision 3): exactly the headroom, as an amount, never
-     * a clipped rate. `fill` makes it the typed amount, which is within what is left and so goes
+     * "Apply what is left instead" (ADR-0325 decision 3): the headroom in whole units, as an
+     * amount, never a clipped rate. `fill` makes it the typed amount, in whole units, which is within what is left and so goes
      * through alone; after a refusal `send` sends it at once with the refused discount's reason, and
      * before sending, the reason the cashier then taps does.
      */
     take: (amount: number | null, fill: (left: number) => void, send: (reasonCodeId: string) => void) => {
-      const left = headroom();
+      const left = offered();
+      const unit = wholeUnit();
       const reason = refusedWith();
-      if (offers(amount) && left !== null) {
-        fill(left);
+      if (offers(amount) && left !== null && unit !== null) {
+        fill(left / unit);
         if (reason !== null) {
           send(reason);
         }

@@ -22,6 +22,14 @@ export function discountHeadroom(ceiling: number | null, discounted: number | nu
   return Math.max(0, ceiling - discounted);
 }
 
+/**
+ * The most a person may type of what is left: the headroom in whole units of the currency, since the
+ * field takes no decimals. Null while either is unknown.
+ */
+export function wholeHeadroom(headroom: number | null, unit: number | null): number | null {
+  return headroom === null || unit === null ? null : headroom - (headroom % unit);
+}
+
 /** Whether a typed amount, in minor units, needs a manager: strictly above the headroom. */
 export function aboveHeadroom(amount: number | null, headroom: number | null): boolean {
   return amount !== null && headroom !== null && amount > headroom;

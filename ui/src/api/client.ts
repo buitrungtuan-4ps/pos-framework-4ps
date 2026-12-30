@@ -829,7 +829,7 @@ export const api = {
   kioskSignIn: () => request<{ employee_id: string }>("POST", "/api/session/kiosk"),
 
   // Sign a member of staff in with their badge code and PIN (S0b, ADR-0084). Returns a structured
-  // result rather than throwing on a wrong PIN, so the screen can show the attempts left or the
+  // result rather than throwing on a wrong PIN, and throws where the store server failed, so the screen can show the attempts left or the
   // lockout countdown. The PIN is sent once and never stored.
   signIn: async (code: string, pin: string): Promise<SignInResult> => {
     // Takes the base at its own call site, as `request()` does. Changing only `request()` would ship
@@ -865,7 +865,8 @@ export const api = {
       clearDeviceToken();
       throw new ApiError(401, "pair this device to reach the edge");
     }
-    return { ok: false, outcome: "wrong" };
+    // Anything else is the store server failing, and says nothing of the code or the PIN.
+    throw new ApiError(response.status, body.trim() || response.statusText, response.headers.get("pos-error-reason"));
   },
 
   // Sign the current employee out on this device (S0b). The device stays paired; the next command
@@ -880,5 +881,10 @@ export const api = {
     // other wants no body at all — so each observes the answer at its own call site. A client that
     // only stamped `request()` would learn nothing from the three routes a second origin most needs.
     observe(response);
+    // Turned away at a gate, nobody is signed in on this device, which is what was asked for. Any other
+    // failure leaves the person signed in, for all the till knows.
+    if (!response.ok && response.status !== 401 && response.status !== 403) {
+      throw new ApiError(response.status, response.statusText, response.headers.get("pos-error-reason"));
+    }
   },
 };

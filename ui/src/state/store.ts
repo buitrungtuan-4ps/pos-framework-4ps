@@ -105,6 +105,7 @@ export {
   cashDenominations,
   cashRoundingIncrement,
   currencyExponent,
+  wholeUnit,
   numberFormat,
   moneyStyle,
   formatAmount,

@@ -77,44 +77,52 @@ async function sendClose(
   }
 }
 
+/** What an act on the list was sent with. */
+type SentList =
+  | { readonly act: "open"; readonly till: string; readonly name: string }
+  | { readonly act: "count"; readonly shiftId: string; readonly name: string }
+  | { readonly act: "close"; readonly shiftIds: readonly string[] };
+
+/** What the edge says now of an act on the list with no answer. */
+function recheckList(sent: SentList): Promise<Recheck<ListDone>> {
+  return sent.act === "open"
+    ? recheckStarted(sent.till, sent.name)
+    : sent.act === "count"
+      ? recheckCountedDrawer(sent.shiftId, sent.name)
+      : recheckClosedDrawers(sent.shiftIds);
+}
+
+/** The list is one subject: its acts go one at a time, and one left out is found whichever drawer it was for. */
+const LIST = "drawer_list";
+
 /** The list's acts, one at a time, with `onDone` told what each committed one came to. */
 export function useDrawerListAct(onDone: (done: ListDone) => void, reasons: Readonly<Record<string, MessageKey>>) {
-  let recheck: (subject: string) => Promise<Recheck<ListDone>> = async () => null;
-  let kind: "open" | "count" | "close" = "open";
-  const act = useMoneyAct<ListDone>({
+  const act = useMoneyAct<ListDone, SentList>({
     act: "drawer_list",
-    recheck: (subject) => recheck(subject),
+    on: () => LIST,
+    recheck: (_list, sent) => recheckList(sent),
     committed: onDone,
     refusalMessage: (caught) => errorMessage(caught, reasons),
   });
-  const run = (subject: string, send: () => Promise<ListDone>, check: () => Promise<Recheck<ListDone>>) => {
-    recheck = check;
-    return act.run(subject, () => null, send);
-  };
+  const run = (send: () => Promise<ListDone>, sent: SentList) => act.run(LIST, () => null, send, sent);
   return {
     ...act,
     /** Whether the act just run left nothing out: committed, with no refusal and no answer awaited. */
     went: () => act.phase() === "idle" && act.refusal() === null,
     pending: (): { act: "open" | "count" | "close"; phase: MoneyPhase } | null =>
-      act.phase() === "idle" ? null : { act: kind, phase: act.phase() },
+      act.phase() === "idle" ? null : { act: act.sent()?.act ?? "open", phase: act.phase() },
     /** Starts `till`'s drawer on `minor`. */
     start: (till: string, name: string, minor: number, approval?: Parameters<typeof openDrawerShift>[2], assignee?: string) => {
-      kind = "open";
       const send = () => openDrawerShift(till, minor, approval, assignee).then((): ListDone => ({ started: name }));
-      return run(`start:${till}`, send, () => recheckStarted(till, name));
+      return run(send, { act: "open", till, name });
     },
     /** Counts the one open drawer picked. */
     count: (shiftId: string, name: string, minor: number, approval?: Parameters<typeof countDrawerShift>[2]) => {
-      kind = "count";
       const send = () => countDrawerShift(shiftId, minor, approval).then((): ListDone => ({ counted: name }));
-      return run(shiftId, send, () => recheckCountedDrawer(shiftId, name));
+      return run(send, { act: "count", shiftId, name });
     },
     /** Closes the counted drawers picked, with the reasons given where the store asked them. */
-    close: (shiftIds: string[], approval?: Parameters<typeof closeDrawerShifts>[1], reasons: Readonly<Record<string, string>> = {}) => {
-      kind = "close";
-      return run([...shiftIds].sort().join(","), () => sendClose(shiftIds, approval, reasons), () =>
-        recheckClosedDrawers(shiftIds),
-      );
-    },
+    close: (shiftIds: string[], approval?: Parameters<typeof closeDrawerShifts>[1], reasons: Readonly<Record<string, string>> = {}) =>
+      run(() => sendClose(shiftIds, approval, reasons), { act: "close", shiftIds }),
   };
 }

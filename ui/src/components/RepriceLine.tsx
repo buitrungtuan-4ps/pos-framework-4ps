@@ -17,6 +17,7 @@ import { asksApprover, can } from "../state/permissions";
 import { PENDING, currencyExponent, reasonsFor, storeCurrency, type OrderLine } from "../state/store";
 import { ApproverFields, createApprover } from "./ApproverFields";
 import { Keypad } from "./Keypad";
+import { PendingSettle } from "./PendingSettle";
 import { RefusalPanel } from "./RefusalPanel";
 
 // The action a price override cites (ADR-0219): its own reasons, apart from a discount's.
@@ -40,7 +41,7 @@ export function RepriceLine(props: { readonly line: OrderLine; readonly billOpen
     setMenu(false);
     setOpen(true);
   };
-  const act = useRepriceAct(close);
+  const act = useRepriceAct({ on: () => props.line.orderLineId, resumed: () => setOpen(true), onRepriced: close });
   const offered = () =>
     can("billing.price.override") &&
     !props.billOpen &&
@@ -106,6 +107,9 @@ export function RepriceLine(props: { readonly line: OrderLine; readonly billOpen
             data-step="repriceReason"
             onChange={(reason) => repriceReason(reason)}
           />
+          <Show when={act.phase() !== "idle"}>
+            <PendingSettle act="reprice" phase={act.phase()} amount="" onLeave={close} />
+          </Show>
           <RefusalPanel message={act.refusal()} onDismiss={act.dismiss} />
         </div>
       </Show>
