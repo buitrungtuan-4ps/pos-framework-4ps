@@ -914,6 +914,23 @@ impl FleetStore for PostgresFleet {
         rows.into_iter().map(fleet_row).collect()
     }
 
+    async fn reported_releases(
+        &self,
+        tenant: TenantId,
+    ) -> Result<Vec<(StoreId, String)>, FleetStoreError> {
+        self.reported_releases(&tenant.to_string())
+            .await
+            .map_err(|error| FleetStoreError::new(error.to_string()))?
+            .into_iter()
+            .map(|(store, release)| {
+                let store = store
+                    .parse::<Ulid>()
+                    .map_err(|_| FleetStoreError::new("a fleet row has a non-ULID store"))?;
+                Ok((StoreId::new(store), release))
+            })
+            .collect()
+    }
+
     async fn list_fleet_page(
         &self,
         tenant: TenantId,
@@ -1029,6 +1046,12 @@ impl AlertStore for PostgresAlerts {
 
     async fn list_recent(&self, limit: u32) -> Result<Vec<AlertRecord>, AlertStoreError> {
         alert_records(self.list_recent(i64::from(limit)).await)
+    }
+
+    async fn names(&self, ids: &[String]) -> Result<Vec<(String, String)>, AlertStoreError> {
+        self.names(ids)
+            .await
+            .map_err(|error| AlertStoreError::new(error.to_string()))
     }
 
     async fn list_last_resolved(

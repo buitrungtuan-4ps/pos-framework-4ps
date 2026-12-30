@@ -233,3 +233,24 @@ fn the_operational_sweep_deletes_only_alerts_resolved_before_the_cutoff() {
         assert_eq!(left, ["open", "recent"]);
     });
 }
+
+/// A name is read for each id asked that is a tenant or a store, and for no other.
+#[test]
+fn the_names_of_tenants_and_stores_are_read_by_id() {
+    block_on(async {
+        let (store, admin) = prepared().await.expect("prepare the database");
+        admin
+            .batch_execute(
+                "INSERT INTO tenants (tenant_id, name) VALUES ('t1', 'Chain'), ('t2', 'Other'); \
+                 INSERT INTO stores (store_id, tenant_id, name) VALUES ('s1', 't1', 'One'), \
+                 ('s2', 't1', 'Two')",
+            )
+            .await
+            .expect("seed");
+        let asked = ["t1", "s2", "gone"].map(str::to_owned);
+        let mut names = store.alerts().names(&asked).await.expect("names");
+        names.sort();
+        let named = |id: &str, name: &str| (id.to_owned(), name.to_owned());
+        assert_eq!(names, [named("s2", "Two"), named("t1", "Chain")]);
+    });
+}

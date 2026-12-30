@@ -349,7 +349,7 @@ export function Settings() {
   });
   // Which release each store runs. Its own read, so a fleet that cannot be read costs the release
   // notes and not the screen: every store then reads as unknown, which hides nothing.
-  const fleet = createAdminResource((tenant) => api.listFleet(tenant), { scope: "tenant" });
+  const fleet = createAdminResource((tenant) => api.fleetReleases(tenant), { scope: "tenant" });
   // Each store's country, and the countries offered (ADR-0318). Its own read, so countries that
   // cannot be read cost the Country scope and not the screen.
   const places = createAdminResource((tenant) => countryPlaces(tenant), { scope: "tenant" });
@@ -444,7 +444,12 @@ export function Settings() {
 
   /** The release each store last reported, by store. */
   const releases = createMemo(
-    () => new Map((fleet.value() ?? []).map((row) => [row.store_id.toUpperCase(), row.installed_version])),
+    () =>
+      new Map(
+        (fleet.value()?.releases ?? []).flatMap((row) =>
+          row.store_ids.map((store) => [store.toUpperCase(), row.installed_version] as const),
+        ),
+      ),
   );
   const releaseOf = (store: string) => releases().get(store.toUpperCase()) ?? null;
 

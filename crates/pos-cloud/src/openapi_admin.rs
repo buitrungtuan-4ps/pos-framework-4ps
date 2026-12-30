@@ -96,6 +96,7 @@ pub(crate) use pos_cloud_api::error_schema::{ErrorBody, ErrorDetail, ErrorRespon
         crate::http::integrations::admin_delete_webhook,
         crate::http::integrations::admin_enable_webhook,
         crate::http::fleet::admin_list_fleet,
+        crate::http::fleet::admin_fleet_releases,
         crate::http::fleet::admin_fleet_store,
         crate::http::alerts::admin_list_alerts,
         crate::http::alerts::admin_ack_alert,

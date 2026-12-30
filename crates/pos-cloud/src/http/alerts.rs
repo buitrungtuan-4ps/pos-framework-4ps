@@ -3,6 +3,7 @@
 
 //! Operational alerts (`/admin/alerts`, ADR-0073): list, acknowledge and resolve.
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use axum::Router;
@@ -43,6 +44,12 @@ struct AlertView {
     id: String,
     #[schema(required = true)]
     tenant_id: Option<String>,
+    /// The tenant's name, or `null` for a server-wide alert or a name that could not be read.
+    #[schema(required = true)]
+    tenant_name: Option<String>,
+    /// The name of the store the alert is about (`store_id` in `detail`), or `null` as above.
+    #[schema(required = true)]
+    store_name: Option<String>,
     kind: &'static str,
     dedup_key: String,
     severity: &'static str,
@@ -56,11 +63,16 @@ struct AlertView {
     acknowledged_at_ms: Option<i64>,
 }
 
-impl From<AlertRecord> for AlertView {
-    fn from(record: AlertRecord) -> Self {
+impl AlertView {
+    /// `record`, with the names `names` holds of what it is about, by id.
+    fn of(record: AlertRecord, names: &BTreeMap<String, String>) -> Self {
+        let [tenant, store] = subjects_of(&record);
+        let name_of = |id: Option<String>| names.get(&id?).cloned();
         Self {
             id: record.id,
             tenant_id: record.tenant_id.map(|tenant| tenant.to_string()),
+            tenant_name: name_of(tenant),
+            store_name: name_of(store),
             kind: record.kind.as_str(),
             dedup_key: record.dedup_key,
             severity: record.severity.as_str(),
@@ -76,6 +88,17 @@ impl From<AlertRecord> for AlertView {
                 .map(Timestamp::as_milliseconds_since_epoch),
         }
     }
+}
+
+/// The tenant and the store an alert is about, where it is about one: ids as the registry writes them.
+fn subjects_of(record: &AlertRecord) -> [Option<String>; 2] {
+    let store = record.detail.get("store_id").and_then(|id| id.as_str());
+    [
+        record.tenant_id.map(|tenant| tenant.to_string()),
+        store
+            .filter(|id| !id.is_empty())
+            .map(str::to_ascii_uppercase),
+    ]
 }
 
 /// Whether the list returns recent history (active *and* resolved) rather than only the active alerts,
@@ -138,7 +161,8 @@ fn alert_error_response(error: &AlertStoreError) -> Response {
     ),
     responses(
         (status = 200, body = [AlertView], description = "The alerts, fleet-wide, as an array: each with `id`, \
-                                      `tenant_id` (absent for a server-wide condition), `kind`, \
+                                      `tenant_id` (absent for a server-wide condition), the \
+                                      `tenant_name` and `store_name` it is about, `kind`, \
                                       `dedup_key`, `severity` (`info`, `warning` or `critical`), \
                                       `summary`, `detail`, and the Unix-millisecond instants it was \
                                       first and last seen, acknowledged and resolved"),
@@ -177,7 +201,19 @@ where
     };
     match result {
         Ok(rows) => {
-            let views: Vec<AlertView> = rows.into_iter().map(AlertView::from).collect();
+            let subjects: BTreeSet<String> =
+                rows.iter().flat_map(subjects_of).flatten().collect();
+            let subjects: Vec<String> = subjects.into_iter().collect();
+            // A name is a comfort: without it the console shows the id, and the alert all the same.
+            let names = state.alerts.names(&subjects).await.unwrap_or_else(|error| {
+                tracing::warn!(%error, "the names of what the alerts are about could not be read");
+                Vec::new()
+            });
+            let names = names.into_iter().collect();
+            let views: Vec<AlertView> = rows
+                .into_iter()
+                .map(|record| AlertView::of(record, &names))
+                .collect();
             (StatusCode::OK, Json(views)).into_response()
         }
         Err(error) => alert_error_response(&error),

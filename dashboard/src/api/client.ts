@@ -2332,6 +2332,9 @@ export const api = {
   // fleet-wide server state (the loops run once per cloud). Both are behind console.data.read.
   listFleet: (tenantId: string) =>
     requestJson<FleetStore[]>("GET", `/admin/fleet?${tenantQuery(tenantId)}`),
+  // The release each store last reported, and nothing else of the fleet.
+  fleetReleases: (tenantId: string) =>
+    requestJson<FleetReleases>("GET", `/admin/fleet/releases?${tenantQuery(tenantId)}`),
   // One page, for the tables that poll: what a re-read costs does not grow with the chain.
   listFleetPage: (tenantId: string, page: PageRequest, filter: ListFilter) =>
     requestJson<Page<FleetStore>>("GET", `/admin/fleet?${filteredPageQuery(tenantId, page, filter)}`),

@@ -39,7 +39,7 @@ vi.mock("../src/api/client", () => ({
     listStores: () => Promise.resolve([HANOI, TOKYO]),
     listBrands: () => Promise.resolve([]),
     listStoreGroups: () => Promise.resolve([]),
-    listFleet: () => Promise.resolve([]),
+    fleetReleases: () => Promise.resolve({ releases: [] }),
   },
   ApiError: class ApiError extends Error {},
 }));

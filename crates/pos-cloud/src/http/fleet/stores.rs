@@ -120,6 +120,79 @@ where
     }
 }
 
+/// What `GET /admin/fleet/releases` answers.
+#[derive(Debug, Clone, serde::Serialize, utoipa::ToSchema)]
+struct FleetReleasesView {
+    /// Each release some store runs, with the stores that last reported it.
+    releases: Vec<ReleaseStoresView>,
+}
+
+/// One release and the stores that run it.
+#[derive(Debug, Clone, serde::Serialize, utoipa::ToSchema)]
+struct ReleaseStoresView {
+    installed_version: String,
+    store_ids: Vec<String>,
+}
+
+#[utoipa::path(
+    get,
+    path = "/admin/fleet/releases",
+    extensions(("x-permission" = json!("console.data.read"))),
+    security(("session_cookie" = [])),
+    params(("tenant_id" = String, Query, description = "The tenant whose stores to read (a 26-character ULID)")),
+    responses(
+        (status = 200, body = FleetReleasesView, description = "Each release the tenant's stores last reported running, with the ids of those \
+                                      stores: the fleet read's `installed_version` and nothing else of it. A \
+                                      store that has reported none is under no release"),
+        (status = 400, description = "tenant_id is absent or not a ULID", body = crate::openapi_admin::ErrorResponse),
+        (status = 401, description = "No session", body = crate::openapi_admin::ErrorResponse),
+        (status = 403, description = "The role lacks console.data.read", body = crate::openapi_admin::ErrorResponse),
+        (status = 503, description = "The fleet store is unreachable", body = crate::openapi_admin::ErrorResponse),
+    ),
+    tag = "fleet",
+)]
+/// `GET /admin/fleet/releases` — the release each store runs, for a screen that asks a whole chain that
+/// and nothing else.
+pub(super) async fn admin_fleet_releases<F, A, C, Cfg, Ack>(
+    State(state): State<FleetState<F, A, C, Cfg, Ack>>,
+    headers: HeaderMap,
+    Query(query): Query<RegistryTenantQuery>,
+) -> Result<Response, Response>
+where
+    F: FleetStore + Clone + Send + Sync + 'static,
+    A: AdminStore + Clone + Send + Sync + 'static,
+    C: ClockSource + Clone + Send + Sync + 'static,
+    Cfg: ConfigTreeStore + Clone + Send + Sync + 'static,
+    Ack: RegionAcknowledgementStore + Clone + Send + Sync + 'static,
+{
+    require_permission(
+        &state.admin,
+        &state.clock,
+        &headers,
+        ConsolePermission::Read,
+    )
+    .await?;
+    let [tenant] = parse_ulid_fields([("tenant_id", &query.tenant_id)])?;
+    let reported = state
+        .fleet
+        .reported_releases(TenantId::new(tenant))
+        .await
+        .map_err(|error| fleet_error_response(&error))?;
+    let mut by_release: std::collections::BTreeMap<String, Vec<String>> =
+        std::collections::BTreeMap::new();
+    for (store, release) in reported {
+        by_release.entry(release).or_default().push(store.to_string());
+    }
+    let releases = by_release
+        .into_iter()
+        .map(|(installed_version, store_ids)| ReleaseStoresView {
+            installed_version,
+            store_ids,
+        })
+        .collect();
+    Ok(Json(FleetReleasesView { releases }).into_response())
+}
+
 #[utoipa::path(
     get,
     path = "/admin/fleet/{store_id}",

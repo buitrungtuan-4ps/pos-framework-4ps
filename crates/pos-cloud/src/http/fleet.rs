@@ -14,7 +14,7 @@ use pos_cloud_api::response::api_error;
 use pos_proto::ErrorStatus;
 use pos_proto::determinism::ClockSource;
 use regions::admin_acknowledge_region;
-use stores::{admin_fleet_store, admin_list_fleet};
+use stores::{admin_fleet_releases, admin_fleet_store, admin_list_fleet};
 
 use crate::audit::AuditRecorder;
 use crate::auth::admin::AdminStore;
@@ -28,7 +28,9 @@ mod views;
 
 // The handler the console's OpenAPI document names.
 pub(crate) use regions::__path_admin_acknowledge_region;
-pub(crate) use stores::{__path_admin_fleet_store, __path_admin_list_fleet};
+pub(crate) use stores::{
+    __path_admin_fleet_releases, __path_admin_fleet_store, __path_admin_list_fleet,
+};
 
 // --- Fleet liveness (`/admin/fleet`, ADR-0068) --------------------------------------------------
 
@@ -112,10 +114,10 @@ struct FleetPrintAgent {
 
 /// Builds the fleet-liveness sub-router ([ADR-0068](../../../docs/adr/0068-fleet-liveness.md) slice 3).
 ///
-/// Two reads, both behind [`ConsolePermission::Read`](crate::auth::console_rbac::ConsolePermission::Read) (every console role, so Ops and Viewer see the
-/// fleet) and both naming their tenant the admin-is-global way — a `?tenant_id=` query
-/// ([ADR-0060](../../../docs/adr/0060-cloud-back-office-dashboard.md)): the whole fleet, and one
-/// store's detail. Online/offline is derived here at read time, so the answer is always current
+/// Three reads, all behind [`ConsolePermission::Read`](crate::auth::console_rbac::ConsolePermission::Read) (every console role, so Ops and Viewer see the
+/// fleet) and all naming their tenant the admin-is-global way — a `?tenant_id=` query
+/// ([ADR-0060](../../../docs/adr/0060-cloud-back-office-dashboard.md)): the whole fleet, the
+/// release each store runs, and one store's detail. Online/offline is derived here at read time, so the answer is always current
 /// without any background sweep.
 pub fn fleet_router<F, A, C, Cfg, Ack>(
     fleet: F,
@@ -134,6 +136,10 @@ where
 {
     Router::new()
         .route("/admin/fleet", get(admin_list_fleet::<F, A, C, Cfg, Ack>))
+        .route(
+            "/admin/fleet/releases",
+            get(admin_fleet_releases::<F, A, C, Cfg, Ack>),
+        )
         .route(
             "/admin/fleet/{store_id}",
             get(admin_fleet_store::<F, A, C, Cfg, Ack>),

@@ -32,6 +32,9 @@ use crate::{
 #[derive(Clone, Default)]
 pub(crate) struct FakeAlerts {
     rows: Arc<Mutex<Vec<AlertRecord>>>,
+    /// The names of tenants and stores, by id, and the ids the last list asked them for.
+    names: Arc<Mutex<Vec<(String, String)>>>,
+    asked: Arc<Mutex<Vec<String>>>,
 }
 
 impl FakeAlerts {
@@ -95,6 +98,12 @@ impl AlertStore for FakeAlerts {
         let mut rows = self.rows.lock().expect("lock").clone();
         rows.truncate(limit as usize);
         Ok(rows)
+    }
+
+    async fn names(&self, ids: &[String]) -> Result<Vec<(String, String)>, AlertStoreError> {
+        *self.asked.lock().expect("lock") = ids.to_vec();
+        let names = self.names.lock().expect("lock").clone().into_iter();
+        Ok(names.filter(|(id, _)| ids.contains(id)).collect())
     }
 
     async fn list_last_resolved(
@@ -444,6 +453,41 @@ async fn alerts_list_active_and_recent_then_acknowledge_and_resolve() {
         .expect("route the active list again");
     let rows = json_body(active).await;
     assert_eq!(rows.as_array().expect("an array").len(), 1);
+}
+
+/// Each alert comes with the names of the chain and the store it is about, so the console asks no chain's
+/// store list for them; one whose names are not known comes all the same.
+#[tokio::test]
+async fn an_alert_names_the_chain_and_the_store_it_is_about() {
+    let (admin, alerts) = (provisioned_admin(), FakeAlerts::default());
+    let store = Ulid::from_u128(0xA1).to_string();
+    let mut about_a_store = alert_at("a", AlertKind::StoreOffline, Some(tenant()), "a", false);
+    about_a_store.detail = serde_json::json!({ "store_id": store.to_lowercase() });
+    let about_nothing = alert_at("b", AlertKind::JetstreamCapacity, None, "b", false);
+    let unnamed = TenantId::new(Ulid::from_u128(0xFF));
+    let mut unknown = alert_at("c", AlertKind::StoreOffline, Some(unnamed), "c", false);
+    unknown.detail = serde_json::json!({ "store_id": "" });
+    alerts.seed(vec![about_a_store, about_nothing, unknown]);
+    *alerts.names.lock().expect("lock") = vec![
+        (tenant().to_string(), "Fake chain".to_owned()),
+        (store.clone(), "Fake store".to_owned()),
+        (Ulid::from_u128(0xB2).to_string(), "Another store".to_owned()),
+    ];
+    let router = alerts_app(admin, alerts.clone());
+    let cookie = admin_cookie(&router).await;
+    let listed = json_body(
+        router
+            .oneshot(get_with_cookie("/admin/alerts", &cookie))
+            .await
+            .expect("route"),
+    )
+    .await;
+    let names = |at: usize| (listed[at]["tenant_name"].clone(), listed[at]["store_name"].clone());
+    assert_eq!(names(0), ("Fake chain".into(), "Fake store".into()));
+    assert_eq!(names(1), (serde_json::Value::Null, serde_json::Value::Null));
+    assert_eq!(names(2), (serde_json::Value::Null, serde_json::Value::Null));
+    let asked = alerts.asked.lock().expect("lock").len();
+    assert_eq!(asked, 3, "the ids the alerts name, and no other");
 }
 
 #[tokio::test]
