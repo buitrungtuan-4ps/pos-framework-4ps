@@ -19,7 +19,7 @@ use crate::store::{pool_unavailable, unavailable};
 /// [`PostgresStore::reconcile`](crate::PostgresStore::reconcile).
 #[derive(Clone, Debug)]
 pub struct PostgresReconcile {
-    pool: Pool,
+    pub(crate) pool: Pool,
 }
 
 impl PostgresReconcile {
@@ -56,7 +56,7 @@ impl PostgresReconcile {
     }
 
     /// Records one reconciliation run into the history ([ADR-0078](../../../../docs/adr/0078-sync-and-ota-closure.md)):
-    /// how many ids the edge offered, how many the cloud was missing, and when. Append-only.
+    /// how many ids the edge offered, how many the cloud was missing, how many the store has sent again, and when. Append-only.
     ///
     /// # Errors
     ///
@@ -66,16 +66,16 @@ impl PostgresReconcile {
         run_id: &str,
         tenant_id: &str,
         store_id: &str,
-        candidates_offered: i32,
-        missing_found: i32,
+        (candidates_offered, missing_found, events_resent): (i32, i32, i32),
         ran_at: i64,
     ) -> Result<(), PortError> {
         let connection = self.pool.get().await.map_err(pool_unavailable)?;
         connection
             .execute(
                 "INSERT INTO reconcile_runs \
-                     (run_id, tenant_id, store_id, candidates_offered, missing_found, ran_at) \
-                 VALUES ($1, $2, $3, $4, $5, $6)",
+                     (run_id, tenant_id, store_id, candidates_offered, missing_found, ran_at, \
+                      events_resent) \
+                 VALUES ($1, $2, $3, $4, $5, $6, $7)",
                 &[
                     &run_id,
                     &tenant_id,
@@ -83,6 +83,7 @@ impl PostgresReconcile {
                     &candidates_offered,
                     &missing_found,
                     &ran_at,
+                    &events_resent,
                 ],
             )
             .await
@@ -106,7 +107,7 @@ impl PostgresReconcile {
         let rows = match store_id {
             Some(store) => connection
                 .query(
-                    "SELECT run_id, store_id, candidates_offered, missing_found, ran_at \
+                    "SELECT run_id, store_id, candidates_offered, missing_found, ran_at, events_resent \
                          FROM reconcile_runs \
                          WHERE tenant_id = $1 AND store_id = $2 \
                          ORDER BY ran_at DESC, run_id DESC LIMIT $3",
@@ -116,7 +117,7 @@ impl PostgresReconcile {
                 .map_err(unavailable)?,
             None => connection
                 .query(
-                    "SELECT run_id, store_id, candidates_offered, missing_found, ran_at \
+                    "SELECT run_id, store_id, candidates_offered, missing_found, ran_at, events_resent \
                          FROM reconcile_runs \
                          WHERE tenant_id = $1 \
                          ORDER BY ran_at DESC, run_id DESC LIMIT $2",
@@ -133,6 +134,7 @@ impl PostgresReconcile {
                 candidates_offered: row.get(2),
                 missing_found: row.get(3),
                 ran_at: row.get(4),
+                events_resent: row.get(5),
             })
             .collect())
     }
@@ -150,6 +152,8 @@ pub struct ReconcileRunRow {
     pub candidates_offered: i32,
     /// How many of them the cloud was missing (asked the edge to re-push).
     pub missing_found: i32,
+    /// How many events the store said it had sent again.
+    pub events_resent: i32,
     /// Unix ms of the diff.
     pub ran_at: i64,
 }

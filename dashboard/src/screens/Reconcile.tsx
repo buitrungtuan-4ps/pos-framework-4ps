@@ -1,6 +1,6 @@
 // Reconciliation & recovery (ADR-0078, Track O3). Two things in one operational view: the history of
-// reconciliation diffs (ADR-0040) — which store reconciled, how many ids it offered, how many the
-// cloud was missing, and when — so an operator can finally see that reconciliation ran and what it
+// reconciliation diffs (ADR-0040) — which store reconciled, how many events it compared, how
+// many the cloud was missing, how many the store sent again, and when — so an operator can finally see that reconciliation ran and what it
 // caught; and, for the store in context, the rebuild lever that resets the cloud's rollups so the
 // projector re-folds them from the event log (the "reset-cursor-and-replay" recovery). The history
 // read is behind console.data.read; the rebuild is behind console.config.publish (the server
@@ -24,6 +24,15 @@ import { chainStores } from "../lib/registry";
 
 /** How often the history re-reads, so a fresh reconciliation shows without a manual refresh. */
 const POLL_MS = 30_000;
+
+/** What a run found: the events still missing, those sent again, both, or neither. */
+export function runResult(run: Pick<ReconcileRun, "missing_found" | "events_resent">): string {
+  const resent =
+    run.events_resent > 0 ? [t("reconcile.repushed", { count: formatCount(run.events_resent) })] : [];
+  const missing =
+    run.missing_found > 0 ? [t("reconcile.short", { count: formatCount(run.missing_found) })] : [];
+  return [...resent, ...missing].join(" · ") || t("reconcile.inSync");
+}
 
 export function Reconcile() {
   const [rebuilding, setRebuilding] = createSignal(false);
@@ -84,12 +93,8 @@ export function Reconcile() {
       sortValue: (row) => row.missing_found,
       cell: (row) => (
         <StatusBadge
-          tone={row.missing_found > 0 ? "neutral" : "active"}
-          label={
-            row.missing_found > 0
-              ? t("reconcile.repushed", { count: formatCount(row.missing_found) })
-              : t("reconcile.inSync")
-          }
+          tone={row.missing_found + row.events_resent > 0 ? "neutral" : "active"}
+          label={runResult(row)}
         />
       ),
     },

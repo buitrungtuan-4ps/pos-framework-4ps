@@ -25,6 +25,7 @@
 //! against this adapter unchanged.
 
 mod chain_verify;
+mod event_days;
 mod outbox_count;
 mod prune;
 mod request_ledger;
@@ -34,6 +35,7 @@ mod store;
 mod tx;
 mod writer;
 
+pub use event_days::{DayEvents, DayTotal};
 pub use schema::built_from_another_text;
 pub use snapshot::{integrity_check, snapshot_to};
 pub use store::SqliteStore;

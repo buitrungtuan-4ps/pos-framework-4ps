@@ -11,12 +11,14 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use pos_cloud_api::console::{audit_action, require_permission};
-use pos_cloud_api::response::api_error;
+use pos_cloud_api::response::{api_error, api_error_with_details};
 use pos_proto::ErrorStatus;
 use pos_proto::determinism::ClockSource;
+use pos_proto::time::Timestamp;
 use serde::Deserialize;
 
-use crate::alerts::{AlertRecord, AlertStore, AlertStoreError};
+use crate::alerts::missing::{GapsAcknowledged, MissingEvents};
+use crate::alerts::{AlertKind, AlertRecord, AlertStore, AlertStoreError};
 use crate::audit::AuditRecorder;
 use crate::auth::admin::AdminStore;
 use crate::auth::console_rbac::ConsolePermission;
@@ -27,6 +29,8 @@ use crate::http::Json;
 #[derive(Clone)]
 struct AlertState<Al, A, C> {
     alerts: Al,
+    /// The days an `events_missing` alert is about, which its acknowledgement answers (ADR-0381).
+    missing: Arc<dyn MissingEvents>,
     admin: A,
     clock: C,
     audit: Arc<dyn AuditRecorder>,
@@ -66,10 +70,10 @@ impl From<AlertRecord> for AlertView {
             last_seen_at_ms: record.last_seen_at.as_milliseconds_since_epoch(),
             resolved_at_ms: record
                 .resolved_at
-                .map(pos_proto::Timestamp::as_milliseconds_since_epoch),
+                .map(Timestamp::as_milliseconds_since_epoch),
             acknowledged_at_ms: record
                 .acknowledged_at
-                .map(pos_proto::Timestamp::as_milliseconds_since_epoch),
+                .map(Timestamp::as_milliseconds_since_epoch),
         }
     }
 }
@@ -88,6 +92,7 @@ struct AlertListQuery {
 /// [`ConsolePermission::ManageAlerts`] (Owner/Admin/Ops) and are audited.
 pub fn alerts_router<Al, A, C>(
     alerts: Al,
+    missing: Arc<dyn MissingEvents>,
     admin: A,
     clock: C,
     audit: Arc<dyn AuditRecorder>,
@@ -106,6 +111,7 @@ where
         )
         .with_state(AlertState {
             alerts,
+            missing,
             admin,
             clock,
             audit,
@@ -186,10 +192,18 @@ where
     params(
         ("id" = String, Path, description = "The alert's id"),
     ),
+    request_body(
+        content = AcknowledgeAlertRequest, description = "Needed for `events_missing` alone: the `reason`",
+        content_type = "application/json",
+    ),
     responses(
         (status = 204, description = "Acknowledged, and audited. Idempotent. An alert whose kind \
-                                      does not clear by itself (`chain_broken`) is resolved by \
-                                      the same acknowledgement, and the audit entry says so"),
+                                      does not clear by itself (`chain_broken`, `events_resent`) is \
+                                      resolved by the same acknowledgement, and so is \
+                                      `events_missing`, whose days then raise it no more; the audit \
+                                      entry says so"),
+        (status = 400, description = "An `events_missing` alert without a reason, or one longer than \
+                                      280 characters", body = crate::openapi_admin::ErrorResponse),
         (status = 401, description = "No session", body = crate::openapi_admin::ErrorResponse),
         (status = 403, description = "The role lacks console.alerts.manage", body = crate::openapi_admin::ErrorResponse),
         (status = 503, description = "The alert store is unreachable", body = crate::openapi_admin::ErrorResponse),
@@ -198,6 +212,9 @@ where
 )]
 /// A super-admin holding `console.alerts.manage` acknowledges an alert (idempotent).
 ///
+/// For events the store cannot send again (ADR-0381 decision 6) the reason is required and kept with the
+/// days, which raise the alert no more.
+///
 /// For a kind that never [clears itself](crate::alerts::AlertKind::clears_itself) — a chain break,
 /// which does not heal (ADR-0073 amendment 2026-10-31) — acknowledging is how it closes, so the same
 /// action resolves it, and the audit entry records `resolved_at_ms` beside who did it and when.
@@ -205,6 +222,7 @@ async fn admin_ack_alert<Al, A, C>(
     State(state): State<AlertState<Al, A, C>>,
     headers: HeaderMap,
     Path(id): Path<String>,
+    body: axum::body::Bytes,
 ) -> Response
 where
     Al: AlertStore + Clone + Send + Sync + 'static,
@@ -223,19 +241,36 @@ where
         Err(denied) => return denied,
     };
     let now = state.clock.now();
-    let closes = match closes_on_acknowledge(&state.alerts, &id).await {
-        Ok(closes) => closes,
+    let active = match state.alerts.list_active().await {
+        Ok(active) => active.into_iter().find(|alert| alert.id == id),
         Err(error) => return alert_error_response(&error),
     };
+    let mut reason = None;
+    if let Some(alert) = active
+        .as_ref()
+        .filter(|alert| alert.kind == AlertKind::EventsMissing)
+    {
+        match acknowledge_days(&state.missing, alert, &body, now).await {
+            Ok(given) => reason = Some(given),
+            Err(refusal) => return refusal,
+        }
+    }
+    // An unknown or already-resolved id closes nothing, so acknowledging it stays a plain idempotent write.
+    let closes = reason.is_some() || active.is_some_and(|alert| !alert.kind.clears_itself());
     let mut outcome = state.alerts.acknowledge(&id, now).await;
     if closes && outcome.is_ok() {
         outcome = state.alerts.resolve(&id, now).await;
     }
     match outcome {
         Ok(()) => {
-            let after = closes.then(
-                || serde_json::json!({ "resolved_at_ms": now.as_milliseconds_since_epoch() }),
-            );
+            let after = closes.then(|| {
+                let mut after =
+                    serde_json::json!({ "resolved_at_ms": now.as_milliseconds_since_epoch() });
+                if let Some(reason) = reason {
+                    after["reason"] = reason.into();
+                }
+                after
+            });
             audit_action(
                 &state.audit,
                 &state.clock,
@@ -254,16 +289,56 @@ where
     }
 }
 
-/// Whether `id` is an *active* alert of a kind that a person's acknowledgement closes. An unknown
-/// or already-resolved id is `false`, so acknowledging it stays the plain idempotent write it was.
-async fn closes_on_acknowledge<Al: AlertStore + Sync>(
-    alerts: &Al,
-    id: &str,
-) -> Result<bool, AlertStoreError> {
-    let active = alerts.list_active().await?;
-    Ok(active
-        .iter()
-        .any(|alert| alert.id == id && !alert.kind.clears_itself()))
+/// What an acknowledgement may say.
+#[derive(Debug, Default, Deserialize, utoipa::ToSchema)]
+struct AcknowledgeAlertRequest {
+    /// Why the days an `events_missing` alert names stay as they are: one sentence, at most 280 characters.
+    #[serde(default)]
+    reason: String,
+}
+
+/// The longest reason, in characters: one sentence, as for the other differences a person answers.
+const REASON_LIMIT: usize = 280;
+
+/// Keeps the reason in `body` with the days `alert` names, and answers it.
+async fn acknowledge_days(
+    missing: &Arc<dyn MissingEvents>,
+    alert: &AlertRecord,
+    body: &[u8],
+    now: Timestamp,
+) -> Result<String, Response> {
+    let refused = |code| {
+        api_error_with_details(
+            ErrorStatus::InvalidArgument,
+            "reason is required and must be at most 280 characters: one sentence saying why the \
+             missing events stay missing",
+            &[("reason", code)],
+        )
+    };
+    let request: AcknowledgeAlertRequest = serde_json::from_slice(body).unwrap_or_default();
+    let reason = request.reason.trim();
+    if reason.is_empty() {
+        return Err(refused("REQUIRED"));
+    }
+    if reason.chars().count() > REASON_LIMIT {
+        return Err(refused("TOO_LONG"));
+    }
+    let Some(tenant) = alert.tenant_id else {
+        return Err(alert_error_response(&AlertStoreError::new(
+            "an alert about a store names no tenant",
+        )));
+    };
+    let said = GapsAcknowledged {
+        tenant,
+        store_id: alert.dedup_key.clone(),
+        noticed_until_ms: alert.last_seen_at.as_milliseconds_since_epoch(),
+        reason: reason.to_owned(),
+        now_ms: now.as_milliseconds_since_epoch(),
+    };
+    match missing.acknowledge(said).await {
+        Ok(_days) => Ok(reason.to_owned()),
+        Err(error) => Err(alert_error_response(&AlertStoreError::new(error))),
+    }
 }
 
 #[utoipa::path(

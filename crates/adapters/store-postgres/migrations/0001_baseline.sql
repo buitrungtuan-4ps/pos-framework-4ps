@@ -968,6 +968,24 @@ CREATE TABLE event_archive_holds (
     CONSTRAINT event_archive_holds_pkey PRIMARY KEY (month)
 );
 
+-- One row per store and business day whose events the cloud is short of, and the store cannot send
+-- again. Goes when the day is found whole; one nobody acknowledged goes too once it is no longer compared.
+-- ADR-0381. No personal data.
+CREATE TABLE event_day_gaps (
+    tenant_id text NOT NULL,
+    store_id text NOT NULL,
+    business_date date NOT NULL,
+    store_events bigint NOT NULL,
+    cloud_events bigint NOT NULL,
+    noticed_at_ms bigint NOT NULL,
+    acknowledged_at_ms bigint,
+    acknowledged_reason text,
+    CONSTRAINT event_day_gaps_pkey PRIMARY KEY (tenant_id, store_id, business_date)
+);
+ALTER TABLE event_day_gaps ENABLE ROW LEVEL SECURITY;
+CREATE POLICY event_day_gaps_tenant_isolation ON event_day_gaps USING ((tenant_id = current_setting('app.tenant_id'::text, true)));
+GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE event_day_gaps TO app_tenant;
+
 -- One row per store-month of events written to the object store and verified.
 -- ADR-0308, ADR-0149.
 CREATE TABLE event_archive_runs (
@@ -1417,9 +1435,11 @@ CREATE TABLE reconcile_runs (
     store_id text NOT NULL,
     candidates_offered integer NOT NULL,
     missing_found integer NOT NULL,
+    events_resent integer NOT NULL,
     ran_at bigint NOT NULL,
     CONSTRAINT reconcile_runs_pkey PRIMARY KEY (run_id)
 );
+CREATE INDEX reconcile_runs_resent ON reconcile_runs USING btree (ran_at) WHERE (events_resent > 0);
 CREATE INDEX reconcile_runs_by_store ON reconcile_runs USING btree (tenant_id, store_id, ran_at DESC);
 ALTER TABLE reconcile_runs ENABLE ROW LEVEL SECURITY;
 CREATE POLICY reconcile_runs_tenant_isolation ON reconcile_runs USING ((tenant_id = current_setting('app.tenant_id'::text, true)));

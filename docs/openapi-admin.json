@@ -596,7 +596,7 @@
           "operations"
         ],
         "summary": "A super-admin holding `console.alerts.manage` acknowledges an alert (idempotent).",
-        "description": "For a kind that never [clears itself](crate::alerts::AlertKind::clears_itself) — a chain break,\nwhich does not heal (ADR-0073 amendment 2026-10-31) — acknowledging is how it closes, so the same\naction resolves it, and the audit entry records `resolved_at_ms` beside who did it and when.",
+        "description": "For events the store cannot send again (ADR-0381 decision 6) the reason is required and kept with the\ndays, which raise the alert no more.\n\nFor a kind that never [clears itself](crate::alerts::AlertKind::clears_itself) — a chain break,\nwhich does not heal (ADR-0073 amendment 2026-10-31) — acknowledging is how it closes, so the same\naction resolves it, and the audit entry records `resolved_at_ms` beside who did it and when.",
         "operationId": "admin_ack_alert",
         "parameters": [
           {
@@ -609,9 +609,30 @@
             }
           }
         ],
+        "requestBody": {
+          "description": "Needed for `events_missing` alone: the `reason`",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AcknowledgeAlertRequest"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "204": {
-            "description": "Acknowledged, and audited. Idempotent. An alert whose kind does not clear by itself (`chain_broken`) is resolved by the same acknowledgement, and the audit entry says so"
+            "description": "Acknowledged, and audited. Idempotent. An alert whose kind does not clear by itself (`chain_broken`, `events_resent`) is resolved by the same acknowledgement, and so is `events_missing`, whose days then raise it no more; the audit entry says so"
+          },
+          "400": {
+            "description": "An `events_missing` alert without a reason, or one longer than 280 characters",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
           },
           "401": {
             "description": "No session",
@@ -22600,7 +22621,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The runs, newest first, as an array: each with `run_id`, `store_id`, `candidates_offered` (the events the store offered), `missing_found` (how many of them the cloud lacked and asked for again; zero is in sync) and `ran_at_ms`",
+            "description": "The runs, newest first, as an array: each with `run_id`, `store_id`, `candidates_offered` (the events the store offered), `missing_found` (how many of them the cloud lacked and asked for again; zero is in sync), `events_resent` (how many the store had sent again) and `ran_at_ms`",
             "content": {
               "application/json": {
                 "schema": {
@@ -30850,6 +30871,16 @@
           },
           "id": {
             "type": "string"
+          }
+        }
+      },
+      "AcknowledgeAlertRequest": {
+        "type": "object",
+        "description": "What an acknowledgement may say.",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "description": "Why the days an `events_missing` alert names stay as they are: one sentence, at most 280 characters."
           }
         }
       },
@@ -42208,6 +42239,7 @@
           "store_id",
           "candidates_offered",
           "missing_found",
+          "events_resent",
           "ran_at_ms"
         ],
         "properties": {
@@ -42215,6 +42247,12 @@
             "type": "integer",
             "format": "int32",
             "description": "How many ids the edge offered in its manifest.",
+            "minimum": 0
+          },
+          "events_resent": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How many events the store had sent again when it asked (ADR-0381).",
             "minimum": 0
           },
           "missing_found": {

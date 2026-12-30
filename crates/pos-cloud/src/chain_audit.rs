@@ -274,6 +274,14 @@ fn hashes_to(
     }
 }
 
+/// Whether `event`, as the cloud holds it, carries a link and hashes to `expected` at it.
+pub(crate) fn is_hashed_as(event: &EventEnvelope<RawPayload>, expected: &ChainHash) -> bool {
+    event
+        .chain
+        .as_ref()
+        .is_some_and(|link| hashes_to(event, link, expected).is_ok())
+}
+
 /// The findings an audit accumulates, capped without losing the count.
 ///
 /// A struct rather than a closure over two locals because the walk hands it between helpers, and a

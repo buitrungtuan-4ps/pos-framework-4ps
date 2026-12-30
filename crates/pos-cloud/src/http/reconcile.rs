@@ -24,24 +24,25 @@ use crate::auth::apikey::{ApiKeyStore, Scope};
 use crate::auth::bearer::{authenticate, require_scope, require_store};
 use crate::auth::console_rbac::ConsolePermission;
 use crate::config::InternalSecret;
+use crate::http::reconcile_days::store_reconcile_days;
 use crate::http::{Json, internal_guard};
-use crate::reconcile::{ReconcileRun, ReconcileRunStore, ReconcileStore};
+use crate::reconcile::{DayStore, ReconcileRun, ReconcileRunStore, ReconcileStore};
 
 /// The collaborators the reconciliation routes share: the diff-and-history store, the admin store the
 /// admin read authenticates against, the clock that stamps each recorded run and drives the session
 /// guard, and the scoped keys the store-facing route authenticates a box with.
 #[derive(Clone)]
-struct ReconcileState<Rec, A, C, K> {
-    store: Rec,
+pub(crate) struct ReconcileState<Rec, A, C, K> {
+    pub(super) store: Rec,
     admin: A,
-    clock: C,
+    pub(super) clock: C,
     /// The `/internal` shared secret (ADR-0097). It guards the **handler**, not this router: the
     /// same router serves `/admin/reconcile`, which is behind a console permission and must not
     /// start demanding an internal header.
     internal_shared_secret: Option<InternalSecret>,
     /// The scoped keys the **store-facing** route authenticates with, so a box that is off the
     /// cloud's own network can reconcile at all (production-readiness **R3**).
-    keys: K,
+    pub(super) keys: K,
 }
 
 /// Builds the reconciliation sub-router, stated independently of [`CloudApp`](crate::http::CloudApp).
@@ -75,12 +76,17 @@ pub fn reconcile_router<Rec, A, C, K>(
     keys: K,
 ) -> Router
 where
-    Rec: ReconcileStore + ReconcileRunStore + Clone + Send + Sync + 'static,
+    Rec: ReconcileStore + DayStore + ReconcileRunStore + Clone + Send + Sync + 'static,
     A: AdminStore + Clone + Send + Sync + 'static,
     C: ClockSource + Clone + Send + Sync + 'static,
     K: ApiKeyStore + Clone + Send + Sync + 'static,
 {
     Router::new()
+        // The store's totals per business day, first; the ids only of a day that differs (ADR-0381).
+        .route(
+            "/sync/stores/{store_id}/reconcile/days",
+            post(store_reconcile_days::<Rec, A, C, K>),
+        )
         .route(
             "/sync/stores/{store_id}/reconcile",
             post(store_reconcile::<Rec, A, C, K>),
@@ -257,21 +263,9 @@ where
         .await
     {
         Ok(missing) => {
-            // Record the run into the history — best-effort, so a recording failure never denies the
-            // edge the diff it is waiting on (the diff is the primary product; the history is a trail).
-            let now = state.clock.now();
-            if let Some(run_id) = mint_ulid(now.as_milliseconds_since_epoch()) {
-                let run = ReconcileRun {
-                    run_id: run_id.to_string(),
-                    store: store_id,
-                    candidates_offered: u32::try_from(candidates.len()).unwrap_or(u32::MAX),
-                    missing_found: u32::try_from(missing.len()).unwrap_or(u32::MAX),
-                    ran_at: now,
-                };
-                if let Err(error) = state.store.record_run(tenant_id, &run).await {
-                    tracing::warn!(%error, "recording a reconciliation run failed; the diff still answered");
-                }
-            }
+            let offered = u32::try_from(candidates.len()).unwrap_or(u32::MAX);
+            let found = u32::try_from(missing.len()).unwrap_or(u32::MAX);
+            record_run(state, tenant_id, store_id, (offered, found, 0)).await;
             (
                 StatusCode::OK,
                 Json(ReconcileResponse {
@@ -284,6 +278,34 @@ where
             tracing::error!(%error, "a reconciliation diff failed");
             service_unavailable("reconciliation")
         }
+    }
+}
+
+/// Records a run into the history. Best-effort, so a recording failure never denies the edge the answer it
+/// is waiting on: the answer is the product, the history is a trail.
+pub(super) async fn record_run<Rec, A, C, K>(
+    state: &ReconcileState<Rec, A, C, K>,
+    tenant_id: TenantId,
+    store_id: StoreId,
+    (candidates_offered, missing_found, events_resent): (u32, u32, u32),
+) where
+    Rec: ReconcileRunStore,
+    C: ClockSource,
+{
+    let now = state.clock.now();
+    let Some(run_id) = mint_ulid(now.as_milliseconds_since_epoch()) else {
+        return;
+    };
+    let run = ReconcileRun {
+        run_id: run_id.to_string(),
+        store: store_id,
+        candidates_offered,
+        missing_found,
+        events_resent,
+        ran_at: now,
+    };
+    if let Err(error) = state.store.record_run(tenant_id, &run).await {
+        tracing::warn!(%error, "recording a reconciliation run failed; the answer still went out");
     }
 }
 
@@ -318,6 +340,8 @@ struct ReconcileRunView {
     candidates_offered: u32,
     /// How many of them the cloud was missing (asked the edge to re-push); zero means fully in sync.
     missing_found: u32,
+    /// How many events the store had sent again when it asked (ADR-0381).
+    events_resent: u32,
     /// Unix ms of the diff.
     ran_at_ms: i64,
 }
@@ -329,6 +353,7 @@ impl ReconcileRunView {
             store_id: run.store.to_string(),
             candidates_offered: run.candidates_offered,
             missing_found: run.missing_found,
+            events_resent: run.events_resent,
             ran_at_ms: run.ran_at.as_milliseconds_since_epoch(),
         }
     }
@@ -348,7 +373,8 @@ impl ReconcileRunView {
         (status = 200, body = [ReconcileRunView], description = "The runs, newest first, as an array: each with `run_id`, \
                                       `store_id`, `candidates_offered` (the events the store \
                                       offered), `missing_found` (how many of them the cloud lacked \
-                                      and asked for again; zero is in sync) and `ran_at_ms`"),
+                                      and asked for again; zero is in sync), `events_resent` (how many the \
+                                      store had sent again) and `ran_at_ms`"),
         (status = 400, description = "tenant_id is absent or not a ULID, or store_id is not a ULID", body = crate::openapi_admin::ErrorResponse),
         (status = 401, description = "No session", body = crate::openapi_admin::ErrorResponse),
         (status = 403, description = "The role lacks console.data.read", body = crate::openapi_admin::ErrorResponse),

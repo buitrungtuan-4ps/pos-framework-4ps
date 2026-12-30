@@ -128,6 +128,7 @@ pub(crate) mod ota_rollout;
 mod packages;
 mod reason_codes;
 pub(crate) mod reconcile;
+pub(crate) mod reconcile_days;
 pub(crate) mod registry;
 mod release_schedule;
 mod settings;

@@ -229,7 +229,8 @@ impl Authorities {
     }
 }
 
-/// The loops the store runs on its own, beside serving: the chain walk, retention and the clock.
+/// The loops the store runs on its own, beside serving: the chain walk, retention, the clock and the
+/// comparison with the cloud's log.
 fn spawn_store_loops(edge: &Arc<Edge<SqliteStore>>, chain: SqliteStore, config: &EdgeConfig) {
     // The store verifies its own chain at startup, with no internet
     // ([ADR-0131](../../../docs/adr/0131-a-chained-event-log.md) decision 3, for
@@ -280,6 +281,10 @@ fn spawn_store_loops(edge: &Arc<Edge<SqliteStore>>, chain: SqliteStore, config: 
     // reading put where `GET /api/sync` reports it. Started here rather than in `serve`, like
     // retention, so the on-fakes example and the test compositions send no datagram anywhere.
     pos_edge::sntp::spawn(Arc::clone(edge), &config.sntp_server);
+
+    // Once a day the store's log against the cloud's (ADR-0381), over the box's own credential. An
+    // activation restarts the process, so a box that has none yet finds it at the next start.
+    pos_edge::log_compare::spawn(Arc::clone(edge), config);
 }
 
 /// The pre-commit smoke test the OTA installer runs against a *staged* binary: can these bytes run
