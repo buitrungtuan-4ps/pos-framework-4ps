@@ -46,7 +46,9 @@ Caddy faces the internet on 80/443 (HTTP only, with `443` bound to loopback, und
 port never opens without TLS. The four backends sit on an `internal`
 Docker network with no egress except `pos_cloud`'s webhook deliveries. Each container caps
 its log size and its memory/CPU/pids so one runaway service cannot starve the box — the four
-backends fit ~1.4 GB, sized for a small VPS.
+backends fit ~1.4 GB, sized for a small VPS. A larger cell names its size: `CELL_SIZE=a` or `b` when
+`bootstrap.sh` runs takes the memory, CPU and PostgreSQL settings in [`sizes/`](sizes/), and a later run keeps
+them ([`capacity-and-reliability.md`](../docs/capacity-and-reliability.md) §2 says which size suits which fleet).
 
 This lane runs **one** `pos_cloud` container, which is enough for a cell on one box. The binary
 itself may run as several nodes over one database

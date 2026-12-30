@@ -123,7 +123,7 @@ sale ──► SQLite txn + outbox ──► HTTPS /sync (or NATS JetStream) ─
                                                         └─► rollup tables ──► dashboards
 ```
 
-Identifiers are **ULIDs**: generated offline, sortable by time, collision-free when thousands of stores merge. Ingestion is idempotent, so at-least-once delivery is safe. A nightly reconciliation compares event counts and checksums between each store and the cloud; a mismatch lists the missing IDs and re-pushes them.
+Identifiers are **ULIDs**: generated offline, sortable by time, collision-free when thousands of stores merge. Ingestion is idempotent, so at-least-once delivery is safe. **No store compares its log with the cloud's yet.** The cloud answers a store's list of event ids with the ones it does not hold (`POST /sync/stores/{store_id}/reconcile`, [ADR-0040](adr/0040-reconciliation.md)) and keeps each run for the console, but nothing in the store server asks. Until it does, an event the cloud loses after acknowledging it is not sent again: the check of the store's chain ([ADR-0132](adr/0132-the-cloud-recomputes-the-chain-it-holds.md)) writes the gap to the cloud's log and raises no alert, and the store still holds the event for as long as it keeps its own log.
 
 ## 4. Fleet operations
 

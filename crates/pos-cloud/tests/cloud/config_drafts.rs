@@ -4,15 +4,18 @@
 //! A store's form-driven nodes save a draft with `publish: false`, which is previewed, listed,
 //! discarded or published, and goes stale when the node is published by another way (ADR-0331).
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use axum::http::StatusCode;
 use pos_cloud::audit::AuditSink;
 use pos_cloud::config_tree::ConfigTreeStore;
 use pos_cloud::fees::InMemoryFeeRules;
 use pos_cloud::{Cloud, http};
-use pos_cloud_config::config_drafts::InMemoryConfigDrafts;
+use pos_cloud_config::config_drafts::{
+    ConfigDraft, ConfigDrafts, DraftsFuture, InMemoryConfigDrafts,
+};
 use pos_fakes::FakeStore;
+use pos_proto::ids::{StoreId, TenantId};
 use tower::ServiceExt;
 
 use crate::fake_floor::FakeFloor;
@@ -25,8 +28,16 @@ use crate::{
 
 /// The node routes, the draft routes and the preview over one tree, one draft store and one trail.
 fn drafts_app(trees: &FakeConfigTrees, audit: &FakeAudit) -> axum::Router {
+    drafts_app_over(Arc::new(InMemoryConfigDrafts::new()), trees, audit)
+}
+
+/// [`drafts_app`] over the given draft store.
+fn drafts_app_over(
+    store: Arc<dyn ConfigDrafts>,
+    trees: &FakeConfigTrees,
+    audit: &FakeAudit,
+) -> axum::Router {
     let admin = provisioned_admin();
-    let store = Arc::new(InMemoryConfigDrafts::new());
     let drafts = http::DraftNodes::new(store.clone())
         .with_store_nodes(Arc::new(pos_cloud::countries::registry()), None);
     let recorder = Arc::new(AuditSink::new(audit.clone()));
@@ -234,6 +245,81 @@ async fn a_saved_draft_is_pending_until_it_is_published() {
     assert_eq!(publish["config_version_id"], version.as_str());
     assert_eq!(publish["saved_by"], entries[0].actor.admin_id.as_str());
     assert!(publish["save_time"].is_string());
+}
+
+/// Drafts of which somebody else saves another version right after the first read.
+#[derive(Default)]
+struct SavedMeanwhile {
+    drafts: InMemoryConfigDrafts,
+    next: Mutex<Option<ConfigDraft>>,
+}
+
+impl ConfigDrafts for SavedMeanwhile {
+    fn list(&self, tenant: TenantId, store: StoreId) -> DraftsFuture<'_, Vec<ConfigDraft>> {
+        Box::pin(async move {
+            let read = self.drafts.list(tenant, store).await?;
+            let next = self.next.lock().expect("lock").take();
+            if let Some(next) = next {
+                self.drafts.put(tenant, store, &next).await?;
+            }
+            Ok(read)
+        })
+    }
+
+    fn put<'a>(&'a self, t: TenantId, s: StoreId, d: &'a ConfigDraft) -> DraftsFuture<'a, ()> {
+        self.drafts.put(t, s, d)
+    }
+
+    fn delete<'a>(&'a self, t: TenantId, s: StoreId, node: &'a str) -> DraftsFuture<'a, bool> {
+        self.drafts.delete(t, s, node)
+    }
+
+    fn delete_saved<'a>(
+        &'a self,
+        t: TenantId,
+        s: StoreId,
+        d: &'a ConfigDraft,
+    ) -> DraftsFuture<'a, bool> {
+        self.drafts.delete_saved(t, s, d)
+    }
+
+    fn delete_store(&self, t: TenantId, s: StoreId) -> DraftsFuture<'_, u64> {
+        self.drafts.delete_store(t, s)
+    }
+}
+
+/// A draft saved while the one before it is being published stays, and reads as stale: it was written before
+/// that publish.
+#[tokio::test]
+async fn a_draft_saved_while_another_is_published_is_kept() {
+    let trees = FakeConfigTrees::default();
+    let drafts = Arc::new(SavedMeanwhile::default());
+    let router = drafts_app_over(drafts.clone(), &trees, &FakeAudit::default());
+    let cookie = admin_cookie(&router).await;
+    let enabled = |channel: &str| serde_json::json!({ "enabled": [channel] });
+    let mut save = with(pair(), enabled("SALES_CHANNEL_DINE_IN"));
+    save["publish"] = serde_json::json!(false);
+    let save = put_with_cookie("/admin/config/channels", &save, &cookie);
+    assert_eq!(send(&router, save).await.0, StatusCode::ACCEPTED);
+    let mut newer = drafts.list(tenant(), store_id()).await.expect("list");
+    let mut newer = newer.remove(0);
+    newer.body = enabled("SALES_CHANNEL_TAKEAWAY");
+    *drafts.next.lock().expect("lock") = Some(newer);
+
+    let publish = with(pair(), serde_json::json!({ "node": "channels" }));
+    let publish = post_with_cookie("/admin/config/drafts/publish", &publish, &cookie);
+    assert_eq!(send(&router, publish).await.0, StatusCode::OK);
+    assert_eq!(
+        store_layer(&trees).await["channels"],
+        enabled("SALES_CHANNEL_DINE_IN"),
+        "what was read is what was published"
+    );
+    let (_, listed) = send(&router, get_with_cookie(&drafts_uri(), &cookie)).await;
+    assert_eq!(
+        listed["drafts"][0]["body"],
+        enabled("SALES_CHANNEL_TAKEAWAY")
+    );
+    assert_eq!(listed["drafts"][0]["stale"], true);
 }
 
 /// Another publish of the node makes a draft stale; publishing it is refused until the person
@@ -514,9 +600,9 @@ async fn archiving_a_store_deletes_its_drafts() {
         assert_eq!(status, StatusCode::CREATED, "{store}");
         stores.push(store);
     }
-    let tenant_ulid = pos_proto::ids::TenantId::new(tenant_id.parse().expect("a ulid"));
+    let tenant_ulid = TenantId::new(tenant_id.parse().expect("a ulid"));
     let store_ulid = |store: &serde_json::Value| {
-        pos_proto::ids::StoreId::new(
+        StoreId::new(
             store["store_id"]
                 .as_str()
                 .expect("a store id")

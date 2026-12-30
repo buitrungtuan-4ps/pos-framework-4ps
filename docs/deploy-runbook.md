@@ -181,6 +181,11 @@ curl -X POST https://<your DOMAIN>/admin/setup \
   so a later void can take them back (default 7, from 1 to 366, counted back from the store's newest
   day). A cell serves one country, so a country that needs other values sets them in its cell's
   file. The boot log says `rollup projector started` with all three.
+- **How large the cell is.** `CELL_SIZE=small|a|b ./bootstrap.sh` in `deploy/` on the box, then
+  `docker compose up -d`, sets the memory and CPU of PostgreSQL and `pos_cloud` from `deploy/sizes/`
+  ([`capacity-and-reliability.md`](capacity-and-reliability.md) §2). The choice is recorded in `.env` and kept
+  by every later run and deploy. Changing it restarts both containers: the console and QR ordering stop for
+  under a minute, and stores keep selling.
 - **How many database connections, and how long anything waits on them.** `[database]` in
   `secrets/cloud.toml`, each optional: `request_connections` (16) and `job_connections` (12) are two pools,
   so a busy job never leaves a request without a connection; `wait_secs` (10) is how long either waits for

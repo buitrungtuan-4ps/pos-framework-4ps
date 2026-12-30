@@ -29,6 +29,10 @@ A citation is `ADR-NNNN`, or a link to `adr/NNNN-…`, in a tracked file under `
 - [ADR-0310](../adr/0310-the-event-bus-port-opens-only-when-the-deployer-opts-in.md) The event bus's port opens only when the deployer opts in
 - [ADR-0311](../adr/0311-a-staff-phone-keeps-a-short-lived-token-in-the-os-key-store-and-is-issued-through-mdm.md) A staff phone keeps a short-lived token in the OS key store, and is issued through MDM
 - [ADR-0338](../adr/0338-making-one-setting-live-takes-five-clicks-the-fifth-is-the-review.md) Making one setting live takes five clicks, and the fifth is the review
+- [ADR-0364](../adr/0364-a-bumped-ticket-comes-back-for-a-minute.md) A bumped ticket can be brought back for a minute by default, on any board, with one tap
+- [ADR-0365](../adr/0365-the-live-link-carries-a-heartbeat.md) The live link carries a heartbeat
+- [ADR-0367](../adr/0367-a-queued-orders-content-is-dropped-once-the-store-has-answered.md) A queued order's content is dropped once the store has answered, and its row after the operational window
+- [ADR-0368](../adr/0368-a-version-the-cloud-wrote-by-itself-does-not-push-out-one-hq-published.md) A version the cloud wrote by itself does not push out one HQ published
 - [ADR-0369](../adr/0369-the-qr-ordering-hours-are-minutes-in-the-stores-time-zone.md) The QR ordering hours are minutes of the day in the store's time zone
 - [ADR-0370](../adr/0370-a-country-says-how-a-date-is-written.md) A country says how a date is written
 - [ADR-0371](../adr/0371-paper-prints-in-any-language-it-has-labels-in.md) Paper prints in any language it has labels in

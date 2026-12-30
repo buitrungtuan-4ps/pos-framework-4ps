@@ -33,19 +33,13 @@ export function numberPending(number: string): boolean {
   return number.startsWith("PENDING/");
 }
 
-/** The number an invoice repeats from another one, which holds it; empty for any other invoice. The cloud
- *  keeps it as `TAKEN/<number>/<its own id>`, never submits it, and refuses to correct it. */
-export function numberTaken(number: string): string {
-  return number.startsWith("TAKEN/") ? number.slice("TAKEN/".length, number.lastIndexOf("/")) : "";
-}
-
-/** The number column's text: the number, that the vendor has not yet given one, or that it is another's. */
-export function numberText(number: string): string {
-  const taken = numberTaken(number);
-  if (taken !== "") {
-    return t("einvoices.numberTaken", { number: taken });
+/** The number column's text: the number, that the vendor has not yet given one, or that another invoice
+ *  already holds it, in which case this one was refused and cannot be corrected. */
+export function numberText(row: { readonly invoice_number: string; readonly number_taken: boolean }): string {
+  if (row.number_taken) {
+    return t("einvoices.numberTaken", { number: row.invoice_number });
   }
-  return numberPending(number) ? t("einvoices.numberPending") : number;
+  return numberPending(row.invoice_number) ? t("einvoices.numberPending") : row.invoice_number;
 }
 
 /** What a correction does to the invoice, as it is asked: the amount is always typed above zero. */
@@ -155,7 +149,7 @@ export function InvoiceList() {
             pageSize={25}
             searchText={(row) => `${row.invoice_number} ${row.state}`}
             columns={[
-              { key: "number", header: t("einvoices.colNumber"), cell: (row) => <span class="font-mono">{numberText(row.invoice_number)}</span>, sortValue: (row) => row.invoice_number },
+              { key: "number", header: t("einvoices.colNumber"), cell: (row) => <span class="font-mono">{numberText(row)}</span>, sortValue: (row) => row.invoice_number },
               { key: "date", header: t("einvoices.colDate"), cell: (row) => <>{row.issued_on}</>, sortValue: (row) => row.issued_on },
               { key: "kind", header: t("einvoices.colKind"), cell: (row) => <>{t(`einvoices.kind.${row.kind}` as never)}</> },
               { key: "total", header: t("einvoices.colTotal"), cell: (row) => <>{formatMinor(row.total_minor, exponentFor(row.currency))} {row.currency}</> },
@@ -163,7 +157,7 @@ export function InvoiceList() {
               { key: "detail", header: t("einvoices.colDetail"), cell: (row) => <span class="text-sm text-ink-muted">{row.refusal ?? row.authority_reference ?? row.corrects_invoice_number ?? ""}</span> },
             ]}
             actions={(row) => (
-              <Show when={!numberPending(row.invoice_number) && numberTaken(row.invoice_number) === ""}>
+              <Show when={!numberPending(row.invoice_number) && !row.number_taken}>
                 <Button variant="ghost" onClick={() => setOpen(row)}>{t("einvoices.correct")}</Button>
               </Show>
             )}
