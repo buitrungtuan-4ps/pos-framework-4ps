@@ -25,8 +25,9 @@ use super::requests::people_error_response;
 use crate::audit::AuditRecorder;
 use crate::auth::admin::{AdminContext, AdminStore, system_actor};
 use crate::auth::console_rbac::ConsolePermission;
-use crate::config_tree::{ConfigLevel, ConfigTreeStore};
-use crate::grants::{Grant, GrantStore, assignment_scope};
+use crate::config_tree::merge::merge_layers;
+use crate::config_tree::{ConfigLevel, ConfigTreeState, ConfigTreeStore};
+use crate::grants::{Grant, GrantResolution, GrantStore, assignment_scope};
 use crate::people::{
     Assignment, AssignmentStore, Employee, EmployeeStore, RoleTemplate, RoleTemplateStore,
 };
@@ -116,23 +117,89 @@ pub async fn permissions_nodes<P>(
 where
     P: EmployeeStore + RoleTemplateStore + AssignmentStore,
 {
-    // Load the domain the compiler needs. `list` is on two of P's traits, so the calls are
-    // fully-qualified to say which seam each one is.
+    let chain = ChainPeople::read(people, tenant_id).await?;
+    permissions_nodes_of(people, &chain, store_id, locale).await
+}
+
+/// What every store's `permissions` node is compiled from whatever the store: a chain's people, its roles
+/// and how its grants resolve.
+///
+/// A publish reads it anew for each store. One that kept it while it worked through many could write back
+/// somebody who left meanwhile. A check of pending changes, which writes nothing, reads it once
+/// (ADR-0382 decision 3).
+pub struct ChainPeople {
+    tenant_id: TenantId,
+    employees: Vec<Employee>,
+    roles: Vec<RoleTemplate>,
+    resolution: GrantResolution,
+}
+
+impl std::fmt::Debug for ChainPeople {
+    /// How many, and never who.
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("ChainPeople")
+            .field("tenant_id", &self.tenant_id)
+            .field("employees", &self.employees.len())
+            .field("roles", &self.roles.len())
+            .finish_non_exhaustive()
+    }
+}
+
+impl ChainPeople {
+    /// Reads them.
+    ///
+    /// # Errors
+    ///
+    /// The `503` when the people store cannot be read.
+    pub async fn read<P>(people: &P, tenant_id: TenantId) -> Result<Self, Response>
+    where
+        P: EmployeeStore + RoleTemplateStore + AssignmentStore,
+    {
+        // `list` is on two of P's traits, so the calls are fully-qualified to say which seam each one is.
+        // The compiler takes the authoring records; the version each was read at is a writer's concern
+        // (ADR-0094) and has no place in a published permissions document.
+        let employees = EmployeeStore::list(people, tenant_id)
+            .await
+            .map_err(|error| people_error_response(&error))?;
+        let roles = RoleTemplateStore::list(people, tenant_id)
+            .await
+            .map_err(|error| people_error_response(&error))?;
+        let resolution = GrantStore::grant_resolution(people, tenant_id)
+            .await
+            .map_err(|error| people_error_response(&error))?;
+        Ok(Self {
+            tenant_id,
+            employees: employees.into_iter().map(|row| row.record).collect(),
+            roles: roles.into_iter().map(|row| row.record).collect(),
+            resolution,
+        })
+    }
+}
+
+/// [`permissions_nodes`] over people already read.
+///
+/// # Errors
+///
+/// As [`permissions_nodes`].
+pub async fn permissions_nodes_of<P>(
+    people: &P,
+    chain: &ChainPeople,
+    store_id: StoreId,
+    locale: StoreLocale,
+) -> Result<(Vec<(String, serde_json::Value)>, usize), Response>
+where
+    P: EmployeeStore + RoleTemplateStore + AssignmentStore,
+{
+    let ChainPeople {
+        tenant_id,
+        employees,
+        roles,
+        resolution,
+    } = chain;
+    let tenant_id = *tenant_id;
     let assignments = match AssignmentStore::list_for_store(people, tenant_id, store_id).await {
         Ok(assignments) => assignments,
-        Err(error) => return Err(people_error_response(&error)),
-    };
-    // As with the floor, the compiler takes the authoring records; the version each was read at is
-    // a writer's concern (ADR-0094) and has no place in a published permissions document.
-    let employees: Vec<Employee> = match EmployeeStore::list(people, tenant_id).await {
-        Ok(employees) => employees
-            .into_iter()
-            .map(|employee| employee.record)
-            .collect(),
-        Err(error) => return Err(people_error_response(&error)),
-    };
-    let roles: Vec<RoleTemplate> = match RoleTemplateStore::list(people, tenant_id).await {
-        Ok(roles) => roles.into_iter().map(|role| role.record).collect(),
         Err(error) => return Err(people_error_response(&error)),
     };
     // The stored PIN hash for each assigned employee, read only here (the trusted publish path) and
@@ -147,10 +214,6 @@ where
     .await
     {
         Ok(grants) => grants,
-        Err(error) => return Err(people_error_response(&error)),
-    };
-    let resolution = match GrantStore::grant_resolution(people, tenant_id).await {
-        Ok(resolution) => resolution,
         Err(error) => return Err(people_error_response(&error)),
     };
     // Nobody works at an archived store, so it is told of nobody (ADR-0362, amendment 1).
@@ -177,7 +240,7 @@ where
         country: locale.country,
         currency: locale.currency,
     };
-    let document = compile_roster(store, resolution, &employees, &roles, &held, &pins);
+    let document = compile_roster(store, *resolution, employees, roles, &held, &pins);
     let staff_count = document.staff.len();
     let Ok(document_value) = serde_json::to_value(&document) else {
         tracing::error!("could not serialise a compiled permissions document");
@@ -216,6 +279,28 @@ pub struct StoreLocale {
     pub currency: Option<CurrencyCode>,
 }
 
+impl StoreLocale {
+    /// What `tree`'s layers publish; neither, for a store with no tree.
+    #[must_use]
+    pub fn in_tree(tree: Option<&ConfigTreeState>) -> Self {
+        let Some(tree) = tree else {
+            return Self::default();
+        };
+        // The one node, merged as the whole document is.
+        let nodes: Vec<&serde_json::Value> = tree
+            .layers
+            .iter()
+            .filter_map(|layer| layer.get("locale"))
+            .collect();
+        let locale = merge_layers(&nodes);
+        let field = |name: &str| locale.get(name)?.as_str();
+        Self {
+            country: field("country_code").and_then(|code| CountryCode::parse(code).ok()),
+            currency: field("currency_code").and_then(|code| CurrencyCode::parse(code).ok()),
+        }
+    }
+}
+
 /// The country a store's published `locale` names, which a country grant reaches it by
 /// (ADR-0296 decision 6); `None` for a store with no tree or no country.
 ///
@@ -249,21 +334,9 @@ pub async fn store_locale<Cfg>(
 where
     Cfg: ConfigTreeStore,
 {
-    match config_trees.load(tenant_id, store_id).await {
-        Ok(tree) => Ok(tree.map_or_else(StoreLocale::default, |tree| {
-            let effective = tree.record.effective();
-            let field = |name: &str| {
-                effective
-                    .get("locale")?
-                    .get(name)?
-                    .as_str()
-                    .map(str::to_owned)
-            };
-            StoreLocale {
-                country: field("country_code").and_then(|code| CountryCode::parse(&code).ok()),
-                currency: field("currency_code").and_then(|code| CurrencyCode::parse(&code).ok()),
-            }
-        })),
+    // Its layers, and no version but the current: a load brings every version a delta can start from.
+    match config_trees.load_for_sync(tenant_id, store_id, None).await {
+        Ok(tree) => Ok(StoreLocale::in_tree(tree.as_ref().map(|tree| &tree.record))),
         Err(error) => {
             tracing::error!(%error, "a store's locale could not be read for its roster");
             Err(service_unavailable("configuration"))

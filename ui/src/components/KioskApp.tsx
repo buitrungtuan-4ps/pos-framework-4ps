@@ -94,9 +94,9 @@ function KioskBody(props: { onExit: () => void }) {
     <>
       <div class="mb-3 flex items-center justify-between">
         <h1 class="text-2xl font-semibold">{t("kiosk.title")}</h1>
-        <button type="button" class="min-h-touch rounded-token border border-line px-3 text-sm" data-step="kioskExit" onClick={() => props.onExit()}>
+        <Button kind="quiet" data-step="kioskExit" onClick={() => props.onExit()}>
           {t("kiosk.staff")}
-        </button>
+        </Button>
       </div>
       <Switch>
         <Match when={phase() === "closed"}>

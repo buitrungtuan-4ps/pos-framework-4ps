@@ -185,6 +185,24 @@ impl PostgresAlerts {
         Ok(rows.iter().map(row_to_alert).collect())
     }
 
+    /// The name of each of `ids` that is a tenant or a store, as `(id, name)`: what the alerts shown are about.
+    ///
+    /// # Errors
+    ///
+    /// [`PortError::unavailable`] if the database cannot be reached.
+    pub async fn names(&self, ids: &[String]) -> Result<Vec<(String, String)>, PortError> {
+        let connection = self.pool.get().await.map_err(pool_unavailable)?;
+        let rows = connection
+            .query(
+                "SELECT tenant_id, name FROM tenants WHERE tenant_id = ANY ($1) \
+                 UNION ALL SELECT store_id, name FROM stores WHERE store_id = ANY ($1)",
+                &[&ids],
+            )
+            .await
+            .map_err(unavailable)?;
+        Ok(rows.iter().map(|row| (row.get(0), row.get(1))).collect())
+    }
+
     /// For each `(tenant_id, dedup_key)` with one, the most recently resolved alert of `kind`.
     ///
     /// One row per scope (`DISTINCT ON`), so the read is bounded by the number of stores or endpoints

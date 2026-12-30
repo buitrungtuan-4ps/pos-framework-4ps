@@ -150,6 +150,14 @@ impl ScheduledPublishStore for FakeScheduled {
         Ok(())
     }
 
+    async fn came_due(&self, since_ms: i64, now_ms: i64) -> Result<bool, ScheduledPublishError> {
+        Ok(self.rows.lock().expect("lock").iter().any(|row| {
+            row.status == ScheduledPublishStatus::Pending
+                && row.effective_at_ms > since_ms
+                && row.effective_at_ms <= now_ms
+        }))
+    }
+
     async fn due_stores(
         &self,
         now_ms: i64,
@@ -352,7 +360,7 @@ pub(super) struct FakeConfigTrees {
 
 impl FakeConfigTrees {
     /// A tree store whose every write loses the race.
-    fn failing() -> Self {
+    pub(super) fn failing() -> Self {
         Self {
             states: Mutex::default(),
             refuse_saves: true,
