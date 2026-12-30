@@ -32,7 +32,6 @@ A citation is `ADR-NNNN`, or a link to `adr/NNNN-…`, in a tracked file under `
 - [ADR-0363](../adr/0363-events-reach-the-cloud-over-https-only-and-a-cell-runs-no-bus.md) Events reach the cloud over HTTPS only, and a cell runs no bus
 - [ADR-0375](../adr/0375-a-new-stores-starter-content-comes-from-its-country-pack.md) A new store's starter content comes from its country pack
 - [ADR-0376](../adr/0376-the-configuration-wake-travels-on-the-order-request-a-store-holds-open.md) The configuration wake travels on the order request a store holds open
-- [ADR-0377](../adr/0377-a-vendor-or-partner-order-the-store-was-not-handed-expires.md) A vendor's or partner's order the store was not handed expires, and its sender is told
 
 ## Citations of ADRs that do not exist
 

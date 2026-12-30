@@ -106,6 +106,9 @@ use fleet_rows::store_in_handover;
 mod admin_keys;
 #[path = "cloud/connectors.rs"]
 mod connectors;
+#[path = "cloud/fake_order_queue.rs"]
+mod fake_order_queue;
+use fake_order_queue::FakeOrderQueue;
 #[path = "cloud/floor.rs"]
 mod floor;
 #[path = "cloud/floor_tree.rs"]
@@ -142,6 +145,8 @@ mod package_compile;
 mod package_pin;
 #[path = "cloud/packages.rs"]
 mod packages;
+#[path = "cloud/partner_refusals.rs"]
+mod partner_refusals;
 #[path = "cloud/people.rs"]
 mod people;
 #[path = "cloud/people_ceilings.rs"]
@@ -283,8 +288,7 @@ use pos_cloud::registry::{
     TenantRecord,
 };
 use pos_cloud::relay::{
-    OrderQueueId, OrderQueueStore, OrderRecord, OrderRelay, OrderStatus, PendingOrder,
-    QueuedOrderPayload, StoreOutcome, orders_sync_router_with_cap,
+    OrderQueueStore as _, OrderRelay, StoreOutcome, orders_sync_router_with_cap,
 };
 use pos_cloud::store_groups::{
     BatchResult, ConfigBatch, ConfigBatchId, StoreGroup, StoreGroupId, StoreGroupStore,
@@ -4678,137 +4682,6 @@ impl ConfigTreeStore for EmptyConfigTrees {
         _print_agents: Option<Vec<PrintAgentStanding>>,
     ) -> Result<(), ConfigStoreError> {
         Ok(())
-    }
-}
-
-/// One queued order the fake holds.
-#[derive(Clone)]
-struct QueueEntry {
-    tenant: String,
-    queued_id: OrderQueueId,
-    payload: QueuedOrderPayload,
-    status: OrderStatus,
-    expires_after_secs: Option<u32>,
-}
-
-/// An in-memory [`OrderQueueStore`]. Clones share one store, so the relay's `submit` and the
-/// store-facing pull/ack see the same queue.
-#[derive(Clone, Default)]
-struct FakeOrderQueue {
-    entries: Arc<Mutex<Vec<QueueEntry>>>,
-}
-
-impl FakeOrderQueue {
-    fn new() -> Self {
-        Self::default()
-    }
-}
-
-impl OrderQueueStore for FakeOrderQueue {
-    async fn enqueue(
-        &self,
-        tenant: TenantId,
-        queued_id: OrderQueueId,
-        payload: &QueuedOrderPayload,
-        expires_after_secs: Option<u32>,
-    ) -> Result<OrderRecord, PortError> {
-        let mut entries = self.entries.lock().expect("queue lock");
-        let tenant = tenant.to_string();
-        if let Some(found) = entries.iter().find(|entry| {
-            entry.tenant == tenant
-                && entry.payload.store_id == payload.store_id
-                && entry.payload.sales_channel == payload.sales_channel
-                && entry.payload.external_reference == payload.external_reference
-        }) {
-            return Ok(OrderRecord {
-                queued_id: found.queued_id,
-                status: found.status.clone(),
-            });
-        }
-        entries.push(QueueEntry {
-            tenant,
-            queued_id,
-            payload: payload.clone(),
-            status: OrderStatus::Pending,
-            expires_after_secs,
-        });
-        Ok(OrderRecord {
-            queued_id,
-            status: OrderStatus::Pending,
-        })
-    }
-
-    async fn outcome(
-        &self,
-        tenant: TenantId,
-        store_id: StoreId,
-        sales_channel: &str,
-        external_reference: &str,
-    ) -> Result<Option<OrderRecord>, PortError> {
-        let entries = self.entries.lock().expect("queue lock");
-        let tenant = tenant.to_string();
-        let store = store_id.to_string();
-        Ok(entries
-            .iter()
-            .find(|entry| {
-                entry.tenant == tenant
-                    && entry.payload.store_id == store
-                    && entry.payload.sales_channel == sales_channel
-                    && entry.payload.external_reference == external_reference
-            })
-            .map(|entry| OrderRecord {
-                queued_id: entry.queued_id,
-                status: entry.status.clone(),
-            }))
-    }
-
-    async fn pull_pending(
-        &self,
-        tenant: TenantId,
-        store_id: StoreId,
-        limit: u32,
-    ) -> Result<Vec<PendingOrder>, PortError> {
-        let entries = self.entries.lock().expect("queue lock");
-        let tenant = tenant.to_string();
-        let store = store_id.to_string();
-        let cap = usize::try_from(limit).unwrap_or(usize::MAX);
-        Ok(entries
-            .iter()
-            .filter(|entry| {
-                entry.tenant == tenant
-                    && entry.payload.store_id == store
-                    && matches!(entry.status, OrderStatus::Pending)
-            })
-            .take(cap)
-            .map(|entry| PendingOrder {
-                queued_id: entry.queued_id,
-                payload: entry.payload.clone(),
-                late: false,
-            })
-            .collect())
-    }
-
-    async fn record_outcome(
-        &self,
-        tenant: TenantId,
-        store_id: StoreId,
-        queued_id: OrderQueueId,
-        outcome: &StoreOutcome,
-    ) -> Result<bool, PortError> {
-        let mut entries = self.entries.lock().expect("queue lock");
-        let tenant = tenant.to_string();
-        let store = store_id.to_string();
-        if let Some(entry) = entries.iter_mut().find(|entry| {
-            entry.tenant == tenant
-                && entry.payload.store_id == store
-                && entry.queued_id == queued_id
-                && matches!(entry.status, OrderStatus::Pending)
-        }) {
-            entry.status = OrderStatus::Reported(outcome.clone());
-            Ok(true)
-        } else {
-            Ok(false)
-        }
     }
 }
 

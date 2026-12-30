@@ -82,6 +82,8 @@ pub struct ReadModels<Rg, Fl, Wh> {
     pub late_events: Option<Arc<dyn super::late::LateEvents>>,
     /// Where a sweep notes the waiting orders it removed, which raise `orders_unserved` (ADR-0367), or `None`.
     pub unserved_orders: Option<Arc<dyn super::unserved::UnservedOrders>>,
+    /// Where vendors' and partners' orders expire, which raise `orders_expired` (ADR-0377), or `None`.
+    pub expired_orders: Option<Arc<dyn super::expired::ExpiredOrders>>,
 }
 
 /// Reconciles the firing set against the store: opens a new alert for each firing condition that has
@@ -253,6 +255,8 @@ where
         .extend(super::late::late_alerts(models.late_events.as_deref(), &tenant_ids, now_ms).await);
     let unserved = models.unserved_orders.as_deref();
     firing.extend(super::unserved::unserved_alerts(unserved, &tenant_ids, now_ms).await);
+    let expired = models.expired_orders.as_deref();
+    firing.extend(super::expired::expired_alerts(expired, &tenant_ids, now_ms).await);
     let mut salt = 0_u128;
     let (opened, resolved) = reconcile(alerts, now, &firing, || {
         salt += 1;

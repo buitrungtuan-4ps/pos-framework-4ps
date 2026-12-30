@@ -2,7 +2,7 @@
 // Proprietary and confidential. Internal use only. See LICENSE.
 
 //! A queued order is handed to its store or expires, never both (ADR-0348 decisions 2,
-//! 3 and 5).
+//! 3 and 5; ADR-0377 decisions 3 and 6).
 
 use store_postgres::{ORDER_EXPIRED, OrderQueueRow, PostgresOrderQueue};
 
@@ -97,6 +97,175 @@ fn an_overdue_order_expires_and_a_handed_one_never_does() {
         );
         let row = send(&queue, "handed", "QUEUED00000000000000000007", Some(60)).await;
         assert_eq!(row.status, "pending");
+    });
+}
+
+/// The job expires what nobody reads, and only what is overdue and was never handed over. For a vendor or a
+/// partner that is final: the same reference sent again is the same refusal.
+#[test]
+fn the_job_expires_what_nobody_reads_and_a_vendors_order_stays_expired() {
+    const DELIVERY: &str = "SALES_CHANNEL_DELIVERY";
+    block_on(async {
+        let (store, admin) = prepared().await.expect("prepare the database");
+        let queue = store.order_queue();
+        let offer = |reference: &'static str, queued: &'static str| {
+            let queue = queue.clone();
+            async move {
+                let payload = serde_json::json!({ "reference": reference });
+                queue
+                    .enqueue(
+                        TENANT,
+                        SHOP,
+                        DELIVERY,
+                        reference,
+                        queued,
+                        &payload,
+                        Some(600),
+                    )
+                    .await
+                    .expect("enqueue")
+            }
+        };
+        offer("handed", "QUEUED00000000000000000001").await;
+        queue.pull_pending(TENANT, SHOP, 10).await.expect("pull");
+        offer("one", "QUEUED00000000000000000002").await;
+        offer("two", "QUEUED00000000000000000003").await;
+        offer("in time", "QUEUED00000000000000000004").await;
+        for reference in ["handed", "one", "two"] {
+            age(&admin, reference).await;
+        }
+
+        assert_eq!(queue.expire_overdue(1).await.expect("a page"), 1);
+        assert_eq!(queue.expire_overdue(10).await.expect("the rest"), 1);
+        assert_eq!(queue.expire_overdue(10).await.expect("nothing left"), 0);
+        for (reference, over) in [
+            ("handed", false),
+            ("one", true),
+            ("two", true),
+            ("in time", false),
+        ] {
+            let row = queue
+                .outcome(TENANT, SHOP, DELIVERY, reference)
+                .await
+                .expect("read")
+                .expect("queued");
+            assert_eq!(expired(&row), over, "{reference}");
+        }
+        assert_eq!(content(&admin, "one").await, serde_json::json!({}));
+
+        let again = offer("one", "QUEUED00000000000000000005").await;
+        assert!(expired(&again), "{again:?}");
+        let pulled = queue.pull_pending(TENANT, SHOP, 10).await.expect("pull");
+        assert_eq!(pulled.len(), 2, "the handed one and the one in time");
+    });
+}
+
+/// Whoever refuses a vendor's order, its vendor is due an answer until it is told, and a partner's is due
+/// none (ADR-0377 decision 4).
+#[test]
+fn every_refusal_of_a_vendors_order_is_due_until_it_is_told() {
+    const DELIVERY: &str = "SALES_CHANNEL_DELIVERY";
+    const VENDOR: &str = "VENDOR00000000000000000AA";
+    block_on(async {
+        let (store, admin) = prepared().await.expect("prepare the database");
+        let queue = store.order_queue();
+        let offers = [
+            ("read", "QUEUED00000000000000000001", Some(VENDOR)),
+            ("job", "QUEUED00000000000000000002", Some(VENDOR)),
+            ("refused", "QUEUED00000000000000000003", Some(VENDOR)),
+            ("taken", "QUEUED00000000000000000004", Some(VENDOR)),
+            ("partner", "QUEUED00000000000000000005", None),
+        ];
+        for (reference, queued, vendor) in offers {
+            let payload = serde_json::json!({ "vendor_id": vendor });
+            queue
+                .enqueue(
+                    TENANT,
+                    SHOP,
+                    DELIVERY,
+                    reference,
+                    queued,
+                    &payload,
+                    Some(600),
+                )
+                .await
+                .expect("enqueue");
+        }
+        let refused = serde_json::json!({ "outcome": "rejected", "status": "not_found" });
+        let taken = serde_json::json!({ "outcome": "accepted" });
+        for (queued, outcome) in [(offers[2].1, &refused), (offers[3].1, &taken)] {
+            queue
+                .record_outcome(TENANT, SHOP, queued, outcome)
+                .await
+                .expect("report");
+        }
+        for reference in ["read", "job", "partner"] {
+            age(&admin, reference).await;
+        }
+        queue
+            .outcome(TENANT, SHOP, DELIVERY, "read")
+            .await
+            .expect("read");
+        assert_eq!(queue.expire_overdue(10).await.expect("expire"), 2);
+
+        let due = || async {
+            let rows = queue.refusals_due(600, 10).await.expect("due");
+            let mut rows: Vec<_> = rows
+                .into_iter()
+                .map(|row| {
+                    assert_eq!(row.vendor_id, VENDOR);
+                    (row.external_reference, row.expired)
+                })
+                .collect();
+            rows.sort();
+            rows
+        };
+        let named = |reference: &str, expired| (reference.to_owned(), expired);
+        assert_eq!(
+            due().await,
+            [
+                named("job", true),
+                named("read", true),
+                named("refused", false)
+            ]
+        );
+        queue.refusal_told(TENANT, offers[0].1).await.expect("told");
+        assert_eq!(due().await, [named("job", true), named("refused", false)]);
+        admin
+            .batch_execute(
+                "UPDATE order_queue SET refusal_due_at = now() - interval '11 minutes' \
+                 WHERE refusal_due_at IS NOT NULL",
+            )
+            .await
+            .expect("age");
+        assert_eq!(due().await, [], "past the ten minutes nobody tries again");
+
+        // What HQ is told: the three that expired, the partner's among them, and the two never told.
+        let now: i64 = admin
+            .query_one("SELECT (extract(epoch FROM now()) * 1000)::bigint", &[])
+            .await
+            .expect("the time")
+            .get(0);
+        let counts = async |since: i64| {
+            let rows = queue.expired_since(since, 600).await.expect("counts");
+            let count = |row: &store_postgres::ExpiredOrdersRow| (row.expired, row.untold);
+            rows.iter().map(count).collect::<Vec<_>>()
+        };
+        assert_eq!(counts(now - 3_600_000).await, [(3, 2)]);
+        assert_eq!(
+            counts(now + 60_000).await,
+            [],
+            "a day later nothing is left to say"
+        );
+        let guest = send(&queue, "guest", "QUEUED00000000000000000009", Some(60)).await;
+        assert_eq!(guest.status, "pending");
+        age(&admin, "guest").await;
+        assert!(expired(&standing(&queue, "guest").await));
+        assert_eq!(
+            counts(now - 3_600_000).await,
+            [(3, 2)],
+            "a guest's is not counted"
+        );
     });
 }
 

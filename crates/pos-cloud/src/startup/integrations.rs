@@ -8,12 +8,14 @@ use std::sync::Arc;
 
 use axum::Router;
 use pos_cloud::clock::SystemClock;
+use pos_cloud::connectors::answer::{VendorCalls, https_vendor_calls};
 use pos_cloud::connectors::recipient::CloudRecipients;
+use pos_cloud::gateway::call::GatewayTransport;
 use pos_cloud::http;
 use pos_cloud::keys::Keys;
 use pos_cloud::relay::OrderRelay;
 use pos_cloud::wake::SharedWake;
-use store_postgres::{PostgresConfigTrees, PostgresStore};
+use store_postgres::{PostgresConfigTrees, PostgresConnections, PostgresStore};
 
 use super::routes::RouteDeps;
 
@@ -134,6 +136,20 @@ fn delivery_routes(store: &PostgresStore, keys: Option<&Keys>, relay_wake: &Shar
             (keys.cloned(), runs(store)),
         ))
         .merge(recipient_routes(store))
+}
+
+/// Calls to delivery vendors that no store asks for: the refusals of ADR-0377 decision 4, over the same
+/// guarded outbound client as a store's answers.
+pub(crate) fn vendor_calls(
+    store: &PostgresStore,
+    keys: Option<&Keys>,
+) -> VendorCalls<PostgresConnections, SystemClock, impl GatewayTransport + Send + Sync + use<>> {
+    https_vendor_calls(
+        store.connections(),
+        SystemClock,
+        vec![Arc::new(pos_cloud::connectors::demo::DemoConnector)],
+        (keys.cloned(), runs(store)),
+    )
 }
 
 /// What each connection last did (ADR-0270), kept in the cloud's database.
