@@ -2,7 +2,7 @@
 // Proprietary and confidential. Internal use only. See LICENSE.
 
 //! The alert seam over its `store-postgres` table
-//! ([ADR-0073](../../../../docs/adr/0073-operational-alerts.md)).
+//! ([ADR-0073](../../../../docs/adr/0073-alerting.md)).
 
 use pos_ports::PortError;
 use pos_proto::ids::TenantId;
