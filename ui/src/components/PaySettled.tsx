@@ -6,6 +6,7 @@
 import { Show } from "solid-js";
 import { useNavigate } from "@solidjs/router";
 
+import { Button } from "../../../packages/ui-kit/src/Button";
 import type { BillResponse, ReprintResponse } from "../api/schemas";
 import { t } from "../i18n";
 import { Notice } from "../kit/Notice";
@@ -69,15 +70,15 @@ export function PaySettled(props: {
         </p>
       </Show>
       <Show when={can("billing.receipt.reprint")}>
-      <button
-        type="button"
-        class="mt-3 min-h-touch w-full rounded-token border border-line text-sm"
+      <Button
+        kind="quiet"
+        class="mt-3 w-full"
         data-step="printAgain"
         disabled={props.printing}
         onClick={() => void props.printAgain(props.bill.bill_id)}
       >
         {t(props.printing ? "common.sending" : "pay.print_again")}
-      </button>
+      </Button>
       </Show>
       <Show when={props.copy}>
         {(printed) => (
