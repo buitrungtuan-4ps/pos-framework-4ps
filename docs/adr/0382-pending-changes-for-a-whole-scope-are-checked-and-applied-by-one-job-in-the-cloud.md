@@ -104,3 +104,29 @@ corrected twice for each fault in how a store is written.
 - A check grows old. The bar shows its time, and decision 2 makes an old one harmless.
 - To be built in four changes: the check and its read; the apply, the stop and the report; the console on the job; the
   removal of the browser's batch.
+
+## Measured, 2026-12-30: the check alone
+
+A release build and PostgreSQL 16 on one shared development machine of 4 cores; 1,000 made-up stores, one menu of
+300 dishes in three channels (585 kB a store), 20 people and 25 tables a store. Tax and menu had changed, and
+people, floor and inventory were unpublished, so five nodes differed at every store. Two runs each.
+
+| | With the menu | Same chain, no menu published |
+|---|---|---|
+| The whole check | 51 s and 48 s | 13 s and 14 s |
+| Processor time, cloud / database | 76 s / 43 s | 12 s / 7 s |
+| The cloud's peak memory | 336 to 345 MiB, from 79 | 55 to 65 MiB, from 39 |
+| Another console read meanwhile, p95 (idle: 2.4 to 4.8 ms) | 18 ms, at most 40 ms | 7 ms, at most 17 ms |
+| A publish that came due during the check was applied within | 0.4 s | 0.4 s |
+| The read of the counts, p95 | 25 ms, 0.6 kB | 15 ms, 0.6 kB |
+
+The first version took 132 s with the menu, 1.4 GiB, and held up another read for 5.8 s. Three reads were at fault,
+and each made every publish to many stores slow as well as the check: the stores' countries were read with their
+whole configuration, the chain's people were read again for each store, and a store's document was composed again
+for each node. With them put right the check uses about two and a half of four cores while it runs. Event ingest
+was not measured beside it.
+
+What is stored differs from the consequences above in this: a check's stores, and when each was compared, are rows of
+a new table, `release_stores`, because a store where nothing differs has no pair to say that it was reached; and
+`releases` also names the brand or store a check was asked for and the nodes it covers. "Stopped by" comes with the
+change that stops.
