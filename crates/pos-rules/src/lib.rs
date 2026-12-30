@@ -118,7 +118,8 @@ impl Rules {
     ///
     /// # Errors
     ///
-    /// [`RuleError::TooLong`] before parsing; [`RuleError::Syntax`]; then the first of
+    /// [`RuleError::TooLong`] before parsing; [`RuleError::Syntax`], or [`RuleError::TooDeep`] for a
+    /// chain past the parser's own limit; then the first of
     /// [`RuleError::TooDeep`], [`RuleError::TooManyNodes`], [`RuleError::LoopMacro`],
     /// [`RuleError::FunctionNotAllowed`], [`RuleError::DoubleNotAllowed`],
     /// [`RuleError::StructNotAllowed`] or [`RuleError::UnknownVariable`] the walk meets; or
@@ -135,7 +136,7 @@ impl Rules {
             let program = self
                 .env
                 .compile(source)
-                .map_err(|error| RuleError::Syntax(error.to_string()))?;
+                .map_err(|error| dialect::unparsed(&error))?;
             dialect::check(program.expression())?;
             Ok(Condition {
                 program,
