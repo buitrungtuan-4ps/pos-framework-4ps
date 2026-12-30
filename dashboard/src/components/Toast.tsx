@@ -12,9 +12,13 @@ import { useEscape } from "../lib/escape";
 import { Icon } from "./icons";
 
 type Tone = "ok" | "danger";
-type Note = { id: number; tone: Tone; message: string };
+/** A button in the message, for the one thing to do about it: put back what was just done. */
+export type ToastAction = { readonly label: string; readonly run: () => void };
+type Note = { id: number; tone: Tone; message: string; action?: ToastAction };
 
 const DISMISS_MS = 5000;
+// Longer when there is something to press: read it, decide, and reach it by keyboard.
+const DISMISS_WITH_ACTION_MS = 12_000;
 const HISTORY_MAX = 50;
 
 const [history, setHistory] = createSignal<Note[]>([]);
@@ -25,17 +29,17 @@ function dismiss(id: number): void {
   setLive((current) => current.filter((note) => note.id !== id));
 }
 
-function push(tone: Tone, message: string): void {
+function push(tone: Tone, message: string, action?: ToastAction): void {
   sequence += 1;
-  const note: Note = { id: sequence, tone, message };
+  const note: Note = { id: sequence, tone, message, action };
   setHistory((current) => [note, ...current].slice(0, HISTORY_MAX));
   setLive((current) => [...current, note]);
-  setTimeout(() => dismiss(note.id), DISMISS_MS);
+  setTimeout(() => dismiss(note.id), action ? DISMISS_WITH_ACTION_MS : DISMISS_MS);
 }
 
 /** The app-wide toast API. */
 export const toast = {
-  ok: (message: string) => push("ok", message),
+  ok: (message: string, action?: ToastAction) => push("ok", message, action),
   error: (message: string) => push("danger", message),
 };
 
@@ -54,6 +58,20 @@ export function ToastHost() {
             class={`pointer-events-auto flex max-w-md items-start gap-3 rounded-token border bg-surface px-3 py-2 text-sm shadow-overlay ${toneClass(note.tone)}`}
           >
             <span class="flex-1 whitespace-pre-line text-ink">{note.message}</span>
+            <Show when={note.action}>
+              {(action) => (
+                <button
+                  type="button"
+                  class="shrink-0 rounded-token font-medium text-accent underline"
+                  onClick={() => {
+                    dismiss(note.id);
+                    action().run();
+                  }}
+                >
+                  {action().label}
+                </button>
+              )}
+            </Show>
             <button
               type="button"
               aria-label={t("toast.dismiss")}
