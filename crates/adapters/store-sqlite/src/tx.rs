@@ -16,6 +16,7 @@ use pos_ports::config_store::ConfigUpdate;
 use pos_ports::{PortError, PortName, TxContext};
 use pos_proto::envelope::{EventEnvelope, RawPayload};
 
+use crate::request_ledger::RequestWrite;
 use crate::writer::{Command, IntakeWrite, SubjectWrite};
 
 /// A store transaction: a buffer of pending writes and the handle that flushes them.
@@ -25,11 +26,19 @@ use crate::writer::{Command, IntakeWrite, SubjectWrite};
 #[derive(Debug)]
 pub struct SqliteTx {
     pub(crate) commands: mpsc::Sender<Command>,
+    pub(crate) writes: Writes,
+}
+
+/// What a transaction writes when it commits.
+#[derive(Debug, Default)]
+pub(crate) struct Writes {
     pub(crate) events: Vec<EventEnvelope<RawPayload>>,
     pub(crate) config: Option<ConfigUpdate>,
     /// The inbound-order idempotency row to write with the order (ADR-0064), if any. Buffered by
     /// `IntakeLedger::record` and flushed in the same SQLite transaction as `events`.
     pub(crate) intake: Option<IntakeWrite>,
+    /// The request key the act was sent with, if any (ADR-0354). Buffered by `RequestLedger::use_key`.
+    pub(crate) request: Option<RequestWrite>,
     /// The subject rows to write with the events that reference them
     /// ([ADR-0107](../../../../docs/adr/0107-the-buyer-is-a-subject.md)). Buffered by
     /// `SubjectStore::record` and flushed in the same SQLite transaction as `events`, so a settle
@@ -38,24 +47,26 @@ pub struct SqliteTx {
     pub(crate) subjects: Vec<SubjectWrite>,
 }
 
-impl TxContext for SqliteTx {
-    async fn commit(self) -> Result<(), PortError> {
-        // Nothing to do if the transaction touched nothing — a begin with no append, apply, or
-        // intake record.
-        if self.events.is_empty()
+impl Writes {
+    fn is_empty(&self) -> bool {
+        self.events.is_empty()
             && self.config.is_none()
             && self.intake.is_none()
+            && self.request.is_none()
             && self.subjects.is_empty()
-        {
+    }
+}
+
+impl TxContext for SqliteTx {
+    async fn commit(self) -> Result<(), PortError> {
+        // Nothing to do if the transaction touched nothing.
+        if self.writes.is_empty() {
             return Ok(());
         }
         let (reply, outcome) = oneshot::channel();
         self.commands
             .send(Command::Commit {
-                events: self.events,
-                config: self.config,
-                intake: self.intake,
-                subjects: self.subjects,
+                writes: Box::new(self.writes),
                 reply,
             })
             .await

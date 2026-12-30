@@ -32,6 +32,7 @@ use pos_ports::event_store::{
     OutboxPosition, OutboxRecord,
 };
 use pos_ports::intake_ledger::{IntakeLedger, IntakeRecord};
+use pos_ports::request_ledger::{RequestAnswer, RequestKey, RequestLedger, RequestRecord, UsedKey};
 use pos_ports::subject_store::{SubjectRecord, SubjectStore};
 use pos_ports::{PortError, PortName, Transactional, TxContext};
 use sha2::{Digest as _, Sha256};
@@ -72,6 +73,8 @@ struct StoreState {
     /// (ADR-0064). Written in the order's own transaction, so a committed record always has its
     /// order.
     intake: BTreeMap<(StoreId, String, String), IntakeRecord>,
+    /// The request keys used, by `(store, key)` (ADR-0354).
+    requests: BTreeMap<(StoreId, RequestKey), UsedKey>,
     /// The store-local subject store, keyed by `(store, subject)`
     /// ([ADR-0107](../../../docs/adr/0107-the-buyer-is-a-subject.md)) — where personal data lives so
     /// the immutable log never has to. Written in the settle's own transaction, so a committed
@@ -79,7 +82,7 @@ struct StoreState {
     subjects: BTreeMap<(StoreId, SubjectId), SubjectRecord>,
 }
 
-/// An in-memory `EventStore`, `ConfigStore`, `IntakeLedger`, `SubjectStore` and `DeviceRegistry`.
+/// An in-memory `EventStore`, `ConfigStore`, `IntakeLedger`, `RequestLedger`, `SubjectStore` and `DeviceRegistry`.
 ///
 /// The device registry is a delegated [`FakeDeviceRegistry`] rather than more fields on
 /// [`StoreState`], because the real `store-sqlite` adapter keeps it in the same database but shares
@@ -127,6 +130,8 @@ pub struct FakeTx {
     /// The inbound-order idempotency row to write with the order (ADR-0064), if any:
     /// `(store, sales_channel, external_reference, record)`.
     intake: Option<(StoreId, String, String, IntakeRecord)>,
+    /// The request key the act was sent with, if any (ADR-0354).
+    request: Option<(StoreId, RequestKey, RequestRecord)>,
     /// The subject rows to write with the events that reference them (ADR-0107), if any. A `Vec`
     /// rather than an `Option` because one transaction may record more than one person, and the
     /// port promises all of them land together.
@@ -172,6 +177,19 @@ impl TxContext for FakeTx {
     async fn commit(self) -> Result<(), PortError> {
         let mut state = lock(&self.state);
         refuse_a_taken_intake_key(&state, self.intake.as_ref())?;
+        if let Some((store_id, key, request)) = self.request {
+            if state.requests.contains_key(&(store_id, key.clone())) {
+                return Err(PortError::already_exists(
+                    PortName::RequestLedger,
+                    "this request key is used",
+                ));
+            }
+            let used = UsedKey {
+                request,
+                answer: None,
+            };
+            state.requests.insert((store_id, key), used);
+        }
         for envelope in self.events {
             land(&mut state, envelope);
         }
@@ -304,6 +322,7 @@ impl Transactional for FakeStore {
             events: Vec::new(),
             config: None,
             intake: None,
+            request: None,
             subjects: Vec::new(),
         })
     }
@@ -544,6 +563,65 @@ impl IntakeLedger for FakeStore {
                 external_reference.to_owned(),
             ))
             .cloned())
+    }
+}
+
+impl RequestLedger for FakeStore {
+    async fn use_key(
+        &self,
+        tx: &mut FakeTx,
+        store_id: StoreId,
+        key: &RequestKey,
+        request: &RequestRecord,
+    ) -> Result<(), PortError> {
+        tx.request = Some((store_id, key.clone(), request.clone()));
+        Ok(())
+    }
+
+    async fn used_key(
+        &self,
+        store_id: StoreId,
+        key: &RequestKey,
+    ) -> Result<Option<UsedKey>, PortError> {
+        let state = lock(&self.state);
+        Ok(state.requests.get(&(store_id, key.clone())).cloned())
+    }
+
+    async fn keep_answer(
+        &self,
+        store_id: StoreId,
+        key: &RequestKey,
+        answer: &RequestAnswer,
+    ) -> Result<bool, PortError> {
+        let mut state = lock(&self.state);
+        match state.requests.get_mut(&(store_id, key.clone())) {
+            Some(used) if used.answer.is_none() => {
+                used.answer = Some(answer.clone());
+                Ok(true)
+            }
+            _ => Ok(false),
+        }
+    }
+
+    async fn forget_keys(
+        &self,
+        store_id: StoreId,
+        before: Timestamp,
+        limit: u32,
+    ) -> Result<u64, PortError> {
+        let mut state = lock(&self.state);
+        let mut old: Vec<_> = state
+            .requests
+            .iter()
+            .filter(|((store, _), used)| *store == store_id && used.request.received_at < before)
+            .map(|(key, used)| (used.request.received_at, key.clone()))
+            .collect();
+        old.sort();
+        old.truncate(usize::try_from(limit).unwrap_or(usize::MAX));
+        for (_, key) in &old {
+            state.requests.remove(key);
+        }
+        Ok(u64::try_from(old.len()).unwrap_or(u64::MAX))
     }
 }
 
