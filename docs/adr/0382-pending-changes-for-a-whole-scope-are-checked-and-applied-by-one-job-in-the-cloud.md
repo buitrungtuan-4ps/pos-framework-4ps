@@ -98,7 +98,7 @@ corrected twice for each fault in how a store is written.
   a thousand made-up stores, one after another, took 3.5 and 5.6 seconds in two runs of a debug build on
   a shared development machine, and about 1 second where nothing differed. A menu costs more and was not measured. The first change to land measures the
   whole check before anything is applied by it.
-- The database gains, additively: on `releases` a kind, the brand or store a check was asked for, the nodes it
+- The database gains, additively: on `releases` a kind, the brand, country or store a check was asked for, the nodes it
   covers and a "stopped by"; a digest and a field count on `scheduled_publishes`, whose value may then be empty; a
   table `release_stores` with a check's stores and when each was compared; and the states above. There are new routes to start, read,
   apply and stop. No port, event, `pos-proto` type or permission changes, and no store sees a difference.
@@ -131,6 +131,7 @@ was not measured beside it.
 
 - Decisions 1 (a country is a scope) and 6 (a confirmation recorded at save) and the consequences above were
   brought up to date with what was built. "Stopped by" comes with the change that stops.
-- Until the console change, the release list and its routes leave checks out, and the routes do not take a country.
+- Until the console change, the release list and its routes leave checks out. The routes take a country too: the
+  active stores whose published `locale` names it.
 - **Event ingest is measured beside a check before a person can start one from the console**, and the figure is
   written here. If ingest suffers, a check compares fewer stores at a time.
