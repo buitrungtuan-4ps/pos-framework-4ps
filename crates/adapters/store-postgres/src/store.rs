@@ -817,7 +817,7 @@ pub(crate) fn unavailable(error: tokio_postgres::Error) -> PortError {
     PortError::unavailable(PortName::EventStore, "the cloud database failed").with_source(error)
 }
 
-/// Maps a failed insert whose one refusal is a unique index: a unique violation (SQLSTATE `23505`)
+/// Maps a failed write whose one refusal is a unique index: a unique violation (SQLSTATE `23505`)
 /// is the row being there already, [`PortError::already_exists`] with `message`, and every other
 /// failure is the database's, as [`unavailable`] maps it.
 ///

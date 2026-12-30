@@ -266,7 +266,7 @@ impl RoleTemplateStore for PostgresPeople {
         )
         .await
         .map(Version::new)
-        .map_err(|error| RoleTemplateStoreError::new(error.to_string()))
+        .map_err(|error| role_write_error(&error))
     }
 
     async fn list(
@@ -321,7 +321,17 @@ impl RoleTemplateStore for PostgresPeople {
         )
         .await
         .map(update_outcome)
-        .map_err(|error| RoleTemplateStoreError::new(error.to_string()))
+        .map_err(|error| role_write_error(&error))
+    }
+}
+
+/// A refused role write: the unique index refusing the name is a conflict the operator resolves by
+/// choosing another, and anything else is the store's failure.
+fn role_write_error(error: &PortError) -> RoleTemplateStoreError {
+    if error.status() == ErrorStatus::AlreadyExists {
+        RoleTemplateStoreError::NameInUse
+    } else {
+        RoleTemplateStoreError::new(error.to_string())
     }
 }
 
