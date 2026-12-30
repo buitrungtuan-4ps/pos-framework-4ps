@@ -168,7 +168,7 @@ fn reason_code_entropy_unavailable() -> Response {
 }
 
 /// Maps a reason-code store failure to a retryable `503`, logging the detail rather than leaking it.
-fn reason_code_error_response(error: &ReasonCodeStoreError) -> Response {
+pub(in crate::http) fn reason_code_error_response(error: &ReasonCodeStoreError) -> Response {
     tracing::error!(%error, "a reason code store operation failed");
     api_error(
         ErrorStatus::Unavailable,

@@ -10,7 +10,7 @@
 use pos_ports::PortError;
 
 use super::PostgresPeople;
-use crate::store::{RowUpdate, pool_unavailable, unavailable};
+use crate::store::{RowUpdate, already_exists_or_unavailable, pool_unavailable, unavailable};
 
 /// A role template's columns as one write sets them.
 #[derive(Clone, Copy, Debug)]
@@ -28,13 +28,17 @@ pub struct RoleTemplateWrite<'a> {
     pub discount_ceilings_json: Option<&'a str>,
 }
 
+/// What a write is refused with when another role of the tenant has the name.
+const NAME_IN_USE: &str = "the role name is already in use in the tenant";
+
 impl PostgresPeople {
     /// Inserts a role template with every column `write` sets, and returns its version.
     ///
     /// # Errors
     ///
-    /// [`PortError::unavailable`] if the database cannot be reached or the insert fails (including a
-    /// duplicate `(tenant_id, name)`, or a ceilings text that is not a JSON array).
+    /// [`PortError::already_exists`] if the tenant already has a role with that `name` (the
+    /// `role_templates_name_key` index), and [`PortError::unavailable`] if the database cannot be
+    /// reached or the insert fails otherwise (including a ceilings text that is not a JSON array).
     pub async fn insert_role(
         &self,
         id: &str,
@@ -60,7 +64,7 @@ impl PostgresPeople {
                 ],
             )
             .await
-            .map_err(unavailable)?;
+            .map_err(|error| already_exists_or_unavailable(error, NAME_IN_USE))?;
         Ok(row.get(0))
     }
 
@@ -69,6 +73,7 @@ impl PostgresPeople {
     ///
     /// # Errors
     ///
+    /// [`PortError::already_exists`] if another role of the tenant has that `name`, and
     /// [`PortError::unavailable`] if the database cannot be reached.
     pub async fn update_role(
         &self,
@@ -102,7 +107,7 @@ impl PostgresPeople {
                 ],
             )
             .await
-            .map_err(unavailable)?;
+            .map_err(|error| already_exists_or_unavailable(error, NAME_IN_USE))?;
         if let Some(row) = updated {
             return Ok(RowUpdate::Updated(row.get(0)));
         }

@@ -7,6 +7,41 @@ use super::{block_on, prepared};
 use pos_proto::error::ErrorStatus;
 use store_postgres::RowUpdate;
 
+/// A second "Cashier", new or renamed into it, is refused as already existing. It works in a tenant
+/// of its own, so the caller's rows are left as they were.
+async fn a_taken_role_name_is_a_conflict(people: &store_postgres::PostgresPeople) {
+    let insert = async |id: &str, name: &str| {
+        people
+            .insert_role_template(id, "tenant-names", name, "[]", "[]", None)
+            .await
+    };
+    insert("01ROLE000000000000000000N1", "Cashier")
+        .await
+        .expect("the first");
+    let version = insert("01ROLE000000000000000000N2", "Lead")
+        .await
+        .expect("another name");
+    let created = insert("01ROLE000000000000000000N3", "Cashier").await;
+    let renamed = people
+        .set_role_template(
+            "tenant-names",
+            "01ROLE000000000000000000N2",
+            "Cashier",
+            "[]",
+            "[]",
+            "active",
+            None,
+            &version,
+        )
+        .await;
+    for refused in [
+        created.expect_err("a taken name"),
+        renamed.expect_err("a rename into a taken name"),
+    ] {
+        assert_eq!(refused.status(), ErrorStatus::AlreadyExists, "{refused}");
+    }
+}
+
 /// Role templates insert with two jsonb permission sets — what the role grants directly and what
 /// it grants with approval — that round-trip as their JSON text, read back tenant-scoped and
 /// newest-first, and update name/permissions/status. The grant is SELECT/INSERT/UPDATE only — no
@@ -63,6 +98,9 @@ fn role_templates_round_trip_permissions_and_grant() {
                 .is_err(),
             "role names are unique within a tenant"
         );
+
+        // On a create and on a rename the refusal is a conflict, not an outage.
+        a_taken_role_name_is_a_conflict(&people).await;
 
         // Tenant-scoped read; each jsonb permission set round-trips as its JSON text.
         let scoped = people

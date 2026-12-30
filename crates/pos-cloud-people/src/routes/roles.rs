@@ -30,8 +30,8 @@ use crate::config_tree::ConfigTreeStore;
 use crate::discount_ceilings::{DiscountCeilingEntry, read_discount_ceilings};
 use crate::people::{
     AssignmentStore, EmployeeStore, NewRoleTemplate, PermissionInfo, RoleTemplate, RoleTemplateId,
-    RoleTemplateStore, RoleTemplateUpdate, is_known_permission, is_pin_flagged_permission,
-    permission_catalogue, seeded_standard_role,
+    RoleTemplateStore, RoleTemplateStoreError, RoleTemplateUpdate, is_known_permission,
+    is_pin_flagged_permission, permission_catalogue, seeded_standard_role,
 };
 use crate::registry::RegistryStore;
 use crate::version::UpdateOutcome;
@@ -291,6 +291,8 @@ pub(super) fn granted_with_approval(
                                       than 32", body = pos_cloud_api::error_schema::ErrorResponse),
         (status = 401, description = "No session", body = pos_cloud_api::error_schema::ErrorResponse),
         (status = 403, description = "The role lacks console.people.manage", body = pos_cloud_api::error_schema::ErrorResponse),
+        (status = 409, description = "Another role of the tenant, archived ones included, has that name. \
+                                      The error names the `name` field", body = pos_cloud_api::error_schema::ErrorResponse),
         (status = 503, description = "The people store or the entropy source is unavailable", body = pos_cloud_api::error_schema::ErrorResponse),
     ),
     tag = "people",
@@ -351,7 +353,21 @@ where
                 &version,
             )
         }
-        Err(error) => people_error_response(&error),
+        Err(error) => role_write_refusal(&error),
+    }
+}
+
+/// The answer to a role write the store refused. A name another role of the tenant has is a `409` on
+/// `name`, archived roles included, because a name is unique within a tenant and a retry can never
+/// succeed; anything else is the store's failure.
+fn role_write_refusal(error: &RoleTemplateStoreError) -> Response {
+    match error {
+        RoleTemplateStoreError::NameInUse => api_error_with_details(
+            ErrorStatus::AlreadyExists,
+            "another role already has that name: choose another name",
+            &[("name", "ALREADY_EXISTS")],
+        ),
+        RoleTemplateStoreError::Failed(_) => people_error_response(error),
     }
 }
 
@@ -480,6 +496,8 @@ async fn record_role_create<P, R, Cfg, A, C>(
         (status = 401, description = "No session", body = pos_cloud_api::error_schema::ErrorResponse),
         (status = 403, description = "The role lacks console.people.manage", body = pos_cloud_api::error_schema::ErrorResponse),
         (status = 404, description = "The tenant has no role with that id", body = pos_cloud_api::error_schema::ErrorResponse),
+        (status = 409, description = "Another role of the tenant, archived ones included, has that name. \
+                                      The error names the `name` field", body = pos_cloud_api::error_schema::ErrorResponse),
         (status = 412, description = "The role changed since you read it: re-read it and try again", body = pos_cloud_api::error_schema::ErrorResponse),
         (status = 503, description = "The people store, the registry or the store groups is \
                                       unreachable", body = pos_cloud_api::error_schema::ErrorResponse),
@@ -585,7 +603,7 @@ where
         }
         Ok(UpdateOutcome::VersionMismatch) => version_mismatch(),
         Ok(UpdateOutcome::NotFound) => not_found("role"),
-        Err(error) => people_error_response(&error),
+        Err(error) => role_write_refusal(&error),
     }
 }
 

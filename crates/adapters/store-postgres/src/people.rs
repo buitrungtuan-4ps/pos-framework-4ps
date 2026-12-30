@@ -505,8 +505,7 @@ impl PostgresPeople {
     ///
     /// # Errors
     ///
-    /// [`PortError::unavailable`] if the database cannot be reached or the insert fails (including a
-    /// duplicate `(tenant_id, name)`).
+    /// As [`Self::insert_role`].
     pub async fn insert_role_template(
         &self,
         id: &str,
