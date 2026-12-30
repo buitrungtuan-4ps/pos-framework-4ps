@@ -637,7 +637,7 @@ fn an_empty_print_agent_report_replaces_the_list_and_an_absent_one_leaves_it() {
 /// ([ADR-0318](../../../../../docs/adr/0318-a-setting-may-be-written-for-a-country-the-stores-published-country.md)
 /// decision 3).
 #[test]
-fn the_layers_of_every_tree_of_a_tenant_are_read_without_their_history() {
+fn one_node_of_every_tree_of_a_tenant_is_read_without_the_others() {
     block_on(async {
         let (store, _admin) = prepared().await.expect("prepare the database");
         let trees = store.config_trees();
@@ -649,7 +649,7 @@ fn the_layers_of_every_tree_of_a_tenant_are_read_without_their_history() {
         );
         let state = |country: &str| {
             format!(
-                r#"{{"k":20,"layers":[{{}},{{}},{{"locale":{{"country_code":"{country}"}}}},{{}}],"history":[]}}"#
+                r#"{{"k":20,"layers":[{{}},{{}},{{"locale":{{"country_code":"{country}"}},"menu":{{"channels":[]}}}},{{}}],"history":[]}}"#
             )
         };
         for (tenant, store_id, country) in [
@@ -663,7 +663,10 @@ fn the_layers_of_every_tree_of_a_tenant_are_read_without_their_history() {
                 .expect("save");
         }
 
-        let mut rows = trees.load_layers(tenant).await.expect("read the layers");
+        let mut rows = trees
+            .load_layers(tenant, "locale")
+            .await
+            .expect("read the layers");
         rows.sort();
         let read: Vec<(String, serde_json::Value)> = rows
             .into_iter()

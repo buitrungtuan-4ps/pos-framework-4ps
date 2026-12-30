@@ -54,6 +54,10 @@ mod catalog_taxonomy;
 mod cell_standing;
 #[path = "cloud/chain.rs"]
 mod chain;
+#[path = "cloud/change_checks.rs"]
+mod change_checks;
+#[path = "cloud/change_reader.rs"]
+mod change_reader;
 #[path = "cloud/config_drafts.rs"]
 mod config_drafts;
 #[path = "cloud/config_node_writes.rs"]

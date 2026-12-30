@@ -28,7 +28,9 @@ use crate::http::config_nodes::tax_nodes;
 use crate::http::fees::{FeePublishOutcome, TenantFeeRules, fees_left_behind};
 use crate::http::floor::floor_nodes;
 use crate::http::inventory::inventory_nodes;
-use crate::http::people::{permissions_nodes, store_locale};
+use crate::http::people::{
+    ChainPeople, StoreLocale, permissions_nodes, permissions_nodes_of, store_locale,
+};
 use crate::http::reason_codes::{reason_code_error_response, reason_code_nodes};
 use crate::inventory::InventoryStore;
 use crate::people::{AssignmentStore, EmployeeStore, RoleTemplateStore};
@@ -58,7 +60,7 @@ where
     fn plan<'a>(
         &'a self,
         tenant_id: TenantId,
-        _arguments: &'a serde_json::Value,
+        _arguments: &serde_json::Value,
     ) -> BoxFuture<'a, Result<Box<dyn BatchNodePlan + 'a>, Response>> {
         Box::pin(async move {
             let (nodes, rates) = tax_nodes(&self.tax_rates, tenant_id).await?;
@@ -91,7 +93,7 @@ where
     fn plan<'a>(
         &'a self,
         tenant_id: TenantId,
-        _arguments: &'a serde_json::Value,
+        _arguments: &serde_json::Value,
     ) -> BoxFuture<'a, Result<Box<dyn BatchNodePlan + 'a>, Response>> {
         Box::pin(async move {
             let (nodes, campaigns) = campaigns_nodes(&self.campaigns, tenant_id).await?;
@@ -124,7 +126,7 @@ where
     fn plan<'a>(
         &'a self,
         tenant_id: TenantId,
-        _arguments: &'a serde_json::Value,
+        _arguments: &serde_json::Value,
     ) -> BoxFuture<'a, Result<Box<dyn BatchNodePlan + 'a>, Response>> {
         Box::pin(async move {
             let (nodes, summary) = inventory_nodes(&self.inventory, tenant_id).await?;
@@ -167,7 +169,7 @@ where
     fn plan<'a>(
         &'a self,
         tenant_id: TenantId,
-        _arguments: &'a serde_json::Value,
+        _arguments: &serde_json::Value,
     ) -> BoxFuture<'a, Result<Box<dyn BatchNodePlan + 'a>, Response>> {
         Box::pin(async move {
             let (nodes, summary) = reason_code_nodes(&self.reason_codes, tenant_id).await?;
@@ -280,10 +282,11 @@ where
     fn plan<'a>(
         &'a self,
         tenant_id: TenantId,
-        arguments: &'a serde_json::Value,
+        arguments: &serde_json::Value,
     ) -> BoxFuture<'a, Result<Box<dyn BatchNodePlan + 'a>, Response>> {
+        let parsed = batch_arguments::<MenuBatchArguments>(self.key(), arguments);
         Box::pin(async move {
-            let parsed: MenuBatchArguments = batch_arguments(self.key(), arguments)?;
+            let parsed = parsed?;
             let menu_id = match parse_ulid_fields([("menu_id", &parsed.menu_id)]) {
                 Ok([menu_id]) => MenuId::new(menu_id),
                 Err(refusal) => return Err(refusal),
@@ -316,6 +319,8 @@ struct PermissionsBatchPlan<'a, P, Cfg> {
     people: &'a P,
     config_trees: &'a Cfg,
     tenant_id: TenantId,
+    /// The chain's people, where they are read once for every store: a plan that only compares.
+    chain: Option<ChainPeople>,
 }
 
 impl<P, Cfg> BatchNodePlan for PermissionsBatchPlan<'_, P, Cfg>
@@ -338,6 +343,21 @@ where
                 .map(|(nodes, _staff)| nodes)
         })
     }
+
+    fn compile_on<'t>(
+        &'t self,
+        store_id: StoreId,
+        tree: Option<&'t ConfigTreeState>,
+    ) -> BoxFuture<'t, Result<Vec<(String, serde_json::Value)>, Response>> {
+        let Some(chain) = &self.chain else {
+            return self.compile_for(store_id);
+        };
+        Box::pin(async move {
+            permissions_nodes_of(self.people, chain, store_id, StoreLocale::in_tree(tree))
+                .await
+                .map(|(nodes, _staff)| nodes)
+        })
+    }
 }
 
 impl<P, Cfg> BatchNode for PermissionsBatchNode<P, Cfg>
@@ -356,14 +376,30 @@ where
     fn plan<'a>(
         &'a self,
         tenant_id: TenantId,
-        _arguments: &'a serde_json::Value,
+        _arguments: &serde_json::Value,
     ) -> BoxFuture<'a, Result<Box<dyn BatchNodePlan + 'a>, Response>> {
         Box::pin(core::future::ready(Ok(Box::new(PermissionsBatchPlan {
             people: &self.people,
             config_trees: &self.config_trees,
             tenant_id,
+            chain: None,
         })
             as Box<dyn BatchNodePlan + 'a>)))
+    }
+
+    fn plan_to_compare<'a>(
+        &'a self,
+        tenant_id: TenantId,
+        _arguments: &serde_json::Value,
+    ) -> BoxFuture<'a, Result<Box<dyn BatchNodePlan + 'a>, Response>> {
+        Box::pin(async move {
+            Ok(Box::new(PermissionsBatchPlan {
+                people: &self.people,
+                config_trees: &self.config_trees,
+                tenant_id,
+                chain: Some(ChainPeople::read(&self.people, tenant_id).await?),
+            }) as Box<dyn BatchNodePlan + 'a>)
+        })
     }
 }
 
@@ -413,7 +449,7 @@ where
     fn plan<'a>(
         &'a self,
         tenant_id: TenantId,
-        _arguments: &'a serde_json::Value,
+        _arguments: &serde_json::Value,
     ) -> BoxFuture<'a, Result<Box<dyn BatchNodePlan + 'a>, Response>> {
         Box::pin(core::future::ready(Ok(Box::new(FloorBatchPlan {
             floor: &self.floor,

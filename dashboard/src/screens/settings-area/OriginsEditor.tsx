@@ -11,19 +11,13 @@
 // for good when it fails; once someone has edited the list, a later read does not seed over it until
 // it is saved or the store changes (`lib/seeded-form.ts`).
 
-import { createSignal, For, Show } from "solid-js";
+import { For, Show } from "solid-js";
 
 import { api } from "../../api/client";
-import { saveNodeDraft } from "../../api/config-drafts";
-import type { ConfigDraft } from "../../api/schemas";
-import { toast } from "../../components/Toast";
-import { Banner, Button, Card, TextField } from "../../components/ui";
+import { Button, Card, TextField } from "../../components/ui";
 import { t } from "../../i18n";
-import { apiMessage } from "../../lib/errors";
 import { draftList, draftOf } from "../../lib/node-groups";
-import { createAdminResource } from "../../lib/resource";
-import { createSeededForm } from "../../lib/seeded-form";
-import { storeId, storeName, tenantId } from "../../state/session";
+import { createDraftEditor, type DraftEditorProps, DraftRefusals, SaveDraft } from "./draft-editor";
 
 /**
  * The most origins a store may list, mirroring `pos_proto::origins::MAX_ORIGINS`. Enforced here only
@@ -43,35 +37,16 @@ export function originsBody(rows: readonly string[]): string[] {
  */
 type OriginRow = { value: string };
 
-export function OriginsEditor(props: { drafts: readonly ConfigDraft[]; onSaved: () => void }) {
-  const read = createAdminResource((tenant, store) => api.readOrigins(tenant, store), { scope: "store" });
-  const [busy, setBusy] = createSignal(false);
-  const [failure, setFailure] = createSignal("");
-  const unread = () => read.state().state === "failed";
-  const loading = () => read.state().state !== "ready" || read.loading();
-  const form = createSeededForm<readonly OriginRow[]>(
-    () => (draftList(draftOf(props.drafts, "origins"), "allowed") ?? read.value()?.allowed ?? []).map((value) => ({ value })),
-    () => !loading(),
+export function OriginsEditor(props: DraftEditorProps) {
+  const editor = createDraftEditor(props, (tenant, store) => api.readOrigins(tenant, store));
+  const { locked } = editor;
+  const form = editor.form<readonly OriginRow[]>(
+    () => (draftList(draftOf(props.drafts, "origins"), "allowed") ?? editor.value()?.allowed ?? []).map((value) => ({ value })),
   );
   const rows = form.value;
-  const saveOrigins = async () => {
-    setFailure("");
-    const allowed = originsBody(rows().map((row) => row.value));
-    setBusy(true);
-    try {
-      // Every entry is checked by the cloud against the rule the edge applies, so the refusal read
-      // here is the one the edge would have logged.
-      await saveNodeDraft(tenantId(), storeId(), "origins", { allowed });
-      form.saved();
-      toast.ok(t("settings.nodes.saved", { store: storeName() }));
-      props.onSaved();
-    } catch (caught) {
-      setFailure(apiMessage(caught));
-    } finally {
-      setBusy(false);
-    }
-  };
-  const locked = () => busy() || loading();
+  // Every entry is checked by the cloud against the rule the edge applies, so the refusal read here
+  // is the one the edge would have logged.
+  const saveOrigins = () => editor.saveNode(form, "origins", { allowed: originsBody(rows().map((row) => row.value)) });
   return (
     <div data-node-editor="origins">
       <Card
@@ -84,10 +59,7 @@ export function OriginsEditor(props: { drafts: readonly ConfigDraft[]; onSaved: 
       >
         <div class="flex flex-col gap-3">
           <p class="text-sm text-ink-muted">{t("channels.originsHint")}</p>
-          <Show when={unread()}>
-            <Banner tone="danger" message={t("channels.readFailed")} />
-          </Show>
-          <Show when={failure()}>{(message) => <Banner tone="danger" message={message()} />}</Show>
+          <DraftRefusals of={editor} unread="channels.readFailed" />
           <Show when={rows().length > 0} fallback={<p class="text-sm text-ink-muted">{t("channels.originsEmpty")}</p>}>
             <For each={rows()}>
               {(row) => (
@@ -109,9 +81,7 @@ export function OriginsEditor(props: { drafts: readonly ConfigDraft[]; onSaved: 
               )}
             </For>
           </Show>
-          <Button class="self-start" disabled={locked()} onClick={() => void saveOrigins()} data-step="saveOrigins">
-            {t("settings.nodes.saveDraft")}
-          </Button>
+          <SaveDraft of={editor} onSave={saveOrigins} step="saveOrigins" />
         </div>
       </Card>
     </div>

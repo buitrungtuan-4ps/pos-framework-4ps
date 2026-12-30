@@ -9,7 +9,7 @@ use std::sync::Arc;
 use axum::http::StatusCode;
 use pos_cloud::audit::{AuditRecorder, AuditSink, NoopAuditRecorder};
 use pos_cloud::auth::admin::AdminRole;
-use pos_cloud::fleet::FleetRow;
+use pos_cloud::fleet::{FleetRow, FleetStore as _};
 use pos_cloud::lease::{Region, StorePlacement};
 use pos_cloud::registry::EntityStatus;
 use pos_proto::ids::StoreId;
@@ -95,6 +95,44 @@ fn drifted_fleet(online_store: StoreId, offline_store: StoreId) -> FakeFleet {
                 disk: None,
             },
         )
+}
+
+/// The release read is each reported release with its stores, and nothing else of the fleet; a store that
+/// never reported one is under none.
+#[tokio::test]
+async fn the_release_read_groups_the_stores_by_the_release_they_run() {
+    let ids = [1, 2, 3].map(|seed| StoreId::new(Ulid::from_u128(seed)));
+    let source = drifted_fleet(ids[0], ids[1]);
+    let of = async |at: usize| {
+        let row = source.store_detail(tenant(), ids[at]).await;
+        row.expect("read").expect("a row")
+    };
+    let mut fleet = FakeFleet::default();
+    for (store_id, release) in ids.into_iter().zip([Some("0.14.1"), None, Some("0.14.1")]) {
+        let row = FleetRow {
+            store_id,
+            installed_version: release.map(str::to_owned),
+            ..of(0).await
+        };
+        fleet = fleet.with_row(tenant(), row);
+    }
+    let router = fleet_app(provisioned_admin(), fleet);
+    let uri = format!("/admin/fleet/releases?tenant_id={}", tenant().as_ulid());
+    let refused = router
+        .clone()
+        .oneshot(get(&uri, None))
+        .await
+        .expect("route");
+    assert_eq!(refused.status(), StatusCode::UNAUTHORIZED);
+    let cookie = admin_cookie(&router).await;
+    let answer = router.oneshot(get_with_cookie(&uri, &cookie)).await;
+    assert_eq!(
+        json_body(answer.expect("route")).await,
+        serde_json::json!({ "releases": [{
+            "installed_version": "0.14.1",
+            "store_ids": [ids[0].to_string(), ids[2].to_string()],
+        }] })
+    );
 }
 
 /// The handover state reaches the console as a word, and `null` really is one of the answers

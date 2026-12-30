@@ -317,6 +317,29 @@ impl PostgresFleet {
         Ok(rows.iter().map(fleet_row).collect())
     }
 
+    /// The release each of a tenant's stores last reported, as `(store_id, release)`; a store that has
+    /// reported none is left out.
+    ///
+    /// # Errors
+    ///
+    /// [`PortError::unavailable`] if the database cannot be reached.
+    pub async fn reported_releases(
+        &self,
+        tenant_id: &str,
+    ) -> Result<Vec<(String, String)>, PortError> {
+        let connection = self.pool.get().await.map_err(pool_unavailable)?;
+        let rows = connection
+            .query(
+                "SELECT s.store_id, l.installed_version FROM stores s JOIN store_liveness l \
+                 ON l.tenant_id = s.tenant_id AND l.store_id = s.store_id \
+                 WHERE s.tenant_id = $1 AND l.installed_version IS NOT NULL",
+                &[&tenant_id],
+            )
+            .await
+            .map_err(unavailable)?;
+        Ok(rows.iter().map(|row| (row.get(0), row.get(1))).collect())
+    }
+
     /// One page of a tenant's fleet whose name holds `search`, in the order asked for, with how
     /// many stores matched (ADR-0098).
     ///

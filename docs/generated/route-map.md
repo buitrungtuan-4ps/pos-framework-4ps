@@ -223,6 +223,9 @@ From [`docs/openapi-admin.json`](../openapi-admin.json).
 | PUT | `/admin/config/capabilities` | `admin_publish_capabilities` | `session_cookie` | `console.config.publish` | [`crates/pos-cloud-people/src/routes/capabilities.rs`](../../crates/pos-cloud-people/src/routes/capabilities.rs) |
 | GET | `/admin/config/channels` | `admin_read_channels` | `session_cookie` | `console.data.read` | [`crates/pos-cloud/src/http/config_nodes/channels.rs`](../../crates/pos-cloud/src/http/config_nodes/channels.rs) |
 | PUT | `/admin/config/channels` | `admin_publish_channels` | `session_cookie` | `console.config.publish` | [`crates/pos-cloud/src/http/config_nodes/channels.rs`](../../crates/pos-cloud/src/http/config_nodes/channels.rs) |
+| GET | `/admin/config/checks` | `admin_read_config_check` | `session_cookie` | `console.config.publish` | [`crates/pos-cloud/src/http/change_checks.rs`](../../crates/pos-cloud/src/http/change_checks.rs) |
+| POST | `/admin/config/checks` | `admin_start_config_check` | `session_cookie` | `console.config.publish` | [`crates/pos-cloud/src/http/change_checks.rs`](../../crates/pos-cloud/src/http/change_checks.rs) |
+| GET | `/admin/config/checks/{check_id}/stores` | `admin_list_config_check_stores` | `session_cookie` | `console.config.publish` | [`crates/pos-cloud/src/http/change_checks.rs`](../../crates/pos-cloud/src/http/change_checks.rs) |
 | GET | `/admin/config/drafts` | `admin_list_config_drafts` | `session_cookie` | `console.config.publish` | [`crates/pos-cloud/src/http/config_drafts.rs`](../../crates/pos-cloud/src/http/config_drafts.rs) |
 | DELETE | `/admin/config/drafts` | `admin_discard_config_draft` | `session_cookie` | `console.config.publish` | [`crates/pos-cloud/src/http/config_drafts.rs`](../../crates/pos-cloud/src/http/config_drafts.rs) |
 | POST | `/admin/config/drafts/publish` | `admin_publish_config_draft` | `session_cookie` | `console.config.publish` | [`crates/pos-cloud/src/http/config_drafts.rs`](../../crates/pos-cloud/src/http/config_drafts.rs) |
@@ -286,6 +289,7 @@ From [`docs/openapi-admin.json`](../openapi-admin.json).
 | POST | `/admin/fees/preview` | `admin_preview_fees` | `session_cookie` | `console.reports.revenue` | [`crates/pos-cloud-catalog/src/routes/fees/preview.rs`](../../crates/pos-cloud-catalog/src/routes/fees/preview.rs) |
 | POST | `/admin/fees/publish` | `admin_publish_fees` | `session_cookie` | `console.config.publish` | [`crates/pos-cloud-catalog/src/routes/fees/publish.rs`](../../crates/pos-cloud-catalog/src/routes/fees/publish.rs) |
 | GET | `/admin/fleet` | `admin_list_fleet` | `session_cookie` | `console.data.read` | [`crates/pos-cloud/src/http/fleet/stores.rs`](../../crates/pos-cloud/src/http/fleet/stores.rs) |
+| GET | `/admin/fleet/releases` | `admin_fleet_releases` | `session_cookie` | `console.data.read` | [`crates/pos-cloud/src/http/fleet/stores.rs`](../../crates/pos-cloud/src/http/fleet/stores.rs) |
 | GET | `/admin/fleet/{store_id}` | `admin_fleet_store` | `session_cookie` | `console.data.read` | [`crates/pos-cloud/src/http/fleet/stores.rs`](../../crates/pos-cloud/src/http/fleet/stores.rs) |
 | GET | `/admin/floor/areas` | `admin_list_areas` | `session_cookie` | `console.data.read` | [`crates/pos-cloud-floor/src/routes/areas.rs`](../../crates/pos-cloud-floor/src/routes/areas.rs) |
 | POST | `/admin/floor/areas` | `admin_create_area` | `session_cookie` | `console.floor.manage` | [`crates/pos-cloud-floor/src/routes/areas.rs`](../../crates/pos-cloud-floor/src/routes/areas.rs) |

@@ -9,68 +9,33 @@
 // later read (a drafts re-read after saving the other) does not seed over it until it is saved or
 // the store changes (`lib/seeded-form.ts`).
 
-import { createSignal, For, type JSX, Show } from "solid-js";
+import { For } from "solid-js";
 
 import { api } from "../../api/client";
-import { saveNodeDraft } from "../../api/config-drafts";
-import type { ConfigDraft } from "../../api/schemas";
-import { toast } from "../../components/Toast";
-import { Banner, Button, Card, CheckboxField } from "../../components/ui";
+import { Card, CheckboxField } from "../../components/ui";
 import { t } from "../../i18n";
 import { CHANNEL_LABEL, type KnownSalesChannel, PAYMENT_METHODS, SALES_CHANNELS, TENDER_LABEL, toggled } from "../../lib/channels";
-import { apiMessage } from "../../lib/errors";
 import { draftList, draftOf } from "../../lib/node-groups";
-import { createAdminResource } from "../../lib/resource";
-import { createSeededForm } from "../../lib/seeded-form";
-import { storeId, storeName, tenantId } from "../../state/session";
+import { createDraftEditor, type DraftEditorProps, DraftRefusals, SaveDraft } from "./draft-editor";
 
-export function ChannelsTenderEditor(props: { drafts: readonly ConfigDraft[]; onSaved: () => void }) {
-  const read = createAdminResource(async (tenant, store) => {
-    // A node the store never published reads as nothing published (`null`), which allows
-    // everything. A read that fails is not that: it fails the resource, and the form stays shut.
+export function ChannelsTenderEditor(props: DraftEditorProps) {
+  const editor = createDraftEditor(props, async (tenant, store) => {
+    // A node the store never published reads as nothing published (`null`): it allows everything.
     const [channels, tender] = await Promise.all([api.readChannels(tenant, store), api.readTender(tenant, store)]);
     return { channels: channels?.enabled ?? null, tender: tender?.accepted ?? null };
-  }, { scope: "store" });
-  const [busy, setBusy] = createSignal(false);
-  const [failure, setFailure] = createSignal("");
-  // Read-only until what the store runs is known, and for good when it could not be read: a form
-  // seeded from nothing would save "no restriction" over what the store runs.
-  const unread = () => read.state().state === "failed";
-  const loading = () => read.state().state !== "ready" || read.loading();
-  const channels = createSeededForm<readonly string[]>(
-    () => draftList(draftOf(props.drafts, "channels"), "enabled") ?? read.value()?.channels ?? [...SALES_CHANNELS],
-    () => !loading(),
+  });
+  const { loading } = editor;
+  const channels = editor.form<readonly string[]>(
+    () => draftList(draftOf(props.drafts, "channels"), "enabled") ?? editor.value()?.channels ?? [...SALES_CHANNELS],
   );
-  const tender = createSeededForm<readonly string[]>(
-    () => draftList(draftOf(props.drafts, "tender"), "accepted") ?? read.value()?.tender ?? [...PAYMENT_METHODS],
-    () => !loading(),
+  const tender = editor.form<readonly string[]>(
+    () => draftList(draftOf(props.drafts, "tender"), "accepted") ?? editor.value()?.tender ?? [...PAYMENT_METHODS],
   );
-  const save = async (node: "channels" | "tender") => {
-    setFailure("");
-    setBusy(true);
-    try {
-      await saveNodeDraft(tenantId(), storeId(), node, node === "channels" ? { enabled: [...channels.value()] } : { accepted: [...tender.value()] });
-      // Saved: the drafts re-read that follows seeds this node's form with what was just saved.
-      (node === "channels" ? channels : tender).saved();
-      toast.ok(t("settings.nodes.saved", { store: storeName() }));
-      props.onSaved();
-    } catch (caught) {
-      setFailure(apiMessage(caught));
-    } finally {
-      setBusy(false);
-    }
-  };
-  const saveButton = (node: "channels" | "tender"): JSX.Element => (
-    <Button class="self-start" disabled={busy() || loading()} onClick={() => void save(node)} data-step={`saveDraft-${node}`}>
-      {t("settings.nodes.saveDraft")}
-    </Button>
-  );
+  const saveChannels = () => editor.saveNode(channels, "channels", { enabled: [...channels.value()] });
+  const saveTender = () => editor.saveNode(tender, "tender", { accepted: [...tender.value()] });
   return (
     <div class="flex flex-col gap-4" data-node-editor="channels">
-      <Show when={unread()}>
-        <Banner tone="danger" message={t("settings.nodes.unread")} />
-      </Show>
-      <Show when={failure()}>{(message) => <Banner tone="danger" message={message()} />}</Show>
+      <DraftRefusals of={editor} />
       <Card title={t("channels.channelsTitle")}>
         <div class="flex flex-col gap-3">
           <div class="flex flex-wrap gap-3">
@@ -86,7 +51,7 @@ export function ChannelsTenderEditor(props: { drafts: readonly ConfigDraft[]; on
             </For>
           </div>
           <p class="text-xs text-ink-muted">{t("channels.qrChannelFollows")}</p>
-          {saveButton("channels")}
+          <SaveDraft of={editor} onSave={saveChannels} step="saveDraft-channels" />
         </div>
       </Card>
       <Card title={t("channels.tenderTitle")}>
@@ -103,7 +68,7 @@ export function ChannelsTenderEditor(props: { drafts: readonly ConfigDraft[]; on
               )}
             </For>
           </div>
-          {saveButton("tender")}
+          <SaveDraft of={editor} onSave={saveTender} step="saveDraft-tender" />
         </div>
       </Card>
     </div>
