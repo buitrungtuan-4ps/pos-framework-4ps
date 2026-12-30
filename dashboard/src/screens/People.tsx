@@ -12,9 +12,9 @@
 // hides what a role cannot do.
 
 import { useSearchParams } from "@solidjs/router";
-import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
+import { createEffect, createMemo, createSignal, For, on, Show } from "solid-js";
 
-import { api } from "../api/client";
+import { api, ApiError } from "../api/client";
 import type { AssignmentTarget } from "../api/queries";
 import { t } from "../i18n";
 import { useEntityCrud } from "../lib/entity-crud";
@@ -98,6 +98,22 @@ function pinFewestOf(values: readonly WrittenSetting[]): number {
 /** Who the assign form names: the row picked from the search, or the person just added. */
 type Assignee = Pick<Employee, "employee_id" | "code" | "name">;
 
+/** The permission catalogue under its groups, in the order each first appears. */
+function byGroup(catalogue: readonly PermissionInfo[]) {
+  const groups = new Map<string, PermissionInfo[]>();
+  for (const info of catalogue) {
+    const list = groups.get(info.group) ?? [];
+    list.push(info);
+    groups.set(info.group, list);
+  }
+  return [...groups.entries()].map(([group, items]) => ({ group, items }));
+}
+
+/** Whether the cloud refused a role because another role of the chain has its name. */
+const nameTaken = (caught: unknown): boolean =>
+  caught instanceof ApiError &&
+  (caught.details ?? []).some((detail) => detail.field === "name" && detail.reason === "ALREADY_EXISTS");
+
 /** Where an assignment may reach (ADR-0158 decision 3). */
 const whereOptions = () => [
   { value: "store", label: t("people.scope.store") },
@@ -170,6 +186,8 @@ export function People() {
   // The version the role drawer opened on (ADR-0094). Empty for a new role, which has none yet.
   const [roleDraftEtag, setRoleDraftEtag] = createSignal("");
   const [roleName, setRoleName] = createSignal("");
+  const [roleNameError, setRoleNameError] = createSignal("");
+  createEffect(on([roleName, roleOpen], () => setRoleNameError("")));
   // Every permission the role grants, and which of them only with approval (ADR-0158 decision 4).
   const [roleGrants, setRoleGrants] = createSignal<RoleGrants>(NO_GRANTS);
   const [roleCeiling, setRoleCeiling] = createSignal<CeilingsDraft>(NO_CEILINGS);
@@ -476,6 +494,7 @@ export function People() {
       setRoleOpen(false);
       await load();
     } catch (caught) {
+      if (nameTaken(caught)) return void setRoleNameError(t("people.roleNameTaken"));
       await fail(caught);
     } finally {
       setBusy(false);
@@ -625,15 +644,7 @@ export function People() {
 
   // Optimization: Memoize permission catalogue grouping using createMemo to avoid re-grouping,
   // Map allocations, and entry transformations on every keystroke/checkbox toggle in the role drawer.
-  const groupedCatalogue = createMemo(() => {
-    const groups = new Map<string, PermissionInfo[]>();
-    for (const info of catalogue()) {
-      const list = groups.get(info.group) ?? [];
-      list.push(info);
-      groups.set(info.group, list);
-    }
-    return [...groups.entries()].map(([group, items]) => ({ group, items }));
-  });
+  const groupedCatalogue = createMemo(() => byGroup(catalogue()));
 
   // Optimization: Memoize active role options using createMemo to avoid re-filtering and re-mapping
   // roles on every render of the assignments section.
@@ -1029,6 +1040,7 @@ export function People() {
               value={roleName()}
               onInput={setRoleName}
               placeholder={t("people.roleNamePlaceholder")}
+              error={roleNameError()}
             />
             <RoleCeilingsField storeCurrency={currency()} value={roleCeiling()} onChange={setRoleCeiling} />
             <FormField label={t("people.permissions")}>

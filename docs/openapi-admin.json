@@ -10546,7 +10546,7 @@
         },
         "responses": {
           "200": {
-            "description": "What publishing the node would change: `node`; `from_version_id`, the version the diff is against, or `null` for a store never published to; `diff`, the merge patch (RFC 7386) the publish would apply; and `unchanged`. The node is compiled by the publish's own code, so the preview cannot differ from it. The diff never shows a staff PIN hash; shows a name or staff code only to a role holding console.people.read; and shows the priced nodes (`menu`, `campaigns`, `fees`) only to a role holding console.reports.revenue, so Ops, who may publish, is not shown prices. `unchanged` is computed before redaction. For `settings`, `unchanged: false` means a value saved with publish: false (or a store that moved) is not yet live there. Not audited",
+            "description": "What publishing the node would change: `node`; `from_version_id`, the version the diff is against, or `null` for a store never published to; `diff`, the merge patch (RFC 7386) the publish would apply; and `unchanged`. The node is compiled by the publish's own code, so the preview cannot differ from it. The diff never shows a staff PIN hash; shows a name or staff code only to a role holding console.people.read; and shows the priced nodes (`menu`, `campaigns`, `fees`) only to a role holding console.reports.revenue, so Ops, who may publish, is not shown prices. `unchanged` is computed before redaction. For `settings`, `unchanged: false` means a value saved with publish: false (or a store that moved) is not yet live there. For `reason_codes`, a tenant with none of its own and a store that holds none answers `unchanged: true`: the store stays on the framework's set. Not audited",
             "content": {
               "application/json": {
                 "schema": {
@@ -22940,6 +22940,16 @@
               }
             }
           },
+          "409": {
+            "description": "Another role of the tenant, archived ones included, has that name. The error names the `name` field",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "503": {
             "description": "The people store or the entropy source is unavailable",
             "content": {
@@ -23139,6 +23149,16 @@
           },
           "404": {
             "description": "The tenant has no role with that id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Another role of the tenant, archived ones included, has that name. The error names the `name` field",
             "content": {
               "application/json": {
                 "schema": {
