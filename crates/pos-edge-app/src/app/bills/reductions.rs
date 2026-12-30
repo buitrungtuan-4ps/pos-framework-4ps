@@ -138,8 +138,8 @@ impl<S: EdgeStore> Edge<S> {
         discount_reason_accepted(&session, reason_code_id)?;
 
         let order = self.bill_snapshot(&bill, &session)?;
-        let reducible = reducible_base(&order.class_bases, session.currency)?;
-        let (discount, comp) = bill.reductions(session.currency);
+        let reducible = reducible_base(&order.class_bases, order.terms.currency_code)?;
+        let (discount, comp) = bill.reductions(order.terms.currency_code);
         let applied = discount.checked_add(comp).map_err(DomainError::from)?;
         let (amount, rate) = asked_amount(&session, asked, reducible, applied)?;
         let after = discount.checked_add(amount).map_err(DomainError::from)?;
@@ -177,7 +177,7 @@ impl<S: EdgeStore> Edge<S> {
             .add_reduction(bill_id, ReductionKind::Discount, amount)
             .map_err(AppError::Domain)?;
 
-        self.discounted_totals(bill_id, &session, &bill, &order)
+        self.discounted_totals(bill_id, &bill, &order)
     }
 
     /// The new figure, so the till redraws the bill from the edge's arithmetic rather than
@@ -187,7 +187,6 @@ impl<S: EdgeStore> Edge<S> {
     fn discounted_totals(
         &self,
         bill_id: BillId,
-        session: &EdgeSession,
         bill: &BillRecord,
         order: &OrderSnapshot,
     ) -> Result<BillTotals, AppError> {
@@ -195,9 +194,8 @@ impl<S: EdgeStore> Edge<S> {
             .lock_projection()
             .bill(bill_id)
             .ok_or(AppError::UnknownBill)?
-            .reductions(session.currency);
+            .reductions(order.terms.currency_code);
         Ok(billing::assemble(&Self::bill_input(
-            session,
             order,
             &bill.fee_rules,
             &bill.waived_fee_ids,
@@ -336,7 +334,12 @@ impl<S: EdgeStore> Edge<S> {
         Bill::step(bill.state, BillTrigger::Reduce).map_err(DomainError::from)?;
         billing::waivable_fee(&bill.fee_rules, &bill.waived_fee_ids, fee_id)?;
         let waived = [&bill.waived_fee_ids[..], &[fee_id]].concat();
-        self.refuse_below_paid(bill_id, &bill, bill.reductions(session.currency), &waived)?;
+        self.refuse_below_paid(
+            bill_id,
+            &bill,
+            bill.reductions(bill.tax_terms.currency_code),
+            &waived,
+        )?;
         let approver = self.resolve_step_up(&mut ctx, Permission::WaiveFee, approval)?;
         let _decided = decide_bill(
             bill.state,
