@@ -357,6 +357,16 @@ fn config_release_routes(deps: &RouteDeps<'_>) -> Router {
             SystemClock,
             Arc::clone(audit),
         ))
+        // A check of a scope's pending changes, started and read (ADR-0382). The scheduled-publish loop
+        // makes it, comparing each store through the preview's own compiles (`change_reader`).
+        .merge(http::config_check_router(
+            store.change_checks(),
+            store.registry(),
+            store.store_groups(),
+            store.admin(),
+            SystemClock,
+            Arc::clone(audit),
+        ))
         // The generic publish preview (roadmap-v3 F11): what publishing one node to one store would
         // change, computed and thrown away. It compiles through the same node table the batch and
         // the release use, so a preview cannot compile its node differently from the publish it is

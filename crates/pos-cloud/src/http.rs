@@ -108,6 +108,7 @@ pub(crate) mod campaigns;
 pub(crate) mod cell;
 pub(crate) mod cell_standing;
 mod chain;
+pub(crate) mod change_checks;
 mod change_reader;
 mod cloud_routes;
 pub(crate) mod config_drafts;
@@ -174,6 +175,7 @@ pub use cell::cell_router;
 pub use cell_standing::cell_standing_router;
 pub(crate) use chain::__path_admin_chain_findings;
 pub use chain::chain_router;
+pub use change_checks::config_check_router;
 pub use change_reader::ChangeReader;
 pub use config_drafts::{DraftNodes, config_drafts_router};
 pub use config_nodes::{
