@@ -18,6 +18,7 @@ use pos_proto::ulid::Ulid;
 use serde_json::{Value, json};
 
 use super::{RowFake, as_log, assert_rows_agree, run, store, tenant, whole};
+use crate::dashboard::projection::StoredRollups;
 use crate::dashboard::rows::RollupRows;
 use crate::dashboard::rows::pass::{PassSettings, project_rows};
 
@@ -308,5 +309,85 @@ fn a_page_that_touches_a_row_it_did_not_load_is_redone_with_every_row() {
                 "and was redone"
             );
         });
+    });
+}
+
+/// One sale on an app, paid part in cash, and its void, with the void arriving at each place in turn.
+fn a_void_at_every_place() -> Vec<Vec<EventEnvelope<RawPayload>>> {
+    let mut trading = Trading {
+        events: Vec::new(),
+        day: 1,
+        shift: 0,
+        till: 0xB1,
+    };
+    trading.open_shift(0x100, None);
+    trading.sale(2, "PAYMENT_METHOD_CASH");
+    trading.void(0x2002);
+    let mut log = trading.events;
+    let void = log.pop().expect("the void");
+    (1..=log.len())
+        .map(|at| {
+            let mut arrived = log.clone();
+            arrived.insert(at, void.clone());
+            arrived
+        })
+        .collect()
+}
+
+/// Wherever a void arrives after its shift opened, the day comes to what it comes to in order: nothing
+/// sold, the bill counted as voided, its cash given back once (ADR-0358).
+#[test]
+fn a_void_that_arrives_early_leaves_the_day_as_one_that_arrives_last() {
+    let places = a_void_at_every_place();
+    let in_order = whole(places.last().expect("the void last"));
+    for (at, arrived) in places.iter().enumerate() {
+        let early = whole(arrived);
+        for (date, day) in &in_order.revenue {
+            let got = &early.revenue[date];
+            assert_eq!(
+                (got.bills, got.net, got.tax, &got.by_tender, &got.by_fee),
+                (day.bills, day.net, day.tax, &day.by_tender, &day.by_fee),
+                "the void at {at}"
+            );
+            assert_eq!(
+                got.voided_after_payment.bills, day.voided_after_payment.bills,
+                "the void at {at}"
+            );
+        }
+        assert_eq!(early.cash, in_order.cash, "the void at {at}");
+        assert_eq!(early.days, in_order.days, "the void at {at}");
+        let gross = |state: &StoredRollups| -> i64 {
+            let vendors = state.vendors.days.values().flat_map(|day| day.values());
+            vendors.map(|vendor| vendor.gross).sum()
+        };
+        assert_eq!(gross(&early), 0, "the void at {at}");
+        assert!(early.held_voids.is_empty(), "its settle let go of it");
+        assert_rows_agree(arrived);
+    }
+}
+
+/// An event that reaches the log after a pass, with an id below the last one folded, is folded once.
+#[test]
+fn an_event_that_arrives_late_is_folded_once() {
+    let mut log = as_log(&a_week());
+    let late = log.remove(20);
+    log.push(late);
+    run(async {
+        let events = FakeStore::new();
+        let rows = RowFake::default();
+        let mut folded = Vec::new();
+        let last = log.len() - 1;
+        for part in [&log[..last], &log[last..], &log[last..]] {
+            let mut tx = events.begin().await.expect("begin");
+            events.append(&mut tx, part).await.expect("append");
+            tx.commit().await.expect("commit");
+            let settings = PassSettings::default();
+            let report = project_rows(&events, &rows, (tenant(), store()), &settings)
+                .await
+                .expect("project");
+            folded.push(report.folded);
+        }
+        assert_eq!(folded, [u64::try_from(last).expect("small"), 1, 0]);
+        rows.with(|state| assert_eq!(state.rows, RollupRows::from_stored(whole(&log))));
     });
 }

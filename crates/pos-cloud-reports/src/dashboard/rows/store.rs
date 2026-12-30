@@ -10,7 +10,8 @@
 use core::future::Future;
 use std::collections::{BTreeMap, BTreeSet};
 
-use pos_proto::ids::{EventId, StoreId, TenantId};
+use pos_ports::event_store::LogPosition;
+use pos_proto::ids::{StoreId, TenantId};
 
 use super::{BillRow, Changes, DayRow, OrderRow, RollupHead, RollupRows};
 use crate::dashboard::projection::{RollupError, StoredRollups};
@@ -71,10 +72,10 @@ impl Select<'_> {
 /// What one pass writes: its cursor and head, and how each kind of row changed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RowChanges {
-    /// The last event folded when the pass loaded the rows, or `None` where there were none.
-    pub loaded_cursor: Option<EventId>,
-    /// The last event folded after the pass.
-    pub cursor: EventId,
+    /// Where the last event folded stood when the pass loaded the rows, or `None` where there were none.
+    pub loaded_cursor: Option<LogPosition>,
+    /// Where the last event folded stands after the pass.
+    pub cursor: LogPosition,
     /// The head after the pass.
     pub head: RollupHead,
     /// The newest business date the pass folded, the date an order with no line is kept by.
@@ -96,12 +97,12 @@ pub type KeptRows = (BTreeMap<String, BillRow>, BTreeMap<String, OrderRow>);
 /// caller's tenant comes from its authenticated grant, so a caller can only ever read the rollups of
 /// a store within its own tenant. Guessing another tenant's `store_id` yields an empty rollup.
 pub trait RollupStore: Sync {
-    /// The last event folded into the store's rows, or `None` where it has none. Reads nothing else.
+    /// Where the last event folded into the store's rows stands, or `None` where it has none. Reads nothing else.
     fn head_cursor(
         &self,
         tenant: TenantId,
         store_id: StoreId,
-    ) -> impl Future<Output = Result<Option<EventId>, RollupError>> + Send;
+    ) -> impl Future<Output = Result<Option<LogPosition>, RollupError>> + Send;
 
     /// The store's head, or the default where it has none.
     fn load_head(
@@ -212,7 +213,7 @@ impl<R: WholeRollup> RollupStore for R {
         &self,
         tenant: TenantId,
         store_id: StoreId,
-    ) -> Result<Option<EventId>, RollupError> {
+    ) -> Result<Option<LogPosition>, RollupError> {
         Ok(self.load(tenant, store_id).await?.cursor)
     }
 

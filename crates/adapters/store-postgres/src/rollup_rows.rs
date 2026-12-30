@@ -11,10 +11,12 @@
 
 use deadpool_postgres::Pool;
 use pos_ports::PortError;
+use pos_ports::event_store::LogPosition;
 use pos_proto::ids::{StoreId, TenantId};
 use tokio_postgres::Transaction;
 
 use crate::event_archive::DETACHED_MONTHS;
+use crate::log_position;
 use crate::store::{pool_unavailable, unavailable};
 
 /// The rollup read model over a shared pool. Built by [`PostgresStore::rollups`](crate::PostgresStore::rollups).
@@ -66,13 +68,13 @@ pub enum RollupDayColumn {
 
 /// What one projector pass writes: the new cursor and head, and each row it inserted, changed or
 /// deleted. Applied in one transaction by [`PostgresRollups::write_rows`].
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 pub struct RollupRowsWrite {
     /// The cursor the pass loaded, or `None` where the store had no head row yet. The write
     /// conflicts unless the head still holds it, so two writers cannot both advance one store.
-    pub loaded_cursor: Option<String>,
+    pub loaded_cursor: Option<LogPosition>,
     /// The cursor after the pass.
-    pub cursor: String,
+    pub cursor: LogPosition,
     /// The head after the pass, as JSON text.
     pub head: String,
     /// Day rows the pass created.
@@ -123,7 +125,7 @@ fn day_of(row: &tokio_postgres::Row) -> RollupDayText {
 }
 
 impl PostgresRollups {
-    /// The store's cursor column, or `None` where it has no head row yet. Reads no JSON.
+    /// Where the store's cursor stands, or `None` where it has no head row yet. Reads no JSON.
     ///
     /// # Errors
     ///
@@ -132,19 +134,19 @@ impl PostgresRollups {
         &self,
         tenant: TenantId,
         store_id: StoreId,
-    ) -> Result<Option<String>, PortError> {
+    ) -> Result<Option<LogPosition>, PortError> {
         let connection = self.pool.get().await.map_err(pool_unavailable)?;
         let row = connection
             .query_opt(
-                "SELECT cursor_event_id FROM rollup_heads WHERE tenant_id = $1 AND store_id = $2",
+                "SELECT cursor_position, cursor_event_id FROM rollup_heads WHERE tenant_id = $1 AND store_id = $2",
                 &[&tenant.to_string(), &store_id.to_string()],
             )
             .await
             .map_err(unavailable)?;
-        Ok(row.map(|row| row.get(0)))
+        row.map_or(Ok(None), |row| log_position::read(row.get(0), row.get(1)))
     }
 
-    /// The store's cursor and head as JSON text, or `None` where it has no head row yet.
+    /// The store's head as JSON text, or `None` where it has no head row yet.
     ///
     /// # Errors
     ///
@@ -153,17 +155,17 @@ impl PostgresRollups {
         &self,
         tenant: TenantId,
         store_id: StoreId,
-    ) -> Result<Option<(String, String)>, PortError> {
+    ) -> Result<Option<String>, PortError> {
         let connection = self.pool.get().await.map_err(pool_unavailable)?;
         let row = connection
             .query_opt(
-                "SELECT cursor_event_id, head::text FROM rollup_heads \
+                "SELECT head::text FROM rollup_heads \
                  WHERE tenant_id = $1 AND store_id = $2",
                 &[&tenant.to_string(), &store_id.to_string()],
             )
             .await
             .map_err(unavailable)?;
-        Ok(row.map(|row| (row.get(0), row.get(1))))
+        Ok(row.map(|row| row.get(0)))
     }
 
     /// The store's day rows on `dates`, or every one of them where `dates` is `None`.
@@ -416,23 +418,33 @@ async fn write_head(
     [tenant, store]: &[String; 2],
     write: &RollupRowsWrite,
 ) -> Result<(), RollupWriteError> {
-    let written = match &write.loaded_cursor {
+    let (position, event_id) = log_position::columns(write.cursor);
+    let written = match write.loaded_cursor.map(log_position::columns) {
         None => {
             transaction
                 .execute(
-                    "INSERT INTO rollup_heads (tenant_id, store_id, cursor_event_id, head) \
-                     VALUES ($1, $2, $3, $4::text::jsonb) ON CONFLICT DO NOTHING",
-                    &[tenant, store, &write.cursor, &write.head],
+                    "INSERT INTO rollup_heads (tenant_id, store_id, cursor_position, cursor_event_id, head) \
+                     VALUES ($1, $2, $3, $4, $5::text::jsonb) ON CONFLICT DO NOTHING",
+                    &[tenant, store, &position, &event_id, &write.head],
                 )
                 .await?
         }
-        Some(loaded) => {
+        Some((loaded_position, loaded_event_id)) => {
             transaction
                 .execute(
-                    "UPDATE rollup_heads SET cursor_event_id = $3, head = $4::text::jsonb, \
-                     update_time = now() WHERE tenant_id = $1 AND store_id = $2 \
-                     AND cursor_event_id = $5",
-                    &[tenant, store, &write.cursor, &write.head, loaded],
+                    "UPDATE rollup_heads SET cursor_position = $3, cursor_event_id = $4, \
+                     head = $5::text::jsonb, update_time = now() \
+                     WHERE tenant_id = $1 AND store_id = $2 \
+                     AND cursor_position = $6 AND cursor_event_id = $7",
+                    &[
+                        tenant,
+                        store,
+                        &position,
+                        &event_id,
+                        &write.head,
+                        &loaded_position,
+                        &loaded_event_id,
+                    ],
                 )
                 .await?
         }
