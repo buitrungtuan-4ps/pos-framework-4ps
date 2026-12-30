@@ -50,7 +50,7 @@ Read this file before your first change. Everything below is enforced by CI wher
 ## 3. One command
 
 ```bash
-just preflight      # fmt + clippy -D warnings + tests + cargo-deny + naming lint + API/permission snapshots
+just preflight      # fmt + clippy -D warnings + tests + cargo-deny + the repository checks (cargo xtask)
 ```
 
 If `just preflight` is green, your change is ready for a pull request. Do not invent your own build or test commands.
