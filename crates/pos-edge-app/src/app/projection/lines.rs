@@ -4,6 +4,7 @@
 //! What the projection records of lines: their state, firing and bumping, the waiting set the
 //! kitchen read keeps, the stock they consume, and the open orders and lines it reads back.
 
+use std::collections::hash_map::Entry;
 use std::collections::{BTreeSet, HashSet};
 
 use pos_core::inventory::StockMovement;
@@ -47,13 +48,7 @@ impl Projection {
             self.price_flagged.remove(&order_id);
         }
         // Paid, and served at no table: its food is still coming while a line waits for a bump.
-        // "At a table" is where the order opened as well as where a table points now: a table
-        // seated again points at its new guests, and the old order is still a table's order.
-        let at_a_table = self.table_for_order(order_id).is_some()
-            || self
-                .order_origin(order_id)
-                .is_some_and(|origin| origin.table_id.is_some());
-        let waiting = if settled && !refused && !at_a_table {
+        let waiting = if self.cooks_after_payment(order_id) {
             self.newest_unbumped_fire(order_id)
         } else {
             None
@@ -69,11 +64,28 @@ impl Projection {
         }
     }
 
+    /// Whether an order is paid and served at no table, so the kitchen cooks it after its payment
+    /// (ADR-0161).
+    ///
+    /// "At a table" is where the order opened as well as where a table points now: a table seated
+    /// again points at its new guests, and the old order is still a table's order.
+    pub(in crate::app) fn cooks_after_payment(&self, order_id: OrderId) -> bool {
+        let settled = self
+            .bill_for_order(order_id)
+            .and_then(|bill_id| self.bills.get(&bill_id))
+            .is_some_and(|bill| bill.state == BillState::Settled);
+        let at_a_table = self.table_for_order(order_id).is_some()
+            || self
+                .order_origin(order_id)
+                .is_some_and(|origin| origin.table_id.is_some());
+        settled && !at_a_table && self.staff_decision(order_id) != Some(StaffDecision::Rejected)
+    }
+
     /// The newest fire time among an order's fired lines that no station has bumped.
     fn newest_unbumped_fire(&self, order_id: OrderId) -> Option<Timestamp> {
         self.line_ids_for_order(order_id)
             .iter()
-            .filter(|line_id| !self.bumped_lines.contains(line_id))
+            .filter(|line_id| !self.bumped_lines.contains_key(line_id))
             .filter_map(|line_id| self.lines.get(line_id))
             .filter(|record| record.state == OrderLineState::Fired)
             .filter_map(|record| record.fired_time)
@@ -105,7 +117,7 @@ impl Projection {
         record: &LineRecord,
     ) -> bool {
         record.state == OrderLineState::Fired
-            && !self.bumped_lines.contains(&order_line_id)
+            && !self.bumped_lines.contains_key(&order_line_id)
             && self.cooking.contains_key(&record.order_id)
     }
 
@@ -233,12 +245,17 @@ impl Projection {
     }
 
     /// Marks lines bumped (prepared) — from a live `bump_ticket` and from the fold on rebuild.
-    pub(in crate::app) fn mark_bumped(&mut self, order_line_ids: &[OrderLineId]) {
-        // Only a line held here: one already forgotten would never be dropped again.
-        let held = order_line_ids
-            .iter()
-            .filter(|line_id| self.lines.contains_key(line_id));
-        self.bumped_lines.extend(held.copied());
+    pub(in crate::app) fn mark_bumped(&mut self, order_line_ids: &[OrderLineId], at: Timestamp) {
+        for line_id in order_line_ids {
+            // Only a line held here: one already forgotten would never be dropped again.
+            if !self.lines.contains_key(line_id) {
+                continue;
+            }
+            if let Entry::Vacant(first) = self.bumped_lines.entry(*line_id) {
+                first.insert(at);
+                self.note_recent_bump(*line_id, at);
+            }
+        }
         // A bump can end a paid order's wait at the kitchen (ADR-0161).
         let orders: BTreeSet<OrderId> = order_line_ids
             .iter()
@@ -261,13 +278,13 @@ impl Projection {
         !lines.is_empty()
             && lines
                 .iter()
-                .all(|line_id| self.bumped_lines.contains(line_id))
+                .all(|line_id| self.bumped_lines.contains_key(line_id))
     }
 
     /// Every bumped line, in id order — the current prepared set a KDS reads on (re)connect so a
     /// screen that joined late agrees with the ones that were already open.
     pub(in crate::app) fn bumped_line_ids(&self) -> Vec<OrderLineId> {
-        let mut ids: Vec<OrderLineId> = self.bumped_lines.iter().copied().collect();
+        let mut ids: Vec<OrderLineId> = self.bumped_lines.keys().copied().collect();
         ids.sort_unstable();
         ids
     }

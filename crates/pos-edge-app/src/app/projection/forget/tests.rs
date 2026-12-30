@@ -39,7 +39,11 @@ fn in_days(days: i64) -> Timestamp {
 async fn a_paid_table(edge: &Edge<FakeStore>, at: TableId) -> BillId {
     edge.seat_table(actor(), at, None).await.expect("seats");
     let line = edge.add_line(actor(), at, a_line()).await.expect("adds");
-    edge.lock_projection().mark_bumped(&[line.order_line_id]);
+    {
+        let mut held = edge.lock_projection();
+        held.mark_bumped(&[line.order_line_id], SystemClock.now());
+        held.told_ready.insert(line.order_id);
+    }
     let bill = edge.open_bill(actor(), at).await.expect("bills");
     edge.settle_bill(actor(), bill.bill_id, vec![cash(165_000)], None)
         .await
@@ -49,7 +53,7 @@ async fn a_paid_table(edge: &Edge<FakeStore>, at: TableId) -> BillId {
 }
 
 /// How many entries each collection that every order adds to holds.
-fn sizes(projection: &Projection) -> [usize; 8] {
+fn sizes(projection: &Projection) -> [usize; 9] {
     [
         projection.orders.len(),
         projection.order_lines.len(),
@@ -59,6 +63,7 @@ fn sizes(projection: &Projection) -> [usize; 8] {
         projection.bills.len(),
         projection.settled.len(),
         projection.paid.len(),
+        projection.told_ready.len(),
     ]
 }
 
@@ -69,21 +74,21 @@ fn orders_that_ended_days_ago_leave_memory() {
         for _ in 0..20 {
             a_paid_table(&edge, table(400)).await;
         }
-        assert_eq!(sizes(&edge.lock_projection()), [20; 8]);
+        assert_eq!(sizes(&edge.lock_projection()), [20; 9]);
 
         // Yesterday's are kept: today's reads and yesterday's late work still find them.
         assert_eq!(
             edge.forget_ended_orders(in_days(1)).await.expect("forgets"),
             0
         );
-        assert_eq!(sizes(&edge.lock_projection()), [20; 8]);
+        assert_eq!(sizes(&edge.lock_projection()), [20; 9]);
 
         // Days on, only the order its table still names is held: one a table.
         assert_eq!(
             edge.forget_ended_orders(in_days(3)).await.expect("forgets"),
             19
         );
-        assert_eq!(sizes(&edge.lock_projection()), [1; 8]);
+        assert_eq!(sizes(&edge.lock_projection()), [1; 9]);
 
         // And the table trades on.
         a_paid_table(&edge, table(400)).await;

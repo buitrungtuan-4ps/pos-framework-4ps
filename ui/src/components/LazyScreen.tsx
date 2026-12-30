@@ -66,21 +66,21 @@ function LoadFailed(props: { retry: () => void; reload: () => void }): JSX.Eleme
  * that failed is tried again on **Try again** or when the screen is next opened; one that landed is
  * kept for the page's lifetime.
  */
-export function lazyScreen(
-  load: () => Promise<Component>,
+export function lazyScreen<P extends object = object>(
+  load: () => Promise<Component<P>>,
   options: { within?: number; reload?: () => void } = {},
-): Component {
-  let held: Component | undefined;
-  const fetchScreen = async (): Promise<Component> => {
+): Component<P> {
+  let held: Component<P> | undefined;
+  const fetchScreen = async (): Promise<Component<P>> => {
     held ??= await bounded(load, options.within ?? SCREEN_LOAD_WITHIN_MS);
     return held;
   };
-  return () => {
+  return (props) => {
     if (held !== undefined) {
-      return <Dynamic component={held} />;
+      return <Dynamic<Component<P>> component={held} {...props} />;
     }
     const [screen, { refetch }] = createResource(fetchScreen);
-    const ready = (): Component | undefined => (screen.state === "ready" ? screen() : undefined);
+    const ready = (): Component<P> | undefined => (screen.state === "ready" ? screen() : undefined);
     return (
       <Switch fallback={<Loading />}>
         <Match when={screen.state === "errored"}>
@@ -89,7 +89,7 @@ export function lazyScreen(
             reload={options.reload ?? (() => window.location.reload())}
           />
         </Match>
-        <Match when={ready()}>{(component) => <Dynamic component={component()} />}</Match>
+        <Match when={ready()}>{(component) => <Dynamic<Component<P>> component={component()} {...props} />}</Match>
       </Switch>
     );
   };

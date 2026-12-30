@@ -392,6 +392,21 @@ pub const CATALOGUE: &[Action] = &[
         summary: "Mark a kitchen ticket done",
         ..BASE
     },
+    Action {
+        action_id: "sales.ticket.recall",
+        effect: EdgeWrite,
+        params: &[
+            required("order_id", Id),
+            required("order_line_ids", IdList),
+            required("station_id", Id),
+            required("bumped_time", Text),
+        ],
+        routes: &["POST /api/kds/recall"],
+        permissions: &["sales.ticket.bump"],
+        refusals: &["RECALL_TOO_LATE"],
+        summary: "Bring back a kitchen ticket marked done a moment ago",
+        ..BASE
+    },
     // ---- Billing ----
     Action {
         action_id: "billing.bill.open",

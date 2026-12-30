@@ -429,6 +429,13 @@ export const TASKS = [
     outcome: { route: "/kds", mark: "board-clear" },
   },
   {
+    task: "Bring back a ticket bumped by mistake",
+    budget: 1,
+    note: "One tap on the strip over the board, for the store's `kitchen.recall_seconds` after the bump (ADR-0364). It is why the bump asks nothing: the rare mistake costs a tap, and the common act none.",
+    steps: [{ route: "/kds", part: "components/BumpedStrip.tsx", action: "recall" }],
+    outcome: { route: "/kds", part: "components/BumpedStrip.tsx", mark: "bumped-strip" },
+  },
+  {
     task: "Run away a course from the expo screen",
     budget: 1,
     note: "One tap on the group, for the same reason as the bump.",

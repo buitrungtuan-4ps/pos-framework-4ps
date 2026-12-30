@@ -610,6 +610,14 @@ const PRECONDITIONS = {
     await navigateTo(page, "/kds");
     await expect(page.locator('[data-outcome="ticket-modifiers"]').first()).toBeVisible();
   },
+  "Bring back a ticket bumped by mistake": async (page) => {
+    await seatTable(page);
+    await addItem(page);
+    await sendOrder(page);
+    await navigateTo(page, "/kds");
+    await page.locator('[data-step="onBump"]').click();
+    await expect(page.locator('[data-outcome="board-clear"]')).toBeVisible();
+  },
   "Run away a course from the expo screen": async (page) => {
     await seatTable(page);
     await addItemWithAChoice(page);
@@ -709,6 +717,8 @@ const TYPED_AFTER = {
 // What the outcome's mark cannot say by itself: a mark that was on the screen before the last tap has
 // to say something new after it.
 const REACHED = {
+  "Bring back a ticket bumped by mistake": (page) =>
+    expect(page.locator('[data-step="onBump"]')).toHaveCount(1),
   "Change the price of one line": (page) =>
     expect(page.locator('[data-outcome="line-added"]').first()).toContainText("VND 50,000"),
   "Take money off a counter order": async (page) => {
@@ -1876,6 +1886,60 @@ test("the kitchen board rings when new food arrives, once its sound is on", asyn
     await addByName(till, "water");
     await till.locator('[data-step="fireOrder"]').click();
     await expect.poll(notes).toBe(2);
+  } finally {
+    await edge.stop();
+  }
+});
+
+// A wrong bump is brought back from any board (ADR-0364). A guest pays at the counter and the kitchen
+// brushes the card: the ticket leaves both boards and stands on the strip of each, a reload keeps it
+// there, and one tap on the pass puts it back on the kitchen's board with its allergy note, which no
+// board showed meanwhile. Once its time has passed the strip lets it go.
+test("a ticket bumped by mistake comes back to every board with its note", async ({ context }) => {
+  const edge = await startEdge();
+  try {
+    const till = await context.newPage();
+    await pair(till, edge);
+    await signIn(till, edge);
+    await startWalkIn(till);
+    await till.locator('[data-step="openNote"]').click();
+    await till.locator("#line-note").fill("No peanuts");
+    await addByName(till, "salad");
+    await sendOrder(till);
+    await navigateTo(till, "/counter");
+    await till.locator('[data-step="charge"]').first().click();
+    await till.locator('[data-step="payExact"]').click();
+    await expect(till.locator('[data-outcome="settled"]')).toBeVisible();
+
+    const board = await context.newPage();
+    await board.goto(`${edge.baseURL}/kds`);
+    const pass = await context.newPage();
+    await pass.goto(`${edge.baseURL}/expo`);
+    const card = board.locator('[data-step="onBump"]');
+    await expect(card).toContainText("! No peanuts");
+    const cardAt = await card.boundingBox();
+    await card.click();
+    await expect(card).toHaveCount(0);
+    const offered = (page) => page.locator('[data-outcome="bumped-strip"] [data-step="recall"]');
+    await expect(offered(board)).toContainText("Garden salad");
+    await expect(offered(pass)).toContainText("Garden salad");
+    await expect(board.getByText("No peanuts")).toHaveCount(0);
+
+    await board.reload();
+    await expect(offered(board)).toHaveCount(1);
+    await offered(pass).click();
+    await expect(card).toContainText("! No peanuts");
+    expect(await card.boundingBox(), "the strip kept its place").toEqual(cardAt);
+    await expect(offered(board)).toHaveCount(0);
+    await expect(offered(pass)).toHaveCount(0);
+
+    // A refusal takes the ticket off again and says why.
+    await card.click();
+    await expect(offered(board)).toHaveCount(1);
+    await refusePost(board, "**/api/kds/recall", "RECALL_TOO_LATE");
+    await offered(board).click();
+    await expect(board.locator('[data-outcome="kds-bump-refused"]')).toContainText("too late");
+    await expect(card).toHaveCount(0);
   } finally {
     await edge.stop();
   }

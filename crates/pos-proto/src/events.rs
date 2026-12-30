@@ -5,9 +5,7 @@
 //! webhooks.
 //!
 //! Names are `domain.resource.action` with the action in the past tense, sharing one taxonomy with
-//! permission identifiers (`docs/naming-and-api.md` §5). Events already happened, so they are never
-//! named imperatively.
-//!
+//! permission identifiers (`docs/naming-and-api.md` §5).
 //! Why it declares more types than the specification lists is told in `events/catalogue.rs`.
 
 use serde::{Deserialize, Serialize};
@@ -322,12 +320,14 @@ event_catalogue! {
         /// Which lines were bumped.
         order_line_ids: Vec<OrderLineId>,
     },
-    /// A bumped ticket was brought back, within the sixty-second window.
+    /// A bumped ticket was brought back in time (ADR-0364); its bump stays in the log.
     KitchenTicketRecalled => "kitchen.ticket.recalled", version = 1 {
         /// The order.
         order_id: OrderId,
         /// The station.
         station_id: StationId,
+        /// Which lines were brought back.
+        order_line_ids: Vec<OrderLineId>,
     },
 
     // -------------------------------------------------------------- billing
