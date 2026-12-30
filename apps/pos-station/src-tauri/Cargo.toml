@@ -32,7 +32,7 @@ serde_json                = "1"
 ureq = { version = "3.4", default-features = false, features = ["rustls", "json"] }
 # The store-LAN root's SHA-256, computed here and not taken from the store server (ADR-0286). Already
 # in the lock through Tauri, so no new crate enters the tree.
-sha2 = "0.10"
+sha2 = "0.11"
 # The facade Tauri already logs through; `logging.rs` is a small stderr sink for it.
 log  = { version = "0.4", features = ["std"] }
 
