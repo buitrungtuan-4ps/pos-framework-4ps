@@ -40,7 +40,7 @@ pub fn due_time(
 ) -> Result<Option<Timestamp>, ClockError> {
     let start = Instant::from_millisecond(settled.as_milliseconds_since_epoch())
         .map_err(|_| ClockError::OutOfRange)?;
-    let local = start.to_zoned(zone.zone().clone());
+    let local = start.to_zoned_datetime(zone.zone().clone());
     let wanted = match schedule.moment {
         EInvoiceIssueMoment::ScheduledPerOrder => {
             start.checked_add(jiff::Span::new().minutes(i64::from(schedule.delay_minutes)))

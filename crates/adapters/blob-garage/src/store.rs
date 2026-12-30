@@ -261,7 +261,7 @@ fn list_query(prefix: &BlobKey, token: Option<&str>) -> String {
 
 /// The current UTC time as `(YYYYMMDD, YYYYMMDDTHHMMSSZ)` for `SigV4`.
 fn now_utc() -> (String, String) {
-    let zoned = jiff::Timestamp::now().to_zoned(jiff::tz::TimeZone::UTC);
+    let zoned = jiff::Timestamp::now().to_zoned_datetime(jiff::tz::TimeZone::UTC);
     (
         zoned.strftime("%Y%m%d").to_string(),
         zoned.strftime("%Y%m%dT%H%M%SZ").to_string(),

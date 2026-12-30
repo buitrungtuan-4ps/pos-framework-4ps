@@ -102,7 +102,7 @@ serde_json = { version = "1", default-features = false, features = ["std", "raw_
 # and environment access inside the crate whose allow-list forbids exactly that.
 # pos-proto needs no timezone data at all (it carries instants and civil dates);
 # the bundled tzdb is added by pos-core, which derives business dates.
-jiff = { version = "0.2", default-features = false, features = ["std", "serde"] }
+jiff = { version = "1.1", default-features = false, features = ["std", "serde"] }
 
 # ---------------------------------------------------------------------------
 # Lints — read this before changing it.
