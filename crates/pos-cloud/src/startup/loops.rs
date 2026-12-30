@@ -29,6 +29,7 @@ use pos_cloud::job_lease::{self, LeasedJob, PostgresLeases};
 use pos_cloud::keys::Keys;
 use pos_cloud::people_republish;
 use pos_cloud::retention::{self, RetentionPolicy};
+use pos_cloud::scheduling::Activator;
 use pos_cloud::webhook::{self, TlsWebhookSender};
 use pos_cloud::{Cloud, CloudConfig, cursor, dashboard, erasures};
 use store_postgres::PostgresStore;
@@ -72,7 +73,7 @@ impl Loops {
         jobs.extend(event_archive(config, store, inputs.artifacts));
         jobs.push(webhook_dispatcher(config, store));
         jobs.push(alert_evaluator(&Arc::new(config.clone()), store, consumer));
-        jobs.push(scheduled_publish_activator(config, store));
+        jobs.push(scheduled_publish_activator(config, store, inputs.audit));
         jobs.push(people_republisher(store, inputs.audit));
         jobs.push(einvoice_submitter(config, store));
         jobs.extend(super::keys::reseal_job(inputs.keys, store, inputs.audit));
@@ -493,27 +494,30 @@ async fn alert_webhook(
 pub(crate) fn scheduled_publish_activator(
     config: &CloudConfig,
     store: &PostgresStore,
+    audit: &Arc<dyn AuditRecorder>,
 ) -> LeasedJob {
     // The scheduled-publish activator (ADR-0077, Track M3): applies effective-dated publishes (the
     // Tết-menu case) when their time arrives, through the same config tree the immediate publishes use.
     // It also settles releases (ADR-0125): a release's state is the roll-up of these same rows, so the
-    // loop that applies them is the one that re-derives it.
+    // loop that applies them is the one that re-derives it. Between releases it checks the pending
+    // changes a person asked to see for a whole scope (ADR-0382), and applies none of them.
     let scheduled_publish_interval = Duration::from_secs(config.scheduled_publish_interval_secs);
     tracing::info!(
         interval_secs = config.scheduled_publish_interval_secs,
         "scheduled-publish activator started"
     );
-    let store = store.clone();
+    let (store, audit) = (store.clone(), Arc::clone(audit));
     job("scheduled_publish", move || {
-        pos_cloud::scheduling::run(
-            store.scheduled_publishes(),
-            store.config_trees(),
-            store.config_releases(),
-            store.task_health(),
-            SystemClock,
-            scheduled_publish_interval,
-            shutdown_signal(),
-        )
+        Activator {
+            scheduled: store.scheduled_publishes(),
+            config_trees: store.config_trees(),
+            releases: store.config_releases(),
+            checks: store.change_checks(),
+            chains: super::routes::change_reader(&store, &audit),
+            task_health: store.task_health(),
+            clock: SystemClock,
+        }
+        .run(scheduled_publish_interval, shutdown_signal())
     })
 }
 

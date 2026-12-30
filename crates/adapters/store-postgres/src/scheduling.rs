@@ -176,6 +176,25 @@ impl PostgresScheduledPublishes {
         Ok(rows.iter().map(|row| (row.get(0), row.get(1))).collect())
     }
 
+    /// Whether a pending publish came due after `since_ms` and at or before `now_ms`, in any tenant.
+    ///
+    /// # Errors
+    ///
+    /// [`PortError::unavailable`] if the database cannot be reached.
+    pub async fn came_due(&self, since_ms: i64, now_ms: i64) -> Result<bool, PortError> {
+        let connection = self.pool.get().await.map_err(pool_unavailable)?;
+        let row = connection
+            .query_one(
+                "SELECT EXISTS (SELECT 1 FROM scheduled_publishes WHERE status = 'PENDING' \
+                 AND effective_at > to_timestamp($1::bigint::double precision / 1000.0) \
+                 AND effective_at <= to_timestamp($2::bigint::double precision / 1000.0))",
+                &[&since_ms, &now_ms],
+            )
+            .await
+            .map_err(unavailable)?;
+        Ok(row.get(0))
+    }
+
     /// One store's pending publishes whose effective time is at or before `now_ms`, soonest first.
     ///
     /// # Errors

@@ -58,7 +58,7 @@ where
     fn plan<'a>(
         &'a self,
         tenant_id: TenantId,
-        _arguments: &'a serde_json::Value,
+        _arguments: &serde_json::Value,
     ) -> BoxFuture<'a, Result<Box<dyn BatchNodePlan + 'a>, Response>> {
         Box::pin(async move {
             let (nodes, rates) = tax_nodes(&self.tax_rates, tenant_id).await?;
@@ -91,7 +91,7 @@ where
     fn plan<'a>(
         &'a self,
         tenant_id: TenantId,
-        _arguments: &'a serde_json::Value,
+        _arguments: &serde_json::Value,
     ) -> BoxFuture<'a, Result<Box<dyn BatchNodePlan + 'a>, Response>> {
         Box::pin(async move {
             let (nodes, campaigns) = campaigns_nodes(&self.campaigns, tenant_id).await?;
@@ -124,7 +124,7 @@ where
     fn plan<'a>(
         &'a self,
         tenant_id: TenantId,
-        _arguments: &'a serde_json::Value,
+        _arguments: &serde_json::Value,
     ) -> BoxFuture<'a, Result<Box<dyn BatchNodePlan + 'a>, Response>> {
         Box::pin(async move {
             let (nodes, summary) = inventory_nodes(&self.inventory, tenant_id).await?;
@@ -167,7 +167,7 @@ where
     fn plan<'a>(
         &'a self,
         tenant_id: TenantId,
-        _arguments: &'a serde_json::Value,
+        _arguments: &serde_json::Value,
     ) -> BoxFuture<'a, Result<Box<dyn BatchNodePlan + 'a>, Response>> {
         Box::pin(async move {
             let (nodes, summary) = reason_code_nodes(&self.reason_codes, tenant_id).await?;
@@ -280,10 +280,11 @@ where
     fn plan<'a>(
         &'a self,
         tenant_id: TenantId,
-        arguments: &'a serde_json::Value,
+        arguments: &serde_json::Value,
     ) -> BoxFuture<'a, Result<Box<dyn BatchNodePlan + 'a>, Response>> {
+        let parsed = batch_arguments::<MenuBatchArguments>(self.key(), arguments);
         Box::pin(async move {
-            let parsed: MenuBatchArguments = batch_arguments(self.key(), arguments)?;
+            let parsed = parsed?;
             let menu_id = match parse_ulid_fields([("menu_id", &parsed.menu_id)]) {
                 Ok([menu_id]) => MenuId::new(menu_id),
                 Err(refusal) => return Err(refusal),
@@ -356,7 +357,7 @@ where
     fn plan<'a>(
         &'a self,
         tenant_id: TenantId,
-        _arguments: &'a serde_json::Value,
+        _arguments: &serde_json::Value,
     ) -> BoxFuture<'a, Result<Box<dyn BatchNodePlan + 'a>, Response>> {
         Box::pin(core::future::ready(Ok(Box::new(PermissionsBatchPlan {
             people: &self.people,
@@ -413,7 +414,7 @@ where
     fn plan<'a>(
         &'a self,
         tenant_id: TenantId,
-        _arguments: &'a serde_json::Value,
+        _arguments: &serde_json::Value,
     ) -> BoxFuture<'a, Result<Box<dyn BatchNodePlan + 'a>, Response>> {
         Box::pin(core::future::ready(Ok(Box::new(FloorBatchPlan {
             floor: &self.floor,

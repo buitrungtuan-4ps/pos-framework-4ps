@@ -482,6 +482,13 @@ impl PostgresStore {
         crate::config_releases::PostgresConfigReleases::new(self.pool.clone())
     }
 
+    /// The checks of a chain's pending changes: releases of their own kind, and what each found
+    /// ([ADR-0382](../../../../docs/adr/0382-pending-changes-for-a-whole-scope-are-checked-and-applied-by-one-job-in-the-cloud.md)).
+    #[must_use]
+    pub fn change_checks(&self) -> crate::change_checks::PostgresChangeChecks {
+        crate::change_checks::PostgresChangeChecks::new(self.pool.clone())
+    }
+
     /// Every `(tenant, store)` that has ever recorded an event — the fleet the rollup projector keeps
     /// current ([ADR-0036](../../../../docs/adr/0036-materialised-rollups.md)).
     ///

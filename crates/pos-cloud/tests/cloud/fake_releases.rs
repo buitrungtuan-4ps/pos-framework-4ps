@@ -133,6 +133,14 @@ impl pos_cloud::scheduling::ScheduledPublishStore for FakeScheduledPublishes {
         Ok(())
     }
 
+    async fn came_due(
+        &self,
+        _since_ms: i64,
+        _now_ms: i64,
+    ) -> Result<bool, pos_cloud::scheduling::ScheduledPublishError> {
+        Ok(false)
+    }
+
     async fn due_stores(
         &self,
         _now_ms: i64,

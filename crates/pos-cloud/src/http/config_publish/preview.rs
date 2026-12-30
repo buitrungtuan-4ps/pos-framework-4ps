@@ -86,12 +86,34 @@ fn preview_config_nodes(
     level: ConfigLevel,
     nodes: &[(String, serde_json::Value)],
 ) -> Result<ConfigPreview, Vec<String>> {
-    use serde_json::Value;
-    let nodes = if level == ConfigLevel::Store {
-        crate::qr_ordering::align(state_before, nodes.to_vec())
+    preview_written(
+        state_before,
+        level,
+        written_nodes(state_before, level, nodes.to_vec()),
+    )
+}
+
+/// What a publish of `nodes` on `level` writes: the nodes, and on the Store layer what QR ordering's
+/// switch makes follow it.
+pub(in crate::http) fn written_nodes(
+    state_before: Option<&ConfigTreeState>,
+    level: ConfigLevel,
+    nodes: Vec<(String, serde_json::Value)>,
+) -> Vec<(String, serde_json::Value)> {
+    if level == ConfigLevel::Store {
+        crate::qr_ordering::align(state_before, nodes)
     } else {
-        nodes.to_vec()
-    };
+        nodes
+    }
+}
+
+/// The dry run of writing exactly `nodes` ([`written_nodes`]) on `level`.
+pub(in crate::http) fn preview_written(
+    state_before: Option<&ConfigTreeState>,
+    level: ConfigLevel,
+    nodes: Vec<(String, serde_json::Value)>,
+) -> Result<ConfigPreview, Vec<String>> {
+    use serde_json::Value;
     let index = ConfigLevel::ORDER
         .iter()
         .position(|candidate| *candidate == level)
@@ -483,11 +505,11 @@ where
         Ok(loaded) => loaded,
         Err(refusal) => return refusal,
     };
-    let compiled = match state
-        .settings
-        .compile(tenant_id, store_id, loaded.state.as_ref())
-        .await
-    {
+    let plan = match state.settings.plan(tenant_id).await {
+        Ok(plan) => plan,
+        Err(refusal) => return refusal,
+    };
+    let compiled = match plan.compile(store_id, loaded.state.as_ref()).await {
         Ok(compiled) => compiled,
         Err(refusal) => return refusal,
     };

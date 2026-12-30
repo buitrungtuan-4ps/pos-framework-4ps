@@ -28,6 +28,7 @@ mod archives;
 mod audit;
 mod campaigns;
 mod catalog;
+mod change_checks;
 mod claims;
 mod config_drafts;
 mod config_releases;
@@ -105,6 +106,10 @@ pub use catalog::{
     CatalogLayoutButtonRow, CatalogMenuRow, CatalogMenuSectionRow, CatalogModifierGroupRow,
     CatalogModifierGroupWrite, CatalogPlacementRow, CatalogPriceRuleRow, CatalogTaxClassRow,
     CatalogTaxonomyRow, ComboColumns, ItemOrder, PostgresCatalog,
+};
+pub use change_checks::{
+    ChangeCheckRow, ChangeCountRow, ChangedStoreRow, CheckProgressRow, FoundChangeRow,
+    NewChangeCheckRow, PostgresChangeChecks, UncheckedStoreRow,
 };
 pub use claims::{ClaimBindRow, ClaimCollectRow, ClaimSlotRow, PostgresClaims};
 pub use config_drafts::PostgresConfigDrafts;

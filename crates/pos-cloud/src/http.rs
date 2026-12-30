@@ -108,6 +108,7 @@ pub(crate) mod campaigns;
 pub(crate) mod cell;
 pub(crate) mod cell_standing;
 mod chain;
+mod change_reader;
 mod cloud_routes;
 pub(crate) mod config_drafts;
 pub(crate) mod config_nodes;
@@ -173,6 +174,7 @@ pub use cell::cell_router;
 pub use cell_standing::cell_standing_router;
 pub(crate) use chain::__path_admin_chain_findings;
 pub use chain::chain_router;
+pub use change_reader::ChangeReader;
 pub use config_drafts::{DraftNodes, config_drafts_router};
 pub use config_nodes::{
     config_channels_router, config_locale_router, config_store_profile_router, config_tax_router,
@@ -284,8 +286,9 @@ pub(crate) use settings::{
 };
 pub use settings::{
     CATCH_UP_QUEUE, HeldSettings, HoldFuture, PackageCatchUp, RollbackSettings, SettingsCompile,
-    SettingsNodes, SettingsRules, SwitchStores, package_catch_up, permissions_switch_router,
-    rollback_settings, settings_compile, settings_republish, settings_router, starting_settings,
+    SettingsNodes, SettingsPlan, SettingsRules, SwitchStores, package_catch_up,
+    permissions_switch_router, rollback_settings, settings_compile, settings_republish,
+    settings_router, starting_settings,
 };
 use store_groups::unknown_batch_node;
 pub(crate) use store_groups::{

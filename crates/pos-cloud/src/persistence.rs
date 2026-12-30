@@ -1458,6 +1458,12 @@ impl ScheduledPublishStore for PostgresScheduledPublishes {
             .map_err(|error| ScheduledPublishError::new(error.to_string()))
     }
 
+    async fn came_due(&self, since_ms: i64, now_ms: i64) -> Result<bool, ScheduledPublishError> {
+        self.came_due(since_ms, now_ms)
+            .await
+            .map_err(|error| ScheduledPublishError::new(error.to_string()))
+    }
+
     async fn due_stores(
         &self,
         now_ms: i64,
@@ -2115,6 +2121,8 @@ impl AnchorLedger for PostgresAnchors {
     }
 }
 
+#[path = "persistence/change_checks.rs"]
+mod change_checks;
 #[path = "persistence/qr_guest.rs"]
 mod qr_guest;
 #[path = "persistence/webhooks.rs"]

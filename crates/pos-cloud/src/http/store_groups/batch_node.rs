@@ -80,10 +80,13 @@ pub trait BatchNode: Send + Sync {
     /// instruction itself is unpublishable — an unknown capability flag, a menu that will not
     /// compile, an empty reason-code list — and would be the same answer at all 200 members.
     /// A per-store refusal is a different thing and belongs in [`BatchNodePlan::compile_for`].
+    ///
+    /// The plan borrows the node and not its arguments, so a check of a whole chain can keep one plan
+    /// for each menu its stores name (ADR-0382 decision 3).
     fn plan<'a>(
         &'a self,
         tenant_id: TenantId,
-        arguments: &'a serde_json::Value,
+        arguments: &serde_json::Value,
     ) -> BoxFuture<'a, Result<Box<dyn BatchNodePlan + 'a>, Response>>;
 }
 
