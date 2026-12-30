@@ -25,9 +25,9 @@ export type PrintId = Extract<
   | "data.custom_record.print"
 >;
 
-/** What the operator is told of a print that failed: the refusal, or that it is not confirmed. */
+/** What the operator is told of a print that failed: the refusal, or that it is not confirmed. A `408` is no answer. */
 export function printFailure(caught: unknown): string {
-  return caught instanceof ApiError ? errorMessage(caught) : t("print.unconfirmed");
+  return caught instanceof ApiError && caught.status !== 408 ? errorMessage(caught) : t("print.unconfirmed");
 }
 
 /**
