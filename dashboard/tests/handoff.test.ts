@@ -16,6 +16,7 @@
 //     through `t()` at render time, so a typo is a screen that shows a key to an operator rather
 //     than a compile error.
 
+import { EDGE_UNIT } from "../src/installer-files.mjs";
 import { describe, expect, it } from "vitest";
 
 import { HANDOFF_FILES, RECOVERY } from "../src/lib/handoff";
@@ -106,7 +107,8 @@ describe("the files a replacement box needs", () => {
     const body = named("install-pos-edge.sh").render(VALUES);
     expect(body).toContain("/usr/local/libexec/pos-edge/pos-edge-vault seal");
     expect(body).toContain("systemctl restart pos-edge");
-    expect(body).not.toContain("systemctl enable --now pos-edge");
+    // The unit the installer carries names that command in its own header, for a person who installs by hand.
+    expect(body.replace(EDGE_UNIT, "")).not.toContain("systemctl enable --now pos-edge");
     // The drop-in only after a seal that succeeded, and gone when none did: an edge whose drop-in
     // cannot get it a key answers vault errors, where the keyring would at least activate it.
     // The full path, because the helper's own header, embedded above, names `pos-edge-vault seal`.

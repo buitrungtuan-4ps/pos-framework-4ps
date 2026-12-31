@@ -23,12 +23,14 @@ const STORE = "01STOREAAAAAAAAAAAAAAAAAAA";
 
 const readChannels = vi.fn();
 const readTender = vi.fn();
+const effectiveConfig = vi.fn();
 const saveNodeDraft = vi.fn();
 
 vi.mock("../src/api/client", () => ({
   api: {
     readChannels: (...args: unknown[]) => readChannels(...args),
     readTender: (...args: unknown[]) => readTender(...args),
+    effectiveConfig: (...args: unknown[]) => effectiveConfig(...args),
   },
   ApiError: class ApiError extends Error {},
 }));
@@ -52,6 +54,7 @@ describe("the channels and payment methods editor", () => {
     localStorage.clear();
     vi.clearAllMocks();
     saveNodeDraft.mockResolvedValue({});
+    effectiveConfig.mockResolvedValue({});
     selectTenant(TENANT, "Demo Pizza Vietnam");
     selectStore(STORE, "Ginza");
   });
@@ -104,12 +107,26 @@ describe("the channels and payment methods editor", () => {
   it("shows the QR channel without offering it, and offers the QR payment method", async () => {
     readChannels.mockResolvedValue({ enabled: ["SALES_CHANNEL_DINE_IN", "SALES_CHANNEL_QR"] });
     readTender.mockResolvedValue(null);
+    effectiveConfig.mockResolvedValue({ capabilities: { qr_ordering_enabled: true } });
     render(() => <ChannelsTenderEditor drafts={[]} onSaved={() => undefined} />);
     await waitFor(() => expect(box("Dine-in").disabled).toBe(false));
     const [channelBox, tenderBox] = screen.getAllByRole("checkbox", { name: "QR" }) as HTMLInputElement[];
     expect(channelBox?.disabled).toBe(true);
     expect(channelBox?.checked).toBe(true);
     expect(tenderBox?.disabled).toBe(false);
+  });
+
+  it("shows QR off on a new store, whose list allows everything, until the switch is on", async () => {
+    readChannels.mockResolvedValue(null);
+    readTender.mockResolvedValue(null);
+    const [drafts, setDrafts] = createSignal<readonly ConfigDraft[]>([]);
+    render(() => <ChannelsTenderEditor drafts={drafts()} onSaved={() => undefined} />);
+    await waitFor(() => expect(box("Dine-in").disabled).toBe(false));
+    const qr = () => screen.getAllByRole("checkbox", { name: "QR" })[0] as HTMLInputElement;
+    expect(box("Dine-in").checked).toBe(true);
+    expect(qr().checked).toBe(false);
+    setDrafts([draft("capabilities", { qr_ordering_enabled: true })]);
+    expect(qr().checked).toBe(true);
   });
 
   it("stays read-only and says so when what the store runs cannot be read", async () => {

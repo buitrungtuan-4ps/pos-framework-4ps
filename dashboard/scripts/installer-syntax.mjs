@@ -380,6 +380,7 @@ const APPLIANCE = new URL("../../deploy/appliance/", import.meta.url);
 const VAULT_FILES = [
   ["POS_EDGE_VAULT", "pos-edge-vault"],
   ["POS_EDGE_VAULT_CONF", "pos-edge.service.d/vault.conf"],
+  ["POS_EDGE_SERVICE", "pos-edge.service"],
 ];
 
 function heredoc(text, marker) {
@@ -542,8 +543,8 @@ if (emitFlag === -1 && !existsSync(APPLIANCE)) {
       } else {
         console.error(
           `✗ the ${marker} heredoc in ${where} no longer matches deploy/edge/${file}.\n` +
-            "  That file is the source of truth: paste it into provision.sh, and into VAULT_HELPER or\n" +
-            "  VAULT_DROPIN in dashboard/src/installers.mjs.",
+            "  That file is the source of truth: paste it into provision.sh, and into its constant in\n" +
+            "  dashboard/src/installer-files.mjs.",
         );
         failures += 1;
       }
