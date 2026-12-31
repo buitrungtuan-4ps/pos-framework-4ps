@@ -72,8 +72,9 @@ if [ -s "$work/old" ]; then
   rclone delete --files-from-raw "$work/old" "$database/$mine/wal"
   say prune "$(wc -l < "$work/old") WAL files older than ${kept[-1]}"
 fi
-# The place of the server this one was recovered from, once this one reaches as far back as it may.
-if [ "${#kept[@]}" -ge "$keep" ]; then
+# The place of the server this one was recovered from, once this one reaches as far back as it may and
+# has fetched its objects.
+if [ "${#kept[@]}" -ge "$keep" ] && [ -z "$(objects_waiting)" ]; then
   while read -r old; do
     [[ "$old" =~ $STAMP && "$old" < "$mine" ]] || continue
     rclone purge "$database/$old" </dev/null

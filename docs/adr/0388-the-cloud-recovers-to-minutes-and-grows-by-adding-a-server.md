@@ -106,5 +106,7 @@ one machine whose loss ends automatic take-over, and it is an extension inside t
   dumps for as long as the deployer keeps those.
 - A quiet cell writes up to 1,440 segments a day of 16 MB each, mostly zeros; they are compressed before they
   leave. The local disk holds only what has not been shipped.
-- Garage's objects are not in this recovery point. They are copied as ADR-0046 class 3 says until B gives them
-  a second home.
+- Garage's objects go to the same place every ten minutes: pictures, the stores' sealed archives, and the
+  months of events that were moved out of the database (ADR-0308), which exist nowhere else. An object deleted
+  here stays in the copy for `BASE_KEEP` days more. Objects of the last ten minutes can be lost; a month of
+  events is not, since the base backups still hold it.
