@@ -13,6 +13,7 @@
 # Where the copies rest, below RCLONE_REMOTE:
 #   cloud-recovery/<database identifier>/<place>/base/<time>/{base.tar.gz,ready}
 #   cloud-recovery/<database identifier>/<place>/wal/<256 segments each>/<segment>.gz
+#   cloud-recovery/<database identifier>/<place>/{objects,removed/<day>}/<what the object store holds>
 # A place belongs to one server. A server that was recovered starts its own, so no name is written twice.
 set -euo pipefail
 umask 077
@@ -31,6 +32,8 @@ PGDATA_DIR=/var/lib/postgresql/data
 ARCHIVE=/wal-archive
 # Holds the name of this server's place. Without it compose.yml's archive_command archives nothing.
 PLACE_FILE="$ARCHIVE/.shipping"
+# Names, below the remote, whose objects a recovered server still has to fetch.
+OBJECTS_WAITING="$ARCHIVE/.objects-waiting"
 # A segment, a timeline's history, or the note a base backup leaves among the segments.
 WAL_NAME='^([0-9A-F]{24}(\.[0-9A-F]{8}\.backup)?|[0-9A-F]{8}\.history)$'
 STAMP='^[0-9]{8}T[0-9]{6}Z$'
@@ -79,6 +82,7 @@ ready_bases() {
 
 # This server's place, or nothing before the first base backup.
 place() { in_pg sh -c "cat $PLACE_FILE 2>/dev/null || true" </dev/null; }
+objects_waiting() { in_pg sh -c "cat $OBJECTS_WAITING 2>/dev/null || true" </dev/null; }
 # Stops a server that another one was recovered from: what it still writes is not the cell's any more.
 require_newest_place() {
   local newest

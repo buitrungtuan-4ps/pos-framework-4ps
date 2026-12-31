@@ -113,6 +113,13 @@ in_pg rm -rf "$ARCHIVE/restore" </dev/null
 if [ -z "$point" ]; then
   [ "$(sql "SELECT to_regclass('einvoice_hold') IS NOT NULL")" = t ] ||
     die "this database has no einvoice_hold table, so e-invoices cannot be held; do not start the cloud on it"
+  if [ -n "$(remote_folders "$from" | grep -x objects || true)" ]; then
+    in_pg sh -c "echo '$database/${from##*/}' > $OBJECTS_WAITING" </dev/null
+    # The keys of the old server's object store open nothing here; bootstrap.sh makes new ones.
+    toml="$DEPLOY/secrets/cloud.toml"
+    if [ -w "$toml" ]; then sed -i '/^\[artifacts\]/,/^\[[^a]/{/^\[[^a]/!d}' "$toml"
+    else sudo -n sed -i '/^\[artifacts\]/,/^\[[^a]/{/^\[[^a]/!d}' "$toml"; fi
+  fi
   sql "INSERT INTO einvoice_hold (reason) VALUES ('recovered from a backup') ON CONFLICT DO NOTHING" >/dev/null
 fi
 say restore "done in $(($(date +%s) - began)) s; the last write recovered is of ${reached:-the base backup itself}"
@@ -121,8 +128,9 @@ if [ -z "$point" ]; then
 Next, in this order:
   1. ./recovery/install.sh   this server ships to a place of its own from now on
   2. ./bootstrap.sh          starts the rest; point the name at this server
-  3. docker compose exec pos_cloud pos-cloud einvoice held
+  3. ./recovery/objects.sh restore   pictures, archives and old months of events come back
+  4. docker compose exec pos_cloud pos-cloud einvoice held
      compare the numbers it prints with the provider's, then: pos-cloud einvoice release
-  4. docs/deploy-runbook.md, "After a recovery": what did not come back, and who does it again
+  5. docs/deploy-runbook.md, "After a recovery": what did not come back, and who does it again
 NEXT
 fi
