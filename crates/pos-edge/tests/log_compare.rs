@@ -12,13 +12,17 @@ use core::num::NonZeroU32;
 use core::time::Duration;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
+use std::time::Instant;
 
-use cloud_sync_http::{HttpResponse, HttpTransport, TransportError};
+use cloud_sync_http::{HttpLink, HttpResponse, HttpTransport, TransportError};
 use pos_core::decision::Actor;
+use pos_edge::event_publish::EventPublisher;
+use pos_edge::heartbeat_client::HeartbeatSource as _;
 use pos_edge::log_compare::{Compared, LogCompare};
 use pos_edge::{Edge, EdgeSession, InMemoryReceipts, StoreIdentity, SystemClock};
 use pos_ports::event_store::{EventStore as _, OutboxPosition};
 use pos_proto::ClockSource as _;
+use pos_proto::ReleaseTag;
 use pos_proto::envelope::{EventEnvelope, RawPayload};
 use pos_proto::ids::{DeviceId, EmployeeId, EventId, StoreId, TableId};
 use pos_proto::time::Timestamp;
@@ -229,6 +233,98 @@ async fn an_equal_log_costs_one_request_and_what_is_not_sent_yet_costs_none() {
     assert_eq!(body.get("resent"), None, "nothing was sent again");
 }
 
+/// The heartbeat says that everything is sent only while nothing waits, and names the last event committed
+/// (ADR-0385 decision 4).
+#[tokio::test]
+async fn a_heartbeat_says_that_everything_is_sent_only_when_it_is() {
+    let shop = Shop::open().await;
+    assert_eq!(shop.edge.report().await.all_sent, None, "four tables wait");
+    let sent = shop.send().await;
+    let said = shop.edge.report().await.all_sent.expect("nothing waits");
+    assert_eq!(said.last_event_id.as_ref(), sent.last());
+    shop.edge
+        .seat_table(actor(), TableId::new(Ulid::from_u128(50)), None)
+        .await
+        .expect("seats");
+    assert_eq!(shop.edge.report().await.all_sent, None);
+}
+
+/// A line on which a batch takes its time, and during which the store seats one more table.
+struct SlowLine {
+    cloud: Cloud,
+    edge: Arc<Edge<SqliteStore>>,
+    /// For each batch: how many events, when the cloud had it, and the age it stated.
+    batches: Arc<Mutex<Vec<(usize, Instant, Option<u64>)>>>,
+    /// When the table seated on the way was committed.
+    committed: Arc<Mutex<Option<Instant>>>,
+}
+
+impl HttpTransport for SlowLine {
+    async fn post_json(&self, path: &str, body: Vec<u8>) -> Result<HttpResponse, TransportError> {
+        let read: Value = serde_json::from_slice(&body).expect("JSON");
+        if let Some(events) = read["events"].as_array() {
+            let first = self.batches.lock().expect("lock").is_empty();
+            if first {
+                let table = TableId::new(Ulid::from_u128(60));
+                let seated = self.edge.seat_table(actor(), table, None).await;
+                seated.expect("seats");
+                *self.committed.lock().expect("lock") = Some(Instant::now());
+                tokio::time::sleep(Duration::from_millis(200)).await;
+            }
+            let age = read["all_sent"]["age_ms"].as_u64();
+            let batch = (events.len(), Instant::now(), age);
+            self.batches.lock().expect("lock").push(batch);
+        }
+        self.cloud.post_json(path, body).await
+    }
+
+    async fn post_bytes(
+        &self,
+        path: &str,
+        content_type: &str,
+        body: Vec<u8>,
+    ) -> Result<HttpResponse, TransportError> {
+        self.cloud.post_bytes(path, content_type, body).await
+    }
+}
+
+/// What a batch says is about the moment it was closed, not about its arrival (ADR-0385 decision 4): an event
+/// committed while it is on its way is later than the instant the cloud works out, and is covered only by the
+/// batch that carries it.
+#[tokio::test]
+async fn a_batch_speaks_of_the_moment_it_was_closed() {
+    let shop = Shop::open().await;
+    let batches = Arc::new(Mutex::new(Vec::new()));
+    let committed = Arc::new(Mutex::new(None));
+    let line = SlowLine {
+        cloud: shop.cloud.clone(),
+        edge: Arc::clone(&shop.edge),
+        batches: Arc::clone(&batches),
+        committed: Arc::clone(&committed),
+    };
+    let link = HttpLink::new(line, store_id()).for_the_outbox();
+    let edge = Arc::clone(&shop.edge);
+    EventPublisher::new(edge, link, ReleaseTag::new("v1.0.0"))
+        .run(tokio::time::sleep(Duration::from_millis(50)))
+        .await;
+
+    let batches = batches.lock().expect("lock").clone();
+    let committed = committed.lock().expect("lock").expect("a table was seated");
+    let said = |at: usize| {
+        let (_, arrived, age) = batches[at];
+        let age = Duration::from_millis(age.expect("it was all there was"));
+        assert!(age >= cloud_sync_http::REQUEST_TIMEOUT, "the longest way");
+        // An instant before this process began cannot be told, and is before the commit all the same.
+        arrived.checked_sub(age)
+    };
+    assert!(batches.len() >= 2, "{batches:?}");
+    assert!(said(0).is_none_or(|until| until < committed));
+    let carried: usize = batches.iter().map(|(events, ..)| events).sum();
+    assert_eq!(carried, shop.cloud.events.lock().expect("lock").len());
+    let all = shop.edge.report().await.all_sent.expect("nothing waits");
+    assert!(all.looked.into_std() > committed);
+}
+
 #[tokio::test]
 async fn todays_events_are_not_compared_until_the_day_is_over() {
     let shop = Shop::open().await;
@@ -274,6 +370,11 @@ async fn what_the_cloud_lost_is_sent_again_and_only_that() {
         .map(|event| event["event_id"].clone())
         .collect();
     assert_eq!(ids, lost.map(|id| json!(id)));
+    assert_eq!(
+        resent.1.get("all_sent"),
+        None,
+        "it says nothing of what still waits in the outbox"
+    );
     assert_eq!(
         shop.cloud.routes(),
         [

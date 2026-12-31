@@ -47,6 +47,7 @@
 //! ticket *says* helps diagnose a stalled agent, so nothing a ticket says is sent.
 
 use core::future::Future;
+use core::num::NonZeroU32;
 use core::time::Duration;
 use std::sync::Arc;
 
@@ -54,8 +55,10 @@ use crate::store_lan::devices::DeviceTransports;
 use pos_edge_app::store::EdgeStore;
 
 use pos_core::lease::LeaseGeneration;
+use pos_ports::event_store::LogPosition;
 use pos_proto::ClockSource as _;
-use pos_proto::ids::DeviceId;
+use pos_proto::ids::{DeviceId, EventId};
+use pos_proto::ulid::Ulid;
 
 use crate::app::{ConfigWakeReport, DeviceRead, Edge, RefusedPackage};
 use crate::clock::SystemClock;
@@ -122,6 +125,32 @@ pub struct HeartbeatReport {
     pub disk: Option<crate::disk::DiskSpace>,
     /// How many paired devices last used HTTP and HTTPS (ADR-0281), or `None` if not looked at.
     pub store_lan_devices: Option<(u32, u32)>,
+    /// When the store found nothing waiting to be sent, or `None` if something was or it did not look.
+    pub all_sent: Option<AllSent>,
+}
+
+/// The store looked, and had nothing left to send
+/// ([ADR-0385](../../../docs/adr/0385-a-report-is-live-says-up-to-when-it-is-complete-and-is-checked-against-the-log.md)
+/// decision 4). Everything it had committed by `looked` is acknowledged, `last_event_id` the last of it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AllSent {
+    /// When it began to look, by the running clock no one can set.
+    pub looked: tokio::time::Instant,
+    /// The last event it had committed, or `None` for a store that has committed none.
+    pub last_event_id: Option<EventId>,
+}
+
+impl AllSent {
+    /// The heartbeat body's `all_sent` field. The age counts the longest the request may take on its way, so
+    /// the cloud never reads it as younger than it is.
+    fn to_json(self) -> serde_json::Value {
+        let age = self.looked.elapsed() + cloud_sync_http::REQUEST_TIMEOUT;
+        let age_ms = u64::try_from(age.as_millis()).unwrap_or(u64::MAX);
+        match self.last_event_id {
+            Some(id) => serde_json::json!({ "age_ms": age_ms, "last_event_id": id.to_string() }),
+            None => serde_json::json!({ "age_ms": age_ms }),
+        }
+    }
 }
 
 /// Adds a report's `config_wake` and `devices` fields to a heartbeat body, each only when the
@@ -139,6 +168,9 @@ pub fn insert_delivery_fields(
     if let Some((http, https)) = report.store_lan_devices {
         let counts = serde_json::json!({ "http": http, "https": https });
         fields.insert("store_lan_devices".to_owned(), counts);
+    }
+    if let Some(all_sent) = report.all_sent {
+        fields.insert("all_sent".to_owned(), all_sent.to_json());
     }
     if let Some(disk) = report.disk {
         fields.insert(
@@ -300,6 +332,7 @@ where
             devices: Some(self.device_reads().snapshot()),
             disk: None,
             store_lan_devices: None,
+            all_sent: all_sent(self).await,
         }
     }
 }
@@ -390,6 +423,7 @@ where
                 .flatten(),
             None => None,
         };
+        let all_sent = all_sent(&self.edge).await;
         HeartbeatReport {
             outbox_depth: outbox_depth(&self.edge).await,
             lease_generation,
@@ -402,6 +436,7 @@ where
                 .store_lan_devices
                 .as_ref()
                 .map(|seen| seen.counts(now_ms)),
+            all_sent,
         }
     }
 }
@@ -450,6 +485,42 @@ where
             None
         }
     }
+}
+
+/// Whether nothing waits to be sent, and the last event committed. The last event is read before the outbox:
+/// one committed in between waits, or was sent, and either way nothing claimed here is missing.
+async fn all_sent<S>(edge: &Edge<S>) -> Option<AllSent>
+where
+    S: EdgeStore + Send + Sync,
+{
+    let looked = tokio::time::Instant::now();
+    let (store, store_id) = (edge.store(), edge.store_id());
+    let read = async {
+        let last = match store.chain_head(store_id).await? {
+            None => None,
+            Some(head) => {
+                let before = LogPosition {
+                    position: head.seq.saturating_sub(1),
+                    event_id: EventId::new(Ulid::from_u128(u128::MAX)),
+                };
+                let last = store.read_committed(store_id, Some(before), NonZeroU32::MIN);
+                match last.await?.first() {
+                    Some(event) => Some(event.envelope.event_id),
+                    // Sent long ago and no longer kept: there is no event to name.
+                    None => return Ok(None),
+                }
+            }
+        };
+        let waiting = store.outbox_depth(store_id).await?;
+        Ok::<_, pos_ports::PortError>((waiting == 0).then_some(AllSent {
+            looked,
+            last_event_id: last,
+        }))
+    };
+    read.await.unwrap_or_else(|error| {
+        tracing::warn!(%error, "could not read whether everything is sent; the heartbeat does not say");
+        None
+    })
 }
 
 /// The heartbeat client: a transport to the cloud, where to read the report, and the interval
@@ -724,6 +795,7 @@ mod tests {
                 devices: None,
                 disk: None,
                 store_lan_devices: None,
+                all_sent: None,
             }
         }
     }
@@ -742,6 +814,7 @@ mod tests {
                 devices: None,
                 disk: None,
                 store_lan_devices: None,
+                all_sent: None,
             }
         }
     }
@@ -856,6 +929,7 @@ mod tests {
                 devices: None,
                 disk: None,
                 store_lan_devices: None,
+                all_sent: None,
             }),
             "the last beat carries the drained zero and the generation this box held — the two \
              facts the cloud's clear is keyed on"
@@ -885,6 +959,7 @@ mod tests {
                 devices: None,
                 disk: None,
                 store_lan_devices: None,
+                all_sent: None,
             }),
             "the depth the source read is the depth the transport sent"
         );
