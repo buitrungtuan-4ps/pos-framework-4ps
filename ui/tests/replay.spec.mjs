@@ -10858,6 +10858,11 @@ test("a manager asks HQ to correct a paid bill whose invoice was issued, and not
 }) => {
   const edge = await startEdge();
   try {
+    // The store lets a manager ask, which its menu says.
+    await page.route(/\/api\/menu(\?|$)/, async (route) => {
+      const response = await fetchWhole(route);
+      await route.fulfill({ response, json: { ...(await response.json()), may_ask_hq_correction: true } });
+    });
     await pair(page, edge);
     await signIn(page, edge);
     await openShift(page);
@@ -10899,6 +10904,32 @@ test("a manager asks HQ to correct a paid bill whose invoice was issued, and not
     await expect(page.locator('[data-outcome="paid-bill-voided"]')).toHaveCount(0);
     await page.unroute("**/api/bills/*/void_settled");
     await page.unroute("**/api/bills/*/correction_request");
+  } finally {
+    await edge.stop();
+  }
+});
+
+// The default, HQ only: the till says where HQ corrects the bill and offers no request it would refuse.
+test("a paid bill whose invoice was issued offers no request where only HQ corrects it", async ({ page }) => {
+  const edge = await startEdge();
+  try {
+    await pair(page, edge);
+    await signIn(page, edge);
+    await openShift(page);
+    await navigateTo(page, "/");
+    await aSettledTable(page);
+    await page.route("**/api/bills/*/void_settled", (route) =>
+      route.fulfill({ status: 409, headers: { "pos-error-reason": "E_INVOICE_ISSUED" }, body: "the bill's e-invoice was issued" }),
+    );
+    await navigateTo(page, "/today");
+    await page.locator('[data-step="chooseBill"]').click();
+    await page.locator('[data-step="askVoidPaidBill"]').click();
+    await page.locator("#void-paid-bill-approver-code").fill(edge.staffCode);
+    await page.locator("#void-paid-bill-approver-pin").fill(edge.staffPin);
+    await page.locator('[data-step="voidPaidBillReason"]').first().click();
+    await expect(page.locator('[data-outcome="money-refused"]')).toContainText("E-invoices screen");
+    await expect(page.locator('[data-step="askHqToCorrect"]')).toHaveCount(0);
+    await page.unroute("**/api/bills/*/void_settled");
   } finally {
     await edge.stop();
   }

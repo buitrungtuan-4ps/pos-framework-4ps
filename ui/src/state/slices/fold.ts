@@ -83,8 +83,50 @@ function onSalesTableOpened(payload: Record<string, unknown>): void {
   }
 }
 
+// A guest's own order names its table on its `sales.order.opened` and nowhere else, so that is what
+// seats it here, as on the edge (`seat_guest_order`). A waiter's order already sat down on its
+// `sales.table.opened`, and seating it again changes nothing.
 function onSalesOrderOpened(payload: Record<string, unknown>): void {
   foldOpened(payload);
+  const table = str(payload, "table_id");
+  const order = str(payload, "order_id");
+  if (table !== null && order !== null) {
+    setState(
+      produce((draft) => {
+        draft.tableState[table] = "TABLE_STATE_OCCUPIED";
+        draft.tableOrder[table] = order;
+        draft.orderTable[order] = table;
+        draft.seatedAt[table] ??= new Date().toISOString();
+      }),
+    );
+  }
+}
+
+// Staff refused a guest's order: its table goes back to the order it held before, if one is still
+// owing there, and is free otherwise. The `sales.order.closed` that follows takes it off the boards.
+function onSalesOrderRejected(payload: Record<string, unknown>): void {
+  const order = str(payload, "order_id");
+  const table = order === null ? undefined : state.orderTable[order];
+  if (order === null || table === undefined || state.tableOrder[table] !== order) {
+    return;
+  }
+  setState(
+    produce((draft) => {
+      delete draft.orderTable[order];
+      const displaced = Object.keys(draft.orderTable).find(
+        (other) => draft.orderTable[other] === table && draft.liveOrders[other] === true,
+      );
+      if (displaced === undefined) {
+        delete draft.tableOrder[table];
+        delete draft.seatedAt[table];
+        draft.tableState[table] = "TABLE_STATE_FREE";
+      } else {
+        draft.tableOrder[table] = displaced;
+        const owing = (draft.openBills[table] ?? []).length > 0;
+        draft.tableState[table] = owing ? "TABLE_STATE_AWAITING_PAYMENT" : "TABLE_STATE_OCCUPIED";
+      }
+    }),
+  );
 }
 
 function onSalesOrderClosed(payload: Record<string, unknown>): void {
@@ -417,7 +459,8 @@ function onBillingBillSettled(payload: Record<string, unknown>): void {
 const FOLDS: ReadonlyMap<string, (payload: Record<string, unknown>, eventType: string) => void> = new Map([
   ["sales.table.opened", onSalesTableOpened],
   ["sales.order.opened", onSalesOrderOpened],
-  ["sales.order.guests_counted", onSalesOrderOpened],
+  ["sales.order.rejected_by_staff", onSalesOrderRejected],
+  ["sales.order.guests_counted", foldOpened],
   ["sales.order.closed", onSalesOrderClosed],
   ["sales.table.closed", onSalesTableClosed],
   ["sales.table.transferred", onSalesTableTransferred],

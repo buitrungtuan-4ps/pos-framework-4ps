@@ -26,7 +26,7 @@
 // technician executes the script. No parser catches that one — the escaping does — so both live in
 // the same case, and this comment is the record of which half each mechanism covers.
 
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
@@ -348,6 +348,36 @@ for (const testCase of CASES) {
   }
 }
 
+// The Linux installer is run for real, up to its checks: on a Linux older than its binary it must say
+// which one to use and change nothing. `id`, `ldd` and `systemctl` are stand-ins, and the first command
+// that would change the machine, naming the service account, leaves a mark and stops it.
+if (emitFlag === -1 && process.platform === "linux") {
+  const box = mkdtempSync(join(tmpdir(), "pos-linux-install-"));
+  const standIn = (name, body) => writeFileSync(join(box, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+  writeFileSync(join(box, "install.sh"), linuxInstaller(PLAIN));
+  writeFileSync(join(box, "pos-edge"), "");
+  standIn("id", `case "$1 $2" in "-u ") echo 0 ;; *) touch "${box}/changed"; exit 1 ;; esac`);
+  standIn("systemctl", "exit 0");
+  standIn("useradd", "exit 1");
+  const cases = [
+    ["too old", "echo \"$1: libc.so.6: version 'GLIBC_2.39' not found\"", (run) => run.stderr.includes("Use Ubuntu 24.04") && run.stderr.includes("GLIBC_2.39") && !existsSync(join(box, "changed"))],
+    ["new enough", 'echo "libc.so.6 => /lib/libc.so.6 (0x0)"', (run) => run.stderr === "" && existsSync(join(box, "changed"))],
+  ];
+  for (const [label, ldd, holds] of cases) {
+    standIn("ldd", ldd);
+    const run = spawnSync("sh", [join(box, "install.sh"), join(box, "pos-edge")], {
+      env: { PATH: `${box}:/usr/bin:/bin` },
+      encoding: "utf8",
+    });
+    if (run.status !== 0 && holds(run)) {
+      console.log(`✓ the Linux installer on a machine ${label} for its binary`);
+    } else {
+      console.error(`✗ the Linux installer on a machine ${label} for its binary\n${run.stdout}${run.stderr}`);
+      failures += 1;
+    }
+  }
+}
+
 // The Linux appliance (ADR-0150). Nothing generates these scripts, and they run as root on a store
 // box: `provision.sh` from a technician's shell or a cloud-init first boot, and the kiosk launcher it
 // installs on every boot after that. So each one is parsed by its own shell, and linted wherever the
@@ -380,6 +410,7 @@ const APPLIANCE = new URL("../../deploy/appliance/", import.meta.url);
 const VAULT_FILES = [
   ["POS_EDGE_VAULT", "pos-edge-vault"],
   ["POS_EDGE_VAULT_CONF", "pos-edge.service.d/vault.conf"],
+  ["POS_EDGE_SERVICE", "pos-edge.service"],
 ];
 
 function heredoc(text, marker) {
@@ -542,8 +573,8 @@ if (emitFlag === -1 && !existsSync(APPLIANCE)) {
       } else {
         console.error(
           `✗ the ${marker} heredoc in ${where} no longer matches deploy/edge/${file}.\n` +
-            "  That file is the source of truth: paste it into provision.sh, and into VAULT_HELPER or\n" +
-            "  VAULT_DROPIN in dashboard/src/installers.mjs.",
+            "  That file is the source of truth: paste it into provision.sh, and into its constant in\n" +
+            "  dashboard/src/installer-files.mjs.",
         );
         failures += 1;
       }
