@@ -3607,7 +3607,7 @@
   "alerts.kind.ordersUnserved": "対応されなかった注文",
   "alerts.kind.ordersExpired": "店舗の未接続中に期限切れになった注文",
   "alerts.kind.eventsMissing": "POS Cloud に不足している店舗イベント",
-  "alerts.kind.eventsResent": "イベントの再送：レポートを確認",
+  "alerts.kind.eventsResent": "失われたイベントを再送しました",
   "einvoices.listTitle": "インボイス",
   "einvoices.listEmpty": "この店舗からPOS Cloudに届いた電子インボイスはまだありません。",
   "einvoices.colNumber": "番号",

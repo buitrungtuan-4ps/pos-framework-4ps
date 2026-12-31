@@ -1529,6 +1529,21 @@ ALTER TABLE rollup_days ENABLE ROW LEVEL SECURITY;
 CREATE POLICY rollup_days_tenant_isolation ON rollup_days USING ((tenant_id = current_setting('app.tenant_id'::text, true)));
 GRANT SELECT ON TABLE rollup_days TO app_tenant;
 
+-- One row per store, day and rollup pass: the ids of the events the pass counted, 16 bytes each. id_day is
+-- the UTC day inside the id, in days since 1970-01-01. A day's rows are joined into rows of at most 4,096 ids.
+-- ADR-0384.
+CREATE TABLE rollup_folded (
+    tenant_id text NOT NULL,
+    store_id text NOT NULL,
+    id_day integer NOT NULL,
+    row_id bigint GENERATED ALWAYS AS IDENTITY,
+    event_ids bytea NOT NULL,
+    CONSTRAINT rollup_folded_pkey PRIMARY KEY (tenant_id, store_id, id_day, row_id)
+);
+ALTER TABLE rollup_folded ENABLE ROW LEVEL SECURITY;
+CREATE POLICY rollup_folded_tenant_isolation ON rollup_folded USING ((tenant_id = current_setting('app.tenant_id'::text, true)));
+GRANT SELECT ON TABLE rollup_folded TO app_tenant;
+
 -- One row per store: the rollup projector's cursor and the state it carries between events.
 -- ADR-0305.
 CREATE TABLE rollup_heads (

@@ -86,6 +86,10 @@ pub struct RollupRowsWrite {
     pub kept_updated: Vec<RollupKeptText>,
     /// Kept rows the pass loaded and let go, as `(kind, kept_id)`.
     pub kept_deleted: Vec<(String, String)>,
+    /// The ids the pass counted, by the UTC day inside them, 16 bytes each (ADR-0384).
+    pub folded_ids: Vec<(i32, Vec<u8>)>,
+    /// The day whose rows of ids are joined, if the pass counted the first event of a later one.
+    pub packed_day: Option<i32>,
 }
 
 /// Why [`PostgresRollups::write_rows`] wrote nothing.
@@ -276,6 +280,30 @@ impl PostgresRollups {
             .collect())
     }
 
+    /// The ids counted on each of `days`, 16 bytes each: one entry per row, so a day may come more than
+    /// once.
+    ///
+    /// # Errors
+    ///
+    /// [`PortError::unavailable`] if the database cannot be reached.
+    pub async fn load_folded(
+        &self,
+        tenant: TenantId,
+        store_id: StoreId,
+        days: &[i32],
+    ) -> Result<Vec<(i32, Vec<u8>)>, PortError> {
+        let connection = self.pool.get().await.map_err(pool_unavailable)?;
+        let rows = connection
+            .query(
+                "SELECT id_day, event_ids FROM rollup_folded \
+                 WHERE tenant_id = $1 AND store_id = $2 AND id_day = ANY($3)",
+                &[&tenant.to_string(), &store_id.to_string(), &days],
+            )
+            .await
+            .map_err(unavailable)?;
+        Ok(rows.iter().map(|row| (row.get(0), row.get(1))).collect())
+    }
+
     /// Applies one pass's rows and cursor together, or nothing.
     ///
     /// # Errors
@@ -295,6 +323,7 @@ impl PostgresRollups {
         write_head(&transaction, &key, write).await?;
         write_days(&transaction, &key, write).await?;
         write_kept(&transaction, &key, write).await?;
+        write_folded(&transaction, &key, write).await?;
         transaction.commit().await?;
         Ok(())
     }
@@ -469,7 +498,12 @@ impl PostgresRollups {
         if out_of_the_log {
             return Ok(false);
         }
-        for table in ["rollup_heads", "rollup_days", "rollup_kept"] {
+        for table in [
+            "rollup_heads",
+            "rollup_days",
+            "rollup_kept",
+            "rollup_folded",
+        ] {
             transaction
                 .execute(
                     &format!("DELETE FROM {table} WHERE tenant_id = $1 AND store_id = $2"),
@@ -660,6 +694,60 @@ async fn write_kept(
                 "a kept row the pass did not load exists",
             ));
         }
+    }
+    Ok(())
+}
+
+/// The most bytes of ids one row holds: 4,096 ids.
+const FOLDED_ROW_BYTES: i32 = 65_536;
+/// How many rows that are not full a day may have before they are joined.
+const FOLDED_LOOSE_ROWS: i64 = 256;
+
+/// Adds the pass's ids, and joins the rows of a day that ended or has gathered many. The count matters by
+/// itself: a box with its clock ahead mints ids of one day until time passes it, so that day never ends.
+async fn write_folded(
+    transaction: &Transaction<'_>,
+    [tenant, store]: &[String; 2],
+    write: &RollupRowsWrite,
+) -> Result<(), RollupWriteError> {
+    let (days, ids): (Vec<i32>, Vec<&[u8]>) = write
+        .folded_ids
+        .iter()
+        .map(|(day, ids)| (*day, ids.as_slice()))
+        .unzip();
+    let mut full: Vec<i32> = write.packed_day.into_iter().collect();
+    if !days.is_empty() {
+        transaction
+            .execute(
+                "INSERT INTO rollup_folded (tenant_id, store_id, id_day, event_ids) \
+                 SELECT $1, $2, d, i FROM unnest($3::int[], $4::bytea[]) AS u(d, i)",
+                &[tenant, store, &days, &ids],
+            )
+            .await?;
+        let gathered = transaction
+            .query(
+                "SELECT id_day FROM rollup_folded \
+                 WHERE tenant_id = $1 AND store_id = $2 AND id_day = ANY($3) \
+                 AND octet_length(event_ids) < $4 GROUP BY id_day HAVING count(*) > $5",
+                &[tenant, store, &days, &FOLDED_ROW_BYTES, &FOLDED_LOOSE_ROWS],
+            )
+            .await?;
+        full.extend(gathered.iter().map(|row| row.get::<_, i32>(0)));
+    }
+    if !full.is_empty() {
+        transaction
+            .execute(
+                "WITH taken AS (DELETE FROM rollup_folded \
+                     WHERE tenant_id = $1 AND store_id = $2 AND id_day = ANY($3) \
+                     AND octet_length(event_ids) < $4 RETURNING id_day, row_id, event_ids), \
+                 joined AS (SELECT id_day, string_agg(event_ids, ''::bytea ORDER BY row_id) AS ids \
+                     FROM taken GROUP BY id_day) \
+                 INSERT INTO rollup_folded (tenant_id, store_id, id_day, event_ids) \
+                 SELECT $1, $2, id_day, substring(ids FROM start FOR $4) \
+                 FROM joined, generate_series(1, octet_length(ids), $4) AS start",
+                &[tenant, store, &full, &FOLDED_ROW_BYTES],
+            )
+            .await?;
     }
     Ok(())
 }

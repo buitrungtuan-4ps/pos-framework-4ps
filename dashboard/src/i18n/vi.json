@@ -3607,7 +3607,7 @@
   "alerts.kind.ordersUnserved": "Đơn hàng không được phục vụ",
   "alerts.kind.ordersExpired": "Đơn hàng hết hạn khi cửa hàng mất kết nối",
   "alerts.kind.eventsMissing": "POS Cloud thiếu sự kiện của cửa hàng",
-  "alerts.kind.eventsResent": "Sự kiện được gửi lại: kiểm tra báo cáo",
+  "alerts.kind.eventsResent": "Sự kiện bị mất và đã được gửi lại",
   "einvoices.listTitle": "Hóa đơn",
   "einvoices.listEmpty": "Chưa có hóa đơn điện tử nào từ cửa hàng này lên hệ thống.",
   "einvoices.colNumber": "Số hóa đơn",

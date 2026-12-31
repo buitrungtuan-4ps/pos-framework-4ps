@@ -59,6 +59,8 @@ fn nothing() -> RollupRowsWrite {
         kept_inserted: Vec::new(),
         kept_updated: Vec::new(),
         kept_deleted: Vec::new(),
+        folded_ids: Vec::new(),
+        packed_day: None,
     }
 }
 
