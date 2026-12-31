@@ -1,6 +1,6 @@
 # ADR-0390 — A store server carries every country, and the country published for its store says which one acts
 
-**Status** Proposed (design review; it decides how tax law is chosen) · **Owner** @maintainers-architecture ·
+**Status** Accepted 2026-12-31 (design review, delegated by the owner) · **Owner** @maintainers-architecture ·
 **Date** 2026-12-31 · Replaces the selection rule of [ADR-0027](0027-country-modules.md) for `pos_edge` ·
 Relates to [ADR-0114](0114-region-is-required-recorded-visible.md),
 [ADR-0223](0223-a-weighed-item-is-priced-by-its-weight.md),
@@ -43,9 +43,14 @@ and checks, not data.
 2. **The store's published country chooses the module, and nothing else does.** It is `locale.country_code`, which
    a store must have to sell in the console's checklist (ADR-0114). It is read again on every configuration the
    store applies, and on the restart that restores the last one, so a change takes effect without a restart.
-3. **With no country published, or one this build does not carry, no module acts, and the store says so.** It logs
-   a warning naming the country, and the till's Devices screen shows it. It never falls back to the only country
-   in the build, to the last one, or to the first: a store that does not know its law says that, as ADR-0027 asked.
+3. **No module acts for a store that has none, and nothing stands in for it.** The store server never falls back to
+   the only country in the build, to the last one, or to the first.
+   - **No country published**: a store with no country published opens no bill, and the till says why. It is a store
+     not yet set up, and a bill opened then would carry terms nobody chose.
+   - **A country this build does not carry**: it sells, the till shows the warning on every screen, and its
+     heartbeat raises an alert at HQ. The cloud does not publish a country to a store whose release lacks it
+     ([ADR-0160](0160-everything-a-store-runs-differently-is-published-configuration.md) decision 5), so this is a
+     store whose release went back.
 4. **Every rule asks the store's module.** The registry's answers for the whole build (`forbids`,
    `tax_rounding_scope`, `einvoice_issue_limit`, and iterating `modules()` to validate a tax code) are removed, so
    no caller can take the union of several countries. What was set once at start is set again when the country
@@ -63,9 +68,11 @@ already carries every country and picks by the store.
 
 ## Consequences accepted
 
-- Released store servers begin to apply rules they skipped. A Vietnamese till refuses a malformed tax code, and a
-  Japanese bill's tax can differ by a few yen from what the previous release charged. Nothing runs in production.
-- The tests that build every feature exercised several countries at once. They name a country now.
+- Released store servers begin to apply rules they skipped. A Vietnamese till refuses a malformed tax code, and the
+  latest moment its country allows for issuing an invoice binds its schedule. No Vietnamese amount moves. A Japanese
+  bill's tax can differ by a few yen from what the previous release charged, by design. Nothing runs in production.
+- The tests that build every feature exercised several countries at once, and many had none. Each names one now, as
+  the demo store and the till's own suites do.
 - Which rules a country states, and their values, stay as each module has them and as its `CONFORMANCE.md` marks
   for confirmation. This record adds no legal fact.
 
@@ -73,5 +80,5 @@ already carries every country and picks by the store.
 
 `cargo build -p pos-edge` as the release runs it reports `VN`, `JP` and `IN`. A store published as Vietnam refuses
 a malformed tax code that the same binary, published as Japan, does not judge by Vietnam's rule; its tax rounds by
-class, and Japan's once per rate; republishing the country moves both. A store with no country applies none and
-says so.
+class, and Japan's once per rate; republishing the country moves both. One fixed Vietnamese bill has the same figures
+to the đồng before and after. A store with no country opens no bill and says so.
