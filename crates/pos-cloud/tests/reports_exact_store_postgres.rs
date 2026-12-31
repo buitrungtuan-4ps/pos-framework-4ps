@@ -20,6 +20,7 @@
 mod bench;
 
 use bench::{Bench, Event, TOTAL, day};
+use pos_cloud_reports::coverage::{NotWhole, coverage};
 use pos_cloud_reports::dashboard::check::Verdict;
 use pos_cloud_reports::dashboard::projection::RollupError;
 use pos_proto::BusinessDate;
@@ -347,4 +348,49 @@ async fn a_loss_differs_and_with_an_archived_month_it_cannot_be_checked() {
             .iter()
             .all(|row| row.store_id != store)
     );
+}
+
+/// A store counts as reported up to an instant only once its events until then are counted (ADR-0385
+/// decision 4), and an archived one is no part of the chain's report.
+#[tokio::test]
+async fn a_store_has_reported_once_what_it_sent_is_counted() {
+    let bench = Bench::new().await;
+    let (tenant, store) = (bench.tenant, bench.store);
+    let registry = bench.pg.registry();
+    registry
+        .insert_store(&store.to_string(), &tenant.to_string(), None, "Bench")
+        .await
+        .expect("a store");
+    let sent = bench.settle(2, 1);
+    bench.send(core::slice::from_ref(&sent)).await;
+    let trees = bench.pg.config_trees();
+    trees
+        .record_seen(tenant, store, None, 90_000)
+        .await
+        .expect("contact");
+    trees
+        .record_all_sent((tenant, store), 80_000, Some(sent.event_id))
+        .await
+        .expect("it says so");
+    let read = async || {
+        let rows = bench
+            .pg
+            .rollups()
+            .stores_reported(tenant, None, (None, None));
+        coverage(&rows.await.expect("read"), None, 100_000)
+    };
+    let before = read().await;
+    assert_eq!(before.not_whole.len(), 1);
+    assert_eq!(before.not_whole[0].reason, NotWhole::Counting);
+    bench.pass(512).await.expect("pass");
+    let after = read().await;
+    assert!(after.complete, "{after:?}");
+    assert_eq!(after.reported_until_ms, Some(80_000));
+
+    bench
+        .run(&format!(
+            "UPDATE stores SET status = 'archived' WHERE store_id = '{store}'"
+        ))
+        .await;
+    assert_eq!(read().await.stores, 0);
 }

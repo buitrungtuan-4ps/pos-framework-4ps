@@ -12,12 +12,14 @@
 //! - [`export`]: the reports' CSV files.
 //! - [`rollups`], [`revenue`], [`xz`]: the routes, which `pos-cloud`'s router mounts with a
 //!   [`state::ReportsState`] it builds from its own state.
+//! - [`coverage`]: how complete a report is, for the line beside its figures and for the exports.
 //! - [`till_names`]: the one thing the reports ask of the cloud's configuration.
 //!
 //! `pos-cloud` re-exports the dashboard modules, the types and the CSV writers under their old
 //! paths. The projector loop that keeps the rollups current stays there, with the task health it
 //! reports to.
 
+pub mod coverage;
 pub mod custom_data;
 pub mod dashboard;
 pub mod export;
