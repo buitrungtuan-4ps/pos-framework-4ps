@@ -18,7 +18,7 @@ flock -n 6 || { say busy "another copy of the objects is running"; exit 0; }
 
 # The [artifacts] table of cloud.toml, which only its own user and root may read.
 settings="$({ cat "$DEPLOY/secrets/cloud.toml" 2>/dev/null || sudo -n cat "$DEPLOY/secrets/cloud.toml"; } |
-  sed -n '/^\[artifacts\]/,/^\[[^a]/p')"
+  sed -n "$ARTIFACTS_PRINT")"
 setting() { sed -n "s/^$1 *= *\"\(.*\)\"\$/\1/p" <<<"$settings"; }
 bucket="$(setting bucket)"
 if [ -z "$bucket" ]; then

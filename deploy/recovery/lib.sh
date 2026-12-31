@@ -34,6 +34,9 @@ ARCHIVE=/wal-archive
 PLACE_FILE="$ARCHIVE/.shipping"
 # Names, below the remote, whose objects a recovered server still has to fetch.
 OBJECTS_WAITING="$ARCHIVE/.objects-waiting"
+# For sed on cloud.toml: prints the [artifacts] table, and takes it out while every other table stays.
+ARTIFACTS_PRINT='/^\[artifacts\]/,/^\[/p'
+ARTIFACTS_DROP='/^\[artifacts\]/,/^\[/{/^\[artifacts\]/d;/^\[/!d}'
 # A segment, a timeline's history, or the note a base backup leaves among the segments.
 WAL_NAME='^([0-9A-F]{24}(\.[0-9A-F]{8}\.backup)?|[0-9A-F]{8}\.history)$'
 STAMP='^[0-9]{8}T[0-9]{6}Z$'

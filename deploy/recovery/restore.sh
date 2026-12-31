@@ -117,8 +117,8 @@ if [ -z "$point" ]; then
     in_pg sh -c "echo '$database/${from##*/}' > $OBJECTS_WAITING" </dev/null
     # The keys of the old server's object store open nothing here; bootstrap.sh makes new ones.
     toml="$DEPLOY/secrets/cloud.toml"
-    if [ -w "$toml" ]; then sed -i '/^\[artifacts\]/,/^\[[^a]/{/^\[[^a]/!d}' "$toml"
-    else sudo -n sed -i '/^\[artifacts\]/,/^\[[^a]/{/^\[[^a]/!d}' "$toml"; fi
+    if [ -w "$toml" ]; then sed -i "$ARTIFACTS_DROP" "$toml"
+    else sudo -n sed -i "$ARTIFACTS_DROP" "$toml"; fi
   fi
   sql "INSERT INTO einvoice_hold (reason) VALUES ('recovered from a backup') ON CONFLICT DO NOTHING" >/dev/null
 fi
