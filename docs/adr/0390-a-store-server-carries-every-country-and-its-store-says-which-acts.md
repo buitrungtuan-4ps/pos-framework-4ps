@@ -50,8 +50,9 @@ and checks, not data.
    `tax_rounding_scope`, `einvoice_issue_limit`, and iterating `modules()` to validate a tax code) are removed, so
    no caller can take the union of several countries. What was set once at start is set again when the country
    changes, in both directions: leaving Japan lifts Japan's rules.
-5. **A bill keeps the terms it was opened under** ([ADR-0355](0355-a-bill-keeps-the-terms-it-opened-with.md)). A country published while a bill is open changes the
-   next bill.
+5. **A bill keeps the terms it was opened under**
+   ([ADR-0355](0355-a-bill-keeps-the-terms-it-opened-with.md)). A country published while a bill is open changes
+   the next bill.
 6. **`cargo xtask countries` holds the default to the tree**: a country under `countries/`, but for `zz`, that
    `pos-edge` does not enable by default fails the check. A new country cannot be left out of the release again.
 
