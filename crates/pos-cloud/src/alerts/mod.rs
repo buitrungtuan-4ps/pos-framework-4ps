@@ -9,6 +9,7 @@
 //! channels. This module holds the domain model and the pure evaluator; the durable store, the
 //! background loop, delivery, and the `/admin` surface land in the following slices.
 
+pub mod backup;
 pub mod chain;
 pub mod channel;
 pub mod einvoice;

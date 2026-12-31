@@ -48,6 +48,10 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
     if let Some(result) = startup::events_command::command(&args).await {
         return result;
     }
+    // `pos-cloud einvoice …` ends the hold a recovery put on e-invoices (ADR-0388).
+    if let Some(result) = startup::einvoice_command::command(&args).await {
+        return result;
+    }
     let config = startup::load_config()?;
     let (cell, directory_reload) = startup::cell_directory(&config)?;
     // One signal for the held order requests: an order queued, or a configuration saved (ADR-0376).
