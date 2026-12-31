@@ -369,7 +369,10 @@ mod tests {
 
     impl Fake {
         fn count(&self, tenant: TenantId, store: StoreId, to: u64) {
-            self.0.lock().expect("lock").insert((tenant, store), (to, None));
+            self.0
+                .lock()
+                .expect("lock")
+                .insert((tenant, store), (to, None));
         }
     }
 
