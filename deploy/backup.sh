@@ -9,7 +9,7 @@
 # Backup classes (ADR-0046):
 #   --label scheduled   the daily floor (the default)
 #   --label pre-update  the snapshot the deploy workflow takes before bringing up a new image
-# Continuous WAL archiving is configured on the Postgres service itself (compose.yml), not here.
+# The copy that loses minutes rather than a day is ./recovery (ADR-0388).
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -27,6 +27,8 @@ done
 # shellcheck source=/dev/null
 set -a
 . "$HERE/secrets/pos.env"
+# shellcheck source=/dev/null
+if [ -e "$HERE/secrets/backup.env" ]; then . "$HERE/secrets/backup.env"; fi
 set +a
 
 mkdir -p "$out_dir"
@@ -58,6 +60,10 @@ backup_region_note() {
 }
 
 if [ -n "${RCLONE_REMOTE:-}" ]; then
+  # Warned and not refused: this may be the only copy that leaves the box (ADR-0388 decision 3).
+  if [ "$(rclone listremotes --long | awk -v n="${RCLONE_REMOTE%%:*}:" '$1 == n { print $2 }')" != crypt ]; then
+    echo "warn     '${RCLONE_REMOTE%%:*}' is not an rclone crypt remote, so this dump leaves unencrypted (ADR-0276)"
+  fi
   rclone copy "$file" "${RCLONE_REMOTE%/}/cloud-db/"
   echo "shipped  ${RCLONE_REMOTE%/}/cloud-db/$(basename "$file")"
   backup_region_note
