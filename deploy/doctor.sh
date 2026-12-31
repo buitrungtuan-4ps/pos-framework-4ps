@@ -71,9 +71,9 @@ if [ -n "$mem_kib" ]; then
   if [ "$mem_mib" -lt 1400 ]; then
     bad "${mem_mib} MiB of memory; the stack's four backends are capped at about 1.4 GB" \
       "use a VPS with at least 2 GB, or add swap (fallocate -l 2G /swapfile && mkswap /swapfile && swapon /swapfile)"
-  elif [ "$mem_mib" -lt 1900 ] && [ "${POS_BOOTSTRAP_NO_BUILD:-0}" != "1" ]; then
-    warn "${mem_mib} MiB of memory: enough to run, likely too little to compile pos_cloud on this box" \
-      "deploy with the GitHub Actions deploy workflow, which builds in CI and runs prebuilt images (POS_BOOTSTRAP_NO_BUILD=1)"
+  elif [ "$mem_mib" -lt 3700 ] && [ "${POS_BOOTSTRAP_NO_BUILD:-0}" != "1" ]; then
+    warn "${mem_mib} MiB of memory: enough to run, too little to compile pos_cloud on this box: one compiler process alone takes about 2.6 GB" \
+      "deploy with the GitHub Actions deploy workflow, which builds in CI and runs prebuilt images (POS_BOOTSTRAP_NO_BUILD=1), or build on a box with 4 GB"
   else
     ok "${mem_mib} MiB of memory"
   fi
@@ -218,4 +218,9 @@ if [ "$fails" -gt 0 ]; then
   echo "doctor: $fails problem(s) to fix and $warns warning(s). Fix the FAIL lines and run ./doctor.sh again."
   exit 1
 fi
-echo "doctor: ready ($warns warning(s)). Next: ${DOMAIN:+DOMAIN=$DOMAIN }./bootstrap.sh"
+# Every input this run checked, so the line can be pasted as it is. The token is a secret: named, not shown.
+next="DOMAIN=$DOMAIN"
+[ "$TLS_MODE" = acme-http01 ] || next="$next TLS_MODE=$TLS_MODE"
+[ -z "$ACME_EMAIL" ] || next="$next ACME_EMAIL=$ACME_EMAIL"
+[ "$TLS_MODE" != acme-dns01 ] || next="$next CF_DNS_API_TOKEN=<your token>"
+echo "doctor: ready ($warns warning(s)). Next: $next ./bootstrap.sh"

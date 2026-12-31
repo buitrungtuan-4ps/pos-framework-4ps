@@ -49,7 +49,9 @@ impl PostgresEInvoiceSymbols {
     ///
     /// # Errors
     ///
-    /// [`PortError::unavailable`] if the database cannot be reached or the write fails.
+    /// [`PortError::unavailable`] if the database cannot be reached or the write fails, or for a symbol the
+    /// ledger does not hold while e-invoices are held after a recovery (ADR-0388): it may have been given
+    /// to another store in the minutes that were lost.
     pub async fn record(
         &self,
         tenant_id: &str,
@@ -60,7 +62,8 @@ impl PostgresEInvoiceSymbols {
             .execute(
                 "INSERT INTO einvoice_symbols \
                  (tenant_id, symbol, store_id, lease_generation, source, recorded_at_ms) \
-                 VALUES ($1, $2, $3, $4, $5, $6) \
+                 SELECT $1, $2, $3, $4, $5, $6 \
+                 WHERE NOT EXISTS (SELECT 1 FROM einvoice_hold) \
                  ON CONFLICT (tenant_id, symbol) DO NOTHING",
                 &[
                     &tenant_id,
@@ -74,13 +77,14 @@ impl PostgresEInvoiceSymbols {
             .await
             .map_err(unavailable)?;
         let held = connection
-            .query_one(
+            .query_opt(
                 "SELECT symbol, store_id, lease_generation, source, recorded_at_ms \
                  FROM einvoice_symbols WHERE tenant_id = $1 AND symbol = $2",
                 &[&tenant_id, &row.symbol],
             )
             .await
-            .map_err(unavailable)?;
+            .map_err(unavailable)?
+            .ok_or_else(crate::einvoice_hold::held)?;
         Ok(EInvoiceSymbolRow {
             symbol: held.get(0),
             store_id: held.get(1),
