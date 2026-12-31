@@ -47,6 +47,8 @@ struct State {
     holds: BTreeMap<ArchiveMonth, String>,
     /// When each held month was stamped as back.
     restored: HashMap<ArchiveMonth, i64>,
+    /// Whether the rollup has events to count still.
+    to_count: bool,
 }
 
 /// An in-memory cell database that behaves as PostgreSQL does for the calls the job makes.
@@ -154,12 +156,15 @@ impl ArchiveRows for Cell {
         state.partitions.insert(m, PartitionState::Attached);
         Ok(PartitionEnsured::Created)
     }
-    async fn detach_month_partition(&self, m: ArchiveMonth, _lock: u32) -> Result<(), String> {
+    async fn detach_month_partition(&self, m: ArchiveMonth, _lock: u32) -> Result<bool, String> {
         let mut state = self.state();
+        if state.to_count {
+            return Ok(false);
+        }
         match state.partitions.get_mut(&m) {
             Some(partition) if *partition == PartitionState::Attached => {
                 *partition = PartitionState::Detached;
-                Ok(())
+                Ok(true)
             }
             _ => Err("not attached".to_owned()),
         }
@@ -451,6 +456,32 @@ async fn a_month_past_every_store_s_window_leaves_after_its_archive_is_recorded(
         3 + 2 + 2,
         "four parts and three manifests"
     );
+}
+
+/// A month with an event the reports have not counted stays in the log until they have (ADR-0384 decision 7).
+#[tokio::test]
+async fn a_month_with_an_event_to_count_waits() {
+    let (cell, blobs) = (seeded(), FakeBlobStore::new());
+    cell.state().policies = vec![cell_policy(Some(1), None)];
+    cell.state().to_count = true;
+    let pass = async || {
+        run_pass(
+            &cell,
+            Some(&blobs),
+            &Facts::default(),
+            &enabled(),
+            june_15(),
+            1,
+        )
+        .await
+        .expect("a pass")
+    };
+    let report = pass().await;
+    assert_eq!(report.months_archived, 0);
+    let waiting = report.waiting.expect("it says why");
+    assert!(waiting.contains("to count"), "{waiting}");
+    cell.state().to_count = false;
+    assert!(pass().await.months_archived > 0);
 }
 
 #[tokio::test]
