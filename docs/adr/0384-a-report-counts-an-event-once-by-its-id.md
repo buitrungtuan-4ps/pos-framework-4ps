@@ -1,6 +1,6 @@
 # ADR-0384 — A report counts an event once, by its id
 
-**Status** Proposed · **Owner** @maintainers-architecture · **Date** 2026-12-31 · Extends
+**Status** Accepted 2026-12-31 (design review, delegated by the owner) · **Owner** @maintainers-architecture · **Date** 2026-12-31 · Extends
 [ADR-0305](0305-the-rollup-is-kept-in-rows-by-day-and-by-bill-and-projected-concurrently.md) · Amends
 [ADR-0349](0349-a-reader-of-the-log-pages-by-where-the-event-was-stored.md) decision 4 and
 [ADR-0381](0381-a-store-compares-its-log-with-the-clouds-once-a-day.md) decision 5 (the warning about reports) ·
@@ -43,18 +43,22 @@ Four ways to *miss* an event were found beside it:
 1. **`rollup_folded` holds the ids each pass counted**, in the transaction that writes the figures and the
    cursor: a row per store, day and pass, the ids as 16 bytes each. The day is the UTC day of the timestamp
    inside the id, not the business date, so one id is always looked for in one place.
-2. **The head keeps the highest id counted.** An event above it was never counted, and no look-up is made. For
-   the others the pass loads the ids of the days they name and leaves out what is there. The cost follows the
-   events of those days (64 KB for 4,000) and not the length of the log.
+2. **The head keeps the highest id counted.** An event strictly above it was never counted, and no look-up is
+   made. For the others, the highest itself among them, the pass loads the ids of the days they name and
+   leaves out what is there, and what it has counted itself. The cost follows the events of those days (64 KB
+   for 4,000) and not the length of the log.
 3. **An event left out moves the cursor and nothing else.** It is counted in the log line of the pass.
-4. **Packed by day.** The pass that counts the first event of a later day joins the earlier day's rows into one.
+4. **Packed, in rows of at most 4,096 ids.** A day's rows are joined when more than 256 of them are not full,
+   and when the first event of a later day is counted. The count matters by itself: a box whose clock ran
+   ahead mints ids with that one time until time passes it (ADR-0349 decision 8), so its day never ends.
 5. **It lives as long as the day rows,** which are never deleted, because a box found in a drawer may send
    events of any age. A reset empties it with the rest of the store's rows.
 6. **A store is projected while its log is ahead of its cursor**, whatever its state in the registry.
 7. **A month is not taken out of the log while an event of it is still to be counted.** The archive job leaves
    the month for its next run and says so.
 8. **A settled bill is kept until both are over:** `kept_days` trading days, and `kept_days` days since the
-   rollup last wrote it.
+   rollup last wrote it. A void that arrives more than `kept_days` after its settle was counted still changes
+   nothing, as ADR-0305 decision 3 accepts.
 9. **The warning `events_resent` stays, and says that the reports count the events once.** It is still news
    that the cloud lost them.
 

@@ -1,6 +1,6 @@
 # ADR-0385 — A report is live, says up to when it is complete, and is checked against the log
 
-**Status** Proposed · **Owner** @maintainers-architecture · **Date** 2026-12-31 · Extends
+**Status** Accepted 2026-12-31 (design review, delegated by the owner) · **Owner** @maintainers-architecture · **Date** 2026-12-31 · Extends
 [ADR-0036](0036-materialised-rollups.md), [ADR-0068](0068-fleet-liveness.md) and
 [ADR-0073](0073-alerting.md) · Relates to
 [ADR-0195](0195-the-cloud-wakes-a-store-to-pull-its-config.md),
@@ -35,14 +35,17 @@ the ones it opened with. Nothing compares a figure with the events it came from 
    `projector_interval_secs` stays: it covers a store whose pass failed, which is not tried again before it,
    and the custom values.
 2. **The screen follows.** `GET /admin/reports/live` answers server-sent events for a tenant, or for one of
-   its stores, with the permission the report reads have. An event carries store ids and no figure. A node
+   its stores, with the permission the report reads have. The tenant comes from the session, never from the
+   request. A stream names only stores whose reports its listener may read. One session holds at most five
+   streams. An event carries store ids and no figure. A node
    reads the cursors four times a second while anybody listens, once for all its listeners. A stream ends
    after five minutes, so that signing in and permissions are asked again; the browser opens the next. A node
    holds at most 2,000. Without a stream the screen reads every 30 seconds.
 3. **How often a screen reads.** At once for the first change; then a store's figures at most once a second
    and a chain's at most once in five. A hidden tab closes its stream and reads when it is seen again.
-4. **Up to when a store has reported** is the last heartbeat that said nothing is waiting to be sent. The
-   cloud keeps that time by its own clock. A store counts as reported for a window if that time is within
+4. **Up to when a store has reported.** The heartbeat says how long ago, by the store server's own running
+   clock, it found nothing waiting, and names the last event it had committed then. The cloud takes that time
+   off its own, and counts the store as reported only if it holds that event and has counted it. A store counts as reported for a window if that time is within
    three minutes of now, or later than any time zone could end the window's last day, and if everything the
    cloud received from it is counted.
 5. **`GET /admin/reports/coverage`** answers for one store or all active ones: the time up to which every
@@ -56,10 +59,16 @@ the ones it opened with. Nothing compares a figure with the events it came from 
    day is due when it is closed and its row was written since its last check. The check folds the log again,
    by the folds the reports use, up to the cursor its row was read at, and compares every figure.
    It starts from the day and one on each side; if that differs, `kept_days` on each side, then the whole
-   log; each in the order of arrival, then in the order of ids. Only a difference that all of them show is kept.
+   log; each in the order of arrival, then in the order of ids. The check does not read `rollup_folded`; it
+   leaves out a repeated id by itself. A day found equal at any step is equal. A day that still differs when
+   the widest step is folded in the order of arrival is the difference. Where the log no longer reaches back
+   to the store's first event, a difference at the widest step is reported as "cannot be checked", not as
+   `FIGURES_DIFFER`. The console says no more than "equal to the log".
 8. **A difference is the alert `reports_differ`** (Critical), with the store, the day and the figures. It
    carries the button that builds the store's reports again, the reset of ADR-0357 with its permission and
-   its refusal. The alert clears when the day is found equal.
+   its refusal. The alert clears when the day is found equal. A reset is refused for a store with an archived
+   month (ADR-0357), so HQ may acknowledge the alert with a reason, audited, as `events_missing` does
+   (ADR-0381 decision 6).
 9. **On request** `POST /admin/stores/{store_id}/reports/check` makes a store's days in a window due at once,
    with the permission the reset has.
 
@@ -74,5 +83,6 @@ None. `projector_interval_secs` keeps its meaning as the fallback. The times abo
 - It uses the same folds, so it finds a lost, doubled or damaged figure and not a wrong rule.
 - A day in an archived month is not checked until the month is restored.
 - While a reset builds a store again, its reports read short, and say `COUNTING`.
-- A store's sale made in the instant between its heartbeat and the cloud's clock is not known to be waiting.
+- A store server whose release does not yet say when it found nothing waiting has no time to show, and its
+  reports say so. A cloud that does not know the field ignores it.
 - A chain's screen can be five seconds older than the newest sale.
