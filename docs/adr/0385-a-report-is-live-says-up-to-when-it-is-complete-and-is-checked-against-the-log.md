@@ -35,8 +35,9 @@ the ones it opened with. Nothing compares a figure with the events it came from 
    `projector_interval_secs` stays: it covers a store whose pass failed, which is not tried again before it,
    and the custom values.
 2. **The screen follows.** `GET /admin/reports/live` answers server-sent events for a tenant, or for one of
-   its stores, with the permission the report reads have. The tenant comes from the session, never from the
-   request. A stream names only stores whose reports its listener may read. One session holds at most five
+   its stores, with the permission the report reads have. The tenant is the one the request
+   names, as in every report route, because a console session belongs to none; the stream asks for the same
+   permission. A stream names only stores whose reports its listener may read. One session holds at most five
    streams. An event carries store ids and no figure. A node
    reads the cursors four times a second while anybody listens, once for all its listeners. A stream ends
    after five minutes, so that signing in and permissions are asked again; the browser opens the next. A node
