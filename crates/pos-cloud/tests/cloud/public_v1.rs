@@ -40,10 +40,6 @@ async fn the_ingest_endpoint_accepts_a_batch_and_health_answers() {
     .await
     .expect("route the request");
     assert_eq!(response.status(), StatusCode::OK);
-    // The answer says how complete it is beside its days (ADR-0385 decision 6).
-    let until = REPORTED_UNTIL_MS.to_string();
-    assert_eq!(response.headers()["reported-until-ms"], until.as_str());
-    assert!(response.headers().contains_key("report-complete"));
     let bytes = response
         .into_body()
         .collect()
@@ -97,6 +93,10 @@ async fn the_v1_rollups_endpoint_answers_from_the_materialised_store_for_an_auth
         .await
         .expect("route the request");
     assert_eq!(response.status(), StatusCode::OK);
+    // The answer says how complete it is beside its days (ADR-0385 decision 6).
+    let until = REPORTED_UNTIL_MS.to_string();
+    assert_eq!(response.headers()["reported-until-ms"], until.as_str());
+    assert!(response.headers().contains_key("report-complete"));
     let bytes = response
         .into_body()
         .collect()

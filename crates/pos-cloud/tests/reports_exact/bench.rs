@@ -165,9 +165,9 @@ impl Bench {
 
     /// The store's days that are due on `today`.
     pub(crate) async fn due(&self, today: &str) -> Vec<String> {
-        let due = self.pg.rollups().days_to_check(today, false, 1_000_000);
-        due.await
-            .expect("the days")
+        let rollups = self.pg.rollups();
+        let due = rollups.days_to_check(today, false, 1_000_000).await;
+        due.expect("the days")
             .into_iter()
             .filter(|day| day.store == self.store)
             .map(|day| day.business_date)
