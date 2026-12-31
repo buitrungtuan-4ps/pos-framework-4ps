@@ -146,7 +146,7 @@ where
 /// # Errors
 ///
 /// [`PortError`] only if the stores cannot be listed.
-pub async fn project_ahead<E, R, Cat>(
+async fn project_ahead<E, R, Cat>(
     events: &E,
     rollups: &R,
     catalog: &Cat,
