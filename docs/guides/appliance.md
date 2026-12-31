@@ -2,7 +2,7 @@
 
 **Status** Accepted · **Owner** @maintainers-cloud · **Last reviewed** 2026-09-24
 
-An appliance is a small PC running Debian 12 or Ubuntu 24.04 that is the store server and, if it has
+An appliance is a small PC running Ubuntu 24.04 that is the store server and, if it has
 a screen, one of the store's tills. One script turns a stock install into one. Run the same script
 inside an image build and the image is generic: every box made from it claims its store from the
 console on first boot, and a stolen copy claims nothing.
@@ -37,7 +37,9 @@ The dashboard build holds the script to that layout. Its copy of the unit must m
 
 ## Before you start
 
-- **Debian 12 or Ubuntu 24.04, installed without a desktop**: a server or minimal install. The
+- **Ubuntu 24.04, installed without a desktop**: a server or minimal install. (The script also accepts
+  Debian 12, but the released binary needs glibc 2.39, which Debian 12 lacks, and the script says so and
+  changes nothing.) The
   script refuses any other distribution, because its package names and the kiosk's session are only
   known to hold on those two. A display manager would fight the kiosk for the screen.
 - **The signed release binary for the machine's architecture**, `pos-edge-<tag>-x86_64-unknown-linux-gnu.bin`
