@@ -144,7 +144,7 @@ services:
       - -c
       - wal_level=replica
       - -c
-      - "archive_timeout=${ARCHIVE_TIMEOUT:-60}"
+      - "archive_timeout=${POSTGRES_ARCHIVE_TIMEOUT:-60}"
       - -c
       - >-
         archive_command=test ! -e /wal-archive/.shipping || cmp -s %p /wal-archive/%f || { test ! -f /wal-archive/%f && cp %p /wal-archive/%f.part && sync /wal-archive/%f.part && mv /wal-archive/%f.part /wal-archive/%f; }
