@@ -234,8 +234,7 @@ async fn a_closed_day_is_checked_once_and_again_when_it_changes() {
     bench.send(&[bench.settle(2, 1), bench.settle(3, 20)]).await;
     bench.pass(512).await.expect("pass");
     // The store has traded on the 3rd, so the 2nd is closed; the 3rd is over everywhere on the 5th.
-    let closed = "2026-11-02".to_owned();
-    assert_eq!(bench.due("2026-11-04").await, [closed.clone()]);
+    assert_eq!(bench.due("2026-11-04").await, ["2026-11-02"]);
     assert_eq!(bench.due("2026-11-05").await.len(), 2);
     let checked = bench.check(2).await;
     assert_eq!((checked.verdict, checked.events), (Verdict::Equal, 2));
@@ -243,14 +242,14 @@ async fn a_closed_day_is_checked_once_and_again_when_it_changes() {
 
     bench.send(&[bench.settle(2, 5)]).await;
     bench.pass(512).await.expect("pass");
-    assert_eq!(bench.due("2026-11-04").await, [closed.clone()]);
+    assert_eq!(bench.due("2026-11-04").await, ["2026-11-02"]);
     assert_eq!(bench.check(2).await.verdict, Verdict::Equal);
 
     let window = (Some("2026-11-02"), Some("2026-11-02"));
     let rollups = bench.pg.rollups();
     let asked = rollups.ask_check(bench.tenant, bench.store, window).await;
     assert_eq!(asked.expect("ask"), 1);
-    assert_eq!(bench.due("2026-11-04").await, [closed]);
+    assert_eq!(bench.due("2026-11-04").await, ["2026-11-02"]);
 }
 
 /// A figure that is not what the log gives is named, stands until a rebuild, and is gone after it.
