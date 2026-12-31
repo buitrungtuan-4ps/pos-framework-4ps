@@ -171,6 +171,21 @@
         "responses": {
           "200": {
             "description": "Daily activity rollups, oldest day first",
+            "headers": {
+              "report-complete": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "`true` where the store has reported for the whole of the window, else `false`: the counts may then rise (ADR-0385)"
+              },
+              "reported-until-ms": {
+                "schema": {
+                  "type": "integer",
+                  "format": "int64"
+                },
+                "description": "Up to when the store has reported, in Unix milliseconds; absent where it has not said"
+              }
+            },
             "content": {
               "application/json": {
                 "schema": {
