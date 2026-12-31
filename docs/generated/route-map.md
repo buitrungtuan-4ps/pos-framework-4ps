@@ -379,6 +379,7 @@ From [`docs/openapi-admin.json`](../openapi-admin.json).
 | GET | `/admin/reconcile` | `admin_reconcile_runs` | `session_cookie` | `console.data.read` | [`crates/pos-cloud/src/http/reconcile.rs`](../../crates/pos-cloud/src/http/reconcile.rs) |
 | GET | `/admin/recovery-codes` | `admin_recovery_codes_status` | `session_cookie` | `self` | [`crates/pos-cloud/src/http/admin/security.rs`](../../crates/pos-cloud/src/http/admin/security.rs) |
 | POST | `/admin/recovery-codes` | `admin_generate_recovery_codes` | `session_cookie` | `self` | [`crates/pos-cloud/src/http/admin/security.rs`](../../crates/pos-cloud/src/http/admin/security.rs) |
+| GET | `/admin/reports/coverage` | `admin_report_coverage` | `session_cookie` | `console.data.read` | [`crates/pos-cloud-reports/src/coverage.rs`](../../crates/pos-cloud-reports/src/coverage.rs) |
 | GET | `/admin/reports/revenue-by-store` | `admin_revenue_by_store` | `session_cookie` | `console.reports.revenue` | [`crates/pos-cloud-reports/src/revenue.rs`](../../crates/pos-cloud-reports/src/revenue.rs) |
 | POST | `/admin/role-presets` | `admin_add_role_presets` | `session_cookie` | `console.people.manage` | [`crates/pos-cloud/src/http/registry/role_presets.rs`](../../crates/pos-cloud/src/http/registry/role_presets.rs) |
 | GET | `/admin/roles` | `admin_list_roles` | `session_cookie` | `console.data.read` | [`crates/pos-cloud-people/src/routes/roles.rs`](../../crates/pos-cloud-people/src/routes/roles.rs) |
@@ -436,6 +437,7 @@ From [`docs/openapi-admin.json`](../openapi-admin.json).
 | POST | `/admin/stores/{store_id}/permissions/pause` | `admin_pause_permissions` | `session_cookie` | `console.people.manage` | [`crates/pos-cloud/src/http/settings/permissions_switch.rs`](../../crates/pos-cloud/src/http/settings/permissions_switch.rs) |
 | GET | `/admin/stores/{store_id}/permissions/readiness` | `admin_permissions_readiness` | `session_cookie` | `console.people.read` | [`crates/pos-cloud-people/src/routes/readiness.rs`](../../crates/pos-cloud-people/src/routes/readiness.rs) |
 | POST | `/admin/stores/{store_id}/region-acknowledgement` | `admin_acknowledge_region` | `session_cookie` | `console.stores.manage` | [`crates/pos-cloud/src/http/fleet/regions.rs`](../../crates/pos-cloud/src/http/fleet/regions.rs) |
+| POST | `/admin/stores/{store_id}/reports/check` | `admin_reports_check` | `session_cookie` | `console.config.publish` | [`crates/pos-cloud-reports/src/rollups.rs`](../../crates/pos-cloud-reports/src/rollups.rs) |
 | GET | `/admin/stores/{store_id}/reports/xz` | `admin_xz_report` | `session_cookie` | `console.reports.revenue` | [`crates/pos-cloud-reports/src/xz.rs`](../../crates/pos-cloud-reports/src/xz.rs) |
 | GET | `/admin/stores/{store_id}/revenue/daily` | `admin_revenue_daily` | `session_cookie` | `console.reports.revenue` | [`crates/pos-cloud-reports/src/revenue.rs`](../../crates/pos-cloud-reports/src/revenue.rs) |
 | GET | `/admin/stores/{store_id}/revenue/export` | `admin_export_revenue` | `session_cookie` | `console.reports.revenue` | [`crates/pos-cloud-reports/src/revenue.rs`](../../crates/pos-cloud-reports/src/revenue.rs) |
