@@ -212,7 +212,7 @@ fn a_stale_or_partial_pass_writes_nothing() {
 #[test]
 fn reads_select_a_column_by_range_and_retention_counts_back_from_the_newest_day() {
     block_on(async {
-        let (pg, _admin) = prepared().await.expect("prepare the database");
+        let (pg, admin) = prepared().await.expect("prepare the database");
         let rollups = pg.rollups();
         let write = RollupRowsWrite {
             loaded_cursor: None,
@@ -274,6 +274,13 @@ fn reads_select_a_column_by_range_and_retention_counts_back_from_the_newest_day(
             None
         );
 
+        // An old bill counted today is kept: a box that sends old bills sends their voids after them.
+        let pruned = rollups.prune_kept(tenant(), store(), 7).await;
+        assert_eq!(pruned.expect("prune"), 0);
+        admin
+            .batch_execute("UPDATE rollup_kept SET update_time = now() - interval '8 days'")
+            .await
+            .expect("a week goes by");
         // Seven days back from 2026-12-10 is 2026-12-03: the bill of the 1st goes, the 3rd stays.
         assert_eq!(
             rollups

@@ -140,10 +140,16 @@ fn a_month_is_detached_read_out_and_dropped_and_late_rows_leave_by_exact_key() {
             "an attached partition is never dropped"
         );
 
-        store
-            .detach_month_partition(april, 5_000)
+        let detach = async || store.detach_month_partition(april, 5_000).await;
+        assert!(!detach().await.expect("asks"), "its events are to count");
+        admin
+            .batch_execute(
+                "INSERT INTO rollup_heads (tenant_id, store_id, cursor_position, cursor_event_id, head) \
+                 SELECT tenant_id, store_id, last_position + 1000, '', '{}' FROM store_log_heads",
+            )
             .await
-            .expect("detach");
+            .expect("they are counted");
+        assert!(detach().await.expect("detach"));
         assert_eq!(
             store.month_partition_state(april).await.expect("state"),
             PartitionState::Detached

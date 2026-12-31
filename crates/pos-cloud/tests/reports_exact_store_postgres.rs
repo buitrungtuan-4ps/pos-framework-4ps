@@ -22,6 +22,7 @@ mod bench;
 use bench::{Bench, Event, day};
 use pos_cloud_reports::dashboard::projection::RollupError;
 use pos_proto::BusinessDate;
+use store_postgres::ArchiveMonth;
 
 #[tokio::test]
 async fn events_lost_and_sent_again_are_counted_once() {
@@ -162,4 +163,58 @@ async fn a_rebuild_beside_live_events_ends_at_the_same_figures() {
     tokio::join!(live, rebuild, other);
     while bench.pass(512).await.expect("pass").0 > 0 {}
     assert_eq!(bench.figures().await, [day(2, 60, 60)]);
+}
+
+/// A month leaves the log only once its events are counted, and one of them that is sent again afterwards is
+/// stored but not counted again.
+#[tokio::test]
+async fn a_month_leaves_after_it_is_counted_and_is_not_counted_again() {
+    let mut bench = Bench::new().await;
+    bench.year = 2031;
+    let month = ArchiveMonth::new(2031, 11).expect("a month");
+    let made = bench.pg.ensure_month_partition(month, 5_000).await;
+    made.expect("a partition");
+    let sent = [bench.settle(2, 1), bench.settle(2, 2)];
+    bench.send(&sent[..1]).await;
+    bench.pass(512).await.expect("pass");
+    bench.send(&sent[1..]).await;
+    let detach = async || bench.pg.detach_month_partition(month, 5_000).await;
+    assert!(!detach().await.expect("asks"), "an event is still to count");
+    bench.pass(512).await.expect("pass");
+    assert!(detach().await.expect("detaches"));
+    let dropped = bench.pg.drop_detached_partition(month).await;
+    dropped.expect("drop");
+
+    bench.send(&sent).await;
+    assert_eq!(bench.pass(512).await.expect("pass"), (0, 2));
+    let figures = bench.figures().await;
+    assert_eq!((figures[0].1, figures[0].2), (2, 2));
+}
+
+/// A replaced box sends an old bill in one batch and its void in the next, after newer days were counted.
+#[tokio::test]
+async fn a_void_after_an_old_bill_that_came_late_is_not_missed() {
+    let bench = Bench::new().await;
+    bench.send(&[bench.settle(20, 90)]).await;
+    bench.pass(512).await.expect("pass");
+    bench.send(&[bench.settle(2, 1), bench.settle(2, 2)]).await;
+    bench.pass(512).await.expect("pass");
+    bench.send(&[bench.void(2, 3, 1)]).await;
+    bench.pass(512).await.expect("pass");
+    assert_eq!(bench.figures().await, [day(2, 3, 1), day(20, 1, 1)]);
+}
+
+/// A store is listed while its log is past its cursor, though no registry row names it.
+#[tokio::test]
+async fn a_store_is_to_count_while_its_log_is_ahead() {
+    let bench = Bench::new().await;
+    let listed = async || {
+        let stores = bench.pg.list_stores_to_count().await.expect("list");
+        stores.contains(&(bench.tenant, bench.store))
+    };
+    assert!(!listed().await);
+    bench.send(&[bench.settle(2, 1)]).await;
+    assert!(listed().await);
+    bench.pass(512).await.expect("pass");
+    assert!(!listed().await);
 }

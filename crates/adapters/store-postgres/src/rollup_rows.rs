@@ -440,7 +440,8 @@ impl PostgresRollups {
     }
 
     /// Deletes the store's kept rows more than `keep_days` business days older than its newest day
-    /// row, and says how many went. A store with no day row keeps everything.
+    /// row that were not written in the last `keep_days` days either, and says how many went. A box
+    /// that sends old bills sends their voids after them (ADR-0384 decision 8). A store with no day row keeps everything.
     ///
     /// # Errors
     ///
@@ -457,7 +458,8 @@ impl PostgresRollups {
             .execute(
                 "DELETE FROM rollup_kept WHERE tenant_id = $1 AND store_id = $2 \
                  AND business_date < (SELECT max(business_date) FROM rollup_days \
-                     WHERE tenant_id = $1 AND store_id = $2) - $3::int",
+                     WHERE tenant_id = $1 AND store_id = $2) - $3::int \
+                 AND update_time < now() - make_interval(days => $3)",
                 &[&tenant.to_string(), &store_id.to_string(), &days],
             )
             .await
@@ -672,7 +674,7 @@ async fn write_kept(
     if !write.kept_updated.is_empty() {
         let (k, i, d, v) = kept_arrays(&write.kept_updated);
         let sql = format!(
-            "UPDATE rollup_kept AS t SET business_date = u.d::date, value = u.v::jsonb \
+            "UPDATE rollup_kept AS t SET business_date = u.d::date, value = u.v::jsonb, update_time = now() \
              FROM {unnest} WHERE t.tenant_id = $1 AND t.store_id = $2 \
              AND t.kind = u.k AND t.kept_id = u.i"
         );
@@ -683,7 +685,7 @@ async fn write_kept(
     if !write.kept_inserted.is_empty() {
         let (k, i, d, v) = kept_arrays(&write.kept_inserted);
         let sql = format!(
-            "INSERT INTO rollup_kept \
+            "INSERT INTO rollup_kept (tenant_id, store_id, kind, kept_id, business_date, value) \
              SELECT $1, $2, k, i, d::date, v::jsonb FROM {unnest} ON CONFLICT DO NOTHING"
         );
         let inserted = transaction

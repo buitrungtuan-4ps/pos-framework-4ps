@@ -364,6 +364,10 @@ impl PostgresStore {
     /// Detaches `month`'s partition from `events`, waiting at most `lock_timeout_ms` for the lock so
     /// ingest is never held behind it. Late events for the month then land in `events_default`.
     ///
+    /// `false`, with the month still attached, while the rollup has an event of it to count: it reads the
+    /// log, and a detached month is out of it (ADR-0384 decision 7). Asked with the lock held, so no event
+    /// arrives between the answer and the detach. Only a store whose log is past its cursor is looked at.
+    ///
     /// # Errors
     ///
     /// [`PortError::unavailable`] if the database cannot be reached or the lock was not had in
@@ -372,16 +376,35 @@ impl PostgresStore {
         &self,
         month: ArchiveMonth,
         lock_timeout_ms: u32,
-    ) -> Result<(), PortError> {
+    ) -> Result<bool, PortError> {
         let mut connection = self.pool.get().await.map_err(pool_unavailable)?;
         let tx = connection.transaction().await.map_err(unavailable)?;
+        let partition = month.partition();
         tx.batch_execute(&format!(
-            "SET LOCAL lock_timeout = {lock_timeout_ms}; ALTER TABLE events DETACH PARTITION {}",
-            month.partition()
+            "SET LOCAL lock_timeout = {lock_timeout_ms}; ALTER TABLE events DETACH PARTITION {partition}"
         ))
         .await
         .map_err(unavailable)?;
-        tx.commit().await.map_err(unavailable)
+        let to_count: bool = tx
+            .query_one(
+                &format!(
+                    "SELECT EXISTS (SELECT 1 FROM store_log_heads h LEFT JOIN rollup_heads r \
+                         ON r.tenant_id = h.tenant_id AND r.store_id = h.store_id \
+                     WHERE h.last_position > COALESCE(r.cursor_position, 0) \
+                       AND EXISTS (SELECT 1 FROM {partition} e WHERE e.store_id = h.store_id \
+                           AND e.position > COALESCE(r.cursor_position, 0)))"
+                ),
+                &[],
+            )
+            .await
+            .map_err(unavailable)?
+            .get(0);
+        if to_count {
+            tx.rollback().await.map_err(unavailable)?;
+            return Ok(false);
+        }
+        tx.commit().await.map_err(unavailable)?;
+        Ok(true)
     }
 
     /// Every month whose partition a run detached and has not dropped, oldest first. A crash
@@ -459,7 +482,9 @@ impl PostgresStore {
         }
     }
 
-    /// A page of one store's events of a month from `table`, in `event_id` order, after `after`.
+    /// A page of one store's events of a month from `table`, in `event_id` order, after `after`. From the
+    /// default partition, only events the rollup has counted: the others stay in the log until it has
+    /// (ADR-0384 decision 7).
     ///
     /// # Errors
     ///
@@ -472,11 +497,18 @@ impl PostgresStore {
         limit: i64,
     ) -> Result<Vec<StoredEvent>, PortError> {
         let connection = self.pool.get().await.map_err(pool_unavailable)?;
+        let counted = match table {
+            MonthTable::Partition(_) => "",
+            MonthTable::Default(_) => {
+                "AND position <= COALESCE((SELECT max(cursor_position) FROM rollup_heads \
+                     WHERE store_id = $1), 0)"
+            }
+        };
         let sql = format!(
             "SELECT to_char(business_date, 'YYYY-MM-DD'), event_id, envelope::text FROM {} \
              WHERE store_id = $1 AND business_date >= to_date($2, 'YYYY-MM-DD') \
                AND business_date < to_date($2, 'YYYY-MM-DD') + interval '1 month' \
-               AND event_id > $3 ORDER BY event_id LIMIT $4",
+               AND event_id > $3 {counted} ORDER BY event_id LIMIT $4",
             table.table()
         );
         let rows = connection

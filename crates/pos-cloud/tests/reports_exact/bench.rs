@@ -32,6 +32,8 @@ pub(crate) struct Bench {
     raw: tokio_postgres::Client,
     pub(crate) tenant: TenantId,
     pub(crate) store: StoreId,
+    /// The year of the business dates, so that a test can take a month of its own out of the log.
+    pub(crate) year: i16,
 }
 
 /// A day's date, events, bills and what they came to.
@@ -63,6 +65,7 @@ impl Bench {
             raw,
             tenant: TenantId::new(Ulid::from_u128(seed)),
             store: StoreId::new(Ulid::from_u128(seed ^ 1)),
+            year: 2026,
         }
     }
 
@@ -73,7 +76,7 @@ impl Bench {
         // The store's own bits, so two tests never make one id.
         event.event_id = EventId::new(Ulid::from_parts(at, self.store.as_ulid().to_u128()));
         event.tenant_id = self.tenant;
-        event.business_date = BusinessDate::from_ymd(2026, 11, day).expect("a date");
+        event.business_date = BusinessDate::from_ymd(self.year, 11, day).expect("a date");
         event.event_type = EventTypeRef::from_known(kind);
         event.data = RawPayload::encode(data).expect("encode");
         event
@@ -93,6 +96,14 @@ impl Bench {
             "tax_lines": [],
         });
         self.event(day, n, EventType::BillingBillSettled, &data)
+    }
+
+    /// Bill `bill` is voided.
+    pub(crate) fn void(&self, day: u8, n: u64, bill: u64) -> Event {
+        let data = json!({
+            "bill_id": Self::bill_id(bill), "reason_code_id": Self::bill_id(77),
+        });
+        self.event(day, n, EventType::BillingBillVoided, &data)
     }
 
     pub(crate) async fn send(&self, events: &[Event]) {

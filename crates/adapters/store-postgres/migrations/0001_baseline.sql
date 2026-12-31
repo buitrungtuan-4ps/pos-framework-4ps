@@ -1568,6 +1568,7 @@ CREATE TABLE rollup_kept (
     kept_id text NOT NULL,
     business_date date NOT NULL,
     value jsonb NOT NULL,
+    update_time timestamp with time zone DEFAULT now() NOT NULL,
     CONSTRAINT rollup_kept_kind_known CHECK ((kind = ANY (ARRAY['BILL'::text, 'ORDER'::text]))),
     CONSTRAINT rollup_kept_pkey PRIMARY KEY (tenant_id, store_id, kind, kept_id)
 );
@@ -1798,6 +1799,7 @@ CREATE TABLE store_log_heads (
     highest_event_id text,
     late_events bigint DEFAULT 0 NOT NULL,
     last_late_time timestamp with time zone,
+    last_position bigint DEFAULT 0 NOT NULL,
     CONSTRAINT store_log_heads_pkey PRIMARY KEY (store_id)
 );
 ALTER TABLE store_log_heads ENABLE ROW LEVEL SECURITY;
