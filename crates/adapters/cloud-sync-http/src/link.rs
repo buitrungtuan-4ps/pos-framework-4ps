@@ -303,7 +303,8 @@ mod tests {
             let events = fixtures::activations(store, 1, count);
             let (_, body) = framed_prefix(&events, outbox).expect("frames");
             let body: serde_json::Value = serde_json::from_slice(&body).expect("JSON");
-            body["all_sent"]["age_ms"].as_u64()
+            body.pointer("/all_sent/age_ms")
+                .and_then(serde_json::Value::as_u64)
         };
         assert_eq!(said(MAX_BATCH.get() - 1, true), Some(15_000));
         assert_eq!(said(MAX_BATCH.get(), true), None);
