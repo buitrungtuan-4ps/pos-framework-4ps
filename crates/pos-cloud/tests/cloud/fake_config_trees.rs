@@ -44,6 +44,9 @@ pub(crate) type RecordedAgents = HashMap<(TenantId, StoreId), Vec<PrintAgentStan
 /// The tills' last reads one heartbeat reported (B7.3).
 pub(crate) type DeviceReads = Vec<pos_cloud::config_tree::DeviceReadBeat>;
 
+/// Up to when a store said it had sent everything, and the last event of it (ADR-0385).
+pub(crate) type SentUntil = (Timestamp, Option<EventId>);
+
 /// The config-tree store, keyed by `(tenant, store)` exactly as the real table. `seen` mirrors the
 /// `store_liveness` upsert so a test can assert the config pull recorded the store's contact.
 #[derive(Clone, Default)]
@@ -67,7 +70,7 @@ pub(crate) struct FakeConfigTrees {
     /// The tills' last reads a heartbeat reported (B7.3).
     pub(crate) device_reads: Arc<Mutex<HashMap<(TenantId, StoreId), DeviceReads>>>,
     /// Up to when the store last said it had sent everything, and its last event (ADR-0385).
-    pub(crate) all_sent: Arc<Mutex<HashMap<(TenantId, StoreId), (Timestamp, Option<EventId>)>>>,
+    pub(crate) all_sent: Arc<Mutex<HashMap<(TenantId, StoreId), SentUntil>>>,
     /// The disk reading a heartbeat last reported (ADR-0284).
     pub(crate) disks: Arc<Mutex<HashMap<(TenantId, StoreId), pos_cloud::config_tree::DiskBeat>>>,
     /// The store-LAN device counts a heartbeat last reported (ADR-0281).
