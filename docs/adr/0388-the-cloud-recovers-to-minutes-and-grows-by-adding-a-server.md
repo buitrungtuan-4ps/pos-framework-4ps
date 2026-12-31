@@ -1,6 +1,6 @@
 # ADR-0388 — The cloud recovers to minutes from a base backup and shipped WAL, and grows by adding a server
 
-**Status** Proposed · **Owner** @maintainers-cloud · **Date** 2026-12-31 · Builds what
+**Status** Accepted 2026-12-31 (design review, delegated by the owner) · **Owner** @maintainers-cloud · **Date** 2026-12-31 · Builds what
 [ADR-0046](0046-backups-and-restore.md) Amendment 1 left open · Applies decision 3 of
 [ADR-0276](0276-pos-cloud-encrypts-at-rest-its-backups-before-they-leave-and-its-bus-always.md) · Relates to
 [ADR-0044](0044-fork-and-deploy.md), [ADR-0179](0179-cells-the-directory-and-the-front-door.md),
@@ -9,10 +9,12 @@
 
 ## Context
 
-A cell is one server. PostgreSQL archives its log (WAL) to a volume on that same server, nothing takes the
-physical copy the log replays onto, and nothing sends either away. A lost server loses up to a day. Stores
-keep selling, and each sends again the events the cloud lost (ADR-0381), but nobody sends again what only
-the cloud holds: configuration, people, keys, orders that came from guests and vendors.
+A cell is one server. PostgreSQL is set to archive its log (WAL) to a volume on that same server, but the
+volume belongs to root, so every attempt fails and the log piles up beside the data (measured on
+`compose.yml`'s image and settings). Nothing takes the physical copy the log replays onto, and nothing sends
+either away. A lost server loses up to a day. Stores keep selling, and each sends again the events the cloud
+lost (ADR-0381), but nobody sends again what only the cloud holds: configuration, people, keys, orders that
+came from guests and vendors.
 
 The owner wants to add a server by installing the service on it, and nothing more.
 
@@ -52,20 +54,46 @@ one machine whose loss ends automatic take-over, and it is an extension inside t
 4. **Nothing is deleted before its copy has been read back.** A shipped file is fetched, decrypted and
    compared; only then is the local segment deleted. On the remote, a base is deleted when `BASE_KEEP` (7)
    newer checked ones exist, and a segment when no kept base needs it. A name that exists remotely with other
-   contents is never written over: it means two masters, and it stops shipping and alerts.
-5. **A full disk stops writes, never the copy.** No script deletes an unshipped segment. If shipping fails for
-   long enough PostgreSQL stops taking writes; stores keep selling and send later.
-6. **Behind is loud.** A check each minute fails when a segment has waited longer than `WAL_BEHIND_MINUTES`
-   (5), the last base is older than `BASE_BEHIND_HOURS` (26), archiving fails, or the disk passes
-   `DISK_WARN_PCT` (80). It writes the task `cloud_backup` beside the cloud's own, which opens the console
-   alert `backup_behind`, and calls `BACKUP_HEARTBEAT_URL` only while all is well, so that a server that is
-   gone is noticed by the silence.
+   contents is never written over: it stops shipping and alerts. After a recovery the server ships to a new
+   place of its own beside the old one, so a second recovery never meets the names of the first, and a server
+   that comes back finds that a newer place exists, sends nothing more, and says so.
+5. **A full disk stops writes, never the copy.** Until a second place is set nothing is archived, since a copy
+   on the same disk protects nothing and would fill it; decision 6 says so. From then on no script deletes an
+   unshipped segment. If shipping fails for long enough PostgreSQL stops taking writes; stores keep selling
+   and send later.
+6. **Behind is loud, and so is no backup at all.** A check each minute fails when a segment has waited longer
+   than `WAL_BEHIND_MINUTES` (5), the last base is older than `BASE_BEHIND_HOURS` (26), archiving fails, or
+   the disk passes `DISK_WARN_PCT` (80). It writes the task `cloud_backup` beside the cloud's own, which opens
+   the console alert `backup_behind`; a cloud with no such row has no backup, which opens it too. It calls
+   `BACKUP_HEARTBEAT_URL` only while all is well, so that a server that is gone is noticed by the silence.
 7. **Recovery is one command on an empty server**, to the newest point or to a named time, and refuses a
-   database that is not empty. A drill script restores beside the running cell and compares.
-8. **B is the next step for a cell whose loss would hurt, C when somebody else than a person must act.** B is
-   PostgreSQL's own synchronous replication with no new part; how a server joins is a record of its own. C is Patroni with etcd, under a record of its
-   own. D stays possible for a fork: `database_url` names any PostgreSQL 16, and its provider then owns
-   decisions 2 to 7; the connection first needs TLS, which `store-postgres` does not speak today.
+   database that is not empty. **It is drilled each week** from the same cron: a restore point is made, the
+   copy is restored beside the running cell into a scratch database, every table is compared, and the task
+   `backup_drill` is written. The alert opens when the last good drill is older than 8 days.
+8. **After a recovery no e-invoice leaves and no number is given until a person says so.** The cloud takes the
+   next correction number, and the next free invoice symbol, from its own tables, so tables restored to an
+   earlier minute would give out what was already sent. The recovery therefore writes a hold. While it stands
+   nothing is submitted, no correction is numbered and no symbol allocated; stores go on issuing their own
+   numbers. The operator runs `pos-cloud einvoice held`, which prints the last number the cloud knows for each
+   correction symbol, compares each with the provider's, and runs `pos-cloud einvoice release`, naming the
+   provider's last number where it is higher, so that the next one follows it. What to do about a number that
+   was given twice, or a correction that the provider already has, is the accountant's.
+9. **B is the next step for a cell whose loss would hurt, C when somebody else than a person must act.** B is
+   PostgreSQL's own synchronous replication with no new part; how a server joins is a record of its own. C is
+   Patroni with etcd, under a record of its own. D stays possible for a fork: `database_url` names any
+   PostgreSQL 16, and its provider then owns decisions 2 to 7; the connection first needs TLS, which
+   `store-postgres` does not speak today.
+
+## What a recovery does not bring back
+
+| Written in the minutes that were lost | What to do |
+|---|---|
+| Events of stores, and the numbers vendors gave their invoices | Nothing: the stores send them again (ADR-0381), and the vendor answers with the same number |
+| Configuration published | Publish it again. A store that had taken it is handed the older one until then |
+| Orders of guests and vendors that no store had pulled | Lost; the vendor or the guest orders again |
+| Devices paired; people, roles, sign-ins and API keys changed; invitations | Do it again. A person removed or a key revoked in the gap works again until then: check these first |
+| Audit entries | Lost |
+| A person's data erased | It is back. The Data Protection contact runs the erasure again |
 
 ## Consequences
 
@@ -76,5 +104,5 @@ one machine whose loss ends automatic take-over, and it is an extension inside t
   dumps for as long as the deployer keeps those.
 - A quiet cell writes up to 1,440 segments a day of 16 MB each, mostly zeros; they are compressed before they
   leave. The local disk holds only what has not been shipped.
-- Garage's objects are not in this recovery point. They are copied as ADR-0046 class 3 says until B gives
-  them a second home.
+- Garage's objects are not in this recovery point. They are copied as ADR-0046 class 3 says until B gives them
+  a second home.
