@@ -254,7 +254,7 @@ impl CloudConnection {
             .host_str()
             .ok_or_else(|| TransportError::new("the cloud base URL has no host"))?;
         // `ring` by name, so no other provider can slip in through feature unification (ADR-0038).
-        let tls = ClientConfig::builder_with_provider(Arc::new(
+        let mut tls = ClientConfig::builder_with_provider(Arc::new(
             tokio_rustls::rustls::crypto::ring::default_provider(),
         ))
         .with_safe_default_protocol_versions()
@@ -265,6 +265,7 @@ impl CloudConnection {
         })?
         .with_root_certificates(trust_store(extra_roots))
         .with_no_client_auth();
+        tls.alpn_protocols = vec![b"h2".to_vec(), b"http/1.1".to_vec()];
         Ok(Self {
             host: Arc::from(host),
             port: base.port_or_known_default().unwrap_or(443),
