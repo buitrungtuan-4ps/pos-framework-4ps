@@ -44,7 +44,12 @@ pub(crate) fn pool(database_url: &str, settings: PoolSettings) -> Result<Pool, P
     if let Some(wait) = settings.wait {
         // A database whose machine is gone answers nothing at all, so a statement sent to it is given up by
         // the connection rather than by the server.
-        config.connect_timeout(wait).tcp_user_timeout(wait);
+        // The wait is shared between the servers named, so that a first one that is silent leaves time for the
+        // second (ADR-0389 decision 4).
+        let servers = u32::try_from(config.get_hosts().len()).unwrap_or(1).max(1);
+        config
+            .connect_timeout(wait / servers)
+            .tcp_user_timeout(wait);
     }
     if let Some(statement) = settings.statement {
         let limit = format!("-c statement_timeout={}", statement.as_millis());

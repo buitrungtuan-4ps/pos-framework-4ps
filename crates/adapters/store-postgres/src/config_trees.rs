@@ -236,13 +236,16 @@ impl PostgresConfigTrees {
         let connection = self.pool.get().await.map_err(pool_unavailable)?;
         connection
             .execute(
-                "INSERT INTO store_liveness \
-                 (tenant_id, store_id, last_seen_at, config_version_held, last_config_pull_at) \
-                 VALUES ($1, $2, $3, $4, $3) \
-                 ON CONFLICT (tenant_id, store_id) DO UPDATE SET \
-                 last_seen_at = EXCLUDED.last_seen_at, \
-                 config_version_held = EXCLUDED.config_version_held, \
-                 last_config_pull_at = EXCLUDED.last_config_pull_at",
+                concat!(
+                    "INSERT INTO store_liveness \
+                     (tenant_id, store_id, last_seen_at, config_version_held, last_config_pull_at) \
+                     SELECT $1, $2, $3, $4, $3 WHERE ",
+                    crate::standby::need_not_be_confirmed!(),
+                    " ON CONFLICT (tenant_id, store_id) DO UPDATE SET \
+                     last_seen_at = EXCLUDED.last_seen_at, \
+                     config_version_held = EXCLUDED.config_version_held, \
+                     last_config_pull_at = EXCLUDED.last_config_pull_at"
+                ),
                 &[
                     &tenant.to_string(),
                     &store_id.to_string(),

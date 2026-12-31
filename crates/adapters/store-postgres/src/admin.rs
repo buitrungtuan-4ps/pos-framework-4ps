@@ -252,12 +252,15 @@ impl PostgresAdmin {
         let connection = self.pool.get().await.map_err(pool_unavailable)?;
         let row = connection
             .query_opt(
-                "UPDATE admin_sessions SET expires_at = CASE \
-                     WHEN absolute_expires_at IS NULL OR idle_ttl_ms IS NULL THEN expires_at \
-                     ELSE LEAST($2 + idle_ttl_ms, absolute_expires_at) \
-                 END \
-                 WHERE token_hash = $1 AND expires_at > $2 \
-                 RETURNING admin_id",
+                concat!(
+                    "UPDATE admin_sessions SET expires_at = CASE \
+                         WHEN absolute_expires_at IS NULL OR idle_ttl_ms IS NULL THEN expires_at \
+                         ELSE LEAST($2 + idle_ttl_ms, absolute_expires_at) \
+                     END \
+                     WHERE token_hash = $1 AND expires_at > $2 AND ",
+                    crate::standby::need_not_be_confirmed!(),
+                    " RETURNING admin_id"
+                ),
                 &[&token_hash, &now_ms],
             )
             .await

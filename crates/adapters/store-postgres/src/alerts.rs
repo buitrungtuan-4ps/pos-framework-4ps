@@ -87,16 +87,19 @@ impl PostgresAlerts {
         let connection = self.pool.get().await.map_err(pool_unavailable)?;
         connection
             .execute(
-                "INSERT INTO alerts \
-                 (id, tenant_id, kind, dedup_key, severity, summary, detail, \
-                  first_seen_at, last_seen_at) \
-                 VALUES ($1, $2, $3, $4, $5, $6, $7::text::jsonb, $8, $9) \
-                 ON CONFLICT (coalesce(tenant_id, ''), kind, dedup_key) WHERE resolved_at IS NULL \
-                 DO UPDATE SET \
-                 severity = EXCLUDED.severity, \
-                 summary = EXCLUDED.summary, \
-                 detail = EXCLUDED.detail, \
-                 last_seen_at = EXCLUDED.last_seen_at",
+                concat!(
+                    "INSERT INTO alerts \
+                     (id, tenant_id, kind, dedup_key, severity, summary, detail, \
+                      first_seen_at, last_seen_at) \
+                     SELECT $1, $2, $3, $4, $5, $6, $7::text::jsonb, $8, $9 WHERE ",
+                    crate::standby::need_not_be_confirmed!(),
+                    " ON CONFLICT (coalesce(tenant_id, ''), kind, dedup_key) WHERE resolved_at IS NULL \
+                     DO UPDATE SET \
+                     severity = EXCLUDED.severity, \
+                     summary = EXCLUDED.summary, \
+                     detail = EXCLUDED.detail, \
+                     last_seen_at = EXCLUDED.last_seen_at"
+                ),
                 &[
                     &id,
                     &tenant_id,

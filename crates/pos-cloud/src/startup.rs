@@ -119,6 +119,18 @@ pub(super) async fn open_store(
     })
 }
 
+/// One connection beside the pools, which asks whether a standby confirms commits (ADR-0389).
+pub(super) fn standby_watcher(
+    config: &CloudConfig,
+) -> Result<PostgresStore, Box<dyn std::error::Error>> {
+    let settings = store_postgres::PoolSettings {
+        connections: 1,
+        ..config.database.requests()
+    };
+    PostgresStore::connect_with(&config.database_url, settings)
+        .map_err(|error| error.to_string().into())
+}
+
 /// The cloud's application layer over the store's one pool, with the store registry ingest stamps
 /// each event's owner from, the anchor ledger, and the chain window.
 pub(super) fn cloud(store: &PostgresStore) -> Cloud<PostgresStore> {

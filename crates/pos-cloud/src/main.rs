@@ -122,6 +122,18 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         ),
         pos_cloud::api_key_networks::guard,
     ));
+    // In a cell of two servers, a write nothing would confirm is refused at once (ADR-0389).
+    let confirmed = pos_cloud::standby::Confirmed::default();
+    let service = service.layer(axum::middleware::from_fn_with_state(
+        confirmed.clone(),
+        pos_cloud::standby::refuse_unconfirmed,
+    ));
+    // On a connection of its own: the pool may be full of the commits that wait.
+    let watched = startup::standby_watcher(&config)?;
+    let standby_watch = tokio::spawn(confirmed.watch(move || {
+        let store = watched.clone();
+        async move { store.commits_are_confirmed().await }
+    }));
     let service = startup::routes::served(service, sync_throttle, &cell, guest_host);
     axum::serve(listener, service)
         .with_graceful_shutdown(shutdown_signal())
@@ -129,6 +141,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
 
     loops.wind_down().await;
     catch_up_task.abort();
+    standby_watch.abort();
     if let Some(task) = directory_reload {
         task.abort();
     }

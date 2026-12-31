@@ -828,11 +828,13 @@ mod gateway_endpoints_store;
 #[path = "integration/gateway_calls_store.rs"]
 mod gateway_calls_store;
 
-/// The e-invoice symbol ledger (ADR-0240): a symbol stays with its first store.
 #[path = "integration/einvoice_hold_store.rs"]
 mod einvoice_hold_store;
 #[path = "integration/einvoice_symbols_store.rs"]
 mod einvoice_symbols_store;
+/// The e-invoice symbol ledger (ADR-0240): a symbol stays with its first store.
+#[path = "integration/standby.rs"]
+mod standby;
 
 /// The e-invoice submissions (ADR-0241): recorded once, moved through their states.
 #[path = "integration/einvoice_submissions_store.rs"]

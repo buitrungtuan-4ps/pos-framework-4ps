@@ -77,6 +77,7 @@ mod rollup_rows;
 mod scheduling;
 mod schema;
 mod settings;
+mod standby;
 mod store;
 mod store_groups;
 mod store_lan_ca;

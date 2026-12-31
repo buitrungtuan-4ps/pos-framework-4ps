@@ -52,12 +52,15 @@ impl PostgresTaskHealth {
         let connection = self.pool.get().await.map_err(pool_unavailable)?;
         connection
             .execute(
-                "INSERT INTO task_health (task, last_tick_at, detail) \
-                 VALUES ($1, $2, $3::text::jsonb) \
-                 ON CONFLICT (task) DO UPDATE SET \
-                 last_tick_at = EXCLUDED.last_tick_at, \
-                 detail = EXCLUDED.detail, \
-                 updated_at = now()",
+                concat!(
+                    "INSERT INTO task_health (task, last_tick_at, detail) \
+                     SELECT $1, $2, $3::text::jsonb WHERE ",
+                    crate::standby::need_not_be_confirmed!(),
+                    " ON CONFLICT (task) DO UPDATE SET \
+                     last_tick_at = EXCLUDED.last_tick_at, \
+                     detail = EXCLUDED.detail, \
+                     updated_at = now()"
+                ),
                 &[&task, &at_ms, &detail_json],
             )
             .await

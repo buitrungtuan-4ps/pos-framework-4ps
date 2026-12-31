@@ -137,6 +137,7 @@ pub mod scheduling;
 pub mod settings_republish;
 pub mod sold_out;
 pub mod standard_roles;
+pub mod standby;
 pub mod starting_roles;
 pub mod starting_settings;
 pub mod store_lan_ca;
