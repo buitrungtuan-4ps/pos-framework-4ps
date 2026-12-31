@@ -5,10 +5,9 @@
 
 use std::sync::Arc;
 
-use cloud_sync_http::HttpLink;
+use cloud_sync_http::{CloudConnection, HttpLink};
 use link_nats::{NatsConfig as StreamConfig, NatsLink};
 use pos_ports::key_vault::{KeyVault, SecretName};
-use tokio_rustls::rustls::pki_types::CertificateDer;
 
 use super::{NATS_MAX_BYTES, NATS_MAX_MESSAGES, NATS_URL_ENV, vault_text, wait_for_shutdown};
 use crate::app::Edge;
@@ -39,7 +38,7 @@ use pos_edge_app::store::EdgeStore;
 pub(super) async fn spawn_event_publish<S, V>(
     edge: &Arc<Edge<S>>,
     rail: Option<NatsRail>,
-    cloud: (&url::Url, &[CertificateDer<'static>]),
+    cloud: &CloudConnection,
     vault: &V,
     shutdown_rx: &tokio::sync::watch::Receiver<bool>,
 ) -> Option<tokio::task::JoinHandle<()>>
@@ -113,7 +112,7 @@ pub(super) async fn connect_nats(nats: Option<&NatsConfig>) -> Option<NatsRail> 
 /// The HTTPS rail, over the box's device credential.
 async fn spawn_https_publish<S, V>(
     edge: &Arc<Edge<S>>,
-    (cloud_url, roots): (&url::Url, &[CertificateDer<'static>]),
+    cloud: &CloudConnection,
     vault: &V,
     shutdown_rx: &tokio::sync::watch::Receiver<bool>,
 ) -> Option<tokio::task::JoinHandle<()>>
@@ -128,13 +127,7 @@ where
         );
         return None;
     };
-    let client = match CloudHttpClient::trusting(cloud_url, credential, roots) {
-        Ok(client) => client,
-        Err(error) => {
-            tracing::error!(%error, "the event link could not be built; the outbox holds");
-            return None;
-        }
-    };
+    let client = CloudHttpClient::over(cloud, credential);
     let handle = spawn_publisher(edge, HttpLink::new(client, edge.store_id()), shutdown_rx);
     tracing::info!("event publish enabled over HTTPS: the outbox is draining to the cloud");
     Some(handle)

@@ -67,7 +67,8 @@ stack in the store's binary, and a fallback to HTTP/2 that would still have to b
    row of 502, 503 or 504 also give the connection up, and the next address is tried. Only answers without
    the cloud's own error body count: where the cloud itself refuses, another server is no better. This
    applies only while the name has more than one address, and never twice within a pause that starts at 5 s
-   and doubles to 5 minutes; an answer from the cloud sets it back.
+   and doubles to 1 minute, with a random part so that a fleet does not move in step; an answer from the
+   cloud sets it back. The pause holds back the next move, never a request.
 5. **What may be sent again.** A request that never left is sent on a new connection, whatever it is. One that
    broke on a kept connection is sent once more only where the table below says so. **An event batch with no
    answer after 3 s is also sent on a new connection, once**, and the first answer counts. No other request

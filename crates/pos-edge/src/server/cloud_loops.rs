@@ -6,7 +6,7 @@
 
 use std::sync::Arc;
 
-use cloud_sync_http::HttpCloudSync;
+use cloud_sync_http::{CloudConnection, HttpCloudSync};
 use pos_ports::config_store::ConfigStore;
 use pos_ports::intake_ledger::IntakeLedger;
 use pos_ports::subject_store::SubjectStore;
@@ -51,6 +51,7 @@ pub(super) struct CloudLoops {
 /// has finished draining — the publish loop it has no handle on decides that.
 pub(super) fn spawn_cloud_loops<S, Q, L, P>(
     wiring: CloudWiring<'_, S, Q, L, P>,
+    connection: &CloudConnection,
     sync_key: Option<String>,
     shutdown_rx: &tokio::sync::watch::Receiver<bool>,
     drained: tokio::sync::oneshot::Receiver<()>,
@@ -64,7 +65,7 @@ where
 {
     let CloudWiring {
         cloud_url,
-        cloud_roots,
+        cloud_roots: _,
         store_id,
         edge,
         queue,
@@ -78,7 +79,7 @@ where
         delivery,
         store_lan_devices,
     } = wiring;
-    let client = sync_client(cloud_url, cloud_roots, sync_key)?;
+    let client = sync_client(connection, sync_key)?;
     let held = HeldRequest::new(
         held_config_version
             .as_deref()
@@ -143,30 +144,15 @@ where
     Some(CloudLoops { client, heartbeat })
 }
 
-/// The keyed client the `/sync` loops dial on, or `None`, said once, when there is no key to key it
-/// with or it cannot be built.
-fn sync_client(
-    cloud_url: &url::Url,
-    cloud_roots: &[tokio_rustls::rustls::pki_types::CertificateDer<'static>],
-    sync_key: Option<String>,
-) -> Option<CloudHttpClient> {
-    let Some(sync_key) = sync_key else {
+/// The keyed client the `/sync` loops dial on, or `None`, said once, when there is no key to key it with.
+fn sync_client(connection: &CloudConnection, sync_key: Option<String>) -> Option<CloudHttpClient> {
+    if sync_key.is_none() {
         tracing::warn!(
             "the store is activated but neither a sync key (vault or {SYNC_KEY_ENV}) nor its device \
              credential could be read; config-pull and heartbeat are idle"
         );
-        return None;
-    };
-    match CloudHttpClient::trusting(cloud_url, sync_key, cloud_roots) {
-        Ok(client) => Some(client),
-        Err(error) => {
-            tracing::error!(
-                %error,
-                "cloud_url is set but the sync client could not be built; running without cloud sync"
-            );
-            None
-        }
     }
+    sync_key.map(|key| CloudHttpClient::over(connection, key))
 }
 
 /// The config-pull loop's client: seeded with what the boot restore found on disk, so the first

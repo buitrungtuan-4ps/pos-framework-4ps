@@ -401,7 +401,8 @@ struct PublishedEventsAccepted {
     ),
     request_body(
         content = PublishedEvents, description = "`events`: the store's committed event envelopes, oldest first, at most 256 and 4 MiB, \
-                       each naming this store (ADR-0143)",
+                       each naming this store (ADR-0143). May be sent with `Content-Encoding: gzip`; the \
+                       limit counts the unpacked body (ADR-0386)",
         content_type = "application/json",
     ),
     responses(

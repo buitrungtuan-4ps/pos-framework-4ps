@@ -7,10 +7,9 @@
 
 use std::path::Path;
 
-use cloud_sync_http::HttpCloudSync;
+use cloud_sync_http::{CloudConnection, HttpCloudSync};
 use pos_ports::key_vault::{KeyVault, SecretName};
 use pos_proto::ids::StoreId;
-use tokio_rustls::rustls::pki_types::CertificateDer;
 
 use super::{vault_text, wait_for_shutdown};
 use crate::cloud_http::{CloudHttpClient, OtaHttpTransport};
@@ -18,10 +17,10 @@ use crate::store_lan::{StoreLanKey, chain_path, renew};
 
 /// Spawns the renewal loop, over the box's device credential: the cloud issues an intermediate
 /// only to the store server's own credential, never to a store key an administrator issued. Without
-/// a credential, a key or a client nothing is spawned, said once, and the store serves HTTP.
+/// a credential or a key nothing is spawned, said once, and the store serves HTTP.
 pub(super) async fn spawn_renewal<V: KeyVault>(
     store_id: StoreId,
-    (cloud_url, roots): (&url::Url, &[CertificateDer<'static>]),
+    cloud: &CloudConnection,
     vault: &V,
     state_dir: &Path,
     shutdown_rx: &tokio::sync::watch::Receiver<bool>,
@@ -39,13 +38,7 @@ pub(super) async fn spawn_renewal<V: KeyVault>(
             return;
         }
     };
-    let client = match CloudHttpClient::trusting(cloud_url, credential, roots) {
-        Ok(client) => client,
-        Err(error) => {
-            tracing::error!(%error, "the store-LAN renewal client could not be built");
-            return;
-        }
-    };
+    let client = CloudHttpClient::over(cloud, credential);
     tokio::spawn(renew::run(
         HttpCloudSync::new(
             OtaHttpTransport::new(client),
