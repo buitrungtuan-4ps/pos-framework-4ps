@@ -111,6 +111,7 @@
   "alerts.firstSeen": "初回検知",
   "alerts.fleet": "全店舗",
   "alerts.kind": "種類",
+  "alerts.kind.backupBehind": "クラウドのバックアップに遅れ",
   "alerts.kind.chainBroken": "チェーンの破損",
   "alerts.kind.jetstreamCapacity": "JetStream の容量",
   "alerts.kind.printAgentStalled": "印刷サービスの停止",

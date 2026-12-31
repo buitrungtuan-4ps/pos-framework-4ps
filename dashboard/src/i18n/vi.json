@@ -111,6 +111,7 @@
   "alerts.firstSeen": "Thấy lần đầu",
   "alerts.fleet": "Toàn hệ thống",
   "alerts.kind": "Loại",
+  "alerts.kind.backupBehind": "Bản sao lưu của đám mây bị trễ",
   "alerts.kind.chainBroken": "Chuỗi nhật ký bị phá vỡ",
   "alerts.kind.jetstreamCapacity": "Dung lượng JetStream",
   "alerts.kind.printAgentStalled": "Dịch vụ in bị kẹt",

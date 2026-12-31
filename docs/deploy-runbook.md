@@ -87,7 +87,7 @@ application secret (the box mints those itself, [ADR-0044](adr/0044-fork-and-dep
 | `VPS_PORT` | SSH port, if not 22 (optional; defaults to 22 when unset or empty) |
 
 > `RCLONE_REMOTE` used to be listed here as a repository secret. It is **not** one — no workflow reads
-> it. It is an environment variable on the box, read by [`deploy/backup.sh`](../deploy/backup.sh) when
+> it. It is a line in `deploy/secrets/backup.env` on the box, read by the recovery scripts and [`deploy/backup.sh`](../deploy/backup.sh) when
 > it ships a dump off-box. Setting it as a GitHub secret does nothing and leaves the off-box backup
 > tier silently disabled, which is the worst place for a silent no-op. See
 > [`fork-checklist.md`](fork-checklist.md) for the full list of what is and is not a repository secret.
@@ -343,8 +343,10 @@ curl -X POST https://<your DOMAIN>/admin/setup \
   `RCLONE_REMOTE` bucket is in. `bootstrap.sh` records it with the cell's home country in `.env`,
   and every off-box backup then logs `region   backups rest in VN`, or warns when that country is
   not the cell's home country or was never recorded (ADR-0179). A warning never stops a backup.
-- **Backups**: set `RCLONE_REMOTE` so the daily dump ships off-box (the WAL does not, and recovery is to the last dump: `deploy/README.md`), and let the nightly
-  `restore-drill` prove they restore ([ADR-0046](adr/0046-backups-and-restore.md)).
+- **Backups**: set up continuous backup once ([`deploy/README.md`](../deploy/README.md#continuous-backup)): a
+  lost server then loses minutes instead of a day, and a drill proves it each week. Until then the console
+  shows the alert "Cloud backups behind". `alert_backup_behind = false` in `cloud.toml` turns that alert off
+  where the database is a provider's, who then keeps its copies.
 - **Certificate export cron (the two `acme-*` modes)**: add the line below so renewals reach
   `secrets/tls/`, which is the path other services read
   ([ADR-0090](adr/0090-tls-postures.md)). `bootstrap.sh` runs the script once on each deploy, so
@@ -397,6 +399,29 @@ curl -X POST https://<your DOMAIN>/admin/setup \
     `OFFERED` or `OFF`. The HTTPS port closes within seconds of an `OFF` reaching the store.
   - **The store's firewall** must allow the HTTPS port (8443/tcp) from the store's devices, as it
     allows 8787.
+
+### After the server is lost
+
+Stores keep selling meanwhile and send their events later. You need the key bundle with its passphrase, which
+also holds the rclone configuration with the crypt remote.
+
+1. Get a new server with Docker and rclone, copy `deploy/` onto it, open the key bundle and put its files in
+   `deploy/secrets/`, `backup.env` included, and the rclone configuration where `rclone config file` says.
+   **Make sure that the old server is off** and stays off.
+2. `./recovery/restore.sh`, or `./recovery/restore.sh --at '2031-01-31 10:15+07'` to go back before a mistake.
+   It refuses a server that has a database, and prints when the last write it recovered was made.
+3. `./recovery/install.sh`, so that the new server is copied in its turn.
+4. `./bootstrap.sh`, with the `CELL_SIZE` the old server had (`small` when none is given), then point the name in DNS at the new server.
+5. **E-invoices are held**: nothing goes to the provider and no correction is numbered, because the numbers
+   given in the lost minutes are not known here. `docker compose exec pos_cloud pos-cloud einvoice held` prints
+   the last number of each correction symbol. Compare each with the provider's, then
+   `pos-cloud einvoice release`, adding `<tenant id> <symbol>/<number>` for each that is higher at the provider.
+   Ask the accountant about a correction the provider already has before you release: it may be sent again.
+6. Do again what was done in the lost minutes and only the cloud knew:
+   - a person removed, a role taken away, a key revoked: **first**, since each works again until then;
+   - a person's data erased: the Data Protection contact runs the erasure again;
+   - configuration published, devices paired, invitations;
+   - orders from guests and vendors that no store had taken are gone, and so are the audit entries.
 
 ### Emptying a test cloud (before launch only)
 
