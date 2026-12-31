@@ -32,6 +32,7 @@ A citation is `ADR-NNNN`, or a link to `adr/NNNN-…`, in a tracked file under `
 - [ADR-0379](../adr/0379-a-guests-network-address-has-a-budget-held-only-in-memory.md) A guest's network address has a budget beside the table's, and is held only in memory
 - [ADR-0384](../adr/0384-a-report-counts-an-event-once-by-its-id.md) A report counts an event once, by its id
 - [ADR-0385](../adr/0385-a-report-is-live-says-up-to-when-it-is-complete-and-is-checked-against-the-log.md) A report is live, says up to when it is complete, and is checked against the log
+- [ADR-0388](../adr/0388-the-cloud-recovers-to-minutes-and-grows-by-adding-a-server.md) The cloud recovers to minutes from a base backup and shipped WAL, and grows by adding a server
 
 ## Citations of ADRs that do not exist
 
