@@ -228,21 +228,25 @@ mod tests {
     use serde_json::json;
 
     use super::{DayRow, Figure, differences};
+    use crate::types::DailyRevenue;
 
-    fn day(revenue: &serde_json::Value) -> DayRow {
-        serde_json::from_value(json!({
-            "activity": null, "cash": null, "vendors": null, "revenue": revenue,
-        }))
-        .expect("a day")
+    fn day(net: i64) -> DayRow {
+        DayRow {
+            revenue: Some(DailyRevenue {
+                bills: 1,
+                net,
+                ..DailyRevenue::default()
+            }),
+            ..DayRow::default()
+        }
     }
 
     #[test]
     fn a_difference_names_the_figure_and_both_values() {
-        let figures = |net: i64| json!({ "business_date": "2026-11-02", "currency_code": "VND", "bills": 1, "net": net });
-        let reported = day(&figures(200));
+        let reported = day(200);
         assert!(differences(&reported, &reported).is_empty());
         assert_eq!(
-            differences(&reported, &day(&figures(100))),
+            differences(&reported, &day(100)),
             [Figure {
                 figure: "revenue.net".to_owned(),
                 reported: json!(200),
