@@ -1,27 +1,160 @@
 // Copyright (c) 2026 Pizza 4P's. All rights reserved.
 // Proprietary and confidential. Internal use only. See LICENSE.
 
-//! An approved printer's settings: the terminal that holds its transport, its cash drawer and its
-//! paper.
+//! A printer an operator adds by its address, and an approved printer's settings: the terminal that
+//! holds its transport, its cash drawer and its paper.
 
 use axum::Json;
 use axum::extract::{Path, State};
-use axum::http::HeaderMap;
-use axum::response::Response;
-use pos_cloud_api::console::require_permission;
-use pos_cloud_api::response::{api_error_with_details, parse_ulid_fields};
+use axum::http::{HeaderMap, StatusCode};
+use axum::response::{IntoResponse, Response};
+use pos_cloud_api::console::{audit_action, mint_ulid, require_permission};
+use pos_cloud_api::response::{api_error_with_details, parse_ulid_fields, service_unavailable};
 use pos_proto::determinism::ClockSource;
 use pos_proto::devices::PaperWidth;
-use pos_proto::ids::TenantId;
+use pos_proto::ids::{StoreId, TenantId};
 use pos_proto::{ErrorStatus, WireEnum};
 use serde::Deserialize;
 
-use super::{DeviceState, device_write_response};
+use super::{DeviceState, ProposeDeviceResponse, device_error_response, device_write_response};
 use crate::auth::admin::AdminStore;
 use crate::auth::console_rbac::ConsolePermission;
-use crate::devices::{DeviceProposalId, DeviceProposalStore};
+use crate::devices::{
+    DeviceKind, DeviceProposalId, DeviceProposalStatus, DeviceProposalStore,
+    PersistedDeviceProposal,
+};
 use pos_cloud_api::conditional::if_match;
 use pos_cloud_api::refusal::{accepted_tokens, enum_refusal};
+
+/// An operator adds a printer they can read the address of.
+#[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
+pub(super) struct AddPrinterRequest {
+    /// The tenant the store belongs to (a 26-character ULID).
+    tenant_id: String,
+    /// The store the printer stands in (a ULID).
+    store_id: String,
+    /// What to call it on every screen that names it.
+    name: String,
+    /// Where the store server reaches it: `192.168.1.50:9100` on the network (a bare address gets
+    /// port 9100), or the device's path on the store server, such as `/dev/usb/lp0`.
+    address: String,
+}
+
+#[utoipa::path(
+    post,
+    path = "/admin/devices/printers",
+    extensions(("x-permission" = json!("console.devices.manage"))),
+    security(("session_cookie" = [])),
+    request_body(
+        content = AddPrinterRequest, description = "`tenant_id`, the `store_id` the printer stands in, its `name` and its \
+                       `address`: a network address, or a device path on the store server",
+        content_type = "application/json",
+    ),
+    responses(
+        (status = 201, body = ProposeDeviceResponse, description = "Added: its `id`, and `status` pending until it is approved, where how it is \
+                                      attached and the station it serves are said. Audited"),
+        (status = 400, description = "tenant_id or store_id is not a ULID, name or address is blank, or the \
+                                      address is a web address or holds a space", body = pos_cloud_api::error_schema::ErrorResponse),
+        (status = 401, description = "No session", body = pos_cloud_api::error_schema::ErrorResponse),
+        (status = 403, description = "The role lacks console.devices.manage", body = pos_cloud_api::error_schema::ErrorResponse),
+        (status = 503, description = "The device store or the entropy source is unavailable", body = pos_cloud_api::error_schema::ErrorResponse),
+    ),
+    tag = "device onboarding",
+)]
+/// A super-admin adds a printer by its address.
+///
+/// Nothing in this release finds a printer on the shop's network, so without this a printer could be
+/// proposed only by a call with a store's API key. It joins the queue a store's own proposal joins
+/// ([ADR-0041](../../../docs/adr/0041-device-onboarding.md)), pending: approving it is still the act
+/// that says how it is attached and what it prints.
+pub(super) async fn add_printer<D, A, K, C>(
+    State(state): State<DeviceState<D, A, K, C>>,
+    headers: HeaderMap,
+    Json(request): Json<AddPrinterRequest>,
+) -> Response
+where
+    D: DeviceProposalStore + Clone + Send + Sync + 'static,
+    A: AdminStore + Clone + Send + Sync + 'static,
+    K: Clone + Send + Sync + 'static,
+    C: ClockSource + Clone + Send + Sync + 'static,
+{
+    let context = match require_permission(
+        &state.admin,
+        &state.clock,
+        &headers,
+        ConsolePermission::ManageDevices,
+    )
+    .await
+    {
+        Ok(context) => context,
+        Err(denied) => return denied,
+    };
+    let (tenant_id, store_id) = match parse_ulid_fields([
+        ("tenant_id", &request.tenant_id),
+        ("store_id", &request.store_id),
+    ]) {
+        Ok([tenant_id, store_id]) => (TenantId::new(tenant_id), StoreId::new(store_id)),
+        Err(refusal) => return refusal,
+    };
+    let (name, address) = (request.name.trim(), request.address.trim());
+    let mut wrong: Vec<(&str, &str)> = Vec::with_capacity(2);
+    if name.is_empty() {
+        wrong.push(("name", "REQUIRED"));
+    }
+    if address.is_empty() {
+        wrong.push(("address", "REQUIRED"));
+    } else if address.contains("://") || address.contains(char::is_whitespace) {
+        wrong.push(("address", "INVALID_FORMAT"));
+    }
+    if !wrong.is_empty() {
+        return api_error_with_details(
+            ErrorStatus::InvalidArgument,
+            "a printer needs a name and an address such as 192.168.1.50:9100 or /dev/usb/lp0",
+            &wrong,
+        );
+    }
+    let Some(id) =
+        mint_ulid(state.clock.now().as_milliseconds_since_epoch()).map(DeviceProposalId::new)
+    else {
+        tracing::error!("could not read OS entropy to mint a printer's device id");
+        return service_unavailable("device");
+    };
+    let printer = PersistedDeviceProposal {
+        id,
+        tenant_id,
+        store_id,
+        kind: DeviceKind::Printer,
+        name: name.to_owned(),
+        address: address.to_owned(),
+    };
+    if let Err(error) = state.devices.propose(&printer).await {
+        return device_error_response(&error);
+    }
+    audit_action(
+        &state.audit,
+        &state.clock,
+        &context,
+        Some(tenant_id),
+        "device_printer.create",
+        "device_proposal",
+        &id.to_string(),
+        None,
+        Some(serde_json::json!({
+            "store_id": store_id.to_string(),
+            "kind": DeviceKind::Printer.as_wire(),
+            "address": printer.address,
+        })),
+    )
+    .await;
+    (
+        StatusCode::CREATED,
+        Json(ProposeDeviceResponse {
+            id: id.to_string(),
+            status: DeviceProposalStatus::Pending,
+        }),
+    )
+        .into_response()
+}
 
 /// An operator points an approved device at the terminal that holds its transport, or clears it.
 #[derive(Debug, Clone, Deserialize, utoipa::ToSchema)]
