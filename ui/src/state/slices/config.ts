@@ -124,6 +124,7 @@ export function applyMenu(response: MenuResponse): void {
   setState("walkInChannel", readWalkInChannel(response.walk_in_channel));
   applyOrderChannels(response);
   setState("checkBeforePayment", response.check_before_payment === true);
+  setState("mayAskHqCorrection", response.may_ask_hq_correction === true);
   setState("discountEntry", response.discount_entry ?? "DISCOUNT_ENTRY_AMOUNT");
   setState("partPayments", response.part_payments === true);
   applyPayFirst(response);

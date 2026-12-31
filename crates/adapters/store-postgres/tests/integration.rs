@@ -145,7 +145,7 @@ impl EventStoreHarness for StoreHarness {
                  catalog_items, catalog_layout_buttons, catalog_menu_sections, catalog_menus, \
                  catalog_menu_price_rules, catalog_modifier_group_assignments, catalog_modifier_group_options, \
                  catalog_modifier_groups, catalog_placements, catalog_tax_classes, catalog_tax_rate_versions, \
-                 catalog_tax_rates, config_node_drafts, config_tree_versions, config_trees, custom_subjects, custom_value_cursors, custom_values, device_claims, device_credentials, device_proposals, devices, einvoice_feed_cursors, einvoice_held_voids, einvoice_submissions, event_day_gaps, \
+                 catalog_tax_rates, config_node_drafts, config_tree_versions, config_trees, custom_subjects, custom_value_cursors, custom_values, device_claims, device_credentials, device_proposals, devices, einvoice_feed_cursors, einvoice_held_voids, einvoice_hold, einvoice_number_floors, einvoice_submissions, einvoice_symbols, event_day_gaps, \
                  employee_scope_assignments, employee_store_assignments, employees, event_archive_holds, event_archive_runs, event_outbox, event_retention_policies, events, fee_rules, floor_areas, floor_tables, \
                  gateway_calls, gateway_endpoints, \
                  integration_connections, integration_runs, inventory_items, kitchen_stations, media_assets, order_queue, ota_releases, \
@@ -219,7 +219,7 @@ async fn prepared() -> Setup<(PostgresStore, Client)> {
              catalog_items, catalog_layout_buttons, catalog_menu_sections, catalog_menus, \
                  catalog_menu_price_rules, catalog_modifier_group_assignments, catalog_modifier_group_options, \
              catalog_modifier_groups, catalog_placements, catalog_tax_classes, catalog_tax_rate_versions, \
-             catalog_tax_rates, config_node_drafts, config_tree_versions, config_trees, custom_subjects, custom_value_cursors, custom_values, device_claims, device_credentials, device_proposals, devices, einvoice_feed_cursors, einvoice_held_voids, einvoice_submissions, event_day_gaps, \
+             catalog_tax_rates, config_node_drafts, config_tree_versions, config_trees, custom_subjects, custom_value_cursors, custom_values, device_claims, device_credentials, device_proposals, devices, einvoice_feed_cursors, einvoice_held_voids, einvoice_hold, einvoice_number_floors, einvoice_submissions, einvoice_symbols, event_day_gaps, \
              employee_scope_assignments, employee_store_assignments, employees, event_archive_holds, event_archive_runs, event_outbox, event_retention_policies, events, fee_rules, floor_areas, floor_tables, \
              gateway_calls, gateway_endpoints, \
              integration_connections, integration_runs, inventory_items, kitchen_stations, media_assets, order_queue, ota_releases, \
@@ -829,6 +829,8 @@ mod gateway_endpoints_store;
 mod gateway_calls_store;
 
 /// The e-invoice symbol ledger (ADR-0240): a symbol stays with its first store.
+#[path = "integration/einvoice_hold_store.rs"]
+mod einvoice_hold_store;
 #[path = "integration/einvoice_symbols_store.rs"]
 mod einvoice_symbols_store;
 
