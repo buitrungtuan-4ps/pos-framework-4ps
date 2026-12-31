@@ -119,6 +119,14 @@ describe("the files a replacement box needs", () => {
     expect(body).toContain("rm -f /etc/systemd/system/pos-edge.service.d/vault.conf");
   });
 
+  it("has the Linux installer carry its unit, and say to activate before it says to pair", () => {
+    const body = named("install-pos-edge.sh").render(VALUES);
+    const port = VALUES.bindPort || "8787";
+    expect(body).toContain("ExecStart=/var/lib/pos-edge/bin/current");
+    expect(body.indexOf(`:${port}/setup`)).toBeGreaterThan(-1);
+    expect(body.indexOf(`:${port}/setup`)).toBeLessThan(body.indexOf(`:${port}/pair`));
+  });
+
   it("has the Windows installer drop the last run's pairing code and wait for the store", () => {
     // A re-install printed the previous process's code, because the file survives a service stop,
     // and opened /setup before the new process listened. scripts/installer-behaviour.ps1 runs the
