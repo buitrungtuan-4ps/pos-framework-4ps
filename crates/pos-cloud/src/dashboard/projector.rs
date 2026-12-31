@@ -7,8 +7,13 @@
 //! [`project`] brings one store's rollup up to date; this is the loop
 //! around it. On each tick it asks a [`StoreCatalog`] for the whole fleet's `(tenant, store)` pairs
 //! and projects each, so the materialised rollup the `/v1` dashboard reads is never more than one
-//! interval stale. Ingest — the NATS cursor or the reconciliation re-push — only writes the event
+//! interval stale, whatever else fails. Ingest — the NATS cursor or the reconciliation re-push — only writes the event
 //! log; this is the single writer of the rollup table, which is what keeps the fold in one place.
+//!
+//! Between two sweeps it asks every [`LIVE_INTERVAL`] which stores' logs are past their cursors, one small
+//! query for the whole cell, and projects those, so an event is counted a fraction of a second after it
+//! arrived ([ADR-0385](../../../../docs/adr/0385-a-report-is-live-says-up-to-when-it-is-complete-and-is-checked-against-the-log.md)
+//! decision 1). A store whose pass failed waits for the next sweep.
 //!
 //! Several stores at a time, at most [`FleetSettings::concurrency`]
 //! ([ADR-0305](../../../../docs/adr/0305-the-rollup-is-kept-in-rows-by-day-and-by-bill-and-projected-concurrently.md)
@@ -41,6 +46,9 @@ use crate::bounded::bounded;
 /// How often the projector sweeps the fleet, by default. Frequent enough that a dashboard is never
 /// meaningfully stale, cheap because a store with no new events folds nothing.
 pub const DEFAULT_INTERVAL: Duration = Duration::from_secs(30);
+
+/// How often the projector asks which stores have events to count, between two sweeps.
+pub const LIVE_INTERVAL: Duration = Duration::from_millis(250);
 
 /// How the projector runs, from `cloud.toml` (`projector_interval_secs` and `[projector]`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -129,6 +137,46 @@ where
     let active: HashSet<_> = fleet.iter().copied().collect();
     let others = catalog.stores_to_count().await?.into_iter();
     fleet.extend(others.filter(|store| !active.contains(store)));
+    Ok(project_stores(events, rollups, fleet, settings).await.0)
+}
+
+/// Projects every store with events to count that is not in `waiting`, and adds to it those whose pass
+/// failed: asked four times a second, a store that keeps failing would fill the log and the database.
+///
+/// # Errors
+///
+/// [`PortError`] only if the stores cannot be listed.
+pub async fn project_ahead<E, R, Cat>(
+    events: &E,
+    rollups: &R,
+    catalog: &Cat,
+    settings: &FleetSettings,
+    waiting: &mut HashSet<(TenantId, StoreId)>,
+) -> Result<FleetReport, PortError>
+where
+    E: EventStore,
+    R: RollupStore,
+    Cat: StoreCatalog,
+{
+    let mut ahead = catalog.stores_to_count().await?;
+    ahead.retain(|store| !waiting.contains(store));
+    let (report, failed) = project_stores(events, rollups, ahead, settings).await;
+    waiting.extend(failed);
+    Ok(report)
+}
+
+/// Projects `fleet`, at most `settings.concurrency` at a time, and names the stores whose pass failed.
+async fn project_stores<E, R>(
+    events: &E,
+    rollups: &R,
+    fleet: Vec<(TenantId, StoreId)>,
+    settings: &FleetSettings,
+) -> (FleetReport, Vec<(TenantId, StoreId)>)
+where
+    E: EventStore,
+    R: RollupStore,
+{
+    let mut failed = Vec::new();
     let mut report = FleetReport::default();
     let passes = fleet.into_iter().map(|(tenant, store_id)| async move {
         let pass = project_rows(events, rollups, (tenant, store_id), &settings.pass).await;
@@ -145,6 +193,7 @@ where
             }
             Err(error) => {
                 report.failed = report.failed.saturating_add(1);
+                failed.push((tenant, store_id));
                 tracing::error!(
                     %tenant, %store_id, %error,
                     "projecting a store's rollup failed; skipping it this pass"
@@ -153,7 +202,7 @@ where
         },
     )
     .await;
-    Ok(report)
+    (report, failed)
 }
 
 /// Projects every store's custom values once ([ADR-0194](../../../../docs/adr/0194-custom-data-is-declared-and-personal-fields-are-kept-apart.md)
@@ -197,7 +246,7 @@ where
 }
 
 /// Runs the projector on `interval` until `shutdown` resolves: each tick folds the fleet's rollups,
-/// then its custom values.
+/// then its custom values, and until the next one the stores that have events to count.
 ///
 /// A listing failure is logged and retried on the next tick rather than crashing the cloud — a
 /// dashboard one interval stale is a far smaller problem than a cloud that will not stay up.
@@ -271,13 +320,27 @@ pub async fn run<E, R, V, Cat, C, H>(
         {
             tracing::warn!(%error, "recording projector task health failed");
         }
-        tokio::select! {
-            biased;
-            () = &mut shutdown => {
-                tracing::info!("rollup projector shutting down");
-                return;
+        let mut waiting = HashSet::new();
+        let next_sweep = tokio::time::Instant::now() + interval;
+        while tokio::time::Instant::now() < next_sweep {
+            tokio::select! {
+                biased;
+                () = &mut shutdown => {
+                    tracing::info!("rollup projector shutting down");
+                    return;
+                }
+                () = tokio::time::sleep(LIVE_INTERVAL.min(interval)) => {}
             }
-            () = tokio::time::sleep(interval) => {}
+            if let Err(error) =
+                project_ahead(&events, &rollups, &catalog, &settings, &mut waiting).await
+            {
+                tracing::warn!(%error, "listing the stores with events to count failed; the next sweep tries again");
+                tokio::select! {
+                    biased;
+                    () = &mut shutdown => return,
+                    () = tokio::time::sleep_until(next_sweep) => {}
+                }
+            }
         }
     }
 }
@@ -290,7 +353,7 @@ mod tests {
     use core::cell::Cell;
     use core::num::NonZeroUsize;
 
-    use super::{FleetReport, FleetSettings, StoreCatalog, project_fleet};
+    use super::{FleetReport, FleetSettings, StoreCatalog, project_ahead, project_fleet};
     use crate::bounded::bounded;
 
     use pos_contract_tests::fixtures;
@@ -420,6 +483,44 @@ mod tests {
         let rollups = FakeRollups::default();
         let pass = project_fleet(&events, &rollups, &Archived, &FleetSettings::default()).await;
         assert_eq!(pass.expect("a pass").folded, 3);
+    }
+
+    /// A store whose pass fails is tried by the next sweep and not four times a second until then.
+    #[tokio::test]
+    async fn a_store_that_failed_waits_for_the_next_sweep() {
+        struct Ahead;
+        impl StoreCatalog for Ahead {
+            async fn active_stores(&self) -> Result<Vec<(TenantId, StoreId)>, PortError> {
+                Ok(Vec::new())
+            }
+            async fn stores_to_count(&self) -> Result<Vec<(TenantId, StoreId)>, PortError> {
+                Ok(vec![(tenant(), store_id())])
+            }
+        }
+        #[derive(Default)]
+        struct Full(Mutex<u32>);
+        impl WholeRollup for Full {
+            async fn load(&self, _: TenantId, _: StoreId) -> Result<StoredRollups, RollupError> {
+                *self.0.lock().expect("lock") += 1;
+                Err(RollupError::store("full"))
+            }
+            async fn save(
+                &self,
+                _: TenantId,
+                _: StoreId,
+                _: &StoredRollups,
+            ) -> Result<(), RollupError> {
+                Ok(())
+            }
+        }
+        let (events, rollups) = (FakeStore::new(), Full::default());
+        let settings = FleetSettings::default();
+        let mut waiting = std::collections::HashSet::new();
+        for failed in [1, 0] {
+            let pass = project_ahead(&events, &rollups, &Ahead, &settings, &mut waiting).await;
+            assert_eq!(pass.expect("a pass").failed, failed);
+        }
+        assert_eq!(*rollups.0.lock().expect("lock"), 1);
     }
 
     #[tokio::test]
