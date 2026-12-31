@@ -12,7 +12,6 @@ use core::num::NonZeroU32;
 use core::time::Duration;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
 
 use cloud_sync_http::{HttpLink, HttpResponse, HttpTransport, TransportError};
 use pos_core::decision::Actor;
@@ -29,6 +28,7 @@ use pos_proto::time::Timestamp;
 use pos_proto::ulid::Ulid;
 use serde_json::{Value, json};
 use store_sqlite::SqliteStore;
+use tokio::time::Instant;
 
 const DAY_MS: i64 = 86_400_000;
 
@@ -249,12 +249,14 @@ async fn a_heartbeat_says_that_everything_is_sent_only_when_it_is() {
     assert_eq!(shop.edge.report().await.all_sent, None);
 }
 
+/// A batch as the cloud had it: how many events, when, and the age it stated.
+type Arrived = (usize, Instant, Option<u64>);
+
 /// A line on which a batch takes its time, and during which the store seats one more table.
 struct SlowLine {
     cloud: Cloud,
     edge: Arc<Edge<SqliteStore>>,
-    /// For each batch: how many events, when the cloud had it, and the age it stated.
-    batches: Arc<Mutex<Vec<(usize, Instant, Option<u64>)>>>,
+    batches: Arc<Mutex<Vec<Arrived>>>,
     /// When the table seated on the way was committed.
     committed: Arc<Mutex<Option<Instant>>>,
 }
@@ -296,13 +298,13 @@ async fn a_batch_speaks_of_the_moment_it_was_closed() {
     let shop = Shop::open().await;
     let batches = Arc::new(Mutex::new(Vec::new()));
     let committed = Arc::new(Mutex::new(None));
-    let line = SlowLine {
+    let slow = SlowLine {
         cloud: shop.cloud.clone(),
         edge: Arc::clone(&shop.edge),
         batches: Arc::clone(&batches),
         committed: Arc::clone(&committed),
     };
-    let link = HttpLink::new(line, store_id()).for_the_outbox();
+    let link = HttpLink::new(slow, store_id()).for_the_outbox();
     let edge = Arc::clone(&shop.edge);
     EventPublisher::new(edge, link, ReleaseTag::new("v1.0.0"))
         .run(tokio::time::sleep(Duration::from_millis(50)))
@@ -322,7 +324,7 @@ async fn a_batch_speaks_of_the_moment_it_was_closed() {
     let carried: usize = batches.iter().map(|(events, ..)| events).sum();
     assert_eq!(carried, shop.cloud.events.lock().expect("lock").len());
     let all = shop.edge.report().await.all_sent.expect("nothing waits");
-    assert!(all.looked.into_std() > committed);
+    assert!(all.looked > committed);
 }
 
 #[tokio::test]
