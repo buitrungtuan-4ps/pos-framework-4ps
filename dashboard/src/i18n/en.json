@@ -668,7 +668,7 @@
   "devices.agents": "POS Print Agents",
   "devices.agentsEmpty": "No approved printers in this store.",
   "devices.agentsHint": "A printer plugged into a till is invisible to the POS Store Server. Point it at that till and the till's POS Print Agent writes its receipts instead.",
-  "devices.approveHint": "The store found this device on its network but could not tell how it is attached or which kitchen it serves. Say so here.",
+  "devices.approveHint": "Say how this device is attached and which kitchen it serves: the store cannot find that out by itself.",
   "devices.approveTitle": "Approve this device",
   "devices.approved": "Proposal approved.",
   "devices.chooseAgent": "Choose a POS Print Agent",
@@ -692,7 +692,7 @@
   "devices.drawerSaved": "Cash drawer saved. Publish to the store for the till to hear it.",
   "devices.drawerTitle": "Cash drawer",
   "devices.drawerUsbOnly": "USB only",
-  "devices.empty": "No pending proposals for this chain.",
+  "devices.empty": "No printer or screen waits for approval. Add the store's printer to start.",
   "devices.float": "Default float",
   "devices.floatHidden": "A till's float cannot be set for {store} yet: it runs release {installed}, which does not read one, so every drawer opens on the store's float, whatever is saved here, until it updates to {since}.",
   "devices.floatHint": "The float this till's drawer opens with, where the store keeps a drawer for each till: the Shift screen fills it in, and the cashier can change it before starting the drawer. Leave it empty for the store's float, the opening float in the store's settings.",
@@ -4304,5 +4304,10 @@
   "pending.packFailed": "Country defaults could not be filled at {count, plural, one {# store} other {# stores}}. Each store's Store profile group offers them again.",
   "storeSettings.packOffer": "{count, plural, one {# country default not set} other {# country defaults not set}}",
   "storeSettings.packOfferHint": "{country}'s pack gives a store these settings, and no scope sets them for this one: {settings}. Fill saves them at this store and publishes its settings.",
-  "storeSettings.packOfferFill": "Fill"
+  "storeSettings.packOfferFill": "Fill",
+  "devices.addPrinter": "Add a printer",
+  "devices.printerAdded": "Printer added. Say how it is attached.",
+  "devices.printerAddressHint": "On the network: the printer's address, which its self-test page prints (hold the feed button while switching it on). Give it a fixed address on the router. Plugged into a Linux store server: /dev/usb/lp0.",
+  "devices.printerNamePlaceholder": "Counter printer",
+  "devices.printerRequired": "A name and an address are required."
 }

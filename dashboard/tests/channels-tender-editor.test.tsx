@@ -107,7 +107,7 @@ describe("the channels and payment methods editor", () => {
   it("shows the QR channel without offering it, and offers the QR payment method", async () => {
     readChannels.mockResolvedValue({ enabled: ["SALES_CHANNEL_DINE_IN", "SALES_CHANNEL_QR"] });
     readTender.mockResolvedValue(null);
-    effectiveConfig.mockResolvedValue({ capabilities: { qr_ordering_enabled: true } });
+    effectiveConfig.mockResolvedValue({ qr_ordering_enabled: true });
     render(() => <ChannelsTenderEditor drafts={[]} onSaved={() => undefined} />);
     await waitFor(() => expect(box("Dine-in").disabled).toBe(false));
     const [channelBox, tenderBox] = screen.getAllByRole("checkbox", { name: "QR" }) as HTMLInputElement[];
@@ -125,7 +125,7 @@ describe("the channels and payment methods editor", () => {
     const qr = () => screen.getAllByRole("checkbox", { name: "QR" })[0] as HTMLInputElement;
     expect(box("Dine-in").checked).toBe(true);
     expect(qr().checked).toBe(false);
-    setDrafts([draft("capabilities", { qr_ordering_enabled: true })]);
+    setDrafts([draft("capabilities", { flags: { qr_ordering_enabled: true } })]);
     expect(qr().checked).toBe(true);
   });
 

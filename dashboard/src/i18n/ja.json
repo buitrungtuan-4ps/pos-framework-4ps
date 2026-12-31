@@ -668,7 +668,7 @@
   "devices.agents": "印刷サービス",
   "devices.agentsEmpty": "この店舗に承認済みのプリンターはありません。",
   "devices.agentsHint": "レジに接続されたプリンターは、POS Store Serverからは見えません。そのレジを指定すると、レジの印刷サービスがレシートを書き込みます。",
-  "devices.approveHint": "店舗はネットワーク上でこのデバイスを見つけましたが、接続方法や担当する厨房がわかりませんでした。ここで指定してください。",
+  "devices.approveHint": "このデバイスの接続方法と担当する厨房を指定してください。店舗側では自動でわかりません。",
   "devices.approveTitle": "このデバイスを承認",
   "devices.approved": "提案を承認しました。",
   "devices.chooseAgent": "印刷サービスを選択",
@@ -692,7 +692,7 @@
   "devices.drawerSaved": "ドロワーを保存しました。レジに反映するには店舗に適用してください。",
   "devices.drawerTitle": "ドロワー",
   "devices.drawerUsbOnly": "USBのみ",
-  "devices.empty": "このチェーンに保留中の提案はありません。",
+  "devices.empty": "承認待ちのプリンターや画面はありません。店舗のプリンターを追加してください。",
   "devices.float": "標準の釣り銭準備金",
   "devices.floatHidden": "{store} ではまだレジの釣り銭準備金を設定できません。リリース {installed} は準備金を読み取らないため、{since} に更新するまで、ここで保存した内容にかかわらず、すべてのドロワーは店舗の釣り銭準備金で開始します。",
   "devices.floatHint": "店舗がレジごとにドロワーを持つ場合に、このレジのドロワーが開始時に使う釣り銭準備金です。シフト画面に入力され、レジ担当者はドロワー開始前に変更できます。空欄にすると、店舗設定の開始時釣り銭準備金になります。",
@@ -4304,5 +4304,10 @@
   "pending.packFailed": "{count, plural, other {# 店舗}}で国の既定値を入力できませんでした。各店舗の店舗プロフィールのグループから入力し直せます。",
   "storeSettings.packOffer": "{count, plural, other {国の既定値 # 件が未設定}}",
   "storeSettings.packOfferHint": "{country} のパックが店舗に与える設定で、この店舗ではどの範囲でも設定されていないもの: {settings}。入力すると、この店舗に保存して店舗の設定を適用します。",
-  "storeSettings.packOfferFill": "入力する"
+  "storeSettings.packOfferFill": "入力する",
+  "devices.addPrinter": "プリンターを追加",
+  "devices.printerAdded": "プリンターを追加しました。接続方法を指定してください。",
+  "devices.printerAddressHint": "ネットワーク接続の場合はプリンターのアドレスです。紙送りボタンを押しながら電源を入れると印字されるセルフテストに載っています。ルーターで固定アドレスにしてください。Linuxの店舗サーバーに直接つなぐ場合は /dev/usb/lp0 です。",
+  "devices.printerNamePlaceholder": "レジ横のプリンター",
+  "devices.printerRequired": "名前とアドレスが必要です。"
 }

@@ -668,7 +668,7 @@
   "devices.agents": "Dịch vụ in",
   "devices.agentsEmpty": "Cửa hàng này chưa có máy in nào được duyệt.",
   "devices.agentsHint": "Máy in cắm vào một quầy thu ngân thì máy chủ cửa hàng không nhìn thấy. Trỏ máy in về quầy thu ngân đó, dịch vụ in của quầy thu ngân sẽ ghi hóa đơn thay.",
-  "devices.approveHint": "Cửa hàng dò được thiết bị này trên mạng nhưng không biết nó cắm kiểu gì và phục vụ bếp nào. Anh/chị điền vào đây.",
+  "devices.approveHint": "Cho biết thiết bị này được nối thế nào và phục vụ bếp nào: cửa hàng không tự biết được.",
   "devices.approveTitle": "Duyệt thiết bị này",
   "devices.approved": "Đã duyệt đề xuất.",
   "devices.chooseAgent": "Chọn dịch vụ in",
@@ -692,7 +692,7 @@
   "devices.drawerSaved": "Đã lưu ngăn kéo tiền. Hãy áp dụng cho cửa hàng để quầy thu ngân nhận.",
   "devices.drawerTitle": "Ngăn kéo đựng tiền",
   "devices.drawerUsbOnly": "Chỉ qua USB",
-  "devices.empty": "Chuỗi này không có đề xuất nào đang chờ.",
+  "devices.empty": "Không có máy in hay màn hình nào chờ duyệt. Hãy thêm máy in của cửa hàng.",
   "devices.float": "Tiền đầu ca mặc định",
   "devices.floatHidden": "Chưa thể đặt tiền đầu ca của từng quầy thu ngân ở {store}: cửa hàng đang chạy phiên bản {installed}, phiên bản này chưa đọc mục này, nên mọi ngăn kéo vẫn mở ca với tiền đầu ca của cửa hàng, dù ở đây lưu gì, cho tới khi cập nhật lên {since}.",
   "devices.floatHint": "Số tiền đầu ca của ngăn kéo quầy thu ngân này, khi cửa hàng dùng mỗi quầy thu ngân một ngăn kéo: màn hình Ca điền sẵn số này, và thu ngân có thể sửa trước khi mở ca. Để trống để dùng tiền đầu ca của cửa hàng, tức mục Tiền đầu ca trong cài đặt của cửa hàng.",
@@ -4304,5 +4304,10 @@
   "pending.packFailed": "Không điền được giá trị mặc định của quốc gia cho {count, plural, other {# cửa hàng}}. Nhóm Hồ sơ cửa hàng của từng cửa hàng sẽ đề nghị điền lại.",
   "storeSettings.packOffer": "{count, plural, other {# giá trị mặc định của quốc gia chưa đặt}}",
   "storeSettings.packOfferHint": "Gói quốc gia {country} có các cài đặt này cho cửa hàng, nhưng cửa hàng này chưa đặt ở cấp nào: {settings}. Điền sẽ lưu chúng cho cửa hàng này và áp dụng cài đặt của cửa hàng.",
-  "storeSettings.packOfferFill": "Điền"
+  "storeSettings.packOfferFill": "Điền",
+  "devices.addPrinter": "Thêm máy in",
+  "devices.printerAdded": "Đã thêm máy in. Hãy cho biết máy được nối thế nào.",
+  "devices.printerAddressHint": "Máy in mạng: địa chỉ của máy, in trên trang tự kiểm tra (giữ nút đẩy giấy khi bật máy). Hãy đặt địa chỉ cố định cho máy trên bộ định tuyến. Máy cắm vào máy chủ cửa hàng chạy Linux: /dev/usb/lp0.",
+  "devices.printerNamePlaceholder": "Máy in quầy",
+  "devices.printerRequired": "Cần có tên và địa chỉ."
 }
