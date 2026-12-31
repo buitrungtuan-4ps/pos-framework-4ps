@@ -18,6 +18,7 @@ use pos_ports::event_store::{EventStore, LogPosition};
 use pos_proto::envelope::{EventEnvelope, RawPayload};
 use pos_proto::ids::{StoreId, TenantId};
 
+use super::counted::{CountedIds, days_to_look_up, id_day, not_counted};
 use super::keys::{day_keys, kept_ids};
 use super::store::{RollupStore, RowChanges, Select};
 use super::{Changes, RollupRows};
@@ -65,6 +66,7 @@ where
     let mut cursor = rollups.head_cursor(tenant, store_id).await?;
     let page_len = usize::try_from(settings.page.get()).unwrap_or(usize::MAX);
     let mut folded: u64 = 0;
+    let mut repeated: u64 = 0;
     let mut voids_dropped: u64 = 0;
     loop {
         let read = events
@@ -77,19 +79,23 @@ where
         let key = (tenant, store_id);
         let at = (cursor, last);
         let kept_days = settings.kept_days;
-        let dropped = match fold_page(rollups, key, at, &batch, kept_days, false).await {
+        let page = match fold_page(rollups, key, at, &batch, kept_days, false).await {
             Err(RollupError::Conflict(reason)) => {
                 tracing::warn!(%tenant, %store_id, %reason, "a rollup pass conflicted; redoing it with every row");
                 fold_page(rollups, key, at, &batch, kept_days, true).await?
             }
             folded => folded?,
         };
-        voids_dropped = voids_dropped.saturating_add(dropped);
+        voids_dropped = voids_dropped.saturating_add(page.voids_dropped);
+        repeated = repeated.saturating_add(page.repeated);
         cursor = Some(last);
-        folded = folded.saturating_add(u64::try_from(batch.len()).unwrap_or(u64::MAX));
+        folded = folded.saturating_add(page.folded);
         if batch.len() < page_len {
             break;
         }
+    }
+    if repeated > 0 {
+        tracing::warn!(%tenant, %store_id, repeated, "events that were counted before arrived again and were left out");
     }
     if folded > 0
         && let Some(days) = settings.kept_days
@@ -98,12 +104,13 @@ where
     }
     Ok(ProjectReport {
         folded,
+        repeated,
         voids_dropped,
     })
 }
 
-/// Loads what `batch` can touch (or every row), folds it, and writes what changed. How many kept voids
-/// it let go of.
+/// Loads what `batch` can touch (or every row), folds the events not counted before, and writes what
+/// changed.
 async fn fold_page<R: RollupStore>(
     rollups: &R,
     (tenant, store_id): (TenantId, StoreId),
@@ -111,8 +118,16 @@ async fn fold_page<R: RollupStore>(
     batch: &[EventEnvelope<RawPayload>],
     kept_days: Option<u32>,
     every_row: bool,
-) -> Result<u64, RollupError> {
+) -> Result<ProjectReport, RollupError> {
     let head = rollups.load_head(tenant, store_id).await?;
+    let highest = head.highest_event_id;
+    let look_up = days_to_look_up(batch, highest);
+    let known = if look_up.is_empty() {
+        CountedIds::new()
+    } else {
+        rollups.load_counted(tenant, store_id, &look_up).await?
+    };
+    let (fresh, counted) = not_counted(batch, &known);
     let ids = kept_ids(&head, batch);
     let select = if every_row {
         Select::All
@@ -136,7 +151,7 @@ async fn fold_page<R: RollupStore>(
     before.drop_empty();
 
     let mut state = before.clone().into_stored();
-    for event in batch {
+    for event in &fresh {
         fold_all(&mut state, event);
     }
     let newest_date = batch
@@ -149,6 +164,10 @@ async fn fold_page<R: RollupStore>(
     }
     let voids_dropped = state.voids_dropped;
     let after = RollupRows::from_stored(state);
+    // The first event of a later day closes the day before it, whose rows of ids are then joined.
+    let packed = highest
+        .map(id_day)
+        .filter(|day| after.head.highest_event_id.map(id_day) > Some(*day));
     let changes = RowChanges {
         loaded_cursor,
         cursor,
@@ -157,7 +176,16 @@ async fn fold_page<R: RollupStore>(
         bills: Changes::between(&before.bills, &after.bills),
         orders: Changes::between(&before.orders, &after.orders),
         head: after.head,
+        counted,
+        packed,
     };
     rollups.write_rows(tenant, store_id, &changes).await?;
-    Ok(voids_dropped)
+    let folded = u64::try_from(fresh.len()).unwrap_or(u64::MAX);
+    Ok(ProjectReport {
+        folded,
+        repeated: u64::try_from(batch.len())
+            .unwrap_or(u64::MAX)
+            .saturating_sub(folded),
+        voids_dropped,
+    })
 }

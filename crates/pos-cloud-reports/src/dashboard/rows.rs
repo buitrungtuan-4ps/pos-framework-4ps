@@ -12,12 +12,14 @@
 //! ([`Changes`]). Splitting what composing gave returns the same rows, which is what makes "only the
 //! rows that changed" exact.
 
+pub mod counted;
 pub mod keys;
 pub mod pass;
 pub mod store;
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use pos_proto::ids::EventId;
 use serde::{Deserialize, Serialize};
 
 use super::channels::{AppPayment, KeptChannels, LineKey, SettledLine};
@@ -75,6 +77,9 @@ pub struct RollupHead {
     /// [`StoredRollups::held_voids`].
     #[serde(default)]
     pub held_voids: HeldVoids,
+    /// [`StoredRollups::highest_event_id`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub highest_event_id: Option<EventId>,
 }
 
 /// One business date's figures, each report's where it has any.
@@ -180,6 +185,7 @@ impl RollupRows {
                 vendor_orders: stored.vendors.orders,
                 vendor_bills: stored.vendors.bills,
                 held_voids: stored.held_voids,
+                highest_event_id: stored.highest_event_id,
             },
             days: BTreeMap::new(),
             bills: BTreeMap::new(),
@@ -247,6 +253,7 @@ impl RollupRows {
                 ..KeptVendors::default()
             },
             held_voids: head.held_voids,
+            highest_event_id: head.highest_event_id,
             ..StoredRollups::default()
         };
         for (date, day) in self.days {
