@@ -98,6 +98,10 @@ pub enum AlertKind {
     /// are built again ([ADR-0357](../../../../docs/adr/0357-the-rollup-reset-empties-the-stores-rows.md)).
     /// Stays until a person closes it: nothing says that the reports are right.
     EventsResent,
+    /// The copies of the cloud's own database do not keep up, or there are none
+    /// ([ADR-0388](../../../../docs/adr/0388-the-cloud-recovers-to-minutes-and-grows-by-adding-a-server.md)
+    /// decision 6). Clears once they do.
+    BackupBehind,
 }
 
 impl AlertKind {
@@ -117,6 +121,7 @@ impl AlertKind {
         Self::OrdersExpired,
         Self::EventsMissing,
         Self::EventsResent,
+        Self::BackupBehind,
     ];
 
     /// The stable wire/storage token (matches the serde representation).
@@ -137,6 +142,7 @@ impl AlertKind {
             Self::OrdersExpired => "orders_expired",
             Self::EventsMissing => "events_missing",
             Self::EventsResent => "events_resent",
+            Self::BackupBehind => "backup_behind",
         }
     }
 
@@ -173,7 +179,8 @@ impl AlertKind {
             | Self::PrintAgentStalled
             | Self::ChainBroken
             | Self::EInvoiceOverdue
-            | Self::EventsMissing => AlertSeverity::Critical,
+            | Self::EventsMissing
+            | Self::BackupBehind => AlertSeverity::Critical,
         }
     }
 
@@ -181,7 +188,10 @@ impl AlertKind {
     /// tenant's store or endpoint.
     #[must_use]
     pub const fn is_server_wide(self) -> bool {
-        matches!(self, Self::ProjectorUnhealthy | Self::JetstreamCapacity)
+        matches!(
+            self,
+            Self::ProjectorUnhealthy | Self::JetstreamCapacity | Self::BackupBehind
+        )
     }
 
     /// Whether the evaluator resolves an open alert of this kind once its condition stops firing.

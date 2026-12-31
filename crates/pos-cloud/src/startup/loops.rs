@@ -427,6 +427,7 @@ async fn evaluate_alerts(
             unserved_orders: Some(Arc::new(store.order_queue())),
             expired_orders: Some(Arc::new(store.order_queue())),
             missing_events: Some(Arc::new(store.clone())),
+            copies_its_database: config.alert_backup_behind,
         },
         store.task_health(),
         store.alerts(),
