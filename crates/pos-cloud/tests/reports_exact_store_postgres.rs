@@ -24,6 +24,10 @@ use pos_cloud_reports::dashboard::projection::RollupError;
 use pos_proto::BusinessDate;
 use store_postgres::ArchiveMonth;
 
+/// Held by the test that takes a month out of the log and by the one that resets a store: a reset is refused
+/// while any month is on its way out (ADR-0357).
+static MONTHS: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 #[tokio::test]
 async fn events_lost_and_sent_again_are_counted_once() {
     let bench = Bench::new().await;
@@ -140,6 +144,7 @@ async fn a_late_event_of_a_closed_day_is_counted_in_its_day_once() {
 /// A rebuild counts from the start while the store goes on selling, and beside another projector.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_rebuild_beside_live_events_ends_at_the_same_figures() {
+    let _months = MONTHS.lock().await;
     let bench = Bench::new().await;
     let sent: Vec<Event> = (0..60).map(|n| bench.settle(2, n)).collect();
     bench.send(&sent[..30]).await;
@@ -169,6 +174,7 @@ async fn a_rebuild_beside_live_events_ends_at_the_same_figures() {
 /// stored but not counted again.
 #[tokio::test]
 async fn a_month_leaves_after_it_is_counted_and_is_not_counted_again() {
+    let _months = MONTHS.lock().await;
     let mut bench = Bench::new().await;
     bench.year = 2031;
     let month = ArchiveMonth::new(2031, 11).expect("a month");
