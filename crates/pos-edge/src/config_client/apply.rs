@@ -20,7 +20,7 @@ use pos_proto::billing::PublishedBilling;
 use pos_proto::einvoice::PublishedEInvoice;
 use pos_proto::kiosk::PublishedKiosk;
 use pos_proto::kitchen::PublishedKitchen;
-use pos_proto::locale::{DateFormat, PublishedDateFormat};
+use pos_proto::locale::{CountryCode, DateFormat, PublishedDateFormat};
 use pos_proto::menu_screen::PublishedMenuScreen;
 use pos_proto::order_channels::PublishedOrderChannels;
 use pos_proto::receipt::PublishedReceipt;
@@ -597,6 +597,16 @@ fn date_format_of(locale: &PublishedLocale) -> DateFormat {
 
 /// The `locale` node and its settings (ADR-0074, ADR-0160).
 pub(super) fn apply_locale(session: &mut EdgeSession, document: &serde_json::Value) {
+    // The country chooses which law acts (ADR-0390), and how tax rounds is that law, not a setting
+    // (ADR-0226). A node that names none leaves the store's country as it is.
+    if let Some(code) = document
+        .pointer("/locale/country_code")
+        .and_then(serde_json::Value::as_str)
+        .and_then(|code| CountryCode::parse(code).ok())
+    {
+        session.country = Some(crate::countries::store_country(code));
+        session.tax_rounding_scope = crate::countries::tax_rounding_scope(code);
+    }
     // The `locale` node the locale publish writes (ADR-0074, Track M4): the store's currency, timezone,
     // and business-date cutoff. Until M4 these were hardcoded to VND/UTC/04:00 in the edge bootstrap.
     // Each field applies only if it parses, so a malformed timezone leaves the running clock alone
@@ -626,8 +636,6 @@ pub(super) fn apply_locale(session: &mut EdgeSession, document: &serde_json::Val
         // A bool cannot fail to parse, so unlike its siblings this one applies unconditionally —
         // which is also what makes turning the posture back off a publish rather than a release.
         session.prices_include_tax = locale.prices_include_tax;
-        // How tax rounds is the law of the country this binary serves, not a setting (ADR-0226).
-        session.tax_rounding_scope = crate::countries::registry().tax_rounding_scope();
         // Likewise: both have a `serde(default)` that *is* the previous behaviour, so applying them
         // unconditionally is what lets a store turn cash rounding off, or clear its quick-cash keys,
         // by publishing — rather than by waiting for a build (ADR-0105). A non-positive increment is

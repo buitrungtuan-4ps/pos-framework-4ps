@@ -207,10 +207,11 @@ fn required_sections(countries: &CountryRegistry) -> Vec<RequiredSections> {
 
 /// Whether a compiled-in country forbids `RECEIPT_MODIFIER_ROWS_OPTIONAL` (ADR-0298 decision 4).
 fn optional_forbidden(countries: &CountryRegistry) -> bool {
-    countries.forbids(
-        MODIFIER_ROWS_KEY,
-        SettingDefaultValue::Choice(ReceiptModifierRows::Optional.as_wire()),
-    )
+    let optional = SettingDefaultValue::Choice(ReceiptModifierRows::Optional.as_wire());
+    countries
+        .modules()
+        .flat_map(pos_country::CountryModule::forbidden_settings)
+        .any(|forbidden| forbidden.setting_key == MODIFIER_ROWS_KEY && forbidden.value == optional)
 }
 
 /// The written scope as a store with nothing narrower would see it, so a write that reaches no
