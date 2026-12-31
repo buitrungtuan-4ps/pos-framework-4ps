@@ -841,6 +841,30 @@ ALTER TABLE einvoice_held_voids ENABLE ROW LEVEL SECURITY;
 CREATE POLICY einvoice_held_voids_tenant_isolation ON einvoice_held_voids USING ((tenant_id = current_setting('app.tenant_id'::text, true)));
 GRANT SELECT,INSERT,DELETE,UPDATE ON TABLE einvoice_held_voids TO app_tenant;
 
+-- At most one row: while it is there no e-invoice is submitted, no correction numbered and no symbol
+-- recorded, because this database was recovered to an earlier minute.
+-- ADR-0388. Written by deploy/recovery/restore.sh, removed by `pos-cloud einvoice release`.
+CREATE TABLE einvoice_hold (
+    held boolean DEFAULT true NOT NULL,
+    reason text NOT NULL,
+    since timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT einvoice_hold_pkey PRIMARY KEY (held),
+    CONSTRAINT einvoice_hold_one_row CHECK (held)
+);
+
+-- One row per correction symbol whose last number the provider knew and this database had lost: the
+-- next number follows it. No personal data.
+-- ADR-0388.
+CREATE TABLE einvoice_number_floors (
+    tenant_id text NOT NULL,
+    symbol text NOT NULL,
+    last_number text NOT NULL,
+    CONSTRAINT einvoice_number_floors_pkey PRIMARY KEY (tenant_id, symbol)
+);
+ALTER TABLE einvoice_number_floors ENABLE ROW LEVEL SECURITY;
+CREATE POLICY einvoice_number_floors_tenant_isolation ON einvoice_number_floors USING ((tenant_id = current_setting('app.tenant_id'::text, true)));
+GRANT SELECT,INSERT,UPDATE ON TABLE einvoice_number_floors TO app_tenant;
+
 -- One row per e-invoice a store issued or the cloud recorded as a correction, with its submission
 -- state.
 -- ADR-0241, ADR-0225, ADR-0245. Kept with the invoice; buyer named by subject id only.

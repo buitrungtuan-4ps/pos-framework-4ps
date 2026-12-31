@@ -87,6 +87,9 @@ pub struct ReadModels<Rg, Fl, Wh> {
     /// What the daily comparisons left behind, which raises `events_missing` and `events_resent` (ADR-0381), or
     /// `None`.
     pub missing_events: Option<Arc<dyn super::missing::MissingEvents>>,
+    /// Whether this cloud's server copies its own database, so that copies which stop raise `backup_behind`
+    /// (ADR-0388). Off where somebody else keeps the database.
+    pub copies_its_database: bool,
 }
 
 /// Reconciles the firing set against the store: opens a new alert for each firing condition that has
@@ -267,6 +270,9 @@ where
             .await
             .map_err(|e| e.to_string())?,
     );
+    if models.copies_its_database {
+        firing.extend(super::backup::backup_behind(&health, now));
+    }
     let mut salt = 0_u128;
     let (opened, resolved) = reconcile(alerts, now, &firing, || {
         salt += 1;
