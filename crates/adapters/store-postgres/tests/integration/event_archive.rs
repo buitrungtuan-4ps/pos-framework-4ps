@@ -112,6 +112,17 @@ fn a_partition_does_not_wait_behind_a_long_read() {
     });
 }
 
+/// The reports have counted every event there is, and the next thousand.
+async fn count_everything(admin: &tokio_postgres::Client) {
+    admin
+        .batch_execute(
+            "INSERT INTO rollup_heads (tenant_id, store_id, cursor_position, cursor_event_id, head) \
+             SELECT tenant_id, store_id, last_position + 1000, '', '{}' FROM store_log_heads",
+        )
+        .await
+        .expect("move every cursor");
+}
+
 /// A detached month is read out by store in event order, can be dropped only once detached, and
 /// late events for it land in the default partition, from which exactly the exported keys go.
 #[test]
@@ -140,10 +151,10 @@ fn a_month_is_detached_read_out_and_dropped_and_late_rows_leave_by_exact_key() {
             "an attached partition is never dropped"
         );
 
-        store
-            .detach_month_partition(april, 5_000)
-            .await
-            .expect("detach");
+        let detach = async || store.detach_month_partition(april, 5_000).await;
+        assert!(!detach().await.expect("asks"), "its events are to count");
+        count_everything(&admin).await;
+        assert!(detach().await.expect("detach"));
         assert_eq!(
             store.month_partition_state(april).await.expect("state"),
             PartitionState::Detached
