@@ -3,7 +3,7 @@
 
 //! The rollup store over PostgreSQL: the rows by day and by bill every pass reads and writes (ADR-0305).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use store_postgres::{
     PostgresRollups, RollupDayColumn, RollupDayText, RollupKeptText, RollupRowsWrite,
@@ -12,10 +12,12 @@ use store_postgres::{
 
 use pos_cloud_api::paging::{Page, PageRequest};
 use pos_ports::event_store::LogPosition;
-use pos_proto::ids::{StoreId, TenantId};
+use pos_proto::ids::{EventId, StoreId, TenantId};
+use pos_proto::ulid::Ulid;
 
 use crate::dashboard::projection::{RollupError, RollupStore};
 use crate::dashboard::rollup::RollupWindow;
+use crate::dashboard::rows::counted::CountedIds;
 use crate::dashboard::rows::store::{DayColumn, KeptRows, RowChanges, Select};
 use crate::dashboard::rows::{BillRow, DayRow, OrderRow, RollupHead, order_business_date};
 use crate::types::StoreRevenue;
@@ -94,6 +96,31 @@ impl RollupStore for PostgresRollups {
         rows.into_iter()
             .map(|row| Ok((row.business_date.clone(), day_row(&row)?)))
             .collect()
+    }
+
+    async fn load_counted(
+        &self,
+        tenant: TenantId,
+        store_id: StoreId,
+        days: &BTreeSet<i32>,
+    ) -> Result<CountedIds, RollupError> {
+        let days: Vec<i32> = days.iter().copied().collect();
+        let rows = self
+            .load_folded(tenant, store_id, &days)
+            .await
+            .map_err(store_error)?;
+        let mut counted = CountedIds::new();
+        for (day, packed) in rows {
+            let (ids, rest) = packed.as_chunks::<16>();
+            if !rest.is_empty() {
+                return Err(RollupError::store("a row of counted ids is cut short"));
+            }
+            counted.entry(day).or_default().extend(
+                ids.iter()
+                    .map(|id| EventId::new(Ulid::from_u128(u128::from_be_bytes(*id)))),
+            );
+        }
+        Ok(counted)
     }
 
     async fn write_rows(
@@ -318,7 +345,7 @@ fn rows_write(changes: &RowChanges) -> Result<RollupRowsWrite, RollupError> {
             .map(order)
             .collect::<Result<Vec<_>, _>>()?,
     );
-    let deleted = |kind: &str, ids: &std::collections::BTreeSet<String>| {
+    let deleted = |kind: &str, ids: &BTreeSet<String>| {
         ids.iter()
             .map(|id| (kind.to_owned(), id.clone()))
             .collect::<Vec<_>>()
@@ -334,7 +361,20 @@ fn rows_write(changes: &RowChanges) -> Result<RollupRowsWrite, RollupError> {
         kept_inserted,
         kept_updated,
         kept_deleted,
+        folded_ids: changes
+            .counted
+            .iter()
+            .map(|(day, ids)| (*day, packed(ids)))
+            .collect(),
+        packed_day: changes.packed,
     })
+}
+
+/// Ids as the table keeps them, 16 bytes each.
+fn packed(ids: &BTreeSet<EventId>) -> Vec<u8> {
+    ids.iter()
+        .flat_map(|id| id.as_ulid().to_u128().to_be_bytes())
+        .collect()
 }
 
 fn kept_text(kind: &str, id: &str, date: &str, value: String) -> RollupKeptText {
