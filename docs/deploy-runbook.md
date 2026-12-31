@@ -345,7 +345,7 @@ curl -X POST https://<your DOMAIN>/admin/setup \
   not the cell's home country or was never recorded (ADR-0179). A warning never stops a backup.
 - **Backups**: set up continuous backup once ([`deploy/README.md`](../deploy/README.md#continuous-backup)): a
   lost server then loses minutes instead of a day, and a drill proves it each week. Until then the console
-  shows the alert "Cloud backups behind". `alert_backup_behind = false` in `cloud.toml` turns that alert off
+  shows the alert "POS Cloud backups behind". `alert_backup_behind = false` in `cloud.toml` turns that alert off
   where the database is a provider's, who then keeps its copies.
 - **Certificate export cron (the two `acme-*` modes)**: add the line below so renewals reach
   `secrets/tls/`, which is the path other services read

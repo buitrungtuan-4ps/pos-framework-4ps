@@ -204,11 +204,6 @@ const fn default_alert_projector_stale_slack_secs() -> u64 {
     60
 }
 
-/// Whether a cloud whose database nobody copies says so, when the config does not say.
-const fn default_alert_backup_behind() -> bool {
-    true
-}
-
 /// How long a print agent's oldest unacknowledged job may wait before it alerts, when the config
 /// does not say — five minutes, half the edge's `JOB_TTL`
 /// ([ADR-0112](../../../docs/adr/0112-print-agents.md)), so the alert arrives while the tickets it is
@@ -505,9 +500,8 @@ pub struct CloudConfig {
     /// Extra seconds past a loop's interval before its silence alerts as stale (ADR-0073).
     #[serde(default = "default_alert_projector_stale_slack_secs")]
     pub alert_projector_stale_slack_secs: u64,
-    /// Whether copies of this database that stop, or were never set up, raise an alert (ADR-0388). Turned off
-    /// where the database is a provider's, who then keeps its copies.
-    #[serde(default = "default_alert_backup_behind")]
+    /// Whether copies of this database that stop, or never began, alert (ADR-0388); off where a provider keeps it.
+    #[serde(default = "crate::alerts::backup::expected_by_default")]
     pub alert_backup_behind: bool,
     /// How long a print agent's oldest unacknowledged job may wait before it alerts, in seconds
     /// ([ADR-0112](../../../docs/adr/0112-print-agents.md)).

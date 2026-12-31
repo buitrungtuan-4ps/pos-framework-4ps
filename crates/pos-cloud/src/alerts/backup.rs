@@ -21,6 +21,12 @@ pub const CLOUD_BACKUP: &str = "cloud_backup";
 /// How long the check may be silent, in milliseconds: it runs each minute.
 pub const SILENT_AFTER_MS: i64 = 5 * 60 * 1_000;
 
+/// Whether a cloud whose database nobody copies says so, when its configuration does not say.
+#[must_use]
+pub const fn expected_by_default() -> bool {
+    true
+}
+
 /// What a reason the check gives means, in words.
 fn words(reason: &str) -> &str {
     match reason {
