@@ -197,6 +197,7 @@ pub(super) fn expected_tasks(config: &CloudConfig) -> Vec<String> {
     // in this set that has never ticked reads as unhealthy rather than being silently absent.
     let mut expected_tasks = vec![
         pos_cloud::health::ROLLUP_PROJECTOR.to_owned(),
+        pos_cloud::health::REPORT_CHECK.to_owned(),
         pos_cloud::health::WEBHOOK_DISPATCHER.to_owned(),
         pos_cloud::health::ALERT_EVALUATOR.to_owned(),
     ];

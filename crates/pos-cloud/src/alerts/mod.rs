@@ -17,6 +17,7 @@ pub mod eval;
 pub mod evaluator;
 pub mod expired;
 pub mod late;
+pub mod differ;
 pub mod missing;
 pub mod model;
 pub mod probe;

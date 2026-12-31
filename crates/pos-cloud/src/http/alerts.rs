@@ -18,6 +18,7 @@ use pos_proto::determinism::ClockSource;
 use pos_proto::time::Timestamp;
 use serde::Deserialize;
 
+use crate::alerts::differ::DifferingReports;
 use crate::alerts::missing::{GapsAcknowledged, MissingEvents};
 use crate::alerts::{AlertKind, AlertRecord, AlertStore, AlertStoreError};
 use crate::audit::AuditRecorder;
@@ -32,6 +33,8 @@ struct AlertState<Al, A, C> {
     alerts: Al,
     /// The days an `events_missing` alert is about, which its acknowledgement answers (ADR-0381).
     missing: Arc<dyn MissingEvents>,
+    /// The days a `reports_differ` alert is about, answered the same way (ADR-0385).
+    differing: Arc<dyn DifferingReports>,
     admin: A,
     clock: C,
     audit: Arc<dyn AuditRecorder>,
@@ -115,7 +118,7 @@ struct AlertListQuery {
 /// [`ConsolePermission::ManageAlerts`] (Owner/Admin/Ops) and are audited.
 pub fn alerts_router<Al, A, C>(
     alerts: Al,
-    missing: Arc<dyn MissingEvents>,
+    (missing, differing): (Arc<dyn MissingEvents>, Arc<dyn DifferingReports>),
     admin: A,
     clock: C,
     audit: Arc<dyn AuditRecorder>,
@@ -135,6 +138,7 @@ where
         .with_state(AlertState {
             alerts,
             missing,
+            differing,
             admin,
             clock,
             audit,
@@ -228,17 +232,18 @@ where
         ("id" = String, Path, description = "The alert's id"),
     ),
     request_body(
-        content = AcknowledgeAlertRequest, description = "Needed for `events_missing` alone: the `reason`",
+        content = AcknowledgeAlertRequest, description = "Needed for `events_missing` and `reports_differ` alone: the `reason`",
         content_type = "application/json",
     ),
     responses(
         (status = 204, description = "Acknowledged, and audited. Idempotent. An alert whose kind \
                                       does not clear by itself (`chain_broken`, `events_resent`) is \
                                       resolved by the same acknowledgement, and so is \
-                                      `events_missing`, whose days then raise it no more; the audit \
+                                      `events_missing` and `reports_differ`, whose days then \
+                                      raise it no more; the audit \
                                       entry says so"),
-        (status = 400, description = "An `events_missing` alert without a reason, or one longer than \
-                                      280 characters", body = crate::openapi_admin::ErrorResponse),
+        (status = 400, description = "An `events_missing` or `reports_differ` alert without a \
+                                      reason, or one longer than 280 characters", body = crate::openapi_admin::ErrorResponse),
         (status = 401, description = "No session", body = crate::openapi_admin::ErrorResponse),
         (status = 403, description = "The role lacks console.alerts.manage", body = crate::openapi_admin::ErrorResponse),
         (status = 503, description = "The alert store is unreachable", body = crate::openapi_admin::ErrorResponse),
@@ -283,9 +288,9 @@ where
     let mut reason = None;
     if let Some(alert) = active
         .as_ref()
-        .filter(|alert| alert.kind == AlertKind::EventsMissing)
+        .filter(|alert| needs_reason(alert.kind))
     {
-        match acknowledge_days(&state.missing, alert, &body, now).await {
+        match acknowledge_days((&state.missing, &state.differing), alert, &body, now).await {
             Ok(given) => reason = Some(given),
             Err(refusal) => return refusal,
         }
@@ -327,7 +332,7 @@ where
 /// What an acknowledgement may say.
 #[derive(Debug, Default, Deserialize, utoipa::ToSchema)]
 struct AcknowledgeAlertRequest {
-    /// Why the days an `events_missing` alert names stay as they are: one sentence, at most 280 characters.
+    /// Why the days an `events_missing` or `reports_differ` alert names stay as they are: one sentence, at most 280 characters.
     #[serde(default)]
     reason: String,
 }
@@ -335,9 +340,14 @@ struct AcknowledgeAlertRequest {
 /// The longest reason, in characters: one sentence, as for the other differences a person answers.
 const REASON_LIMIT: usize = 280;
 
+/// Whether an alert is about days that a person answers with a reason, which is kept with them.
+const fn needs_reason(kind: AlertKind) -> bool {
+    matches!(kind, AlertKind::EventsMissing | AlertKind::ReportsDiffer)
+}
+
 /// Keeps the reason in `body` with the days `alert` names, and answers it.
 async fn acknowledge_days(
-    missing: &Arc<dyn MissingEvents>,
+    (missing, differing): (&Arc<dyn MissingEvents>, &Arc<dyn DifferingReports>),
     alert: &AlertRecord,
     body: &[u8],
     now: Timestamp,
@@ -346,7 +356,7 @@ async fn acknowledge_days(
         api_error_with_details(
             ErrorStatus::InvalidArgument,
             "reason is required and must be at most 280 characters: one sentence saying why the \
-             missing events stay missing",
+             days the alert names stay as they are",
             &[("reason", code)],
         )
     };
@@ -370,7 +380,12 @@ async fn acknowledge_days(
         reason: reason.to_owned(),
         now_ms: now.as_milliseconds_since_epoch(),
     };
-    match missing.acknowledge(said).await {
+    let kept = if alert.kind == AlertKind::ReportsDiffer {
+        differing.acknowledge(said).await
+    } else {
+        missing.acknowledge(said).await
+    };
+    match kept {
         Ok(_days) => Ok(reason.to_owned()),
         Err(error) => Err(alert_error_response(&AlertStoreError::new(error))),
     }

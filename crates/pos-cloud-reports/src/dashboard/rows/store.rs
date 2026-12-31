@@ -190,6 +190,17 @@ pub trait RollupStore: Sync {
         _keep_days: u32,
     ) -> impl Future<Output = Result<u64, RollupError>> + Send;
 
+    /// Makes the store's days in `window` due for a check against the log at once, and says how many
+    /// (ADR-0385 decision 9). None, for a store that keeps no checks.
+    fn ask_check(
+        &self,
+        _tenant: TenantId,
+        _store_id: StoreId,
+        _window: &RollupWindow,
+    ) -> impl Future<Output = Result<u64, RollupError>> + Send {
+        async { Ok(0) }
+    }
+
     /// Empties the store's rollup, so the next pass folds its log from the start.
     ///
     /// # Errors

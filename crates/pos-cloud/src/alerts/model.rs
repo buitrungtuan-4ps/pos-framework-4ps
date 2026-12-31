@@ -94,9 +94,13 @@ pub enum AlertKind {
     /// ([ADR-0381](../../../../docs/adr/0381-a-store-compares-its-log-with-the-clouds-once-a-day.md)
     /// decision 6). Clears once a comparison finds no such day, or a person acknowledged each with a reason.
     EventsMissing,
-    /// A store sent again events the cloud had lost, so the store's reports may count them twice until they
-    /// are built again ([ADR-0357](../../../../docs/adr/0357-the-rollup-reset-empties-the-stores-rows.md)).
-    /// Stays until a person closes it: nothing says that the reports are right.
+    /// A closed day's figures are not what the log gives
+    /// ([ADR-0385](../../../../docs/adr/0385-a-report-is-live-says-up-to-when-it-is-complete-and-is-checked-against-the-log.md)
+    /// decision 8). Clears once each such day is found equal, or a person acknowledged it with a reason.
+    ReportsDiffer,
+    /// A store sent again events the cloud had lost. Its reports count each once
+    /// ([ADR-0384](../../../../docs/adr/0384-a-report-counts-an-event-once-by-its-id.md)). Stays until a
+    /// person closes it: that the cloud lost them is for a person to look into.
     EventsResent,
 }
 
@@ -116,6 +120,7 @@ impl AlertKind {
         Self::OrdersUnserved,
         Self::OrdersExpired,
         Self::EventsMissing,
+        Self::ReportsDiffer,
         Self::EventsResent,
     ];
 
@@ -136,6 +141,7 @@ impl AlertKind {
             Self::OrdersUnserved => "orders_unserved",
             Self::OrdersExpired => "orders_expired",
             Self::EventsMissing => "events_missing",
+            Self::ReportsDiffer => "reports_differ",
             Self::EventsResent => "events_resent",
         }
     }
@@ -173,7 +179,8 @@ impl AlertKind {
             | Self::PrintAgentStalled
             | Self::ChainBroken
             | Self::EInvoiceOverdue
-            | Self::EventsMissing => AlertSeverity::Critical,
+            | Self::EventsMissing
+            | Self::ReportsDiffer => AlertSeverity::Critical,
         }
     }
 

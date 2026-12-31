@@ -73,6 +73,7 @@ mod qr_progress;
 mod reason_codes;
 mod reconcile;
 mod registry;
+mod rollup_checks;
 mod rollup_rows;
 mod scheduling;
 mod schema;
@@ -170,6 +171,9 @@ pub use qr_progress::{ProgressRow, ProgressStepKind, ProgressStepRow};
 pub use reason_codes::{PostgresReasonCodes, ReasonCodeRow};
 pub use reconcile::{PostgresReconcile, ReconcileRunRow};
 pub use registry::{BrandRow, DeviceRow, PostgresRegistry, StoreOrder, StoreRow, TenantRow};
+pub use rollup_checks::{
+    CountedDay, DayToCheck, DifferenceRow, LogReplay, ReplayOrder, StoreDifferencesRow,
+};
 pub use rollup_rows::{
     PostgresRollups, RollupDayColumn, RollupDayText, RollupKeptText, RollupRowsWrite,
     RollupWriteError, StoreRevenueRow,

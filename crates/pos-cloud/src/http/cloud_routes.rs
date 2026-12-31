@@ -19,7 +19,7 @@ use super::{
     admin_list_invites, admin_list_sessions, admin_list_webhooks, admin_login, admin_logout,
     admin_recovery_codes_status, admin_reenrol_totp, admin_register_webhook,
     admin_revenue_by_store, admin_revenue_daily, admin_revoke_api_key, admin_revoke_invite,
-    admin_revoke_other_sessions, admin_revoke_session, admin_rollups_reset, admin_rotate_api_key,
+    admin_revoke_other_sessions, admin_revoke_session, admin_reports_check, admin_rollups_reset, admin_rotate_api_key,
     admin_session, admin_set_admin_role, admin_set_admin_status, admin_setup, admin_whoami,
     admin_xz_report, daily_rollups, delete, edge_config_sync, edge_events_hello, edge_heartbeat,
     edge_publish_events, get, health, ingest, openapi, post,
@@ -255,6 +255,10 @@ where
         .route(
             "/admin/stores/{store_id}/rollups/reset",
             post(admin_rollups_reset::<R, K, C, A, PublishedTillNames<T>>),
+        )
+        .route(
+            "/admin/stores/{store_id}/reports/check",
+            post(admin_reports_check::<R, K, C, A, PublishedTillNames<T>>),
         )
         .route(
             "/admin/stores/{store_id}/rollups/daily",

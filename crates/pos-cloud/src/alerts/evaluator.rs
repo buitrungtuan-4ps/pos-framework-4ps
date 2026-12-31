@@ -87,6 +87,8 @@ pub struct ReadModels<Rg, Fl, Wh> {
     /// What the daily comparisons left behind, which raises `events_missing` and `events_resent` (ADR-0381), or
     /// `None`.
     pub missing_events: Option<Arc<dyn super::missing::MissingEvents>>,
+    /// What the checks of closed days found, which raises `reports_differ` (ADR-0385), or `None`.
+    pub differing_reports: Option<Arc<dyn super::differ::DifferingReports>>,
 }
 
 /// Reconciles the firing set against the store: opens a new alert for each firing condition that has
@@ -267,6 +269,8 @@ where
             .await
             .map_err(|e| e.to_string())?,
     );
+    let differing = models.differing_reports.as_deref();
+    firing.extend(super::differ::differ_alerts(differing, &tenant_ids).await);
     let mut salt = 0_u128;
     let (opened, resolved) = reconcile(alerts, now, &firing, || {
         salt += 1;

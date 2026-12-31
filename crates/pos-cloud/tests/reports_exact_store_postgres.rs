@@ -19,10 +19,11 @@
 #[path = "reports_exact/bench.rs"]
 mod bench;
 
-use bench::{Bench, Event, day};
+use bench::{Bench, Event, TOTAL, day};
+use pos_cloud_reports::dashboard::check::Verdict;
 use pos_cloud_reports::dashboard::projection::RollupError;
 use pos_proto::BusinessDate;
-use store_postgres::ArchiveMonth;
+use store_postgres::{ArchiveMonth, ArchiveRunRow};
 
 /// Held by the test that takes a month out of the log and by the one that resets a store: a reset is refused
 /// while any month is on its way out (ADR-0357).
@@ -223,4 +224,109 @@ async fn a_store_is_to_count_while_its_log_is_ahead() {
     assert!(listed().await);
     bench.pass(512).await.expect("pass");
     assert!(!listed().await);
+}
+
+/// A closed day is due until it was checked, and again once it is written (ADR-0385 decision 7).
+#[tokio::test]
+async fn a_closed_day_is_checked_once_and_again_when_it_changes() {
+    let bench = Bench::new().await;
+    bench.send(&[bench.settle(2, 1), bench.settle(3, 20)]).await;
+    bench.pass(512).await.expect("pass");
+    // The store has traded on the 3rd, so the 2nd is closed; the 3rd is over everywhere on the 5th.
+    let closed = "2026-11-02".to_owned();
+    assert_eq!(bench.due("2026-11-04").await, [closed.clone()]);
+    assert_eq!(bench.due("2026-11-05").await.len(), 2);
+    let checked = bench.check(2).await;
+    assert_eq!((checked.verdict, checked.events), (Verdict::Equal, 2));
+    assert!(bench.due("2026-11-04").await.is_empty());
+
+    bench.send(&[bench.settle(2, 5)]).await;
+    bench.pass(512).await.expect("pass");
+    assert_eq!(bench.due("2026-11-04").await, [closed.clone()]);
+    assert_eq!(bench.check(2).await.verdict, Verdict::Equal);
+
+    let window = (Some("2026-11-02"), Some("2026-11-02"));
+    let rollups = bench.pg.rollups();
+    let asked = rollups.ask_check(bench.tenant, bench.store, window).await;
+    assert_eq!(asked.expect("ask"), 1);
+    assert_eq!(bench.due("2026-11-04").await, [closed]);
+}
+
+/// A figure that is not what the log gives is named, stands until a rebuild, and is gone after it.
+#[tokio::test]
+async fn a_damaged_figure_is_found_and_a_rebuild_clears_it() {
+    let _months = MONTHS.lock().await;
+    let bench = Bench::new().await;
+    bench.send(&[bench.settle(2, 1), bench.settle(3, 20)]).await;
+    bench.pass(512).await.expect("pass");
+    bench
+        .run(&format!(
+            "UPDATE rollup_days SET revenue = jsonb_set(revenue, '{{net}}', '1') \
+             WHERE store_id = '{}' AND business_date = '2026-11-02'",
+            bench.store
+        ))
+        .await;
+    let Verdict::Differs(figures) = bench.check(2).await.verdict else {
+        panic!("the damage is not found");
+    };
+    assert_eq!(figures.len(), 1, "{figures:?}");
+    assert_eq!(figures[0].figure, "revenue.net");
+    assert_eq!((&figures[0].reported, &figures[0].from_log), (&1.into(), &TOTAL.into()));
+    let differs = async || {
+        let stores = bench.pg.rollups().stores_with_differences().await;
+        let store = bench.store.to_string();
+        stores.expect("read").iter().any(|row| row.store_id == store)
+    };
+    assert!(differs().await);
+    bench.reset().await;
+    assert!(!differs().await);
+    bench.pass(512).await.expect("pass");
+    assert_eq!(bench.check(2).await.verdict, Verdict::Equal);
+}
+
+/// What a day owes to the days around it is no difference: a bill voided the day after, a void a week later, and
+/// an event stored twice under two dates.
+#[tokio::test]
+async fn a_day_corrected_by_a_later_one_is_equal_to_the_log() {
+    let bench = Bench::new().await;
+    let mut twice = bench.settle(2, 9);
+    bench.send(&[bench.settle(2, 1), bench.settle(2, 2), twice.clone()]).await;
+    twice.business_date = BusinessDate::from_ymd(2026, 11, 3).expect("a date");
+    bench.send(&[bench.void(3, 20, 1), twice, bench.void(7, 40, 2)]).await;
+    bench.pass(1).await.expect("pass");
+    assert_eq!(bench.figures().await[0], day(2, 3, 1));
+    let near = bench.check(3).await;
+    assert_eq!(near.verdict, Verdict::Equal);
+    let far = bench.check(2).await;
+    assert_eq!(far.verdict, Verdict::Equal);
+    assert!(far.events > near.events, "it had to look further");
+}
+
+/// An event the log has lost makes the report differ; where a month of the store was archived, that cannot be
+/// told apart from what left on purpose.
+#[tokio::test]
+async fn a_loss_differs_and_with_an_archived_month_it_cannot_be_checked() {
+    let bench = Bench::new().await;
+    let sent = [bench.settle(2, 1), bench.settle(2, 2)];
+    bench.send(&sent).await;
+    bench.pass(512).await.expect("pass");
+    bench.lose(&sent[..1]).await;
+    assert!(matches!(bench.check(2).await.verdict, Verdict::Differs(_)));
+    let run = ArchiveRunRow {
+        run_id: bench.store.to_string(),
+        tenant_id: bench.tenant.to_string(),
+        store_id: bench.store.to_string(),
+        month: ArchiveMonth::new(2025, 1).expect("a month"),
+        events: 1,
+        parts: 1,
+        manifest_key: "m".to_owned(),
+        max_receipt_number: None,
+        archived_time_ms: 1,
+    };
+    bench.pg.record_archive_run(&run).await.expect("record");
+    let verdict = bench.check(2).await.verdict;
+    assert!(matches!(verdict, Verdict::CannotBeChecked(_)), "{verdict:?}");
+    let stores = bench.pg.rollups().stores_with_differences().await;
+    let store = bench.store.to_string();
+    assert!(stores.expect("read").iter().all(|row| row.store_id != store));
 }

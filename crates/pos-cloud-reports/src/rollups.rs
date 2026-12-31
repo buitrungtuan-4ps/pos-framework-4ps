@@ -358,3 +358,90 @@ where
         Err(error) => rollup_error_response(&error),
     }
 }
+
+/// How many days a check was asked for.
+#[derive(Debug, Clone, Copy, serde::Serialize, utoipa::ToSchema)]
+pub struct CheckAsked {
+    /// The days with figures in the window.
+    pub days: u64,
+}
+
+#[utoipa::path(
+    post,
+    path = "/admin/stores/{store_id}/reports/check",
+    extensions(("x-permission" = json!("console.config.publish"))),
+    security(("session_cookie" = [])),
+    params(
+        ("store_id" = String, Path, description = "The store (a 26-character ULID)"),
+        ("tenant_id" = String, Query, description = "The tenant that store belongs to (a 26-character ULID)"),
+        ("from" = Option<String>, Query, description = "The first trading day, `YYYY-MM-DD`, inclusive"),
+        ("to" = Option<String>, Query, description = "The last trading day, `YYYY-MM-DD`, inclusive"),
+    ),
+    responses(
+        (status = 202, body = CheckAsked, description = "Asked. Each closed day in range is worked out \
+                                      again from the events within a few minutes; one that is not \
+                                      equal raises `reports_differ` (ADR-0385). A day not yet over \
+                                      is checked once it is"),
+        (status = 400, description = "tenant_id or store_id is absent or not a ULID, a date is not \
+                                      `YYYY-MM-DD`, or `from` is after `to`", body = pos_cloud_api::error_schema::ErrorResponse),
+        (status = 401, description = "No session", body = pos_cloud_api::error_schema::ErrorResponse),
+        (status = 403, description = "The role lacks console.config.publish", body = pos_cloud_api::error_schema::ErrorResponse),
+        (status = 503, description = "The rollup store is unreachable", body = pos_cloud_api::error_schema::ErrorResponse),
+    ),
+    tag = "reports",
+)]
+/// Asks that a store's closed days be held against its events now, not at the next hourly check
+/// ([ADR-0385](../../../docs/adr/0385-a-report-is-live-says-up-to-when-it-is-complete-and-is-checked-against-the-log.md)
+/// decision 9).
+pub async fn admin_reports_check<R, K, C, A, T>(
+    State(app): State<ReportsState<R, K, C, A, T>>,
+    headers: HeaderMap,
+    Path(store_id): Path<String>,
+    Query(query): Query<AdminRollupWindowQuery>,
+) -> Response
+where
+    R: RollupStore + Clone + Send + Sync + 'static,
+    K: Clone + Send + Sync + 'static,
+    C: ClockSource + Clone + Send + Sync + 'static,
+    A: AdminStore + Clone + Send + Sync + 'static,
+    T: Clone + Send + Sync + 'static,
+{
+    let context = match require_permission(
+        &app.admin,
+        &app.clock,
+        &headers,
+        ConsolePermission::PublishConfig,
+    )
+    .await
+    {
+        Ok(context) => context,
+        Err(denied) => return denied,
+    };
+    let (tenant_id, store_id) =
+        match parse_ulid_fields([("tenant_id", &query.tenant_id), ("store_id", &store_id)]) {
+            Ok([tenant_id, store_id]) => (TenantId::new(tenant_id), StoreId::new(store_id)),
+            Err(refusal) => return refusal,
+        };
+    let window = match RollupWindow::new(query.from, query.to, query.limit) {
+        Ok(window) => window,
+        Err(error) => return window_refusal(error),
+    };
+    match app.rollups.ask_check(tenant_id, store_id, &window).await {
+        Ok(days) => {
+            audit_action(
+                &app.audit,
+                &app.clock,
+                &context,
+                Some(tenant_id),
+                "reports.check",
+                "store",
+                &store_id.to_string(),
+                None,
+                Some(serde_json::json!({ "days": days })),
+            )
+            .await;
+            (StatusCode::ACCEPTED, Json(CheckAsked { days })).into_response()
+        }
+        Err(error) => rollup_error_response(&error),
+    }
+}

@@ -527,7 +527,7 @@ fn fleet_routes(deps: &RouteDeps<'_>) -> Router {
         // guard; acknowledge/resolve need console.alerts.manage and are audited.
         .merge(http::alerts_router(
             store.alerts(),
-            Arc::new(store.clone()),
+            (Arc::new(store.clone()), Arc::new(store.rollups())),
             store.admin(),
             SystemClock,
             Arc::clone(audit),

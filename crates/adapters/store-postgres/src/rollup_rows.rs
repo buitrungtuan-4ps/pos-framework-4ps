@@ -114,10 +114,10 @@ impl From<tokio_postgres::Error> for RollupWriteError {
     }
 }
 
-const DAY_COLUMNS: &str = "business_date::text, activity::text, revenue::text, cash::text, \
+pub(crate) const DAY_COLUMNS: &str = "business_date::text, activity::text, revenue::text, cash::text, \
                            vendors::text";
 
-fn day_of(row: &tokio_postgres::Row) -> RollupDayText {
+pub(crate) fn day_of(row: &tokio_postgres::Row) -> RollupDayText {
     RollupDayText {
         business_date: row.get(0),
         activity: row.get(1),
@@ -505,6 +505,7 @@ impl PostgresRollups {
             "rollup_days",
             "rollup_kept",
             "rollup_folded",
+            "rollup_differences",
         ] {
             transaction
                 .execute(
@@ -599,19 +600,21 @@ async fn write_days(
     [tenant, store]: &[String; 2],
     write: &RollupRowsWrite,
 ) -> Result<(), RollupWriteError> {
+    let (position, _) = log_position::columns(write.cursor);
     let unnest = "unnest($3::text[], $4::text[], $5::text[], $6::text[], $7::text[]) \
                   AS u(d, a, r, c, v)";
     if !write.days_inserted.is_empty() {
         let days = day_arrays(&write.days_inserted);
         let sql = format!(
-            "INSERT INTO rollup_days \
-             SELECT $1, $2, d::date, a::jsonb, r::jsonb, c::jsonb, v::jsonb FROM {unnest} \
+            "INSERT INTO rollup_days (tenant_id, store_id, business_date, activity, revenue, cash, \
+                 vendors, written_position) \
+             SELECT $1, $2, d::date, a::jsonb, r::jsonb, c::jsonb, v::jsonb, $8 FROM {unnest} \
              ON CONFLICT DO NOTHING"
         );
         let inserted = transaction
             .execute(
                 &sql,
-                &[tenant, store, &days.0, &days.1, &days.2, &days.3, &days.4],
+                &[tenant, store, &days.0, &days.1, &days.2, &days.3, &days.4, &position],
             )
             .await?;
         if usize::try_from(inserted).ok() != Some(days.0.len()) {
@@ -624,13 +627,14 @@ async fn write_days(
         let days = day_arrays(&write.days_updated);
         let sql = format!(
             "UPDATE rollup_days AS t SET activity = u.a::jsonb, revenue = u.r::jsonb, \
-             cash = u.c::jsonb, vendors = u.v::jsonb FROM {unnest} \
+             cash = u.c::jsonb, vendors = u.v::jsonb, written_position = $8, to_check = true \
+             FROM {unnest} \
              WHERE t.tenant_id = $1 AND t.store_id = $2 AND t.business_date = u.d::date"
         );
         transaction
             .execute(
                 &sql,
-                &[tenant, store, &days.0, &days.1, &days.2, &days.3, &days.4],
+                &[tenant, store, &days.0, &days.1, &days.2, &days.3, &days.4, &position],
             )
             .await?;
     }
