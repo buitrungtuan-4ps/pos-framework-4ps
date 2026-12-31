@@ -6,17 +6,18 @@
 //!
 //! Configuration is cloud-owned ([ADR-0004](../../../../docs/adr/0004-cloud-owned-configuration.md)):
 //! the cloud composes a store's effective settings from four levels — Tenant → Brand → Store →
-//! Device, most-specific winning — validates the result, versions it, and hands each store either a
-//! small delta or, when it has fallen too far behind, a full snapshot. Four decisions live here:
+//! Device, most-specific winning — validates the result, versions it, and hands a store
+//! that holds another version the whole document. Four decisions live here:
 //!
 //!  * **Composition** ([`merge`]): a deep merge of the four layers into one effective document.
-//!  * **The delta format** ([`merge`]): RFC 7386 JSON Merge Patch, so a delta both patches forward
-//!    and can *delete* a key, and `diff` then `apply` round-trips.
+//!  * **The delta format** ([`merge`]): RFC 7386 JSON Merge Patch, so a difference both patches
+//!    forward and can *delete* a key, and `diff` then `apply` round-trips. The console shows it; a store
+//!    is not sent one.
 //!  * **Validation** ([`validate`]): a version is checked — including `pos-core`'s §10 inter-flag
 //!    capability rules — before it is published, so a store never receives an incoherent one, and a
 //!    rejected version leaves the last good one current.
-//!  * **Snapshot vs delta** ([`tree`]): keyed on *K* — a store within *K* versions of current gets a
-//!    delta; one further behind, or holding a version the cloud no longer retains, gets a snapshot.
+//!  * **What a store is sent** ([`tree`]): the whole current document when it holds another version
+//!    ([ADR-0387](../../../../docs/adr/0387-a-changed-configuration-travels-whole-and-compressed.md)).
 //!
 //! The engine ([`merge`], [`tree`], [`validate`]) is pure and I/O-free: it produces the
 //! [`ConfigUpdate`](pos_ports::config_store::ConfigUpdate) values the `ConfigStore` port carries but

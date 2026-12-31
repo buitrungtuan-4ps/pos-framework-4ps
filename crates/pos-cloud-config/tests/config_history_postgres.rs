@@ -3,7 +3,7 @@
 
 //! The `ConfigTreeStore` over PostgreSQL keeps its history in a table of its own
 //! ([ADR-0306](../../../docs/adr/0306-config-history-lives-in-its-own-table-and-an-up-to-date-poll-reads-only-the-head.md)):
-//! publishes through the engine, a poll's snapshot-or-delta, the console's history reads, and
+//! publishes through the engine, what a poll is sent, the console's history reads, and
 //! retention by the `config_history.versions_kept` setting.
 //!
 //! Gated behind the `integration` feature, off by default:
@@ -18,7 +18,7 @@
 use pos_cloud_api::version::UpdateOutcome;
 use pos_cloud_config::config_tree::{
     ConfigLevel, ConfigTree, ConfigTreeState, ConfigTreeStore, StructuralValidator, SyncOutcome,
-    TreeHead, VersionLookup, merge::apply_merge_patch,
+    TreeHead, VersionLookup,
 };
 use pos_cloud_config::publish::{publish_automatically, publish_config_nodes};
 use pos_fakes::FakeClock;
@@ -108,12 +108,12 @@ async fn the_history_is_kept_apart_polled_cheaply_and_trimmed_by_the_setting() {
         "a write's load reads one document"
     );
 
-    // A poll from 3 behind is sent a delta; one older than K is sent a snapshot.
+    // A poll from behind is sent the whole of the current version, however far behind it is.
     let poll = |held: ConfigVersionId| {
         let trees = trees.clone();
         async move {
             let tree = trees
-                .load_for_sync(tenant, store, Some(held))
+                .load(tenant, store)
                 .await
                 .expect("load")
                 .expect("a tree")
@@ -122,15 +122,13 @@ async fn the_history_is_kept_apart_polled_cheaply_and_trimmed_by_the_setting() {
         }
     };
     let three_behind = *published.get(26).expect("in range");
-    assert!(matches!(
-        poll(three_behind).await,
-        SyncOutcome::Deliver(ConfigUpdate::Delta(_))
-    ));
-    let too_far = *published.get(6).expect("in range");
-    assert!(matches!(
-        poll(too_far).await,
-        SyncOutcome::Deliver(ConfigUpdate::Snapshot(_))
-    ));
+    let far_behind = *published.get(6).expect("in range");
+    for held in [three_behind, far_behind] {
+        let SyncOutcome::Deliver(ConfigUpdate::Snapshot(whole)) = poll(held).await else {
+            panic!("a store behind is sent the whole");
+        };
+        assert_eq!(whole.config_version_id, head);
+    }
 
     // The console reads one kept version, and not a trimmed one.
     match trees
@@ -155,7 +153,7 @@ async fn the_history_is_kept_apart_polled_cheaply_and_trimmed_by_the_setting() {
         .expect("a tree");
     assert_eq!(dated.get("n"), Some(&head));
 
-    // A tree whose K is above the setting keeps K + 1 all the same, so a delta stays possible.
+    // A tree whose K is above the setting keeps K + 1 all the same.
     let (tenant, store, base) = ids();
     let published = publish(&trees, (tenant, store, base), 45, (25, 40)).await;
     let kept = trees
@@ -223,30 +221,29 @@ async fn a_superseded_version_keeps_ids_alone_and_a_store_behind_gets_the_whole_
     let ids_alone = serde_json::json!([
         { "id": "01J0000000000000000000EMP1" }, { "id": "01J0000000000000000000EMP2" },
     ]);
-    // What a store that pulled the first version holds: the document as it was sent, not as it is kept.
-    let as_sent = serde_json::json!({ "permissions": { "staff": staff() } });
     for held in published {
+        let VersionLookup::Found(kept) = trees.version(tenant, store, held).await.expect("read")
+        else {
+            panic!("the version is kept");
+        };
+        assert_eq!(kept.effective["permissions"]["staff"], ids_alone, "{held}");
         let state: ConfigTreeState = trees
-            .load_for_sync(tenant, store, Some(held))
+            .load(tenant, store)
             .await
             .expect("load")
             .expect("a tree")
             .record;
-        let kept = state.history.first().expect("the held version");
-        assert_eq!(kept.id, held);
-        assert_eq!(kept.effective["permissions"]["staff"], ids_alone, "{held}");
         let tree = ConfigTree::from_state(store, StructuralValidator, state);
-        let current = tree.current_effective().expect("published").clone();
-        assert_eq!(current["permissions"]["staff"], staff(), "the current one");
-        let SyncOutcome::Deliver(ConfigUpdate::Delta(delta)) = tree.update_for(Some(held)) else {
-            panic!("a store within K is sent a delta");
+        let SyncOutcome::Deliver(ConfigUpdate::Snapshot(sent)) = tree.update_for(Some(held)) else {
+            panic!("a store behind is sent the whole");
         };
-        assert_eq!(delta.to_config_version_id, last);
-        let patch: serde_json::Value =
-            serde_json::from_str(delta.patch.as_json()).expect("a patch is JSON");
-        assert_eq!(patch["permissions"]["staff"], staff(), "whole, never ids");
-        let mut applied = as_sent.clone();
-        apply_merge_patch(&mut applied, &patch);
-        assert_eq!(applied["permissions"], current["permissions"]);
+        assert_eq!(sent.config_version_id, last);
+        let document: serde_json::Value =
+            serde_json::from_str(sent.document.as_json()).expect("a document is JSON");
+        assert_eq!(
+            document["permissions"]["staff"],
+            staff(),
+            "whole, never ids"
+        );
     }
 }

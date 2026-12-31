@@ -142,20 +142,6 @@ impl ConfigTreeStore for PostgresConfigTrees {
         )
     }
 
-    async fn load_for_sync(
-        &self,
-        tenant: TenantId,
-        store: StoreId,
-        held: Option<ConfigVersionId>,
-    ) -> Result<Option<Versioned<ConfigTreeState>>, ConfigStoreError> {
-        let held = held.map(|version| version.to_string());
-        let loaded = self
-            .load_state_for_sync(tenant, store, held.as_deref())
-            .await
-            .map_err(|error| store_error(&error))?;
-        decode_tree(loaded)
-    }
-
     async fn head(
         &self,
         tenant: TenantId,

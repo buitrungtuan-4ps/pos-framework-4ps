@@ -8,24 +8,23 @@
 //! result, and — only if it validates — appends a new version; a rejected version changes nothing,
 //! so the last good version stays current ([ADR-0004](../../../../docs/adr/0004-cloud-owned-configuration.md),
 //! [ADR-0033](../../../../docs/adr/0033-config-tree.md)). [`ConfigTree::update_for`] then answers a
-//! store's sync: a delta when the store is close behind, a full snapshot when it is more than *K*
-//! versions behind or holding a version the cloud no longer has.
+//! store's sync: nothing when it holds the current version, the whole document otherwise.
 
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use pos_ports::config_store::{ConfigDelta, ConfigDocument, ConfigSnapshot, ConfigUpdate};
+use pos_ports::config_store::{ConfigDocument, ConfigSnapshot, ConfigUpdate};
 use pos_proto::ids::{ConfigVersionId, StoreId};
 use pos_proto::locale::CountryCode;
 
-use super::merge::{diff, merge_layers};
+use super::merge::merge_layers;
 use super::validate::ConfigValidator;
 
-/// How many versions a store may be behind before it gets a full snapshot rather than a delta
-/// ([ADR-0033](../../../../docs/adr/0033-config-tree.md)). The cloud keeps at least this much history to
-/// diff against; a store older than it cannot be patched and is resynced whole.
+/// *K*: the cloud keeps at least the newest *K* + 1 versions of each store's history, whatever the store's
+/// own setting says ([ADR-0033](../../../../docs/adr/0033-config-tree.md),
+/// [ADR-0306](../../../../docs/adr/0306-config-history-lives-in-its-own-table-and-an-up-to-date-poll-reads-only-the-head.md)).
 pub const DEFAULT_K: usize = 20;
 
 /// The four configuration levels, least specific first. A more-specific level overrides a
@@ -126,7 +125,7 @@ pub struct PublishedVersion {
 }
 
 /// A [`ConfigTree`]'s persistable state: its four authored layers, its published history, and its
-/// snapshot-fallback threshold *K*. Everything but the validator, which the binary supplies on
+/// *K*. Everything but the validator, which the binary supplies on
 /// rehydration — the state is data, the validator is behaviour.
 ///
 /// This is what a [`ConfigTreeStore`](super::ConfigTreeStore) persists (as one JSON document) and
@@ -137,12 +136,11 @@ pub struct ConfigTreeState {
     /// The four authored layers, Tenant → Brand → Store → Device.
     pub layers: [Value; 4],
     /// The published versions, oldest first: every one this state was built with, and, from a
-    /// [`ConfigTreeStore::load`](super::ConfigTreeStore::load), at least the newest *K* + 1, which
-    /// is every version a delta can be computed from
+    /// [`ConfigTreeStore::load`](super::ConfigTreeStore::load), at least the current one
     /// ([ADR-0306](../../../../docs/adr/0306-config-history-lives-in-its-own-table-and-an-up-to-date-poll-reads-only-the-head.md)
     /// decision 3). The store's whole retained history is read through its own methods.
     pub history: Vec<PublishedVersion>,
-    /// The snapshot-fallback threshold ([`DEFAULT_K`]).
+    /// How much history is always kept ([`DEFAULT_K`]).
     pub k: usize,
 }
 
@@ -495,39 +493,16 @@ impl<V: ConfigValidator> ConfigTree<V> {
         ])
     }
 
-    /// Decides what to send a store that reports holding `held` (or `None` if it has never synced).
-    ///
-    /// A snapshot when the store has nothing, holds an unknown version, or is more than *K* versions
-    /// behind; a delta otherwise; nothing when it is already current.
+    /// Decides what to send a store that reports holding `held` (or `None` if it has never synced):
+    /// nothing when that is the current version, and the whole document otherwise. The port's delta
+    /// is not sent ([ADR-0387](../../../../docs/adr/0387-a-changed-configuration-travels-whole-and-compressed.md)):
+    /// a menu is lists, so the patch is nearly the whole of it, and no store applies one.
     #[must_use]
     pub fn update_for(&self, held: Option<ConfigVersionId>) -> SyncOutcome {
-        let Some(current) = self.history.last() else {
-            return SyncOutcome::UpToDate; // Nothing published yet.
-        };
-
-        let held = match held {
-            None => return SyncOutcome::Deliver(self.snapshot(current)),
-            Some(held) if held == current.id => return SyncOutcome::UpToDate,
-            Some(held) => held,
-        };
-
-        // The store is behind. A delta is possible only if we still hold the version it has, and it
-        // is within K of current; otherwise resync it whole.
-        match self.position(held) {
-            Some(index) if self.behind(index) <= self.k => {
-                let from_effective = self
-                    .history
-                    .get(index)
-                    .map_or(&Value::Null, |version| &version.effective);
-                let patch = diff(from_effective, &current.effective);
-                SyncOutcome::Deliver(ConfigUpdate::Delta(ConfigDelta {
-                    from_config_version_id: held,
-                    to_config_version_id: current.id,
-                    store_id: self.store_id,
-                    patch: to_document(&patch),
-                }))
-            }
-            _ => SyncOutcome::Deliver(self.snapshot(current)),
+        match self.history.last() {
+            None => SyncOutcome::UpToDate, // Nothing published yet.
+            Some(current) if held == Some(current.id) => SyncOutcome::UpToDate,
+            Some(current) => SyncOutcome::Deliver(self.snapshot(current)),
         }
     }
 
@@ -538,16 +513,6 @@ impl<V: ConfigValidator> ConfigTree<V> {
             store_id: self.store_id,
             document: to_document(&current.effective),
         })
-    }
-
-    /// The index of a held version in the history, if still retained.
-    fn position(&self, held: ConfigVersionId) -> Option<usize> {
-        self.history.iter().position(|version| version.id == held)
-    }
-
-    /// How many versions behind current an index sits.
-    fn behind(&self, index: usize) -> usize {
-        self.history.len().saturating_sub(1).saturating_sub(index)
     }
 }
 
@@ -575,7 +540,6 @@ mod tests {
     use pos_proto::ids::{ConfigVersionId, StoreId};
     use pos_proto::ulid::Ulid;
 
-    use crate::config_tree::merge::apply_merge_patch;
     use crate::config_tree::validate::{CapabilityValidator, StructuralValidator};
 
     fn store_id() -> StoreId {
@@ -840,7 +804,7 @@ mod tests {
     }
 
     #[test]
-    fn a_store_a_few_versions_behind_gets_a_delta_that_reproduces_current() {
+    fn a_store_behind_gets_the_whole_document_however_far_behind() {
         let mut tree = ConfigTree::new(store_id(), StructuralValidator);
         tree.publish(
             ConfigLevel::Tenant,
@@ -864,41 +828,16 @@ mod tests {
         )
         .expect("v3");
 
-        match tree.update_for(Some(version(1))) {
-            SyncOutcome::Deliver(update @ ConfigUpdate::Delta(_)) => {
-                let ConfigUpdate::Delta(ref delta) = update else {
-                    unreachable!()
-                };
-                assert_eq!(delta.from_config_version_id, version(1));
-                assert_eq!(delta.to_config_version_id, version(3));
-                // Applying the delta to v1's effective document must reproduce v3's exactly.
-                let mut held = tree.effective_at(version(1)).expect("v1 retained").clone();
-                apply_merge_patch(&mut held, &document(&update));
-                assert_eq!(held, *tree.effective_at(version(3)).expect("v3"));
+        // Two behind or one: the whole of the current version, whose document needs nothing the store
+        // holds.
+        for held in [1, 2] {
+            match tree.update_for(Some(version(held))) {
+                SyncOutcome::Deliver(update @ ConfigUpdate::Snapshot(_)) => {
+                    assert_eq!(document(&update), json!({"a": 1, "b": 20, "c": 3}));
+                }
+                other => panic!("expected the whole document, got {other:?}"),
             }
-            other => panic!("expected a delta, got {other:?}"),
         }
-    }
-
-    #[test]
-    fn a_store_more_than_k_versions_behind_gets_a_snapshot() {
-        let mut tree = ConfigTree::new(store_id(), StructuralValidator).with_k(2);
-        for n in 1..=5 {
-            tree.publish(ConfigLevel::Store, json!({"n": n}), version(n), keys(["n"]))
-                .expect("publish");
-        }
-        // Holding v1 while current is v5 is 4 behind, past K=2.
-        match tree.update_for(Some(version(1))) {
-            SyncOutcome::Deliver(ConfigUpdate::Snapshot(snapshot)) => {
-                assert_eq!(snapshot.config_version_id, version(5));
-            }
-            other => panic!("expected a snapshot past K, got {other:?}"),
-        }
-        // But holding v4 is only 1 behind, within K=2, so a delta.
-        assert!(matches!(
-            tree.update_for(Some(version(4))),
-            SyncOutcome::Deliver(ConfigUpdate::Delta(_))
-        ));
     }
 
     #[test]
@@ -935,11 +874,11 @@ mod tests {
             Some(&json!({"a": 1, "b": 20})),
             "the effective document survives the round-trip"
         );
-        // And the history is intact: a store on v1 still gets a delta, not a forced snapshot.
-        assert!(matches!(
-            restored.update_for(Some(version(1))),
-            SyncOutcome::Deliver(ConfigUpdate::Delta(_))
-        ));
+        assert_eq!(
+            restored.effective_at(version(1)),
+            Some(&json!({"a": 1, "b": 2})),
+            "and so does the history"
+        );
     }
 
     #[test]
