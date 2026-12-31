@@ -45,9 +45,9 @@ one machine whose loss ends automatic take-over, and it is an extension inside t
 1. **Every cell runs A, and A is built now.** B and C are added to a running A, D replaces its database. None
    starts over: each begins from the base backup and the WAL that A already makes.
 2. **What A takes.** `pg_basebackup` once a day, and every WAL segment. PostgreSQL closes a segment at least
-   every `ARCHIVE_TIMEOUT` (60 seconds) while there are writes, and a job each minute ships it. At most the
-   timeout, one interval and one upload are lost: under 3 minutes as set, inside the target of 5. The daily
-   `pg_dump` stays: it is the copy that loads into another version of PostgreSQL.
+   every `POSTGRES_ARCHIVE_TIMEOUT` (60 seconds) while there are writes, and a job each minute ships it. At
+   most the timeout, one interval and one upload are lost: under 3 minutes as set, inside the target of 5. The
+   daily `pg_dump` stays: it is the copy that loads into another version of PostgreSQL.
 3. **Encrypted from the first copy, and only so.** Base backups and WAL go only to an rclone `crypt` remote
    (ADR-0276 decision 3). Any other remote is refused, and the refusal is an alert. The daily dump keeps its
    present behaviour with a warning, because stopping a copy that exists protects nothing.
