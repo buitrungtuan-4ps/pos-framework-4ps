@@ -23,6 +23,7 @@
 use core::future::Future;
 use core::num::NonZeroUsize;
 use core::time::Duration;
+use std::collections::HashSet;
 
 use pos_ports::PortError;
 use pos_ports::event_store::EventStore;
@@ -73,6 +74,14 @@ pub trait StoreCatalog {
     fn active_stores(
         &self,
     ) -> impl Future<Output = Result<Vec<(TenantId, StoreId)>, PortError>> + Send;
+
+    /// Every store with events its rollup has not counted, whatever its state in the registry: what an
+    /// archived store sends last is counted too (ADR-0384 decision 6).
+    fn stores_to_count(
+        &self,
+    ) -> impl Future<Output = Result<Vec<(TenantId, StoreId)>, PortError>> + Send {
+        async { Ok(Vec::new()) }
+    }
 }
 
 /// Takes the subjects a store has confirmed masking off its `erasures` node
@@ -97,7 +106,7 @@ pub struct FleetReport {
     pub failed: u64,
 }
 
-/// Projects every store in the fleet once, at most `settings.concurrency` at a time.
+/// Projects every active store once, and every other that has events to count, at most `settings.concurrency` at a time.
 ///
 /// A per-store failure is logged and counted in [`FleetReport::failed`], never propagated — one
 /// store's unreachable rollup row must not stop the rest of the fleet being kept current.
@@ -116,7 +125,10 @@ where
     R: RollupStore,
     Cat: StoreCatalog,
 {
-    let fleet = catalog.active_stores().await?;
+    let mut fleet = catalog.active_stores().await?;
+    let active: HashSet<_> = fleet.iter().copied().collect();
+    let others = catalog.stores_to_count().await?.into_iter();
+    fleet.extend(others.filter(|store| !active.contains(store)));
     let mut report = FleetReport::default();
     let passes = fleet.into_iter().map(|(tenant, store_id)| async move {
         let pass = project_rows(events, rollups, (tenant, store_id), &settings.pass).await;
@@ -389,6 +401,25 @@ mod tests {
             .expect("second pass");
         assert_eq!(second.folded, 0, "an idempotent pass folds nothing");
         assert_eq!(second.stores, 1);
+    }
+
+    /// A store archived in the registry is no longer in the fleet, and what it sent last is still counted.
+    #[tokio::test]
+    async fn an_archived_store_is_counted_while_it_has_events() {
+        struct Archived;
+        impl StoreCatalog for Archived {
+            async fn active_stores(&self) -> Result<Vec<(TenantId, StoreId)>, PortError> {
+                Ok(Vec::new())
+            }
+            async fn stores_to_count(&self) -> Result<Vec<(TenantId, StoreId)>, PortError> {
+                Ok(vec![(tenant(), store_id())])
+            }
+        }
+        let events = FakeStore::new();
+        append(&events, &dated(3, 2026, 3, 15)).await;
+        let rollups = FakeRollups::default();
+        let pass = project_fleet(&events, &rollups, &Archived, &FleetSettings::default()).await;
+        assert_eq!(pass.expect("a pass").folded, 3);
     }
 
     #[tokio::test]

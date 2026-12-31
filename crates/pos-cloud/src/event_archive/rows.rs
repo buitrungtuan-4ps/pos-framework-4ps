@@ -36,11 +36,12 @@ pub trait ArchiveRows: Send + Sync {
         month: ArchiveMonth,
         lock_timeout_ms: u32,
     ) -> impl Future<Output = Result<PartitionEnsured, String>> + Send;
+    /// `false` while the rollup has an event of the month to count.
     fn detach_month_partition(
         &self,
         month: ArchiveMonth,
         lock_timeout_ms: u32,
-    ) -> impl Future<Output = Result<(), String>> + Send;
+    ) -> impl Future<Output = Result<bool, String>> + Send;
     fn drop_detached_partition(
         &self,
         month: ArchiveMonth,
@@ -125,7 +126,7 @@ impl ArchiveRows for PostgresStore {
         &self,
         month: ArchiveMonth,
         lock_timeout_ms: u32,
-    ) -> Result<(), String> {
+    ) -> Result<bool, String> {
         Self::detach_month_partition(self, month, lock_timeout_ms)
             .await
             .map_err(text)
