@@ -89,6 +89,9 @@ pub struct ReadModels<Rg, Fl, Wh> {
     pub missing_events: Option<Arc<dyn super::missing::MissingEvents>>,
     /// What the checks of closed days found, which raises `reports_differ` (ADR-0385), or `None`.
     pub differing_reports: Option<Arc<dyn super::differ::DifferingReports>>,
+    /// Whether this cloud's server copies its own database, so that copies which stop raise `backup_behind`
+    /// (ADR-0388). Off where somebody else keeps the database.
+    pub copies_its_database: bool,
 }
 
 /// Reconciles the firing set against the store: opens a new alert for each firing condition that has
@@ -271,6 +274,9 @@ where
     );
     let differing = models.differing_reports.as_deref();
     firing.extend(super::differ::differ_alerts(differing, &tenant_ids).await);
+    if models.copies_its_database {
+        firing.extend(super::backup::backup_behind(&health, now));
+    }
     let mut salt = 0_u128;
     let (opened, resolved) = reconcile(alerts, now, &firing, || {
         salt += 1;

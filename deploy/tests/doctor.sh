@@ -37,7 +37,7 @@ run() {
 good=(DOMAIN=cloud.example.com ACME_EMAIL=ops@example.com)
 
 healthy
-run "D1 a ready box passes and names the next command" 0 'Next: DOMAIN=cloud.example.com ./bootstrap.sh' "${good[@]}"
+run "D1 a ready box passes and names the next command" 0 'Next: DOMAIN=cloud.example.com ACME_EMAIL=ops@example.com ./bootstrap.sh' "${good[@]}"
 run "D2 a URL in DOMAIN is refused with the bare host" 1 'fix: drop the scheme.*DOMAIN=cloud.example.com$' DOMAIN=https://cloud.example.com/ ACME_EMAIL=ops@example.com
 run "D3 no DOMAIN suggests this box's sslip.io name" 1 'DOMAIN=198-51-100-7.sslip.io' ACME_EMAIL=ops@example.com
 run "D4 acme-dns01 without a token fails" 1 'FAIL  TLS_MODE=acme-dns01 without CF_DNS_API_TOKEN' "${good[@]}" TLS_MODE=acme-dns01
@@ -70,7 +70,15 @@ run "D15 too little memory fails" 1 'FAIL  976 MiB of memory' "${good[@]}"
 printf 'MemTotal:        1700000 kB\n' > "$WORK/proc/meminfo"
 run "D16 enough to run but not to build warns" 0 'warn  1660 MiB of memory' "${good[@]}"
 run "D17 ... and not with prebuilt images" 0 'ok    1660 MiB of memory' "${good[@]}" POS_BOOTSTRAP_NO_BUILD=1
+printf 'MemTotal:        2097152 kB\n' > "$WORK/proc/meminfo"
+run "D20 2 GB is too little to build" 0 'warn  2048 MiB of memory' "${good[@]}"
 healthy
+mkdir -p "$WORK/deploy/secrets/tls"
+openssl req -x509 -newkey rsa:2048 -nodes -days 30 -subj /CN=cloud.example.com \
+  -keyout "$WORK/deploy/secrets/tls/privkey.pem" -out "$WORK/deploy/secrets/tls/fullchain.pem" 2>/dev/null
+run "D21 the next command keeps the TLS posture" 0 'Next: DOMAIN=cloud.example.com TLS_MODE=byo-cert ./bootstrap.sh' DOMAIN=cloud.example.com TLS_MODE=byo-cert
+rm -r "$WORK/deploy/secrets"
+run "D22 the next command names the DNS token and never shows it" 0 'CF_DNS_API_TOKEN=<your token>' "${good[@]}" TLS_MODE=acme-dns01 CF_DNS_API_TOKEN=not-shown
 shim timedatectl 'echo no'
 run "D18 an unsynchronised clock warns" 0 'warn  the clock is not synchronised' "${good[@]}"
 healthy
