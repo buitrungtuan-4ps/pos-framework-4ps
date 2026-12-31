@@ -55,7 +55,9 @@ fn a_commit_no_standby_confirms_fails_and_frees_its_connection() {
 
         assert!(waited, "nothing confirms the commit, so it waits");
         assert!(!confirmed.expect("asked"));
-        let write = write.expect("the wait was ended").expect("it did not panic");
+        let write = write
+            .expect("the wait was ended")
+            .expect("it did not panic");
         assert!(write.is_err(), "a commit on one disk was called a success");
         assert!(matches!(read, Ok(Ok(()))), "a read waits for nobody");
         assert!(matches!(word, Ok(Ok(()))), "the word on health is written");

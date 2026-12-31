@@ -21,7 +21,8 @@ umask 077
 DEPLOY="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 set -a
 # shellcheck source=/dev/null
-. "$DEPLOY/secrets/pos.env"
+if [ -s "$DEPLOY/secrets/pos.env" ]; then . "$DEPLOY/secrets/pos.env"
+elif [ "${JOINING:-0}" = 0 ]; then echo "FAILED   secrets/pos.env is not here: open the key bundle into secrets/ first" >&2; exit 1; fi
 # shellcheck source=/dev/null
 if [ -e "$DEPLOY/secrets/backup.env" ]; then . "$DEPLOY/secrets/backup.env"; fi
 set +a
@@ -45,7 +46,14 @@ say() { printf '%-8s %s\n' "$1" "$2"; }
 die() { printf 'FAILED   %s\n' "$1" >&2; exit 1; }
 stamp_now() { date -u +%Y%m%dT%H%M%SZ; }
 
-compose() { docker compose -f "$DEPLOY/compose.yml" "$@"; }
+compose() {
+  local files=(-f "$DEPLOY/compose.yml")
+  # A server of a cell of two (ADR-0389) also answers the other one. A drill's scratch copy never does.
+  if [ -e "$DEPLOY/secrets/server.env" ] && [[ "${COMPOSE_PROJECT_NAME:-}" != *-drill ]]; then
+    files+=(-f "$DEPLOY/compose.servers.yml")
+  fi
+  docker compose "${files[@]}" "$@"
+}
 pg_running() { [ -n "$(compose ps --status running -q postgres 2>/dev/null)" ]; }
 
 # Runs a command beside the database's volumes, whether or not PostgreSQL is up: a server whose disk

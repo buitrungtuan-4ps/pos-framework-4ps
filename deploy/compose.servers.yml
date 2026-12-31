@@ -1,0 +1,19 @@
+# What a cell of two servers adds to compose.yml (ADR-0389): PostgreSQL and the object store answer the
+# other server, on this server's private address only. deploy/server.sh and bootstrap.sh add this file once
+# secrets/server.env names that address. The traffic between the servers is not encrypted: it trusts the
+# provider's private network, which whoever runs server.sh states in PRIVATE_NETWORK_TRUSTED.
+services:
+  postgres:
+    ports:
+      - "${PRIVATE_ADDRESS:?set by server.sh}:5432:5432"
+    networks:
+      - servers
+  garage:
+    ports:
+      - "${PRIVATE_ADDRESS:?set by server.sh}:3901:3901"
+    networks:
+      - servers
+
+networks:
+  # Not internal: each reaches the other server, which `backend` cannot.
+  servers: {}

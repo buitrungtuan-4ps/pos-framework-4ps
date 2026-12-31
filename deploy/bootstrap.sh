@@ -64,6 +64,10 @@ umask 077
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SECRETS="$HERE/secrets"
 COMPOSE="$HERE/compose.yml"
+# A server of a cell of two also answers the other one (ADR-0389); server.sh writes this file.
+SERVER_ENV="$HERE/secrets/server.env"
+COMPOSE_FILES=(-f "$COMPOSE")
+if [ -e "$SERVER_ENV" ]; then COMPOSE_FILES+=(-f "$HERE/compose.servers.yml"); fi
 APP_UID=10001   # MUST match the poscloud uid created in deploy/Dockerfile.
 
 # 32 (or $1) random bytes as lowercase hex. openssl if present, else /dev/urandom.
@@ -894,6 +898,10 @@ fi
   if [[ "${BACKUP_COUNTRY:-}" =~ ^[A-Z]{2}$ ]]; then echo "BACKUP_COUNTRY=$BACKUP_COUNTRY"; fi
   echo "CELL_SIZE=$CELL_SIZE"
   sed -n '/^[A-Z_]*=/p' "$HERE/sizes/$CELL_SIZE.env"
+  if [ -e "$SERVER_ENV" ]; then
+    echo "COMPOSE_FILE=compose.yml:compose.servers.yml"
+    sed -n '/^PRIVATE_ADDRESS=/p' "$SERVER_ENV"
+  fi
 } > "$HERE/.env"
 chmod 644 "$HERE/.env"
 echo "write  .env (http=$CADDY_HTTP_PUBLISH https=$CADDY_HTTPS_PUBLISH size=$CELL_SIZE)"
@@ -923,10 +931,10 @@ elif command -v docker >/dev/null 2>&1; then
     # The deploy workflow sets this and POS_CLOUD_IMAGE/CADDY_IMAGE to the tags it just loaded,
     # so the box runs the prebuilt images and never rebuilds pos_cloud from source.
     echo "up     docker compose up -d (prebuilt images)"
-    docker compose -f "$COMPOSE" up -d
+    docker compose "${COMPOSE_FILES[@]}" up -d
   else
     echo "up     docker compose up -d --build"
-    docker compose -f "$COMPOSE" up -d --build
+    docker compose "${COMPOSE_FILES[@]}" up -d --build
   fi
 else
   echo "note   docker not found; when installed, run: docker compose -f \"$COMPOSE\" up -d --build"
@@ -953,7 +961,7 @@ fi
 #     up` has already recreated the stack is worse than not failing at all — the workflow goes red
 #     over an optional feature while the box it was meant to protect is already serving.
 if [ "${POS_BOOTSTRAP_NO_UP:-0}" != "1" ] && command -v docker >/dev/null 2>&1; then
-  garage_cli() { docker compose -f "$COMPOSE" exec -T garage /garage "$@" 2>/dev/null; }
+  garage_cli() { docker compose "${COMPOSE_FILES[@]}" exec -T garage /garage "$@" 2>/dev/null; }
 
   # Both halves of this go through the step 2b ladder. The guard has to distinguish "no
   # [artifacts] block yet" from "cannot read the file at all": the second is not a licence to
