@@ -20,12 +20,13 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use pos_contract_tests::fixtures;
+use pos_core::decision::Actor;
 use pos_edge::event_publish::EventPublisher;
 use pos_edge::{Edge, EdgeSession, InMemoryReceipts, StoreIdentity};
 use pos_fakes::{FakeLink, FakeStore};
 use pos_ports::{EventStore, Transactional, TxContext};
 use pos_proto::ReleaseTag;
-use pos_proto::ids::StoreId;
+use pos_proto::ids::{DeviceId, EmployeeId, StoreId, TableId};
 use pos_proto::ulid::Ulid;
 
 /// The store every case is.
@@ -94,6 +95,43 @@ async fn a_stop_drains_what_was_committed_since_the_last_pass() {
         0,
         "everything published must also be acknowledged, or the next boot re-sends it"
     );
+}
+
+/// Reads the link until it holds `count` events, or for four seconds: less than the loop's own five.
+async fn published(link: &FakeLink, count: usize) -> usize {
+    for _ in 0..400 {
+        if link.published().len() >= count {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    link.published().len()
+}
+
+#[tokio::test]
+async fn what_a_command_writes_is_sent_without_waiting_for_the_next_look() {
+    let edge = edge_over(FakeStore::default());
+    let link = FakeLink::new();
+    let publisher = EventPublisher::new(Arc::clone(&edge), link.clone(), ReleaseTag::new("v1.0.0"));
+    let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+    let running = tokio::spawn(publisher.run(async {
+        let _ignored = stopped.await;
+    }));
+    tokio::time::sleep(SETTLE).await;
+
+    let actor = Actor {
+        employee_id: EmployeeId::new(Ulid::from_u128(10)),
+        device_id: DeviceId::new(Ulid::from_u128(20)),
+    };
+    // Seating a table writes two events, in one commit and so in one batch.
+    for (table, sent) in [(100, 2), (101, 4)] {
+        let table = TableId::new(Ulid::from_u128(table));
+        edge.seat_table(actor, table, None).await.expect("seats");
+        assert_eq!(published(&link, sent).await, sent, "sent before the tick");
+    }
+
+    let _ignored = stop.send(());
+    running.await.expect("the loop stops");
 }
 
 #[tokio::test]

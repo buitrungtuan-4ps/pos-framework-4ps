@@ -10,6 +10,7 @@
 //! another keeps the turn it has. A command that asks a card terminal or a scale takes its turn only
 //! once it has the answer.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
@@ -32,6 +33,10 @@ pub(in crate::app) struct Turns {
     lock: tokio::sync::Mutex<()>,
     /// Set while the lock is held, so the same task's next command knows it already has the turn.
     holder: Mutex<Option<Holder>>,
+    /// Set once the command that has the turn opened a transaction.
+    wrote: AtomicBool,
+    /// Told when a turn that wrote ends.
+    written: tokio::sync::Notify,
 }
 
 impl Turns {
@@ -56,6 +61,9 @@ impl Drop for Turn<'_> {
         // Before the lock goes, which it does right after this.
         if let Some((turns, _)) = &self.outermost {
             turns.set_holder(None);
+            if turns.wrote.swap(false, Ordering::Relaxed) {
+                turns.written.notify_one();
+            }
         }
     }
 }
@@ -104,6 +112,13 @@ impl<S: EdgeStore> Edge<S> {
         }
     }
 
+    /// Resolves once a command that wrote has finished, at once when one did since the last call. For
+    /// the one loop that sends the outbox: it is told after the commit, so nothing waits for it. A
+    /// command that wrote nothing after all may resolve it too.
+    pub async fn written(&self) {
+        self.turns.written.notified().await;
+    }
+
     /// Opens the transaction a command commits in: the one way the application writes to the store.
     /// Without the turn it stops a debug build, so the command's first test finds it, and is logged by a
     /// shipped one, which writes all the same. The first one of a request that carries a key uses the key
@@ -121,6 +136,7 @@ impl<S: EdgeStore> Edge<S> {
             tracing::error!("a command wrote without its turn");
         }
         let mut tx = self.store.begin().await?;
+        self.turns.wrote.store(true, Ordering::Relaxed);
         if let Some((key, request)) = super::requests::take_for_commit() {
             self.store
                 .use_key(&mut tx, self.identity.store_id, &key, &request)
