@@ -79,6 +79,11 @@ remote_problem() {
   [ "$type" = crypt ] ||
     echo "the remote '$name' is ${type:-not in the rclone configuration}, not a crypt remote, so what it holds would not be encrypted (ADR-0276)"
 }
+# In a cell of two servers (ADR-0389) only the master copies: a standby would open a place of its own, and the
+# master would take that for a server that was recovered from it.
+only_on_the_master() {
+  if pg_running && [ "$(sql 'SELECT pg_is_in_recovery()' 2>/dev/null || true)" = t ]; then exit 0; fi
+}
 require_remote() { local why; why="$(remote_problem)"; [ -z "$why" ] || die "$why"; }
 remote_root() {
   local root="${RCLONE_REMOTE%/}"
@@ -103,9 +108,10 @@ require_newest_place() {
   die "another server was recovered from this one and ships to $newest. Nothing was sent: stop this server"
 }
 
-# Writes one of the cloud's own health rows, which its alerts read. $2 is JSON made of our own words.
+# Writes one of the cloud's own health rows, which its alerts read. $2 is JSON made of our own words. It
+# waits for no standby: a standby that is lost is one of the things to say.
 record_health() {
-  sql "INSERT INTO task_health (task, last_tick_at, detail)
+  sql "SET synchronous_commit = local; INSERT INTO task_health (task, last_tick_at, detail)
        VALUES ('$1', (extract(epoch FROM clock_timestamp()) * 1000)::bigint, '$2')
        ON CONFLICT (task) DO UPDATE SET last_tick_at = EXCLUDED.last_tick_at, detail = EXCLUDED.detail,
          updated_at = now()" >/dev/null

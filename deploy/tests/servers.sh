@@ -115,10 +115,11 @@ sleep 5
 
 echo "== a second one joins"
 new_server two
-mkdir "$WORK/bundle"
-for file in pos.env cloud.toml caddy.env garage.toml; do cp "$WORK/one/deploy/secrets/$file" "$WORK/bundle/"; done
+docker run --rm --user 0 -v "$WORK/one/deploy/secrets:/work" -w /work --entrypoint pos-cloud "$POS_CLOUD_IMAGE" \
+  keys bundle --out bundle.pkb cloud.toml pos.env caddy.env garage.toml > "$WORK/bundle.txt"
+passphrase="$(grep -oE '([0-9A-Z]{4}-){7}[0-9A-Z]{4}' "$WORK/bundle.txt")"
 began="$(now)"
-PRIVATE_NETWORK_TRUSTED=1 server two join 10.99.0.1 --secrets "$WORK/bundle" --address 10.99.0.2
+PRIVATE_NETWORK_TRUSTED=1 server two join 10.99.0.1 --bundle "$WORK/one/deploy/secrets/bundle.pkb" --address 10.99.0.2 <<<"$passphrase"
 echo "MEASURED joined in $(($(now) - began)) s"
 watch two
 server two status

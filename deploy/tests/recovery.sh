@@ -177,6 +177,10 @@ if recovery two objects.sh send >/dev/null 2>&1; then fail "a recovered server w
 recovery two objects.sh restore
 if objects two check --download "$WORK/pictures" posobjects:pos-artifacts/media >/dev/null 2>&1; then ok "every object is back, byte for byte"; else fail "the objects differ"; fi
 recovery two objects.sh send
+objects two move posobjects:pos-artifacts/media posobjects:pos-artifacts/elsewhere >/dev/null
+if recovery two objects.sh send > "$WORK/out" 2>&1; then fail "a store that lost its objects does not empty the copy"
+else expect "a store that lost its objects does not empty the copy" "$(grep -c 'are gone from the object store' "$WORK/out")" 1; fi
+objects two move posobjects:pos-artifacts/elsewhere posobjects:pos-artifacts/media >/dev/null
 objects two delete posobjects:pos-artifacts/media/picture-1
 recovery two objects.sh send
 expect "an object deleted after it was sent is kept aside for a while" \

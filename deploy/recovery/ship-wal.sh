@@ -6,6 +6,7 @@
 set -euo pipefail
 . "$(cd "$(dirname "$0")" && pwd)/lib.sh"
 
+only_on_the_master
 require_remote
 # One at a time: a base backup waits for its turn, cron's next minute has nothing to add.
 exec 9>"$STATE/ship.lock"

@@ -8,6 +8,7 @@ set -euo pipefail
 keep="${BASE_KEEP:-7}"
 [[ "$keep" =~ ^[1-9][0-9]*$ ]] || die "BASE_KEEP='$keep' is not a number of base backups"
 
+only_on_the_master
 require_remote
 pg_running || die "PostgreSQL is not running"
 exec 8>"$STATE/base.lock"

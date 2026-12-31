@@ -220,7 +220,6 @@ join() {
   while [ $# -gt 0 ]; do
     case "$1" in
       --bundle) bundle="${2:?--bundle needs a file}"; shift 2 ;;
-      --secrets) opened="${2:?--secrets needs a folder}"; shift 2 ;; # a bundle that is open already
       --address) ADDRESS="${2:?--address needs an address}"; shift 2 ;;
       *) echo "unknown argument: $1" >&2; exit 2 ;;
     esac
@@ -231,16 +230,22 @@ join() {
   if [ -z "$ADDRESS" ]; then ADDRESS="$(ip -4 route get "$master" | sed -n 's/.* src \([0-9.]*\).*/\1/p')"; fi
   private "$ADDRESS"; here "$ADDRESS"
   [ "$ADDRESS" != "$master" ] || die "$master is this server"
-  if [ -n "$bundle" ]; then
+  [ -n "$bundle" ] || die "say where the key bundle is: --bundle <file>"
+  if [ ! -s "$DEPLOY/secrets/pos.env" ]; then
+    local image="${POS_CLOUD_IMAGE:-pos-cloud:local}"
+    if ! docker image inspect "$image" >/dev/null 2>&1; then
+      say build "the cloud's image, which also opens the bundle"
+      docker build -q -f "$DEPLOY/Dockerfile" -t "$image" "$DEPLOY/.." >/dev/null
+    fi
     opened="$(mktemp -d "$DEPLOY/secrets/opened.XXXXXX")"
     cp "$bundle" "$opened/bundle.pkb"
-    docker run --rm -it --user 0 -v "$opened:/work" -w /work --entrypoint pos-cloud "${POS_CLOUD_IMAGE:-pos-cloud:local}" \
-      keys bundle-open bundle.pkb --to files
-    opened="$opened/files"
+    local passphrase=""
+    read -rsp "The bundle's recovery passphrase: " passphrase; echo
+    docker run --rm -i --user 0 -v "$opened:/work" -w /work --entrypoint pos-cloud "$image" \
+      keys bundle-open bundle.pkb --to files <<<"$passphrase"
+    open_secrets "$opened/files"
+    rm -rf "$opened"
   fi
-  [ -n "$opened" ] || die "say where the key bundle is: --bundle <file>"
-  open_secrets "$opened"
-  case "$opened" in "$DEPLOY"/secrets/opened.*) rm -rf "$(dirname "$opened")" ;; esac
   . "$DEPLOY/secrets/pos.env"
   # With two addresses behind the name, the authority's check reaches the other server half of the time.
   [ "$(sed -n 's/^TLS_MODE=//p' "$DEPLOY/secrets/caddy.env")" != acme-http01 ] ||

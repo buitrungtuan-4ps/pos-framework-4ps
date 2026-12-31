@@ -5,6 +5,7 @@
 set -euo pipefail
 . "$(cd "$(dirname "$0")" && pwd)/lib.sh"
 
+only_on_the_master
 reasons=()
 now="$(date +%s)"
 since() { echo $((now - $(cat "$STATE/$1" 2>/dev/null || echo 0))); }
@@ -22,6 +23,7 @@ case "$(cat "$STATE/problem" 2>/dev/null || true)" in
   differs) reasons+=(copy_differs) ;;
 esac
 if [ -n "$(objects_waiting)" ]; then reasons+=(objects_not_restored)
+elif [ -e "$STATE/objects.vanished" ]; then reasons+=(objects_vanished)
 elif [ "$(since objects)" -gt 3600 ]; then reasons+=(objects_not_copied); fi
 drilled="$(since drilled)"
 if [ ! -e "$STATE/drilled" ]; then drilled="$(since installed)"; fi
@@ -31,6 +33,8 @@ used="$(in_pg df -P "$PGDATA_DIR" "$ARCHIVE" </dev/null | awk 'NR > 1 { sub("%",
 if pg_running; then
   [ "$(sql "SELECT last_failed_time IS NULL OR last_failed_time < coalesce(last_archived_time, '-infinity') FROM pg_stat_archiver" || echo f)" = t ] ||
     reasons+=(archiving_fails)
+  [ "$(sql "SELECT current_setting('synchronous_standby_names') = '' OR EXISTS (SELECT 1 FROM pg_stat_replication
+    WHERE state = 'streaming' AND sync_state = 'sync')" || echo f)" = t ] || reasons+=(standby_lost)
   if [ "$(sql "SELECT to_regclass('einvoice_hold') IS NOT NULL" || echo f)" = t ] &&
     [ "$(sql 'SELECT count(*) FROM einvoice_hold' || echo 0)" != 0 ]; then reasons+=(einvoices_held); fi
 else

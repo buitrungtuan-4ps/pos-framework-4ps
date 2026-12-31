@@ -50,12 +50,10 @@ backends fit ~1.4 GB, sized for a small VPS. A larger cell names its size: `CELL
 `bootstrap.sh` runs takes the memory, CPU and PostgreSQL settings in [`sizes/`](sizes/), and a later run keeps
 them ([`capacity-and-reliability.md`](../docs/capacity-and-reliability.md) §2 says which size suits which fleet).
 
-This lane runs **one** `pos_cloud` container, which is enough for a cell on one box. The binary
-itself may run as several nodes over one database
-([ADR-0309](../docs/adr/0309-the-clouds-background-jobs-run-on-one-node-under-a-postgresql-lease.md)):
-each background job runs on the node holding its PostgreSQL lease and moves when that node dies. A
-cell that wants a second node for failover runs it on [Kubernetes](../k8s/README.md) or behind its
-own load balancer, not with `docker compose --scale`, because the Caddyfile names one upstream. The
+This lane runs **one** `pos_cloud` container a server. A cell that wants more than one server adds a second
+([below](#a-second-server)), or runs on [Kubernetes](../k8s/README.md); never with `docker compose --scale`,
+because the Caddyfile names one upstream. The background jobs run on one of the nodes at a time
+([ADR-0309](../docs/adr/0309-the-clouds-background-jobs-run-on-one-node-under-a-postgresql-lease.md)). The
 optional `[job_lease]` table in `cloud.toml` (`heartbeat_secs` 5, `lease_secs` 20) tunes the leases;
 [`capacity-and-reliability.md`](../docs/capacity-and-reliability.md) §10 says what it does.
 
@@ -133,14 +131,15 @@ directory mounted (as root, so it can read every file; ownership is kept):
 
 ```bash
 keys() { docker compose run --rm --no-deps --user 0 -v "$PWD/secrets:/work" -w /work \
-  -e POS_CLOUD_CONFIG=/work/cloud.toml pos_cloud pos-cloud keys "$@"; }
+  -e POS_CLOUD_CONFIG=/work/cloud.toml pos_cloud keys "$@"; }
 ```
 
 - `keys status` lists the keys `cloud.toml` holds, by register number and fingerprint (never a
   value), with how each is kept and rotated, and names K21, the store-LAN root, which the database
   holds (its fingerprint is on the console's Keys and Devices screens).
 - `keys bundle --out key-bundle-<date>.pkb cloud.toml pos.env nats.conf caddy.env` (add
-  `nats-ca/ca.key` and your rclone configuration where they exist) seals those files into one
+  `backup.env`, `nats-ca/ca.key` and your rclone configuration where they exist, and `garage.toml` for a
+  second server, which must know the object store's own secret) seals those files into one
   encrypted file in `secrets/` and writes a recovery sheet beside it. The **recovery passphrase is
   shown once** on the terminal and stored nowhere: write it on the sheet or keep it in your password
   manager, and copy the bundle off the host. Make a new bundle after every rotation.
@@ -265,6 +264,32 @@ silently unrestorable backup fails it. It runs for real each night against a ser
 [`nightly.yml`](../.github/workflows/nightly.yml)'s `restore-drill` job, and can be pointed at the box
 (a reachable `PGHOST`) for the weekly drill on production data. The store-backup half of the drill is
 edge WAL shipping (P9, spike A4) and joins when that lands.
+
+### A second server
+
+One server loses at most a few minutes with the copies below. A second one ([ADR-0389](../docs/adr/0389-a-server-joins-a-cell-with-one-command.md))
+has every write on its disk before the write is answered, serves visitors beside the first, and takes over in
+seconds when a person says so. Both must be in one provider's private network, which you state that you trust:
+what the servers say to each other there is not encrypted. The cell's certificate must come from `acme-dns01`
+or `byo-cert`, since a name with two addresses cannot use `acme-http01`.
+
+1. On the first server: `PRIVATE_NETWORK_TRUSTED=1 ./server.sh share <its private address>`. PostgreSQL
+   restarts once. Make a new key bundle, with `garage.toml` in it.
+2. On the new server, with Docker, a copy of this repository's `deploy/` and the bundle, run the line that
+   `share` printed. It asks for the bundle's passphrase and does the rest: it copies the database, follows it,
+   takes a copy of the objects, and serves.
+3. Add the new server's public address to the cell's name in DNS, beside the first.
+
+| What happened | What you do |
+|---|---|
+| The standby is gone | Nothing if it comes back. The console reads and refuses changes, stores sell on. For longer: `./server.sh alone` on the master |
+| The master is gone | Switch it off at the provider, then `./server.sh take-over --old-server-is-off` on the standby |
+| The old one comes back | It stops by itself. `./server.sh rejoin` on it makes it the standby |
+| An upgrade | The standby first; `./server.sh take-over` on it; then `rejoin` on the other, and upgrade that |
+| One server is enough again | `./server.sh leave` on the standby |
+
+`./server.sh status` says what each is. [`tests/servers.sh`](tests/servers.sh) does all of this under a flow of
+sales, with Docker, in about seven minutes.
 
 ### Continuous backup
 

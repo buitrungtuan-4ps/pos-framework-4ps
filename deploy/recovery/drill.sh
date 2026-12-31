@@ -5,6 +5,7 @@
 set -euo pipefail
 . "$(cd "$(dirname "$0")" && pwd)/lib.sh"
 
+only_on_the_master
 require_remote
 pg_running || die "PostgreSQL is not running"
 exec 7>"$STATE/drill.lock"

@@ -26,10 +26,10 @@ cell's secrets, a copy of the database, a private way to talk to the first, and 
    `secrets/server.env`, and both commands refuse without it, as they refuse an address that is not a private
    one. Two sites, or a provider without such a network, need a tunnel or TLS between the servers. That is a
    later change with a human security reviewer.
-3. **What the new server then does by itself.** Checks itself (`doctor.sh`); opens the bundle; copies the
-   database and follows it; becomes the confirming standby once it has caught up, so that it slows nobody
-   before; takes a copy of the objects; starts `pos_cloud` and Caddy; and reports itself ready only when
-   `/ready` answers.
+3. **What the new server then does by itself.** Opens the bundle; copies the database and follows it; makes
+   its object store one of two; starts `pos_cloud` and Caddy; and reports itself ready only when `/ready`
+   answers. The master does its part by itself too: a watch, started by cron, finds the newcomer, waits until
+   it has caught up, lays the objects out on both, and only then lets writes wait for it.
 4. **Every `pos_cloud` finds the master itself.** `database_url` names all servers with
    `target_session_attrs=read-write`. The Rust client was read and does this: it tries the hosts in order and
    passes over one that is read only. One thing must change with it: today the time to open a connection
@@ -39,12 +39,16 @@ cell's secrets, a copy of the database, a private way to talk to the first, and 
    stop. If that does not answer, the person must confirm that it is switched off. It then promotes, which
    starts a new timeline. A server that starts, and every 5 seconds while it runs, asks the other for its
    timeline; one that finds a newer timeline than its own stops its PostgreSQL and `pos_cloud`. It rejoins as
-   a standby with `deploy/server.sh rejoin`.
+   a standby with `deploy/server.sh rejoin`: `pg_rewind` where the new master still has the log since the two
+   were equal, and else a new copy.
    - **Two masters can exist in one way only**: people confirm a take-over on one side and run `alone`
      (decision 6) on the other while both live and cannot reach each other. No software on two servers can
      prevent that; both commands say so before they ask.
    - **A commit that was cancelled while it waited for the standby is already on the old master's disk.**
      Nobody was told that it succeeded, and `pg_rewind` discards it when that server rejoins.
+   - **Between the loss of the master and the take-over the standby answers no reads either**: its `pos_cloud`
+     serves from the master, so that nobody reads what is seconds old. An old master that comes back serves
+     what it last knew for a few seconds, until its watch has asked the other.
 6. **While the standby is lost, the cloud refuses writes at once and goes on answering reads.** Left alone,
    every commit would wait and fill the pool until reads stop too. So each `pos_cloud` asks the database every
    second whether a confirming standby is there. While it is not, a request that writes is answered `503` with
@@ -94,6 +98,9 @@ Everything between is the command's.
   lost", not "always up". That is C.
 - Every commit waits for a round trip to the other server, well under a millisecond inside one site. ADR-0179
   keeps failover inside one country.
+- The key bundle gains the object store's own secret (`garage.toml`), which the second server must share.
+- Only the master copies to the second place of ADR-0388. After a take-over the new one starts a place of its
+  own.
 - Limits counted in memory (ADR-0309) allow up to twice their figure.
 - Two servers at one site share its fire and its power. The copies of ADR-0388 rest elsewhere and stay needed.
 
