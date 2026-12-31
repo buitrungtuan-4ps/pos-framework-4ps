@@ -90,6 +90,8 @@ now() { date +%s; }
 # after TIME PATTERN — seconds from TIME until a line that matches PATTERN was seen after it.
 after() { awk -v from="$1" -v want="$2" '$1 > from && $0 ~ want { print $1 - from; exit }' "$WORK/seen"; }
 until_seen() { for _ in $(seq "$3"); do if [ -n "$(after "$1" "$2")" ]; then return; fi; sleep 1; done; fail "nothing like '$2' within $3 s"; }
+# sold TIME — seconds from TIME until the first sale confirmed after it.
+sold() { for _ in $(seq 60); do if awk -v from="$1" '$2 > from { print $2 - from; found = 1; exit } END { exit !found }' "$WORK/confirmed"; then return; fi; sleep 1; done; echo none; }
 none_lost() { # SERVER
   sql "$1" 'SELECT id FROM sales ORDER BY 1' | sort > "$WORK/held"
   expect "every confirmed sale is on $1" "$(cut -d' ' -f1 "$WORK/confirmed" | sort | comm -23 - "$WORK/held" | wc -l)" 0
@@ -133,7 +135,7 @@ expect "no read failed while writes were refused" "$(awk -v from="$at" '$1 > fro
 at="$(now)"
 power_on two
 until_seen "$at" 'write=401' 90
-echo "MEASURED writes taken again $(after "$at" 'write=401') s after it came back"
+echo "MEASURED the first sale confirmed $(sold "$at") s after it came back"
 
 echo "== it is lost for longer, and a person lets the master go on alone"
 power_off two
@@ -141,7 +143,7 @@ sleep 10
 at="$(now)"
 server one alone
 until_seen "$at" 'write=401' 30
-echo "MEASURED writes taken $(after "$at" 'write=401') s after 'alone'"
+echo "MEASURED the first sale confirmed $(sold "$at") s after 'alone'"
 sleep 3
 power_on two
 sleep 5
@@ -156,8 +158,9 @@ if server two take-over > "$WORK/out" 2>&1; then fail "a silent master is not ta
 expect "a silent master is not taken over without a word" "$(grep -c 'Switch it off' "$WORK/out")" 1
 took="$(now)"
 server two take-over --old-server-is-off
-until_seen "$at" 'write=401' 60
-echo "MEASURED writes taken $(after "$took" 'write=401') s after 'take-over', $(after "$at" 'write=401') s after the loss"
+echo "MEASURED the first sale confirmed $(sold "$took") s after 'take-over', which was given $((took - at)) s after the loss"
+until_seen "$took" 'read=200' 60
+echo "MEASURED reads served again $(after "$took" 'read=200') s after 'take-over'"
 echo "what a client saw, second by second from the loss:"
 awk -v from="$at" '$1 >= from && $1 <= from + 40 { line = $2 " " $3; if (line != last) print "  +" $1 - from " s  " line; last = line }' "$WORK/seen"
 sleep 5
@@ -175,9 +178,8 @@ expect "it is the standby now" "$(sql one 'SELECT pg_is_in_recovery()')" t
 echo "== a planned change of master, as for an upgrade"
 at="$(now)"
 server one take-over
-until_seen "$at" 'write=401' 60
-echo "MEASURED writes were not taken for $(awk -v from="$at" '$1 >= from && !/write=401/' "$WORK/seen" | cut -d' ' -f1 | sort -u | wc -l) different seconds"
-sleep 5
+sleep 20
+echo "MEASURED the longest time between two confirmed sales was $(awk -v from="$at" '$2 >= from - 2 { if (last && $2 - last > gap) gap = $2 - last; last = $2 } END { print gap }' "$WORK/confirmed") s"
 none_lost one
 for _ in $(seq 60); do if [ -e "$WORK/two/backups/recovery/fenced" ]; then break; fi; sleep 1; done
 server two rejoin

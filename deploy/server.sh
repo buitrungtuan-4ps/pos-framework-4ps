@@ -14,7 +14,7 @@
 #
 # The servers speak over the provider's private network without encryption. Whoever runs this states that
 # the network is trusted: PRIVATE_NETWORK_TRUSTED=1. Two sites need a tunnel, which this does not make.
-set -euo pipefail
+set -Eeuo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 # A server that joins has no secrets yet: they are in the bundle.
 if [ "${1:-}" = join ]; then JOINING=1; (umask 077 && mkdir -p "$HERE/secrets"); fi
@@ -89,7 +89,7 @@ garage_answers() { garage status >/dev/null; }
 # objects and the keys stay; only which server holds what is decided again.
 garage_copies() {
   local toml="$DEPLOY/secrets/garage.toml"
-  if grep -q "^replication_factor = $1\$" "$toml" && garage_answers; then return; fi
+  if [ "${2:-}" != afresh ] && grep -q "^replication_factor = $1\$" "$toml" && garage_answers; then return; fi
   compose --progress quiet stop garage
   sed -i "s/^replication_factor = .*/replication_factor = $1/; /^rpc_public_addr/d" "$toml"
   sed -i "/^rpc_bind_addr/a rpc_public_addr = \"$ADDRESS:3901\"" "$toml"
@@ -101,17 +101,27 @@ garage_copies() {
 }
 garage_node() { garage node id -q; }
 garage_layout() { # NODE ZONE [NODE ZONE]
+  local version args=("$@")
+  version="$(garage layout show | sed -n 's/^Current cluster layout version: *//p')"
   while [ $# -gt 0 ]; do garage layout assign -z "$2" -c "${GARAGE_CAPACITY:-100G}" "${1%@*}" >/dev/null; shift 2; done
-  garage layout apply --version 1 >/dev/null
+  garage layout apply --version $((${version:-0} + 1)) >/dev/null || true
+  # What counts is that each has its place: asked again after a stop half way, nothing is left to apply.
+  local shown; shown="$(garage layout show | sed '/STAGED/,$d')"
+  set -- "${args[@]}"
+  while [ $# -gt 0 ]; do
+    [[ "$shown" == *"${1:0:16}"*"$2"* ]] || die "the object store did not take the layout with $2"
+    shift 2
+  done
 }
 
 # --- PostgreSQL ------------------------------------------------------------------------------------
 # What both servers need: the other may follow, a lost one is noticed in seconds, and one that stays away
-# cannot fill the disk. wal_log_hints is what lets an old master be turned into a standby.
+# cannot fill the disk. wal_log_hints, and a gigabyte of kept log, are what let an old master be turned into a
+# standby without copying the whole database.
 allow_following() {
   in_pg sh -c "grep -q '^host replication all all' $PGDATA_DIR/pg_hba.conf || echo 'host replication all all scram-sha-256' >> $PGDATA_DIR/pg_hba.conf" </dev/null
   local setting
-  for setting in "wal_log_hints = on" "wal_sender_timeout = '5s'" "wal_receiver_timeout = '5s'" "max_slot_wal_keep_size = '${SLOT_WAL_KEEP:-10GB}'"; do
+  for setting in "wal_log_hints = on" "wal_keep_size = '1GB'" "wal_sender_timeout = '5s'" "wal_receiver_timeout = '5s'" "max_slot_wal_keep_size = '${SLOT_WAL_KEEP:-10GB}'"; do
     sql "ALTER SYSTEM SET $setting" >/dev/null
   done
   sql "CREATE SCHEMA IF NOT EXISTS servers;
@@ -188,7 +198,8 @@ receiving() { [ -n "$(sql "SELECT 1 FROM pg_stat_wal_receiver WHERE status = 'st
 # From here the master's watch does its part: it sees the line, waits until this server has caught up, and
 # then answers no write before this server has it.
 offer() { # MASTER
-  garage_copies 2
+  # Afresh, because the master makes the layout anew and an old one here would contradict it.
+  garage_copies 2 afresh
   sql_at "$1" "INSERT INTO servers.standby (address, garage_node) VALUES ('$ADDRESS', '$(garage_node)')
     ON CONFLICT (address) DO UPDATE SET garage_node = EXCLUDED.garage_node, since = now()" >/dev/null
   say wait "for the master to adopt this server"
@@ -269,7 +280,7 @@ adopt() { # as the master, once the standby has caught up
   say adopt "$address has caught up"
   record PEER_ADDRESS "$address"
   PEER="$address"
-  garage_copies 2
+  garage_copies 2 afresh
   garage node connect "$node" >/dev/null || true
   garage_layout "$(garage_node)" "$(name_of "$ADDRESS")" "$node" "$(name_of "$address")"
   garage repair --yes tables >/dev/null || true
@@ -362,18 +373,23 @@ rejoin() {
   sql_at "$PEER" "SELECT pg_drop_replication_slot(slot_name) FROM pg_replication_slots WHERE slot_name = '$(name_of "$ADDRESS")' AND NOT active" >/dev/null
   sql_at "$PEER" "SELECT pg_create_physical_replication_slot('$(name_of "$ADDRESS")', true)" >/dev/null
   # What this server alone holds was answered to nobody, and goes. pg_rewind copies only what differs.
-  if in_pg gosu postgres pg_rewind -R -D "$PGDATA_DIR" --source-server="$(following "$PEER" "$(name_of "$ADDRESS")") dbname=postgres" </dev/null; then
-    in_pg sh -c "echo \"primary_slot_name = '$(name_of "$ADDRESS")'\" >> $PGDATA_DIR/postgresql.auto.conf
+  local name rewound=0; name="$(name_of "$ADDRESS")"
+  if in_pg gosu postgres pg_rewind -R -D "$PGDATA_DIR" --source-server="$(following "$PEER" "$name") dbname=postgres" </dev/null; then
+    in_pg sh -c "echo \"primary_slot_name = '$name'\" >> $PGDATA_DIR/postgresql.auto.conf
       sed -i '/^synchronous_standby_names/d' $PGDATA_DIR/postgresql.auto.conf" </dev/null
-  else
-    say copy "the two have too little in common; the whole database is copied again"
-    in_pg find "$PGDATA_DIR" -mindepth 1 -delete </dev/null
-    copy_from "$PEER"
+    in_pg rm -f "$PLACE_FILE" </dev/null
+    compose --progress quiet up -d --no-deps postgres garage
+    if wait_for "${REWIND_WAIT:-120}" receiving; then rewound=1; else compose --progress quiet stop postgres; fi
   fi
-  in_pg rm -f "$PLACE_FILE" </dev/null
+  if [ "$rewound" = 0 ]; then
+    say copy "$PEER no longer has the log this server would need; the whole database is copied again"
+    in_pg find "$PGDATA_DIR" -mindepth 1 -delete </dev/null
+    in_pg rm -f "$PLACE_FILE" </dev/null
+    copy_from "$PEER"
+    compose --progress quiet up -d --no-deps postgres garage
+    wait_for 600 receiving || die "this server does not receive from $PEER"
+  fi
   rm -f "$STATE/fenced"
-  compose --progress quiet up -d --no-deps postgres garage
-  wait_for 600 receiving || die "this server does not receive from $PEER"
   offer "$PEER"
   compose --progress quiet up -d --no-deps pos_cloud
   wait_for 180 serves || die "the cloud does not serve here yet: docker compose logs pos_cloud"
