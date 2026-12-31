@@ -373,11 +373,9 @@ async fn a_store_has_reported_once_what_it_sent_is_counted() {
         .await
         .expect("it says so");
     let read = async || {
-        let rows = bench
-            .pg
-            .rollups()
-            .stores_reported(tenant, None, (None, None));
-        coverage(&rows.await.expect("read"), None, 100_000)
+        let rollups = bench.pg.rollups();
+        let rows = rollups.stores_reported(tenant, None, (None, None)).await;
+        coverage(&rows.expect("read"), None, 100_000)
     };
     let before = read().await;
     assert_eq!(before.not_whole.len(), 1);
