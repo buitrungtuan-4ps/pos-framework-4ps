@@ -44,13 +44,38 @@ new_server() {
   tar -C "$HERE/.." --exclude=./secrets --exclude=./.env -cf - . | { mkdir "$WORK/$1/deploy" && tar -C "$WORK/$1/deploy" -xf -; }
   mkdir -p "$WORK/$1/deploy/secrets"
   printf 'POSTGRES_USER=pos\nPOSTGRES_PASSWORD=test\nPOSTGRES_DB=poscloud\n' > "$WORK/$1/deploy/secrets/pos.env"
-  printf 'RCLONE_REMOTE=sealed:cell\n' > "$WORK/$1/deploy/secrets/backup.env"
+  printf 'RCLONE_REMOTE=sealed:cell\nDISK_WARN_PCT=101\n' > "$WORK/$1/deploy/secrets/backup.env"
   touch "$WORK/$1/deploy/secrets/caddy.env"
+  printf 'admin_setup_token = "x"\n[cell]\ncell_id = "test1"\n' > "$WORK/$1/deploy/secrets/cloud.toml"
+  printf 'metadata_dir = "/var/lib/garage/meta"\ndata_dir = "/var/lib/garage/data"\ndb_engine = "lmdb"\nreplication_factor = 1\nrpc_bind_addr = "0.0.0.0:3901"\nrpc_secret = "%064d"\n[s3_api]\ns3_region = "garage"\napi_bind_addr = "0.0.0.0:3900"\n' 7 \
+    > "$WORK/$1/deploy/secrets/garage.toml"
 }
 start_database() {
   compose "$1" up -d --no-deps postgres
   for _ in $(seq 60); do if sql "$1" 'SELECT 1' >/dev/null 2>&1; then return; fi; sleep 1; done
   echo "the database of $1 did not start" >&2; exit 1
+}
+# The object store as bootstrap.sh makes it, with its keys in cloud.toml.
+garage() { compose "$1" exec -T garage /garage "${@:2}" </dev/null 2>/dev/null; }
+start_objects() {
+  compose "$1" up -d --no-deps garage
+  for _ in $(seq 30); do if garage "$1" status >/dev/null; then break; fi; sleep 1; done
+  garage "$1" layout assign -z pos -c 1G "$(garage "$1" node id -q | cut -d@ -f1)" >/dev/null
+  garage "$1" layout apply --version 1 >/dev/null
+  garage "$1" bucket create pos-artifacts >/dev/null
+  local key; key="$(garage "$1" key create pos-cloud)"
+  garage "$1" bucket allow --read --write pos-artifacts --key "$(awk -F': *' '/Key ID/ { print $2 }' <<<"$key")" >/dev/null
+  { printf '\n[artifacts]\nendpoint = "http://garage:3900"\nbucket = "pos-artifacts"\nregion = "garage"\n'
+    awk -F': *' '/Key ID/ { print "access_key_id = \"" $2 "\"" } /Secret key/ { print "secret_access_key = \"" $2 "\"" }' <<<"$key"
+  } >> "$WORK/$1/deploy/secrets/cloud.toml"
+}
+# objects SERVER RCLONE-ARGS... — rclone on that server's own bucket, `posobjects:pos-artifacts`.
+objects() {
+  local toml="$WORK/$1/deploy/secrets/cloud.toml"
+  RCLONE_CONFIG_POSOBJECTS_TYPE=s3 RCLONE_CONFIG_POSOBJECTS_PROVIDER=Other RCLONE_CONFIG_POSOBJECTS_REGION=garage \
+    RCLONE_CONFIG_POSOBJECTS_ENDPOINT="http://$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$(compose "$1" ps -q garage)"):3900" \
+    RCLONE_CONFIG_POSOBJECTS_ACCESS_KEY_ID="$(sed -n 's/^access_key_id = "\(.*\)"/\1/p' "$toml")" \
+    RCLONE_CONFIG_POSOBJECTS_SECRET_ACCESS_KEY="$(sed -n 's/^secret_access_key = "\(.*\)"/\1/p' "$toml")" rclone "${@:2}"
 }
 # Every sale the database confirmed, with the second it was confirmed in: the truth the recovery is held to.
 sell() {
@@ -67,6 +92,10 @@ rows() { sql "$1" "SELECT count(*), coalesce(sum(hashtextextended(t::text, 0)::n
 
 new_server one
 start_database one
+start_objects one
+mkdir "$WORK/pictures"
+for n in $(seq 25); do head -c 20000 /dev/urandom > "$WORK/pictures/picture-$n"; done
+objects one copy "$WORK/pictures" posobjects:pos-artifacts/media
 for file in "$HERE"/../../crates/adapters/store-postgres/migrations/0*.sql; do
   compose one exec -T postgres psql -X -q -v ON_ERROR_STOP=1 -U pos -d poscloud < "$file" >/dev/null
 done
@@ -85,7 +114,7 @@ sed -i 's/plain:/sealed:/' "$WORK/one/deploy/secrets/backup.env"
 
 echo "== continuous backup on, sales running"
 recovery one install.sh
-expect "the cron file runs all three jobs" "$(grep -cE 'ship-wal|base-backup|drill' "$CRON_DIR/pos-cloud-recovery")" 3
+expect "the cron file runs all four jobs" "$(grep -cE 'ship-wal|objects|base-backup|drill' "$CRON_DIR/pos-cloud-recovery")" 4
 sell one & writer=$!
 sleep 5
 sql one 'SELECT pg_switch_wal()' >/dev/null; sleep 2
@@ -101,6 +130,11 @@ echo "== the drill"
 if recovery one drill.sh; then ok "the drill passes while sales run"; else fail "the drill"; fi
 expect "the cloud can read that it did" "$(sql one "SELECT detail->>'ok' FROM task_health WHERE task = 'backup_drill'")" true
 if recovery one check.sh; then ok "all keeps up"; else fail "the check: $(cat "$WORK/one/backups/recovery/status.json")"; fi
+
+sed -i "s/^DISK_WARN_PCT=.*/DISK_WARN_PCT=1/" "$WORK/one/deploy/secrets/backup.env"
+recovery one check.sh >/dev/null 2>&1 || true
+expect "a disk that fills is said" "$(sql one "SELECT detail->'reasons' FROM task_health WHERE task = 'cloud_backup'")" '["disk_filling"]'
+sed -i "s/^DISK_WARN_PCT=.*/DISK_WARN_PCT=101/" "$WORK/one/deploy/secrets/backup.env"
 
 echo "== a mistake, and then the server is lost"
 sleep 3
@@ -138,7 +172,16 @@ ok "every other table was compared"
 
 echo "== the new server ships for itself, and the old one that came back does not"
 recovery two install.sh
-if recovery one ship-wal.sh > "$WORK/out" 2>&1; then sleep 65; recovery one ship-wal.sh > "$WORK/out" 2>&1 || true; fi
+start_objects two
+if recovery two objects.sh send >/dev/null 2>&1; then fail "a recovered server without its objects sends none"; else ok "a recovered server without its objects sends none"; fi
+recovery two objects.sh restore
+if objects two check --download "$WORK/pictures" posobjects:pos-artifacts/media >/dev/null 2>&1; then ok "every object is back, byte for byte"; else fail "the objects differ"; fi
+recovery two objects.sh send
+objects two delete posobjects:pos-artifacts/media/picture-1
+recovery two objects.sh send
+expect "an object deleted after it was sent is kept aside for a while" \
+  "$(rclone lsf -R --files-only sealed:cell | grep -c '/removed/.*/picture-1$')" 1
+recovery one ship-wal.sh > "$WORK/out" 2>&1 || true
 if grep -q 'another server was recovered from this one' "$WORK/out"; then ok "the old server sends nothing more"; else fail "the old server: $(cat "$WORK/out")"; fi
 compose one down -v
 
