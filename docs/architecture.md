@@ -234,7 +234,7 @@ Creating a cell is not new engineering — it is the existing fork-and-deploy fl
 
 | Data | Loss impact | Where it goes |
 |---|---|---|
-| Cloud PostgreSQL (a daily dump: RPO up to a day; the archived WAL has no base backup to replay onto yet) | Chain-wide data loss | Garage, then replicated off-box |
+| Cloud PostgreSQL (a daily base backup and the WAL each minute: RPO a few minutes, ADR-0388) | Chain-wide data loss | Garage, then replicated off-box |
 | Per-store SQLite replicas | That store loses unsynced data | Garage |
 | OTA artifacts | Lose fast rollback | Garage |
 | **Signing keys and infrastructure config** | Lose the ability to update the fleet | **Never in the cloud** — offline USB plus sealed paper, in two locations |
