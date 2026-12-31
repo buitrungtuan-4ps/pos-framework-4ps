@@ -318,7 +318,8 @@ use pos_cloud_reports::revenue::{
     admin_revenue_by_store, admin_revenue_daily,
 };
 use pos_cloud_reports::rollups::{
-    admin_daily_rollups, admin_export_rollups, admin_reports_check, admin_rollups_reset, daily_rollups,
+    admin_daily_rollups, admin_export_rollups, admin_reports_check, admin_rollups_reset,
+    daily_rollups,
 };
 use pos_cloud_reports::state::ReportsState;
 // The console's permission check, tenant query and audit entry live in pos-cloud-api, and the

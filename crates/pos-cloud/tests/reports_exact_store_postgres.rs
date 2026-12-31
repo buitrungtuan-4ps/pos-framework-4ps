@@ -271,11 +271,17 @@ async fn a_damaged_figure_is_found_and_a_rebuild_clears_it() {
     };
     assert_eq!(figures.len(), 1, "{figures:?}");
     assert_eq!(figures[0].figure, "revenue.net");
-    assert_eq!((&figures[0].reported, &figures[0].from_log), (&1.into(), &TOTAL.into()));
+    assert_eq!(
+        (&figures[0].reported, &figures[0].from_log),
+        (&1.into(), &TOTAL.into())
+    );
     let differs = async || {
         let stores = bench.pg.rollups().stores_with_differences().await;
         let store = bench.store.to_string();
-        stores.expect("read").iter().any(|row| row.store_id == store)
+        stores
+            .expect("read")
+            .iter()
+            .any(|row| row.store_id == store)
     };
     assert!(differs().await);
     bench.reset().await;
@@ -290,9 +296,13 @@ async fn a_damaged_figure_is_found_and_a_rebuild_clears_it() {
 async fn a_day_corrected_by_a_later_one_is_equal_to_the_log() {
     let bench = Bench::new().await;
     let mut twice = bench.settle(2, 9);
-    bench.send(&[bench.settle(2, 1), bench.settle(2, 2), twice.clone()]).await;
+    bench
+        .send(&[bench.settle(2, 1), bench.settle(2, 2), twice.clone()])
+        .await;
     twice.business_date = BusinessDate::from_ymd(2026, 11, 3).expect("a date");
-    bench.send(&[bench.void(3, 20, 1), twice, bench.void(7, 40, 2)]).await;
+    bench
+        .send(&[bench.void(3, 20, 1), twice, bench.void(7, 40, 2)])
+        .await;
     bench.pass(1).await.expect("pass");
     assert_eq!(bench.figures().await[0], day(2, 3, 1));
     let near = bench.check(3).await;
@@ -325,8 +335,16 @@ async fn a_loss_differs_and_with_an_archived_month_it_cannot_be_checked() {
     };
     bench.pg.record_archive_run(&run).await.expect("record");
     let verdict = bench.check(2).await.verdict;
-    assert!(matches!(verdict, Verdict::CannotBeChecked(_)), "{verdict:?}");
+    assert!(
+        matches!(verdict, Verdict::CannotBeChecked(_)),
+        "{verdict:?}"
+    );
     let stores = bench.pg.rollups().stores_with_differences().await;
     let store = bench.store.to_string();
-    assert!(stores.expect("read").iter().all(|row| row.store_id != store));
+    assert!(
+        stores
+            .expect("read")
+            .iter()
+            .all(|row| row.store_id != store)
+    );
 }

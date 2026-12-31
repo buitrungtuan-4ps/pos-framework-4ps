@@ -218,8 +218,6 @@ async fn refold(
             refold.push(&event);
         }
         *events += u64::try_from(page.len()).unwrap_or(u64::MAX);
-        // A page is folded in one go; the node's other work goes between two.
-        tokio::task::yield_now().await;
     }
     replay.finish().await.map_err(store_error)?;
     Ok(refold)
@@ -240,9 +238,7 @@ mod tests {
 
     #[test]
     fn a_difference_names_the_figure_and_both_values() {
-        let figures = |net: i64| {
-            json!({ "business_date": "2026-11-02", "currency_code": "VND", "bills": 1, "net": net })
-        };
+        let figures = |net: i64| json!({ "business_date": "2026-11-02", "currency_code": "VND", "bills": 1, "net": net });
         let reported = day(&figures(200));
         assert!(differences(&reported, &reported).is_empty());
         assert_eq!(
@@ -254,6 +250,10 @@ mod tests {
             }]
         );
         let missing = differences(&reported, &DayRow::default());
-        assert!(missing.iter().any(|figure| figure.figure == "revenue.bills"));
+        assert!(
+            missing
+                .iter()
+                .any(|figure| figure.figure == "revenue.bills")
+        );
     }
 }

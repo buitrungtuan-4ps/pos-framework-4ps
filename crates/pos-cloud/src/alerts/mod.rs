@@ -11,13 +11,13 @@
 
 pub mod chain;
 pub mod channel;
+pub mod differ;
 pub mod einvoice;
 pub mod email;
 pub mod eval;
 pub mod evaluator;
 pub mod expired;
 pub mod late;
-pub mod differ;
 pub mod missing;
 pub mod model;
 pub mod probe;

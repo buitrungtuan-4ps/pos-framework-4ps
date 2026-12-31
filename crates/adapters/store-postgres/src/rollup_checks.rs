@@ -51,7 +51,6 @@ pub enum ReplayOrder {
     Id,
 }
 
-
 /// What a check found of a day that is not equal to the log.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DifferenceRow {
@@ -299,10 +298,9 @@ impl PostgresRollups {
                     )
                     .await
             }
-            Some(found) => {
-                transaction
-                    .execute(
-                        "INSERT INTO rollup_differences AS held (tenant_id, store_id, business_date, \
+            Some(found) => transaction
+                .execute(
+                    "INSERT INTO rollup_differences AS held (tenant_id, store_id, business_date, \
                              checkable, figures, found_at_ms) \
                          VALUES ($1, $2, $3::text::date, $4, $5::text::jsonb, $6) \
                          ON CONFLICT (tenant_id, store_id, business_date) DO UPDATE SET \
@@ -312,17 +310,16 @@ impl PostgresRollups {
                                  THEN held.acknowledged_at_ms END, \
                              acknowledged_reason = CASE WHEN held.figures = excluded.figures \
                                  THEN held.acknowledged_reason END",
-                        &[
-                            &tenant,
-                            &store,
-                            &business_date,
-                            &found.checkable,
-                            &found.figures,
-                            &found.found_at_ms,
-                        ],
-                    )
-                    .await
-            }
+                    &[
+                        &tenant,
+                        &store,
+                        &business_date,
+                        &found.checkable,
+                        &found.figures,
+                        &found.found_at_ms,
+                    ],
+                )
+                .await,
         }
         .map_err(unavailable)?;
         transaction.commit().await.map_err(unavailable)

@@ -86,7 +86,10 @@ pub async fn check_due(
 /// differs.
 fn say(day: &DayToCheck, verdict: &Verdict) -> bool {
     let names = |figures: &[pos_cloud_reports::dashboard::check::Figure]| {
-        let names: Vec<_> = figures.iter().map(|figure| figure.figure.as_str()).collect();
+        let names: Vec<_> = figures
+            .iter()
+            .map(|figure| figure.figure.as_str())
+            .collect();
         names.join(", ")
     };
     match verdict {

@@ -286,10 +286,7 @@ where
         Err(error) => return alert_error_response(&error),
     };
     let mut reason = None;
-    if let Some(alert) = active
-        .as_ref()
-        .filter(|alert| needs_reason(alert.kind))
-    {
+    if let Some(alert) = active.as_ref().filter(|alert| needs_reason(alert.kind)) {
         match acknowledge_days((&state.missing, &state.differing), alert, &body, now).await {
             Ok(given) => reason = Some(given),
             Err(refusal) => return refusal,

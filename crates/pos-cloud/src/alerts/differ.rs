@@ -135,7 +135,10 @@ mod tests {
         assert_eq!(firing[0].detail["business_date"], "2026-12-04");
         assert_eq!(firing[0].detail["figures"][0], "revenue.net");
         let sent = format!("{} {}", firing[0].summary, firing[0].detail);
-        assert!(sent.contains("revenue.net") && !sent.contains("987654"), "{sent}");
+        assert!(
+            sent.contains("revenue.net") && !sent.contains("987654"),
+            "{sent}"
+        );
         let other = TenantId::new(Ulid::from_u128(2));
         assert!(differ_alerts(Some(&found), &[other]).await.is_empty());
     }

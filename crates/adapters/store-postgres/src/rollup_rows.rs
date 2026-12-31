@@ -614,7 +614,9 @@ async fn write_days(
         let inserted = transaction
             .execute(
                 &sql,
-                &[tenant, store, &days.0, &days.1, &days.2, &days.3, &days.4, &position],
+                &[
+                    tenant, store, &days.0, &days.1, &days.2, &days.3, &days.4, &position,
+                ],
             )
             .await?;
         if usize::try_from(inserted).ok() != Some(days.0.len()) {
@@ -634,7 +636,9 @@ async fn write_days(
         transaction
             .execute(
                 &sql,
-                &[tenant, store, &days.0, &days.1, &days.2, &days.3, &days.4, &position],
+                &[
+                    tenant, store, &days.0, &days.1, &days.2, &days.3, &days.4, &position,
+                ],
             )
             .await?;
     }
