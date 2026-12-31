@@ -507,7 +507,7 @@ fn a_bumped_placement_reaches_the_fleet_row() {
         );
         // The neighbouring column, to catch an off-by-one in the positional decode: the bump
         // above was this store's first, so its generation is 0 and not the placement's string.
-        assert_eq!(row.lease_generation_authoritative, Some(first.event_id));
+        assert_eq!(row.lease_generation_authoritative, Some(0));
     });
 }
 
