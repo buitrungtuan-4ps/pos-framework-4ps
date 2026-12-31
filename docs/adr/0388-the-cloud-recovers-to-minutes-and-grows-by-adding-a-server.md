@@ -68,8 +68,9 @@ one machine whose loss ends automatic take-over, and it is an extension inside t
    `BACKUP_HEARTBEAT_URL` only while all is well, so that a server that is gone is noticed by the silence.
 7. **Recovery is one command on an empty server**, to the newest point or to a named time, and refuses a
    database that is not empty. **It is drilled each week** from the same cron: a restore point is made, the
-   copy is restored beside the running cell into a scratch database, every table is compared, and the task
-   `backup_drill` is written. The alert opens when the last good drill is older than 8 days.
+   copy is restored beside the running cell into a scratch database, every table is compared (row for row
+   where the cell did not change it meanwhile, by count where it did), and the task `backup_drill` is written.
+   The alert opens when the last good drill is older than 8 days.
 8. **After a recovery no e-invoice leaves and no number is given until a person says so.** The cloud takes the
    next correction number, and the next free invoice symbol, from its own tables, so tables restored to an
    earlier minute would give out what was already sent. The recovery therefore writes a hold. While it stands
@@ -99,7 +100,8 @@ one machine whose loss ends automatic take-over, and it is an extension inside t
 
 - The backup's key and the key bundle must be kept away from the server. Without them nothing here helps.
 - The jobs run from the server's cron through one installed file, because a container image of our own would
-  need the deploy workflow to ship it. Kubernetes gets the PostgreSQL setting; its jobs stay its operator's.
+  need the deploy workflow to ship it. Kubernetes is not changed: its operator owns its jobs, and should check
+  its archive volume for the same ownership fault.
 - A person removed under a retention rule stays in the backups until `BASE_KEEP` days have passed, and in the
   dumps for as long as the deployer keeps those.
 - A quiet cell writes up to 1,440 segments a day of 16 MB each, mostly zeros; they are compressed before they
