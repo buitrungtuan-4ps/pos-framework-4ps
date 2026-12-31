@@ -106,7 +106,12 @@ where
             report.waiting = Some(format!("{}: {reason}", month.first_day()));
             break;
         }
-        let written = archive_month(store, blobs, config, month, &stores, now_ms).await?;
+        let Some(written) = archive_month(store, blobs, config, month, &stores, now_ms).await?
+        else {
+            let first = month.first_day();
+            report.waiting = Some(format!("{first}: the reports have events of it to count"));
+            break;
+        };
         if written > 0 {
             report.events_archived += written;
             report.months_archived += 1;
@@ -166,7 +171,8 @@ fn waits(
     })
 }
 
-/// Archives `month` for every store, then takes it out of PostgreSQL, answering the events written.
+/// Archives `month` for every store, then takes it out of PostgreSQL, answering the events written, or
+/// `None` where the rollup has events of it to count and it stays (ADR-0384 decision 7).
 ///
 /// The month's own partition is archived as one run per store and dropped at the end. Rows of the
 /// month in the default partition are archived a page at a time, each page its own run, and leave
@@ -178,12 +184,14 @@ async fn archive_month<S: ArchiveRows, B: BlobStore>(
     month: ArchiveMonth,
     stores: &[(String, String)],
     now_ms: i64,
-) -> Result<u64, String> {
-    if store.month_partition_state(month).await.map_err(port)? == PartitionState::Attached {
-        store
+) -> Result<Option<u64>, String> {
+    if store.month_partition_state(month).await.map_err(port)? == PartitionState::Attached
+        && !store
             .detach_month_partition(month, config.lock_timeout_ms)
             .await
-            .map_err(port)?;
+            .map_err(port)?
+    {
+        return Ok(None);
     }
     let detached =
         store.month_partition_state(month).await.map_err(port)? == PartitionState::Detached;
@@ -257,7 +265,7 @@ async fn archive_month<S: ArchiveRows, B: BlobStore>(
         }
         store.drop_detached_partition(month).await.map_err(port)?;
     }
-    Ok(written)
+    Ok(Some(written))
 }
 
 /// What every run of one month shares.
