@@ -678,6 +678,19 @@ done < <(grep '^[A-Z_]*=' "$HERE/../sizes/small.env")
 if [ -z "$drift" ]; then pass "$name"; else fail "$name:$drift"; fi
 
 # --------------------------------------------------------------------------------------------------
+# recovery/restore.sh takes the old server's [artifacts] out of cloud.toml. Every other table stays,
+# also one whose name begins with the same letter and stands right behind it.
+# --------------------------------------------------------------------------------------------------
+eval "$(grep -E '^ARTIFACTS_(PRINT|DROP)=' "$HERE/../recovery/lib.sh")"
+recovered="$WORK/recovered.toml"
+printf 'bind = "x"\n\n[artifacts]\nbucket = "old"\n\n[alert_email]\nto = "ops"\n\n[cell]\nid = "vn1"\n' > "$recovered"
+name="A1 the [artifacts] table alone is read"
+if [ "$(sed -n "$ARTIFACTS_PRINT" "$recovered" | grep -c ' = ')" = 1 ]; then pass "$name"; else fail "$name"; fi
+name="A2 taking [artifacts] out keeps every other table"
+sed -i "$ARTIFACTS_DROP" "$recovered"
+if [ "$(grep -v '^$' "$recovered")" = "$(printf 'bind = "x"\n[alert_email]\nto = "ops"\n[cell]\nid = "vn1"')" ]; then pass "$name"; else fail "$name"; fi
+
+# --------------------------------------------------------------------------------------------------
 # The static rule the fifth blocker earned: read a helper's status through a captured variable, not
 # through `$?`. `cmd || rc=$?` is exempt from `set -e` and captures in one step; a bare `cmd`
 # followed by `case "$?"` exits the script before the `case` runs. The comment on line 111 of

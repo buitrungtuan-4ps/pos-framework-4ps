@@ -500,6 +500,9 @@ pub struct CloudConfig {
     /// Extra seconds past a loop's interval before its silence alerts as stale (ADR-0073).
     #[serde(default = "default_alert_projector_stale_slack_secs")]
     pub alert_projector_stale_slack_secs: u64,
+    /// Whether copies of this database that stop, or never began, alert (ADR-0388); off where a provider keeps it.
+    #[serde(default = "crate::alerts::backup::expected_by_default")]
+    pub alert_backup_behind: bool,
     /// How long a print agent's oldest unacknowledged job may wait before it alerts, in seconds
     /// ([ADR-0112](../../../docs/adr/0112-print-agents.md)).
     #[serde(default = "default_alert_print_agent_stalled_secs")]

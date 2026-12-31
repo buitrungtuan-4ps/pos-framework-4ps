@@ -388,14 +388,17 @@ fn an_event_that_arrives_late_is_folded_once() {
             folded.push(report.folded);
         }
         assert_eq!(folded, [u64::try_from(last).expect("small"), 1, 0]);
-        rows.with(|state| assert_eq!(state.rows, RollupRows::from_stored(whole(&log))));
+        rows.with(|state| {
+            assert_eq!(state.rows, RollupRows::from_stored(whole(&log)));
+            assert_eq!(state.looked_up, 1, "only the late event's id is looked up");
+        });
     });
 }
 
-/// Rows that outlived a loss from the log count an event twice when it comes back: a pass knows an event by its
-/// position, and this one has a new one. That is what the `events_resent` alert warns of (ADR-0381 decision 5).
+/// Rows that outlived a loss from the log do not count an event again when it comes back at a new position:
+/// a pass knows the ids it counted (ADR-0384).
 #[test]
-fn a_lost_event_that_is_sent_again_is_counted_twice_until_the_rows_are_built_again() {
+fn a_lost_event_that_is_sent_again_is_counted_once() {
     let mut trading = Trading {
         events: Vec::new(),
         day: 2,
@@ -434,15 +437,16 @@ fn a_lost_event_that_is_sent_again_is_counted_twice_until_the_rows_are_built_aga
         let after = FakeStore::new();
         commit(&after, &elsewhere).await;
         commit(&after, &bill).await;
-        project_rows(&after, &rows, key, &settings)
+        let report = project_rows(&after, &rows, key, &settings)
             .await
             .expect("project again");
-        assert_eq!(bills(&rows), [2], "counted twice");
+        assert_eq!(report.repeated, 1);
+        assert_eq!(bills(&rows), [1], "counted once");
 
         let rebuilt = RowFake::default();
         project_rows(&after, &rebuilt, key, &settings)
             .await
             .expect("build again");
-        assert_eq!(bills(&rebuilt), [1], "the reset puts it right");
+        assert_eq!(bills(&rebuilt), [1], "a rebuild counts the same");
     });
 }
