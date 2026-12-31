@@ -254,8 +254,8 @@ not all data is worth the same recovery point:
    `RCLONE_REMOTE` is set in `secrets/backup.env`, copies it to the off-box tier, warning when that remote is
    not an encrypted one. It is the copy that loads into another version of PostgreSQL. A backup on the
    database's own box is not a backup.
-3. **Garage object sync** — menu images, weekly, off-box; lowest value because they regenerate from
-   the tenant's source uploads.
+3. **Garage's objects** — menu images, the stores' sealed archives and the months of events the database no
+   longer keeps, every ten minutes with continuous backup.
 4. **The `.pre-update` snapshot** — the deploy workflow runs `backup.sh --label pre-update` before a
    new image comes up, so a bad release rolls straight back to a known-good database.
 
@@ -283,6 +283,7 @@ Set up once, on the server, as the user who runs Docker there:
 | Script | When | What |
 |---|---|---|
 | `recovery/ship-wal.sh` | each minute | sends the log, reads it back, and only then deletes it here |
+| `recovery/objects.sh` | every ten minutes | sends the object store: pictures, the stores' archives, old months of events |
 | `recovery/check.sh` | each minute | says whether the copies keep up: the console alert, and the heartbeat |
 | `recovery/base-backup.sh` | each day | the whole database, read back; then deletes the copies no longer needed |
 | `recovery/drill.sh` | each week | recovers beside the running database and compares every table |

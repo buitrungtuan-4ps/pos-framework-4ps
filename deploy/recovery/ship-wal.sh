@@ -13,12 +13,12 @@ flock -w "${SHIP_WAIT:-0}" 9 || { say busy "another run is shipping"; exit 0; }
 
 mine="$(place)"
 [[ "$mine" =~ $STAMP ]] || die "this server has no base backup yet: run recovery/install.sh"
+# Asked even when nothing waits: a server that another one was recovered from may have little to say.
+database="$(remote_root)/$(database_id)"
+require_newest_place "$database" "$mine"
 waiting() { in_pg ls -1 "$ARCHIVE" </dev/null | grep -E "$WAL_NAME" | sort || true; }
 names="$(waiting)"
 if [ -z "$names" ]; then date +%s > "$STATE/shipped"; exit 0; fi
-
-database="$(remote_root)/$(database_id)"
-require_newest_place "$database" "$mine"
 wal="$database/$mine/wal"
 rclone mkdir "$wal"
 

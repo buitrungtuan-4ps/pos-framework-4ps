@@ -37,6 +37,10 @@ fn words(reason: &str) -> &str {
         "wal_waiting" | "shipping_stopped" => "the database's log is not leaving the server",
         "another_server_took_over" => "another server was recovered from this one: stop this one",
         "copy_differs" => "the second place holds other contents under the same name",
+        "objects_not_copied" => "pictures and archives are not leaving the server",
+        "objects_not_restored" => {
+            "pictures and archives have not been brought back: run recovery/objects.sh restore"
+        }
         "drill_old" => "no drill has recovered the copies lately",
         "disk_filling" => "the database's disk is filling up",
         "archiving_fails" => "PostgreSQL cannot keep its log",
