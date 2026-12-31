@@ -41,6 +41,14 @@ fn hash_of(pin: &str) -> String {
 
 /// A signed-in till on a store whose `billing` node is `billing`.
 async fn till(billing: PublishedBilling) -> (Router, String) {
+    till_on(EdgeSession {
+        billing,
+        ..EdgeSession::bootstrap()
+    })
+    .await
+}
+
+async fn till_on(session: EdgeSession) -> (Router, String) {
     let mut roster = StaffRoster::new();
     roster.insert(
         CODE,
@@ -55,10 +63,7 @@ async fn till(billing: PublishedBilling) -> (Router, String) {
     let edge = Edge::new(
         FakeStore::default(),
         StoreIdentity::for_store(StoreId::new(Ulid::from_u128(7))),
-        EdgeSession {
-            billing,
-            ..EdgeSession::bootstrap().with_staff(roster)
-        },
+        session.with_staff(roster),
         Arc::new(InMemoryReceipts::new()),
     )
     .expect("seed");
@@ -274,6 +279,31 @@ async fn the_menu_read_tells_the_till_whether_a_check_comes_before_payment() {
     .await;
     let (_, _, menu) = send(&app, &token, "GET", "/api/menu", None).await;
     assert_eq!(menu["check_before_payment"], true, "{menu}");
+}
+
+/// The till offers to ask HQ about an invoiced bill only where the store's route lets a manager: the
+/// menu read says so, and says no under the default, where only HQ corrects it (ADR-0250 decision 5).
+#[tokio::test]
+async fn the_menu_read_tells_the_till_whether_hq_may_be_asked_to_correct_an_invoice() {
+    for (route, may_ask) in [
+        (None, false),
+        (Some("INVOICED_CORRECTION_HQ_ONLY"), false),
+        (Some("INVOICED_CORRECTION_REQUEST"), true),
+        (Some("INVOICED_CORRECTION_MANAGER_UP_TO_LIMIT"), true),
+        (Some("INVOICED_CORRECTION_CANCEL_WINDOW"), true),
+    ] {
+        let node = route.map_or_else(
+            || json!({}),
+            |route| json!({ "invoiced_correction": route }),
+        );
+        let (app, token) = till_on(EdgeSession {
+            einvoice: serde_json::from_value(node).expect("an einvoice node"),
+            ..EdgeSession::bootstrap()
+        })
+        .await;
+        let (_, _, menu) = send(&app, &token, "GET", "/api/menu", None).await;
+        assert_eq!(menu["may_ask_hq_correction"], may_ask, "{route:?}");
+    }
 }
 
 /// ADR-0314: the discount route takes exactly one of an amount and a rate, a rate above 0% and at

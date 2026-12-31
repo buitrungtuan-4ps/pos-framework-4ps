@@ -247,15 +247,15 @@ build, and the app container is stateless; all durable state lives in the `postg
 Durability has four unequal classes ([ADR-0046](../docs/adr/0046-backups-and-restore.md)), because
 not all data is worth the same recovery point:
 
-1. **Continuous WAL** — Postgres archives each filled segment to the `wal_archive` volume
-   (`archive_mode=on` in `compose.yml`). **It cannot be restored from yet**: PostgreSQL replays WAL only
-   onto a physical base backup, which nothing here takes, and no script ships the segments off-box. Until
-   that is built, what the cloud can recover is the last dump of class 2, up to a day old.
+1. **Continuous WAL and a daily base backup** ([ADR-0388](../docs/adr/0388-the-cloud-recovers-to-minutes-and-grows-by-adding-a-server.md)):
+   the scripts in [`recovery/`](recovery). Off until it is set up once, below. With it, a lost server loses
+   at most a few minutes and recovers with one command.
 2. **Daily cloud-database dump** — [`backup.sh`](backup.sh) streams a compressed `pg_dump` and, if
-   `RCLONE_REMOTE` is set, copies it to the off-box tier. A backup on the database's own box is not a
-   backup.
-3. **Garage object sync** — menu images, weekly, off-box; lowest value because they regenerate from
-   the tenant's source uploads.
+   `RCLONE_REMOTE` is set in `secrets/backup.env`, copies it to the off-box tier, warning when that remote is
+   not an encrypted one. It is the copy that loads into another version of PostgreSQL. A backup on the
+   database's own box is not a backup.
+3. **Garage's objects** — menu images, the stores' sealed archives and the months of events the database no
+   longer keeps, every ten minutes with continuous backup.
 4. **The `.pre-update` snapshot** — the deploy workflow runs `backup.sh --label pre-update` before a
    new image comes up, so a bad release rolls straight back to a known-good database.
 
@@ -265,6 +265,33 @@ silently unrestorable backup fails it. It runs for real each night against a ser
 [`nightly.yml`](../.github/workflows/nightly.yml)'s `restore-drill` job, and can be pointed at the box
 (a reachable `PGHOST`) for the weekly drill on production data. The store-backup half of the drill is
 edge WAL shipping (P9, spike A4) and joins when that lands.
+
+### Continuous backup
+
+Set up once, on the server, as the user who runs Docker there:
+
+1. Install `rclone` and make a **`crypt` remote** over storage at another provider in the same country
+   ([ADR-0276](../docs/adr/0276-pos-cloud-encrypts-at-rest-its-backups-before-they-leave-and-its-bus-always.md)):
+   `rclone config`, first the storage, then a remote of type `crypt` over it, letting rclone make the password
+   and the salt. **Keep both away from this server as well**: put the rclone configuration in the key bundle
+   (above) and the bundle somewhere else. Without them the copies cannot be read by anybody.
+2. Write `secrets/backup.env`, mode 600: `RCLONE_REMOTE=<the crypt remote>:<folder>`, and
+   `BACKUP_HEARTBEAT_URL=<address>` of a service that alerts when it stops being called.
+3. `./recovery/install.sh`. It refuses a remote that is not encrypted, takes the first base backup and writes
+   `/etc/cron.d/pos-cloud-recovery`. Nothing else is to be done; the console alerts when a copy falls behind.
+
+| Script | When | What |
+|---|---|---|
+| `recovery/ship-wal.sh` | each minute | sends the log, reads it back, and only then deletes it here |
+| `recovery/objects.sh` | every ten minutes | sends the object store: pictures, the stores' archives, old months of events |
+| `recovery/check.sh` | each minute | says whether the copies keep up: the console alert, and the heartbeat |
+| `recovery/base-backup.sh` | each day | the whole database, read back; then deletes the copies no longer needed |
+| `recovery/drill.sh` | each week | recovers beside the running database and compares every table |
+| `recovery/restore.sh` | after a loss | recovers onto an empty server, to the newest minute or `--at` a time |
+
+The settings, with their defaults, are listed at the top of [`recovery/lib.sh`](recovery/lib.sh). To recover, follow
+"After the server is lost" in the [deploy runbook](../docs/deploy-runbook.md). [`tests/recovery.sh`](tests/recovery.sh)
+loses a server under a flow of sales and recovers it, with Docker and rclone, in about five minutes.
 
 > This environment has no Docker daemon, so these artifacts are validated by YAML/`bash -n`
 > parsing, the `actions-pinned` gate, and review (the nightly `restore-drill` job exercises the
