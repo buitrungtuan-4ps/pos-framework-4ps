@@ -596,6 +596,41 @@ else
 fi
 
 # --------------------------------------------------------------------------------------------------
+# The first run of a box with Docker. pos_cloud starts before Garage has minted the keys [artifacts]
+# holds, so the run must start it again, once, after they are written. docker is a shim that logs.
+# --------------------------------------------------------------------------------------------------
+stack="$WORK/stack"
+mkdir -p "$stack/bin"
+cp -R "$HERE/../." "$stack/"
+rm -rf "$stack/secrets" "$stack/.env"
+cp "$first/bin/chown" "$first/bin/sudo" "$stack/bin/"
+cat > "$stack/bin/docker" <<'SHIM'
+#!/bin/sh
+here="$(dirname "$0")/.."
+grep -q '^\[artifacts\]' "$here/secrets/cloud.toml" 2>/dev/null && had=with || had=without
+echo "$* ($had artifacts)" >> "$here/docker.log"
+case "$*" in
+  *"garage status") echo '0123456789abcdef  garage  172.18.0.2:3901  NO ROLE ASSIGNED' ;;
+  *"key create"*) printf 'Key ID: GKfake\nSecret key: fake\n' ;;
+esac
+SHIM
+chmod +x "$stack/bin/docker"
+stack_run() { (cd "$stack" && env PATH="$stack/bin:$PATH" DOMAIN=203-0-113-9.sslip.io ACME_EMAIL=ops@example.com bash ./bootstrap.sh 2>&1); }
+out="$(stack_run || true)"
+restarts() { grep -c 'restart pos_cloud (with artifacts)' "$stack/docker.log" || true; }
+name="A1 pos_cloud is started again once [artifacts] is written"
+if grep -q 'up -d.*(without artifacts)' "$stack/docker.log" && [ "$(restarts)" = 1 ]; then pass "$name"; else
+  fail "$name"; sed 's/^/      /' "$stack/docker.log" >&2
+fi
+name="A2 the run ends with where the setup token is"
+if printf '%s\n' "$out" | tail -1 | grep -q '^next .*/setup .*admin_setup_token'; then pass "$name"; else fail "$name"; fi
+name="A3 a second run restarts nothing and repeats no token line"
+out="$(stack_run || true)"
+if [ "$(restarts)" = 1 ] && ! printf '%s\n' "$out" | grep -q '^next '; then pass "$name"; else fail "$name"; fi
+name="A4 Garage listens on IPv4, which every host has"
+if grep -q '\[::\]' "$stack/secrets/garage.toml"; then fail "$name"; else pass "$name"; fi
+
+# --------------------------------------------------------------------------------------------------
 # The event bus's port is opt-in (ADR-0310). Whole runs on the box the first run above left behind,
 # with a certificate placed so that only NATS_PUBLIC decides: closed by default, opened by
 # NATS_PUBLIC=1, the choice kept by a later run with no NATS_PUBLIC (as the deploy workflow's are)
@@ -676,6 +711,19 @@ while IFS='=' read -r key value; do
   grep -q "\${$key:-$value}" "$HERE/../compose.yml" || drift="$drift $key=$value"
 done < <(grep '^[A-Z_]*=' "$HERE/../sizes/small.env")
 if [ -z "$drift" ]; then pass "$name"; else fail "$name:$drift"; fi
+
+# --------------------------------------------------------------------------------------------------
+# recovery/restore.sh takes the old server's [artifacts] out of cloud.toml. Every other table stays,
+# also one whose name begins with the same letter and stands right behind it.
+# --------------------------------------------------------------------------------------------------
+eval "$(grep -E '^ARTIFACTS_(PRINT|DROP)=' "$HERE/../recovery/lib.sh")"
+recovered="$WORK/recovered.toml"
+printf 'bind = "x"\n\n[artifacts]\nbucket = "old"\n\n[alert_email]\nto = "ops"\n\n[cell]\nid = "vn1"\n' > "$recovered"
+name="A1 the [artifacts] table alone is read"
+if [ "$(sed -n "$ARTIFACTS_PRINT" "$recovered" | grep -c ' = ')" = 1 ]; then pass "$name"; else fail "$name"; fi
+name="A2 taking [artifacts] out keeps every other table"
+sed -i "$ARTIFACTS_DROP" "$recovered"
+if [ "$(grep -v '^$' "$recovered")" = "$(printf 'bind = "x"\n[alert_email]\nto = "ops"\n[cell]\nid = "vn1"')" ]; then pass "$name"; else fail "$name"; fi
 
 # --------------------------------------------------------------------------------------------------
 # The static rule the fifth blocker earned: read a helper's status through a captured variable, not

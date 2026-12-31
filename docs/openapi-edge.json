@@ -9119,6 +9119,7 @@
           "order_types",
           "sale_sources",
           "check_before_payment",
+          "may_ask_hq_correction",
           "discount_entry",
           "scan_keystroke_window_ms",
           "weighing_manual_entry",
@@ -9185,6 +9186,10 @@
           "kds_enabled": {
             "type": "boolean",
             "description": "Whether fired lines reach a kitchen display (§10 `Capability::Kds`, on by default).\n\nRides with `tables_enabled` because it answers the same question about the same screen: a\ndestination in the status bar that leads to a board this store does not run is an offer the\nstore cannot honour, which is the same failure `tips_enabled` was added to stop."
+          },
+          "may_ask_hq_correction": {
+            "type": "boolean",
+            "description": "Whether a manager may ask HQ to correct a paid bill whose e-invoice was issued: `true` under\nevery `einvoice.invoiced_correction` route but `INVOICED_CORRECTION_HQ_ONLY`, the default\n([ADR-0250](../../../../docs/adr/0250-a-store-learns-a-correction-decision-on-its-einvoice-node.md)\ndecision 5). The till offers the request only where this says so."
           },
           "modifier_groups": {
             "type": "array",

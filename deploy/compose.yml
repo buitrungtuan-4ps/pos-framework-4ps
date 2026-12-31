@@ -123,11 +123,20 @@ services:
     pids_limit: 256
     env_file:
       - ./secrets/pos.env
-    # Continuous WAL archiving (ADR-0046): each filled segment is copied to the wal_archive
-    # volume, which nothing ships off-box yet (deploy/README.md). archive_command fails closed:
-    # it never overwrites a segment with a different one. The copy takes its name only once it is
-    # whole and on disk, so a box that stops half way leaves a `.part` file the next try writes over,
-    # and a segment already archived is answered as done.
+    # Continuous WAL archiving (ADR-0388). A new volume belongs to root and PostgreSQL does not run as
+    # root, so the archive is handed over before each start; without that every attempt fails and the log
+    # grows on the database's disk.
+    entrypoint:
+      - bash
+      - -c
+      - install -d -o postgres -g postgres -m 0700 /wal-archive && exec docker-entrypoint.sh "$$@"
+      - --
+    # Nothing is archived until recovery/install.sh has put `.shipping` there: a copy that never leaves
+    # this disk protects nothing and fills it. Then archive_command fails closed: it never overwrites a
+    # segment with a different one. The copy takes its name only once it is whole and on disk, so a box
+    # that stops half way leaves a `.part` file the next try writes over, and a segment already archived
+    # is answered as done. archive_timeout closes a segment that is not full, so that at most that many
+    # seconds of writes have not been archived.
     command:
       - postgres
       - -c
@@ -135,8 +144,10 @@ services:
       - -c
       - wal_level=replica
       - -c
+      - "archive_timeout=${POSTGRES_ARCHIVE_TIMEOUT:-60}"
+      - -c
       - >-
-        archive_command=cmp -s %p /wal-archive/%f || { test ! -f /wal-archive/%f && cp %p /wal-archive/%f.part && sync /wal-archive/%f.part && mv /wal-archive/%f.part /wal-archive/%f; }
+        archive_command=test ! -e /wal-archive/.shipping || cmp -s %p /wal-archive/%f || { test ! -f /wal-archive/%f && cp %p /wal-archive/%f.part && sync /wal-archive/%f.part && mv /wal-archive/%f.part /wal-archive/%f; }
       - -c
       - "max_wal_size=${POSTGRES_MAX_WAL:-1GB}"
       - -c

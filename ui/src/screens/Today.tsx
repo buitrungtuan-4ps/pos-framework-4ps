@@ -206,7 +206,7 @@ function VoidPaidBill(props: {
           <PendingSettle act="void" phase={voiding.phase()} amount="" onLeave={() => setOpen(false)} />
         </Show>
         <RefusalPanel message={voiding.refusal() ?? error()} onDismiss={() => (voiding.dismiss(), setError(null))} />
-        <Show when={voiding.refusal() !== null && voiding.refusedReason() === "E_INVOICE_ISSUED"}>
+        <Show when={state.mayAskHqCorrection && voiding.refusal() !== null && voiding.refusedReason() === "E_INVOICE_ISSUED"}>
           <AskHqCorrection billId={props.bill.bill_id} reasonCodeId={tried()} approval={approval} />
         </Show>
         <Button class="mt-3" onClick={() => setOpen(false)}>
