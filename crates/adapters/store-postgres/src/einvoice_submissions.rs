@@ -225,7 +225,7 @@ impl PostgresEInvoiceSubmissions {
 
     /// Up to `limit` submissions across the fleet that are due at `now_ms`, oldest first. A correction is
     /// not due while the invoice it corrects is still open: the provider would be asked to correct one it
-    /// does not have.
+    /// does not have. Nothing is due while e-invoices are held after a recovery (ADR-0388).
     ///
     /// # Errors
     ///
@@ -241,6 +241,7 @@ impl PostgresEInvoiceSubmissions {
                          WHERE corrected.tenant_id = due.tenant_id \
                          AND corrected.invoice_number = due.corrects_invoice_number \
                          AND corrected.state IN ('PENDING', 'RETRYING')) \
+                     AND NOT EXISTS (SELECT 1 FROM einvoice_hold) \
                      ORDER BY next_attempt_ms, invoice_id LIMIT $2"
                 ),
                 &[&now_ms, &limit],
@@ -336,11 +337,13 @@ impl PostgresEInvoiceSubmissions {
 }
 
 impl PostgresEInvoiceSubmissions {
-    /// The highest number the tenant recorded under `symbol`, such as `1C26MAA/00000042`.
+    /// The highest number the tenant recorded under `symbol`, such as `1C26MAA/00000042`, or the
+    /// higher one the provider was found to hold after a recovery.
     ///
     /// # Errors
     ///
-    /// [`PortError::unavailable`] if the database cannot be reached.
+    /// [`PortError::unavailable`] if the database cannot be reached, or while e-invoices are held after a
+    /// recovery (ADR-0388): the highest number here may then not be the last one given.
     pub async fn last_number(
         &self,
         tenant_id: &str,
@@ -349,15 +352,21 @@ impl PostgresEInvoiceSubmissions {
         let connection = self.pool.get().await.map_err(pool_unavailable)?;
         let prefix = format!("{symbol}/%");
         let row = connection
-            .query_opt(
-                "SELECT invoice_number FROM einvoice_submissions \
-                 WHERE tenant_id = $1 AND invoice_number LIKE $2 \
-                 ORDER BY invoice_number DESC LIMIT 1",
-                &[&tenant_id, &prefix],
+            .query_one(
+                "SELECT EXISTS (SELECT 1 FROM einvoice_hold), greatest( \
+                     (SELECT invoice_number FROM einvoice_submissions \
+                      WHERE tenant_id = $1 AND invoice_number LIKE $2 \
+                      ORDER BY invoice_number DESC LIMIT 1), \
+                     (SELECT last_number FROM einvoice_number_floors \
+                      WHERE tenant_id = $1 AND symbol = $3))",
+                &[&tenant_id, &prefix, &symbol],
             )
             .await
             .map_err(unavailable)?;
-        Ok(row.map(|row| row.get(0)))
+        if row.get(0) {
+            return Err(crate::einvoice_hold::held());
+        }
+        Ok(row.get(1))
     }
 }
 
