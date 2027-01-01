@@ -502,12 +502,7 @@ mod tests {
         let mut archived = store_row(12, "Gone", Some(0));
         archived.status = EntityStatus::Archived;
         let fleet = vec![store_row(13, "NeverSeen", None), archived];
-        let firing = evaluate(
-            now,
-            &AlertThresholds::default(),
-            &one_tenant(fleet),
-            &[],
-        );
+        let firing = evaluate(now, &AlertThresholds::default(), &one_tenant(fleet), &[]);
         assert!(firing.is_empty());
     }
 

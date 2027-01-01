@@ -14,7 +14,6 @@
 /crates/adapters/cloud-sync-http/      @maintainers-architecture
 /crates/adapters/erp-sap/              @maintainers-architecture
 /crates/adapters/key-vault-keyring/    @maintainers-architecture
-/crates/adapters/link-nats/            @maintainers-cloud
 /crates/adapters/metrics-vm/           @maintainers-cloud
 /crates/adapters/printer-escpos/       @maintainers-architecture
 /crates/adapters/shipping-ahamove/     @maintainers-architecture
@@ -49,4 +48,5 @@
 /crates/pos-simulator/                 @maintainers-architecture
 /crates/pos-till-rules/                @maintainers-architecture
 /examples/minimal-edge/                @maintainers-architecture
+/tools/workflow-names/                 @maintainers-cloud
 /xtask/                                @maintainers-architecture

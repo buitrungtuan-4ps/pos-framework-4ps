@@ -20,7 +20,6 @@ flowchart LR
     cloud_sync_http["cloud-sync-http"]
     erp_sap["erp-sap"]
     key_vault_keyring["key-vault-keyring"]
-    link_nats["link-nats"]
     metrics_vm["metrics-vm"]
     printer_escpos["printer-escpos"]
     shipping_ahamove["shipping-ahamove"]
@@ -55,6 +54,7 @@ flowchart LR
     pos_simulator["pos-simulator"]
   end
   subgraph tool
+    link_nats["link-nats"]
     xtask["xtask"]
   end
   subgraph country
@@ -72,8 +72,6 @@ flowchart LR
   erp_sap --> pos_providers
   key_vault_keyring --> pos_ports
   key_vault_keyring --> windows_protect
-  link_nats --> pos_ports
-  link_nats --> pos_proto
   metrics_vm --> pos_ports
   metrics_vm --> pos_proto
   minimal_edge --> pos_edge
@@ -85,7 +83,6 @@ flowchart LR
   pos_business_types --> pos_proto
   pos_cloud --> blob_garage
   pos_cloud --> erp_sap
-  pos_cloud --> link_nats
   pos_cloud --> metrics_vm
   pos_cloud --> pos_cloud_api
   pos_cloud --> pos_cloud_catalog
@@ -169,7 +166,6 @@ flowchart LR
   pos_country_zz --> pos_proto
   pos_edge --> cloud_sync_http
   pos_edge --> key_vault_keyring
-  pos_edge --> link_nats
   pos_edge --> pos_core
   pos_edge --> pos_country
   pos_edge --> pos_country_in
@@ -242,7 +238,7 @@ flowchart LR
 | `cloud-sync-http` | adapter | `crates/adapters/cloud-sync-http` | The edge's CloudSync and MessageLink over HTTPS to the cloud: activation, OTA fetch, and event delivery. | `pos-edge` | — |
 | `erp-sap` | adapter | `crates/adapters/erp-sap` | The SAP ErpSink adapter: nightly whole-day revenue and consumption posting over HTTPS. | `pos-cloud` | — |
 | `key-vault-keyring` | adapter | `crates/adapters/key-vault-keyring` | The edge's KeyVault: device credentials in the OS credential store, sealed under a systemd-creds key on Linux and a DPAPI key on Windows. | `pos-edge` | — |
-| `link-nats` | adapter | `crates/adapters/link-nats` | The store-to-cloud MessageLink over NATS JetStream, and the cloud's consumer of it. | `pos-cloud`, `pos-edge` | — |
+| `link-nats` | tool | `tools/workflow-names` | An empty name the main workflow still calls; goes with the workflow's broker steps. | — | — |
 | `metrics-vm` | adapter | `crates/adapters/metrics-vm` | The cloud MetricsSink over VictoriaMetrics: bounded queue, background flush, hand-rolled HTTP import. | `pos-cloud` | — |
 | `minimal-edge` | app | `examples/minimal-edge` | The smallest runnable store: pos_edge on the in-memory fakes, with no database, hardware or network. | — | — |
 | `pos-business-types` | app | `crates/pos-business-types` | The business-type templates shipped in business-types/, read and checked against the register and the country packs. | `pos-simulator` | — |
@@ -255,7 +251,7 @@ flowchart LR
 | `pos-cloud-inventory` | app | `crates/pos-cloud-inventory` | The cloud's inventory: ingredients, recipes and supplier references, their /admin routes, and their publish to each store's inventory node. | `pos-cloud` | — |
 | `pos-cloud-people` | app | `crates/pos-cloud-people` | The cloud's people and access: employees, role templates and assignments, their compile to a store's permissions node, its publish and republish queue, the capability flags, and their routes and stores. | `pos-cloud` | — |
 | `pos-cloud-reports` | app | `crates/pos-cloud-reports` | The cloud's reports: rollups folded from the event log and materialised, revenue, the X/Z report, their CSV exports and their routes. | `pos-cloud`, `pos-cloud-catalog` | — |
-| `pos-contract-tests` | testing | `crates/pos-contract-tests` | The shared suite every implementation of every port must pass. | `pos-fakes` | `blob-garage`, `cloud-sync-http`, `erp-sap`, `key-vault-keyring`, `link-nats`, `metrics-vm`, `pos-cloud`, `pos-cloud-reports`, `pos-country-in`, `pos-country-jp`, `pos-country-vn`, `pos-country-zz`, `pos-edge`, `printer-escpos`, `shipping-ahamove`, `shipping-grabexpress`, `store-postgres`, `store-sqlite`, `updater-minisign` |
+| `pos-contract-tests` | testing | `crates/pos-contract-tests` | The shared suite every implementation of every port must pass. | `pos-fakes` | `blob-garage`, `cloud-sync-http`, `erp-sap`, `key-vault-keyring`, `metrics-vm`, `pos-cloud`, `pos-cloud-reports`, `pos-country-in`, `pos-country-jp`, `pos-country-vn`, `pos-country-zz`, `pos-edge`, `printer-escpos`, `shipping-ahamove`, `shipping-grabexpress`, `store-postgres`, `store-sqlite`, `updater-minisign` |
 | `pos-core` | core | `crates/pos-core` | The domain: business rules, state machines, permissions and money arithmetic, with no I/O. | `pos-business-types`, `pos-cloud`, `pos-cloud-catalog`, `pos-cloud-config`, `pos-cloud-devices`, `pos-cloud-floor`, `pos-cloud-people`, `pos-contract-tests`, `pos-edge`, `pos-edge-app`, `pos-edge-printing`, `pos-simulator`, `pos-till-rules` | `pos-country-vn` |
 | `pos-country` | country | `crates/pos-country` | What a country module is, and the feature-selected registry a binary builds from the ones it carries. | `pos-business-types`, `pos-cloud`, `pos-country-in`, `pos-country-jp`, `pos-country-vn`, `pos-country-zz`, `pos-edge`, `pos-simulator` | — |
 | `pos-country-in` | country | `countries/in` | The country module for India. | `pos-cloud`, `pos-edge`, `pos-simulator` | `pos-business-types` |
@@ -266,9 +262,9 @@ flowchart LR
 | `pos-edge-app` | app | `crates/pos-edge-app` | The store's application layer: Edge and every command it loads, decides, applies and publishes, with sign-in, the fan-out, and the authorities, clocks and status it keeps. | `pos-edge`, `pos-edge-printing` | — |
 | `pos-edge-printing` | app | `crates/pos-edge-printing` | The store's printing: which device prints what, the receipt, ticket and report documents, the cash drawer, and the print-agent lane with its queue. | `pos-edge` | — |
 | `pos-fakes` | testing | `crates/pos-fakes` | In-memory implementations of every port, held to the same contract suites as the real adapters. | `minimal-edge`, `pos-simulator` | `key-vault-keyring`, `pos-cloud`, `pos-cloud-api`, `pos-cloud-config`, `pos-cloud-reports`, `pos-country-in`, `pos-country-jp`, `pos-country-vn`, `pos-country-zz`, `pos-edge`, `pos-edge-app`, `printer-escpos`, `store-sqlite`, `updater-minisign` |
-| `pos-ports` | port | `crates/pos-ports` | The twenty-one traits between the framework and the outside world. | `blob-garage`, `cloud-sync-http`, `erp-sap`, `key-vault-keyring`, `link-nats`, `metrics-vm`, `minimal-edge`, `pos-cloud`, `pos-cloud-api`, `pos-cloud-config`, `pos-cloud-people`, `pos-cloud-reports`, `pos-contract-tests`, `pos-country`, `pos-country-in`, `pos-country-jp`, `pos-country-vn`, `pos-country-zz`, `pos-edge`, `pos-edge-app`, `pos-edge-printing`, `pos-fakes`, `pos-print-agent`, `pos-render`, `pos-simulator`, `printer-escpos`, `shipping-ahamove`, `shipping-grabexpress`, `store-postgres`, `store-sqlite`, `updater-minisign` | `pos-ports` |
+| `pos-ports` | port | `crates/pos-ports` | The twenty-one traits between the framework and the outside world. | `blob-garage`, `cloud-sync-http`, `erp-sap`, `key-vault-keyring`, `metrics-vm`, `minimal-edge`, `pos-cloud`, `pos-cloud-api`, `pos-cloud-config`, `pos-cloud-people`, `pos-cloud-reports`, `pos-contract-tests`, `pos-country`, `pos-country-in`, `pos-country-jp`, `pos-country-vn`, `pos-country-zz`, `pos-edge`, `pos-edge-app`, `pos-edge-printing`, `pos-fakes`, `pos-print-agent`, `pos-render`, `pos-simulator`, `printer-escpos`, `shipping-ahamove`, `shipping-grabexpress`, `store-postgres`, `store-sqlite`, `updater-minisign` | `pos-ports` |
 | `pos-print-agent` | app | `crates/pos-print-agent` | The print agent: claims rendered jobs from a store's edge and writes them to a printer this machine reaches. | — | — |
-| `pos-proto` | core | `crates/pos-proto` | Wire types, the event catalogue and envelope, value types, and PROTOCOL_VERSION. | `cloud-sync-http`, `erp-sap`, `link-nats`, `metrics-vm`, `minimal-edge`, `pos-business-types`, `pos-cloud`, `pos-cloud-api`, `pos-cloud-catalog`, `pos-cloud-config`, `pos-cloud-devices`, `pos-cloud-floor`, `pos-cloud-inventory`, `pos-cloud-people`, `pos-cloud-reports`, `pos-contract-tests`, `pos-core`, `pos-country`, `pos-country-in`, `pos-country-jp`, `pos-country-vn`, `pos-country-zz`, `pos-edge`, `pos-edge-app`, `pos-edge-printing`, `pos-fakes`, `pos-ports`, `pos-print-agent`, `pos-providers`, `pos-simulator`, `pos-till-rules`, `printer-escpos`, `shipping-ahamove`, `shipping-grabexpress`, `store-postgres`, `store-sqlite` | `pos-proto` |
+| `pos-proto` | core | `crates/pos-proto` | Wire types, the event catalogue and envelope, value types, and PROTOCOL_VERSION. | `cloud-sync-http`, `erp-sap`, `metrics-vm`, `minimal-edge`, `pos-business-types`, `pos-cloud`, `pos-cloud-api`, `pos-cloud-catalog`, `pos-cloud-config`, `pos-cloud-devices`, `pos-cloud-floor`, `pos-cloud-inventory`, `pos-cloud-people`, `pos-cloud-reports`, `pos-contract-tests`, `pos-core`, `pos-country`, `pos-country-in`, `pos-country-jp`, `pos-country-vn`, `pos-country-zz`, `pos-edge`, `pos-edge-app`, `pos-edge-printing`, `pos-fakes`, `pos-ports`, `pos-print-agent`, `pos-providers`, `pos-simulator`, `pos-till-rules`, `printer-escpos`, `shipping-ahamove`, `shipping-grabexpress`, `store-postgres`, `store-sqlite` | `pos-proto` |
 | `pos-providers` | port | `crates/pos-providers` | The vendor catalogue: the descriptor each vendor adapter exports, and the registry built from them. | `erp-sap`, `pos-cloud`, `shipping-ahamove`, `shipping-grabexpress` | — |
 | `pos-render` | app | `crates/pos-render` | Turns a line of text in any script into the 1-bit raster a thermal printer prints. | `pos-edge`, `pos-edge-printing` | — |
 | `pos-rules` | core | `crates/pos-rules` | Compiles and evaluates a package's CEL conditions in a restricted dialect, the same on the cloud, the edge and the till. | `pos-cloud`, `pos-edge-app`, `pos-till-rules` | — |

@@ -166,6 +166,14 @@ services:
       retries: 5
       start_period: 30s
 
+  # Never started, and not a bus: `.github/workflows/deploy.yml` waits for the cloud with this service's name
+  # and its wget. It goes when the workflow names `caddy` there instead (ADR-0363).
+  nats:
+    image: ${CADDY_IMAGE:-pos-caddy:local}
+    profiles: ["workflow"]
+    networks:
+      - backend
+
   garage:
     image: dxflrs/garage:v1.0.1
     restart: unless-stopped
