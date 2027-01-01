@@ -2,7 +2,8 @@
 
 import { describe, expect, it } from "vitest";
 
-import { modulePath, tableAddress } from "../src/screens/floor/QrSheet";
+import { modulePath } from "../src/components/qr-code";
+import { tableAddress } from "../src/screens/floor/QrSheet";
 
 describe("the table QR sheet", () => {
   it("addresses the guest page at the console's own origin, with the table's token", () => {
