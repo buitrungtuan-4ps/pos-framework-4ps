@@ -7,6 +7,7 @@ A citation is `ADR-NNNN`, or a link to `adr/NNNN-…`, in a tracked file under `
 ## Cited nowhere
 
 - [ADR-0009](../adr/0009-licence.md) Licence: proprietary, internal use
+- [ADR-0089](../adr/0089-edge-event-bus-transport.md) The edge reaches the event bus directly, over TLS on its own port
 - [ADR-0126](../adr/0126-when-an-agent-may-merge.md) When an agent may press merge
 - [ADR-0152](../adr/0152-a-receipt-number-belongs-to-a-series-and-each-country-sets-its-rules.md) A receipt number belongs to a series, and each country sets the series' rules
 - [ADR-0154](../adr/0154-a-card-is-taken-through-the-stores-terminal.md) A card is taken through the store's terminal, and an unknown answer parks the bill

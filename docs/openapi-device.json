@@ -953,7 +953,7 @@
           "events"
         ],
         "summary": "`POST /sync/stores/{store_id}/events` — a store publishes its own events over HTTPS\n([ADR-0143](../../../docs/adr/0143-the-device-credential-syncs-and-events-travel-over-https.md)).",
-        "description": "Scope `publish_events`, which a box's device credential always carries, and the store in the\npath must be the credential's. **Every envelope must name that store**: a batch with any other\nstore in it is refused whole, so no credential can write another shop's history. Ingest is the\nsame idempotent, all-or-nothing [`Cloud::ingest`] the NATS cursor uses, so a batch published\ntwice is stored once and the answer is the whole batch either way.",
+        "description": "Scope `publish_events`, which a box's device credential always carries, and the store in the\npath must be the credential's. **Every envelope must name that store**: a batch with any other\nstore in it is refused whole, so no credential can write another shop's history. Ingest is the\nsame idempotent, all-or-nothing [`Cloud::ingest`] the reconciliation re-push uses, so a batch published\ntwice is stored once and the answer is the whole batch either way.",
         "operationId": "edge_publish_events",
         "parameters": [
           {
@@ -3231,7 +3231,7 @@
           },
           "product_version": {
             "$ref": "#/components/schemas/ReleaseTag",
-            "description": "The edge's product release.\n\n**It does not reach the fleet view** (production-readiness **R2**). There are two production\n[`MessageLink`](pos_ports::message_link::MessageLink)s, and neither records it:\n\n- `link-nats` is outbound-only by design\n  ([ADR-0089](../../../docs/adr/0089-edge-event-bus-transport.md)). There is no cloud responder,\n  so its `handshake` runs [`negotiate`] against its *own* compiled constants and this field is\n  never transmitted.\n- `cloud-sync-http`'s link\n  ([ADR-0143](../../../docs/adr/0143-the-device-credential-syncs-and-events-travel-over-https.md))\n  posts this frame to the cloud, which negotiates the version range against its own and reads\n  nothing else from it.\n\nThe console learns which binary a store runs from\n[`CloudSync::report`](pos_ports::cloud_sync::CloudSync::report) over `/sync`\n([ADR-0078](../../../docs/adr/0078-sync-and-ota-closure.md)), which is a different rail.\n\nThe field stays because the frame is the protocol's, not one transport's, and removing a\nmember from a wire type is a `PROTOCOL_VERSION` change made for no gain."
+            "description": "The edge's product release.\n\n**It does not reach the fleet view** (production-readiness **R2**). `cloud-sync-http`'s\n[`MessageLink`](pos_ports::message_link::MessageLink)\n([ADR-0143](../../../docs/adr/0143-the-device-credential-syncs-and-events-travel-over-https.md))\nposts this frame to the cloud, which negotiates the version range against its own and reads\nnothing else from it.\n\nThe console learns which binary a store runs from\n[`CloudSync::report`](pos_ports::cloud_sync::CloudSync::report) over `/sync`\n([ADR-0078](../../../docs/adr/0078-sync-and-ota-closure.md)), which is a different rail.\n\nThe field stays because the frame is the protocol's, not one transport's, and removing a\nmember from a wire type is a `PROTOCOL_VERSION` change made for no gain."
           },
           "protocol_version_max": {
             "type": "integer",
