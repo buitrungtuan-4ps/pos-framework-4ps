@@ -31,14 +31,14 @@
 // to reason about, and a second answer to "what is on screen" beside the one the ETag rail already
 // gives (ADR-0094).
 
-import { createEffect, createSignal, onCleanup, untrack, type Accessor } from "solid-js";
+import { createEffect, createSignal, on, onCleanup, untrack, type Accessor } from "solid-js";
 import { createStore, reconcile } from "solid-js/store";
 
 import { t } from "../i18n";
 import { tick } from "./clock";
 import { apiMessage } from "./errors";
 import { formatInstant } from "./format";
-import { storeId, tenantId } from "../state/session";
+import { resumes, storeId, tenantId } from "../state/session";
 import { type Scope, onScopedContext } from "./scoped";
 
 /** What the screen has: nothing yet, a value, or a refusal that says why. */
@@ -135,6 +135,11 @@ function keepFresh(options: ResourceOptions, refetch: () => Promise<void>, lastR
     const handle = setInterval(() => void refetch(), options.intervalMs);
     onCleanup(() => clearInterval(handle));
   }
+}
+
+/** Reads again, once somebody has signed in over an expired session, what that session was refused. */
+function readAfterSignIn(refused: () => boolean, refetch: () => Promise<void>): void {
+  createEffect(on(resumes, () => void (untrack(refused) && refetch()), { defer: true }));
 }
 
 /**
@@ -236,6 +241,7 @@ export function createAdminResource<T>(
   }
 
   keepFresh(options, refetch, () => lastReadAt);
+  readAfterSignIn(() => state().state === "failed" || notRefreshed() !== null, refetch);
 
   const reload = (): Promise<void> => {
     setNotRefreshed(null);

@@ -288,6 +288,8 @@
   "audit.when": "日時",
   "auth.email": "メール",
   "auth.email.hint": "管理者があなただけの場合は空欄のままにしてください。",
+  "auth.expired.message": "開いていたページは、入力した内容も含めてそのまま残っています。別の人がここでサインインすると、内容は消去されます。",
+  "auth.expired.title": "セッションの有効期限が切れました。もう一度サインインしてください",
   "auth.login.failed": "パスワードまたはコードが受け付けられませんでした。",
   "auth.login.title": "サインイン",
   "auth.password": "パスワード",

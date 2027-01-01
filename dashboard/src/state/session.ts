@@ -31,15 +31,50 @@ function save(key: string, value: string): void {
   }
 }
 
-const [authed, setSession] = createSignal(false);
-export { authed };
+// Who is signed in on this page, counted: 0 for nobody, and another number for another person, so
+// what was drawn for the last one goes with them.
+const [session, setSession] = createSignal(0);
+export { session };
+export const authed = (): boolean => session() > 0;
+
+// The session ran out while somebody was working. They are still who the page is for: it stays,
+// covered, with what they typed, until they sign in again (`components/SignInAgain.tsx`).
+const [expired, setExpired] = createSignal(false);
+export { expired };
+
+// How many times a session was taken up again: a read refused in between is asked once more.
+const [resumes, setResumes] = createSignal(0);
+export { resumes };
 
 /** Says whether somebody is signed in. The next person may see other stores, so the list goes with the session. */
 export function setAuthed(now: boolean): void {
   if (!now) {
     forgetStores();
   }
-  setSession(now);
+  setExpired(false);
+  setSession((held) => (now ? held || 1 : 0));
+}
+
+/** The server refused a call for want of a session. With nobody signed in there is nothing to keep. */
+export function sessionExpired(): void {
+  setExpired(authed());
+}
+
+/**
+ * Somebody signed in over an expired session. The same person carries on where they were. Anyone
+ * else, or somebody the page never learned the name of, starts afresh: what was typed was not theirs.
+ * Answers whether the page was kept.
+ */
+export function takeUpSession(who: AdminIdentity): boolean {
+  const same = actingAdmin()?.id === who.id;
+  if (!same) {
+    forgetStores();
+    setSession((held) => held + 1);
+  }
+  setActingAdmin(who);
+  setExpired(false);
+  setResumes((held) => held + 1);
+  return same;
 }
 
 // The signed-in admin's own identity (id/email/name/role/status), fetched from `/admin/whoami` once

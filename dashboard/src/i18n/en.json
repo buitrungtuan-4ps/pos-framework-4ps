@@ -288,6 +288,8 @@
   "audit.when": "When",
   "auth.email": "Email",
   "auth.email.hint": "Leave blank if you are the only administrator.",
+  "auth.expired.message": "The page you were on is kept as you left it, with what you typed. If someone else signs in here, it is cleared.",
+  "auth.expired.title": "Your session has ended. Sign in again",
   "auth.login.failed": "The password or code was not accepted.",
   "auth.login.title": "Sign in",
   "auth.password": "Password",
