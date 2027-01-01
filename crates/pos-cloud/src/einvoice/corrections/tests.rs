@@ -1,14 +1,16 @@
 // Copyright (c) 2026 Pizza 4P's. All rights reserved.
 // Proprietary and confidential. Internal use only. See LICENSE.
 
+use pos_core::business_date::StoreTimeZone;
 use pos_proto::CountryCode;
 use pos_proto::einvoice::EInvoiceKind;
 use pos_proto::time::Timestamp;
 use pos_proto::ulid::Ulid;
 use store_postgres::{RecordOutcome, SubmissionRow};
 
-use super::{Correction, record_correction, utc_date, void_correction};
+use super::{Correction, CorrectionError, record_correction, utc_date, void_correction};
 use crate::einvoice::feed::{InMemorySubmissions, SubmissionStore as _};
+use crate::einvoice::store_date::StorePlace;
 use crate::einvoice::symbols::InMemorySymbolLedger;
 
 fn an_invoice() -> SubmissionRow {
@@ -36,14 +38,69 @@ fn an_invoice() -> SubmissionRow {
     }
 }
 
+fn vietnam() -> StorePlace {
+    StorePlace {
+        country: CountryCode::parse("VN").ok(),
+        zone: StoreTimeZone::from_iana_name("Asia/Ho_Chi_Minh").ok(),
+    }
+}
+
+/// ADR-0391 decision 2: a correction carries the store's own date, and its symbol that date's year. In
+/// UTC, one recorded before 07:00 in Vietnam carried the day before, and on 1 January last year's symbol.
+#[tokio::test]
+async fn a_correction_is_dated_and_numbered_on_the_stores_own_calendar() {
+    // Half past midnight in Vietnam on 15 June 2026, and on 1 January 2027.
+    for (now, date, year) in [
+        (1_781_458_200_000, "2026-06-15", "26"),
+        (1_798_738_200_000, "2027-01-01", "27"),
+    ] {
+        let submissions = InMemorySubmissions::default();
+        let ledger = InMemorySymbolLedger::default();
+        let original = an_invoice();
+        submissions.record(original.clone()).await.expect("records");
+        let now = Timestamp::from_milliseconds_since_epoch(now).expect("an instant");
+        let adjustment = Correction {
+            kind: EInvoiceKind::Adjustment,
+            total_minor: -165_000,
+        };
+        let ask = |place: StorePlace, id: u128| {
+            let (submissions, ledger, original) = (&submissions, &ledger, &original);
+            async move {
+                record_correction(
+                    submissions,
+                    ledger,
+                    &place,
+                    original,
+                    adjustment,
+                    Ulid::from_u128(id),
+                    now,
+                )
+                .await
+            }
+        };
+        let nowhere = StorePlace {
+            zone: None,
+            ..vietnam()
+        };
+        assert_eq!(ask(nowhere, 8).await, Err(CorrectionError::NoTimezone));
+        let (row, _) = ask(vietnam(), 9).await.expect("records");
+        assert_eq!(row.issued_on, date);
+        assert_eq!(
+            row.invoice_number.get(2..4),
+            Some(year),
+            "{}",
+            row.invoice_number
+        );
+    }
+}
+
 /// Two requests with one id that both pass the check before either is recorded: the second is answered
 /// with the first's row, said not to be new, and is not refused for the first's amount.
 #[tokio::test]
 async fn a_correction_recorded_twice_at_once_is_one_row() {
     let submissions = InMemorySubmissions::default();
     let ledger = InMemorySymbolLedger::default();
-    let countries = crate::countries::registry();
-    let vietnam = countries.get(CountryCode::parse("VN").expect("a country"));
+    let vietnam = vietnam();
     let original = an_invoice();
     assert_eq!(
         submissions.record(original.clone()).await,
@@ -57,7 +114,7 @@ async fn a_correction_recorded_twice_at_once_is_one_row() {
         record_correction(
             &submissions,
             &ledger,
-            vietnam,
+            &vietnam,
             &original,
             to_nothing,
             Ulid::from_u128(9),

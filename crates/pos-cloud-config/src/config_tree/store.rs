@@ -13,7 +13,7 @@
 use core::future::Future;
 use std::collections::BTreeMap;
 
-use pos_proto::ids::{ConfigVersionId, StoreId, TenantId};
+use pos_proto::ids::{ConfigVersionId, EventId, StoreId, TenantId};
 use pos_proto::locale::CountryCode;
 use pos_proto::time::Timestamp;
 
@@ -328,6 +328,26 @@ pub trait ConfigTreeStore: Sync {
         async { Ok(()) }
     }
 
+    /// Records that by `sent_until` the store had sent everything it had committed, `last_event_id` the last
+    /// of it (ADR-0385 decision 4). Changes nothing where the cloud does not hold that event, or knows of a
+    /// later instant.
+    ///
+    /// The default records nothing, for a store that keeps no fleet row.
+    ///
+    /// # Errors
+    ///
+    /// [`ConfigStoreError`] if the liveness row could not be written.
+    fn record_all_sent(
+        &self,
+        tenant: TenantId,
+        store: StoreId,
+        sent_until: Timestamp,
+        last_event_id: Option<EventId>,
+    ) -> impl Future<Output = Result<(), ConfigStoreError>> + Send {
+        let _ = (tenant, store, sent_until, last_event_id);
+        async { Ok(()) }
+    }
+
     /// Records how many paired devices use HTTP and HTTPS, as a heartbeat said (ADR-0281),
     /// replacing what was recorded. A heartbeat that said nothing about them is not passed here.
     ///
@@ -464,6 +484,33 @@ impl StoreLanBeat {
     #[must_use]
     pub const fn is_bounded(&self) -> bool {
         self.http <= Self::DEVICES_MAX && self.https <= Self::DEVICES_MAX
+    }
+}
+
+/// A store saying that it had nothing left to send
+/// ([ADR-0385](../../../../docs/adr/0385-a-report-is-live-says-up-to-when-it-is-complete-and-is-checked-against-the-log.md)
+/// decision 4).
+#[derive(
+    Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize, utoipa::ToSchema,
+)]
+pub struct AllSentBeat {
+    /// How long ago at most it looked, in milliseconds, by the store server's own running clock and with
+    /// the longest its request may take added.
+    pub age_ms: u64,
+    /// The last event it had committed, a ULID; absent for a store that has committed none, and in a batch
+    /// of events, whose last event it is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(value_type = Option<String>)]
+    pub last_event_id: Option<EventId>,
+}
+
+impl AllSentBeat {
+    /// The instant the beat speaks of, by the cloud's clock, which reads `now`.
+    #[must_use]
+    pub fn sent_until(&self, now: Timestamp) -> Option<Timestamp> {
+        let age = i64::try_from(self.age_ms).ok()?;
+        let at = now.as_milliseconds_since_epoch().checked_sub(age)?;
+        Timestamp::from_milliseconds_since_epoch(at).ok()
     }
 }
 

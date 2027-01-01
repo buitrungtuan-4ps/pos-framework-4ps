@@ -195,6 +195,17 @@ pub(crate) struct MenuResponse {
     /// edge's own `CHECK_REQUIRED`; a till reading an edge older than the field takes it as `false`
     /// and the edge still refuses.
     check_before_payment: bool,
+    /// How the store stands with its country
+    /// ([ADR-0390](../../../../docs/adr/0390-a-store-server-carries-every-country-and-its-store-says-which-acts.md)
+    /// decision 3): `COUNTRY_ACTING`, `COUNTRY_NOT_CARRIED` where this release has no rules for the
+    /// published one, or `COUNTRY_NONE` where none is published and no bill opens. The till says the
+    /// last two on every screen.
+    country_standing: &'static str,
+    /// Whether a manager may ask HQ to correct a paid bill whose e-invoice was issued: `true` under
+    /// every `einvoice.invoiced_correction` route but `INVOICED_CORRECTION_HQ_ONLY`, the default
+    /// ([ADR-0250](../../../../docs/adr/0250-a-store-learns-a-correction-decision-on-its-einvoice-node.md)
+    /// decision 5). The till offers the request only where this says so.
+    may_ask_hq_correction: bool,
     /// Which ways the till offers to enter a discount, a `DISCOUNT_ENTRY_*` token from the store's
     /// `billing` node
     /// ([ADR-0314](../../../../docs/adr/0314-a-discount-may-be-entered-as-a-rate-and-is-applied-as-an-amount.md)
@@ -615,6 +626,9 @@ where
             order_types: offered_types(&session.order_channels),
             sale_sources: offered_sources(&session.order_channels),
             check_before_payment: session.billing.check_before_payment(),
+            country_standing: session.country_standing().as_wire(),
+            may_ask_hq_correction: session.einvoice.invoiced_correction()
+                != pos_proto::einvoice::InvoicedCorrection::HqOnly,
             discount_entry: session.billing.discount_entry().as_wire(),
             scan_keystroke_window_ms: session.scan.keystroke_window_ms(),
             weighing_manual_entry: edge.manual_weight_allowed(),

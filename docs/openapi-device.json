@@ -2229,6 +2229,28 @@
           }
         }
       },
+      "AllSentBeat": {
+        "type": "object",
+        "description": "A store saying that it had nothing left to send\n([ADR-0385](../../../../docs/adr/0385-a-report-is-live-says-up-to-when-it-is-complete-and-is-checked-against-the-log.md)\ndecision 4).",
+        "required": [
+          "age_ms"
+        ],
+        "properties": {
+          "age_ms": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How long ago at most it looked, in milliseconds, by the store server's own running clock and with\nthe longest its request may take added.",
+            "minimum": 0
+          },
+          "last_event_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The last event it had committed, a ULID; absent for a store that has committed none, and in a batch\nof events, whose last event it is."
+          }
+        }
+      },
       "ArchiveAcceptedResponse": {
         "type": "object",
         "description": "What the cloud recorded, echoed so a store can log what it shipped.",
@@ -3057,6 +3079,17 @@
         "type": "object",
         "description": "What a heartbeat may carry beyond \"I am here\" ([ADR-0068](../../../docs/adr/0068-fleet-liveness.md)).\n\nEvery field is optional and the whole body is optional, because the body is younger than the\nroute: a store running an older binary posts nothing at all, and must keep being recorded as\nalive rather than refused for sending the empty body it has always sent.",
         "properties": {
+          "all_sent": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AllSentBeat",
+                "description": "That the store had nothing left to send, and when\n([ADR-0385](../../../docs/adr/0385-a-report-is-live-says-up-to-when-it-is-complete-and-is-checked-against-the-log.md)\ndecision 4), or `None` when something waited or the store did not say."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "config_wake": {
             "oneOf": [
               {
@@ -3412,6 +3445,17 @@
           "events"
         ],
         "properties": {
+          "all_sent": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AllSentBeat",
+                "description": "That these events were all the store had left to send, and how long ago (ADR-0385 decision 4).\nAbsent when there is more behind them. Its `last_event_id` is not read: it is the batch's last."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "events": {
             "type": "array",
             "items": {

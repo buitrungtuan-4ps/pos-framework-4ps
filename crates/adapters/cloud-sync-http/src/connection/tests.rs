@@ -347,6 +347,18 @@ async fn a_connection_that_dies_in_silence_is_left_for_the_other_server() {
 }
 
 #[tokio::test]
+async fn a_connection_that_is_closed_delivers_nothing_afterwards() {
+    let identity = Identity::new();
+    let cloud = StandIn::start(&identity, BOTH, well).await;
+    let connection = identity.connection_to(&[cloud.address]);
+    let open = connection.open(cloud.address).await.expect("opens");
+    assert_eq!(
+        open.get_ref().0.linger().expect("read"),
+        Some(Duration::ZERO)
+    );
+}
+
+#[tokio::test]
 async fn a_merely_slow_cloud_gets_one_batch_more_and_not_every_batch_twice() {
     let identity = Identity::new();
     let slow = StandIn::start(&identity, BOTH, |_path| {
@@ -364,6 +376,11 @@ async fn a_merely_slow_cloud_gets_one_batch_more_and_not_every_batch_twice() {
         );
         assert_eq!(slow.asked().len(), seen, "{batch}");
     }
+    let asked = slow.asked();
+    assert_eq!(
+        asked[0].body, asked[1].body,
+        "the second try says what the first did"
+    );
 }
 
 #[tokio::test]
