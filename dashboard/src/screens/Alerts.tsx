@@ -56,6 +56,7 @@ const KIND_LABEL: Record<string, MessageKey> = {
   chain_broken: "alerts.kind.chainBroken",
   einvoice_overdue: "alerts.kind.einvoiceOverdue",
   store_disk_low: "alerts.kind.storeDiskLow",
+  country_not_carried: "alerts.kind.countryNotCarried",
   events_arrived_late: "alerts.kind.eventsArrivedLate",
   orders_unserved: "alerts.kind.ordersUnserved",
   orders_expired: "alerts.kind.ordersExpired",
