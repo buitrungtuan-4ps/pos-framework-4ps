@@ -387,7 +387,8 @@ async fn a_box_publishes_its_events_with_its_device_credential() {
 }
 
 /// A store sends its events compressed (ADR-0386): what is stored is the same, and the size limit counts
-/// what comes out, so a small body cannot unpack to a huge one.
+/// what comes out, so a small body cannot unpack to a huge one. Nothing is read or unpacked for a caller
+/// who may not publish.
 #[tokio::test]
 async fn a_compressed_batch_is_unpacked_up_to_the_limit() {
     use std::io::Write as _;
@@ -407,18 +408,19 @@ async fn a_compressed_batch_is_unpacked_up_to_the_limit() {
     )
     .expect("JSON");
     let too_large = vec![b' '; http::MAX_PUBLISHED_EVENTS_BYTES + 1];
-    for (body, status) in [
-        (events, StatusCode::OK),
-        (too_large, StatusCode::PAYLOAD_TOO_LARGE),
+    for (credential, body, status) in [
+        (token.as_str(), &events, StatusCode::OK),
+        (token.as_str(), &too_large, StatusCode::PAYLOAD_TOO_LARGE),
+        ("posdev_nobodys", &too_large, StatusCode::UNAUTHORIZED),
     ] {
         let mut packed = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
-        packed.write_all(&body).expect("packs");
+        packed.write_all(body).expect("packs");
         let packed = packed.finish().expect("packs");
         assert!(packed.len() < body.len() / 2);
         let mut request = post_json_bearer(
             &format!("/sync/stores/{}/events", store_id().as_ulid()),
             &serde_json::Value::Null,
-            &token,
+            credential,
         );
         request.headers_mut().insert(
             axum::http::header::CONTENT_ENCODING,
@@ -428,6 +430,19 @@ async fn a_compressed_batch_is_unpacked_up_to_the_limit() {
         let answered = router.clone().oneshot(request).await.expect("route it");
         assert_eq!(answered.status(), status);
     }
+
+    // What does not unpack is a bad request, as what does not parse is.
+    let mut request = post_json_bearer(
+        &format!("/sync/stores/{}/events", store_id().as_ulid()),
+        &serde_json::json!({ "events": [] }),
+        &token,
+    );
+    request.headers_mut().insert(
+        axum::http::header::CONTENT_ENCODING,
+        axum::http::HeaderValue::from_static("gzip"),
+    );
+    let answered = router.oneshot(request).await.expect("route it");
+    assert_eq!(answered.status(), StatusCode::BAD_REQUEST);
 }
 
 /// No credential writes another shop's history (ADR-0143). A batch with any other store in it is

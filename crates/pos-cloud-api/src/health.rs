@@ -20,6 +20,9 @@ use pos_proto::time::Timestamp;
 
 /// The canonical name of the rollup projector loop.
 pub const ROLLUP_PROJECTOR: &str = "rollup_projector";
+/// The canonical name of the job that holds each closed day's figures against the log
+/// ([ADR-0385](../../../docs/adr/0385-a-report-is-live-says-up-to-when-it-is-complete-and-is-checked-against-the-log.md)).
+pub const REPORT_CHECK: &str = "report_check";
 /// The canonical name of the retention / PII-masking sweep loop.
 pub const RETENTION: &str = "retention";
 /// The canonical name of the webhook dispatcher loop.
