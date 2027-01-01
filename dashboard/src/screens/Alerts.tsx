@@ -36,6 +36,7 @@ import { apiMessage } from "../lib/errors";
 import type { Alert } from "../api/schemas";
 import { isKnown, tokenLabel } from "../lib/tokens";
 import { screenHref } from "../state/screens";
+import { RebuildFromAlert } from "./reports/RebuildFromAlert";
 
 /** The most rows one recent-history read returns; the server caps it too. */
 const ALERT_LIMIT = 200;
@@ -61,6 +62,7 @@ const KIND_LABEL: Record<string, MessageKey> = {
   orders_expired: "alerts.kind.ordersExpired",
   events_missing: "alerts.kind.eventsMissing",
   events_resent: "alerts.kind.eventsResent",
+  reports_differ: "alerts.kind.reportsDiffer",
   backup_behind: "alerts.kind.backupBehind",
 };
 
@@ -72,10 +74,13 @@ export function chainIntegrityHref(alert: Pick<Alert, "kind" | "tenant_id">): st
     : null;
 }
 
+/** Alerts about days that a person answers with a reason (ADR-0381, ADR-0385). */
+const ANSWERED = new Set(["events_missing", "reports_differ"]);
+
 /** The longest reason the server takes. */
 const REASON_LIMIT = 280;
 
-/** Asks why a store's missing events stay missing; the alert then closes and is not raised for them again. */
+/** Asks why the days an alert names stay as they are; it then closes and is not raised for them again. */
 export function MissingReason(props: {
   alert: Alert | null;
   busy: boolean;
@@ -87,10 +92,11 @@ export function MissingReason(props: {
     if (props.alert) setReason("");
   });
   const given = () => reason().trim();
+  const differs = () => props.alert?.kind === "reports_differ";
   return (
     <Modal
       open={props.alert !== null}
-      title={t("alerts.missingReasonTitle")}
+      title={t(differs() ? "alerts.differReasonTitle" : "alerts.missingReasonTitle")}
       closeLabel={t("action.close")}
       onClose={props.onCancel}
       asks={false}
@@ -110,7 +116,7 @@ export function MissingReason(props: {
       }
     >
       <TextArea
-        label={t("alerts.missingReason")}
+        label={t(differs() ? "alerts.differReason" : "alerts.missingReason")}
         hint={t("alerts.missingReasonHint", { max: formatCount(REASON_LIMIT) })}
         rows={3}
         value={reason()}
@@ -253,7 +259,7 @@ export function Alerts() {
   const [asking, setAsking] = createSignal<Alert | null>(null);
 
   const acknowledge = async (alert: Alert, reason?: string) => {
-    if (alert.kind === "events_missing" && reason === undefined) {
+    if (ANSWERED.has(alert.kind) && reason === undefined) {
       setSelected(null);
       setAsking(alert);
       return;
@@ -478,6 +484,13 @@ export function Alerts() {
               <ChainIntegrityLink alert={alert()} />
               <Show when={canManage()}>
                 <div class="flex flex-wrap gap-2">
+                  <Show when={alert().kind === "reports_differ" && alertState(alert()) !== "resolved"}>
+                    <RebuildFromAlert
+                      alert={alert()}
+                      storeName={alert().store_name ?? alert().dedup_key}
+                      onDone={() => setSelected(null)}
+                    />
+                  </Show>
                   <Show when={alertState(alert()) === "firing"}>
                     <Button
                       variant="secondary"

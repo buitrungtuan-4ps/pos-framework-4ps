@@ -9,10 +9,12 @@ import type { DailyRollup } from "../api/schemas";
 import { Banner, Button, Card, PageHeader } from "../components/ui";
 import { DateRange } from "../components/kit";
 import { t } from "../i18n";
+import { followReports } from "../lib/follow-reports";
 import { formatCount } from "../lib/format";
 import { createAdminResource, failureOf } from "../lib/resource";
 import { RequireContext } from "../lib/scoped";
 import { storeId, tenantId } from "../state/session";
+import { ReportCoverage } from "./reports/ReportCoverage";
 import { BarChart } from "./reports/BarChart";
 
 /** The three kinds a day carried most of, as "kind count, …". */
@@ -31,8 +33,9 @@ export function Activity() {
   const rollups = createAdminResource((tenant, store) => api.dailyRollups(tenant, store, win()), {
     scope: "store",
   });
+  followReports("store", rollups.refetch);
   const rows = (): DailyRollup[] => rollups.value() ?? [];
-  const busy = () => rollups.loading();
+  const busy = () => rollups.state().state === "loading";
   return (
     <div>
       <PageHeader title={t("nav.activity")} description={t("activity.description")} />
@@ -73,6 +76,7 @@ export function Activity() {
               when={rows().length > 0}
               fallback={<p class="text-sm text-ink-muted">{t("reports.empty")}</p>}
             >
+              <ReportCoverage of="store" window={win} />
               <BarChart data={rows().map((row) => row.total_events)} label={t("reports.activityChart")} />
               <div class="mt-3 overflow-x-auto">
                 <table class="w-full text-start text-sm">
