@@ -334,8 +334,7 @@ pub async fn store_locale<Cfg>(
 where
     Cfg: ConfigTreeStore,
 {
-    // Its layers, and no version but the current: a load brings every version a delta can start from.
-    match config_trees.load_for_sync(tenant_id, store_id, None).await {
+    match config_trees.load(tenant_id, store_id).await {
         Ok(tree) => Ok(StoreLocale::in_tree(tree.as_ref().map(|tree| &tree.record))),
         Err(error) => {
             tracing::error!(%error, "a store's locale could not be read for its roster");
