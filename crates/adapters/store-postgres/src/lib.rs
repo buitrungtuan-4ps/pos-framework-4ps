@@ -55,6 +55,7 @@ mod integration_runs;
 mod inventory;
 mod job_lease;
 mod late_events;
+mod liveness_country;
 mod liveness_devices;
 mod liveness_disk;
 mod liveness_store_lan;

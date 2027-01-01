@@ -361,6 +361,54 @@ async fn locale_publish_validates_and_writes_the_locale_node() {
     }
 }
 
+/// A store whose heartbeat said which countries its release carries is not given another (ADR-0390 decision 3);
+/// it keeps taking the rest of its locale under the country it has, and a store that has said nothing, one not
+/// yet installed, takes any.
+#[tokio::test]
+async fn a_country_the_stores_release_lacks_is_not_published() {
+    let trees = FakeConfigTrees::default();
+    let router = locale_publish_app(provisioned_admin(), trees.clone());
+    let cookie = admin_cookie(&router).await;
+    let publish = |country: &str, currency: &str, cutoff: u8| {
+        let body = serde_json::json!({
+            "tenant_id": tenant().to_string(),
+            "store_id": store_id().to_string(),
+            "country_code": country,
+            "currency_code": currency,
+            "timezone": "Asia/Tokyo",
+            "cutoff_hour": cutoff,
+        });
+        let request = put_with_cookie("/admin/config/locale", &body, &cookie);
+        let router = router.clone();
+        async move { router.oneshot(request).await.expect("route the publish") }
+    };
+    assert_eq!(publish("VN", "VND", 4).await.status(), StatusCode::OK);
+
+    let carries = |codes: &[&str]| {
+        let beat = pos_cloud::config_tree::CountryBeat {
+            published: Some("VN".to_owned()),
+            carried: codes.iter().map(|&code| code.to_owned()).collect(),
+        };
+        let mut countries = trees.countries.lock().expect("lock");
+        countries.insert((tenant(), store_id()), beat);
+    };
+    carries(&[]);
+    let refused = publish("JP", "JPY", 4).await;
+    assert_eq!(refused.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    let payload = json_body(refused).await;
+    assert_eq!(
+        payload["error"]["details"][0]["reason"],
+        "COUNTRY_NOT_CARRIED"
+    );
+    assert_eq!(
+        publish("VN", "VND", 5).await.status(),
+        StatusCode::OK,
+        "the country it already has"
+    );
+    carries(&["JP", "VN"]);
+    assert_eq!(publish("JP", "JPY", 4).await.status(), StatusCode::OK);
+}
+
 /// How long a store keeps its events is read here as the store runs it, and written as a setting: the old
 /// write answers where, whatever the figure, and changes nothing (ADR-0374 decision 4).
 #[tokio::test]

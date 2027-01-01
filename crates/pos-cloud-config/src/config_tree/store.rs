@@ -331,6 +331,40 @@ pub trait ConfigTreeStore: Sync {
         async { Ok(()) }
     }
 
+    /// Records which countries the store's release carries and which one it holds, as a heartbeat said
+    /// (ADR-0390), replacing what was recorded. A heartbeat that said nothing about it is not passed here.
+    ///
+    /// The default records nothing, for a store that keeps no fleet row.
+    ///
+    /// # Errors
+    ///
+    /// [`ConfigStoreError`] if the liveness row could not be written.
+    fn record_country_beat(
+        &self,
+        tenant: TenantId,
+        store: StoreId,
+        seen_at: Timestamp,
+        beat: &CountryBeat,
+    ) -> impl Future<Output = Result<(), ConfigStoreError>> + Send {
+        let _ = (tenant, store, seen_at, beat);
+        async { Ok(()) }
+    }
+
+    /// What the store's last heartbeat said about its country, or `None` where none did: a new store, or a
+    /// release older than the report. The default knows nothing.
+    ///
+    /// # Errors
+    ///
+    /// [`ConfigStoreError`] if the liveness row could not be read.
+    fn country_beat(
+        &self,
+        tenant: TenantId,
+        store: StoreId,
+    ) -> impl Future<Output = Result<Option<CountryBeat>, ConfigStoreError>> + Send {
+        let _ = (tenant, store);
+        async { Ok(None) }
+    }
+
     /// Records the room left on the store's database volume, as a heartbeat said (ADR-0284),
     /// replacing what was recorded. A heartbeat that said nothing about its disk is not passed here.
     ///
@@ -486,6 +520,47 @@ impl StoreLanBeat {
     #[must_use]
     pub const fn is_bounded(&self) -> bool {
         self.http <= Self::DEVICES_MAX && self.https <= Self::DEVICES_MAX
+    }
+}
+
+/// What one heartbeat said about the store's country
+/// ([ADR-0390](../../../../docs/adr/0390-a-store-server-carries-every-country-and-its-store-says-which-acts.md)
+/// decision 3): the one published for the store as its server holds it, and those its release carries.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize, serde::Serialize, utoipa::ToSchema)]
+pub struct CountryBeat {
+    /// The published country, ISO 3166-1 alpha-2, or `null` where the store holds none.
+    pub published: Option<String>,
+    /// The countries the store's release has rules for.
+    pub carried: Vec<String>,
+}
+
+impl CountryBeat {
+    /// More countries than there are.
+    const CARRIED_MAX: usize = 300;
+
+    /// Whether the beat is one an edge could have sent: country codes, and no more than there are.
+    #[must_use]
+    pub fn is_bounded(&self) -> bool {
+        self.carried.len() <= Self::CARRIED_MAX
+            && self
+                .carried
+                .iter()
+                .chain(&self.published)
+                .all(|code| CountryCode::parse(code).is_ok())
+    }
+
+    /// Whether the store's release has rules for `country`.
+    #[must_use]
+    pub fn carries(&self, country: &str) -> bool {
+        self.carried.iter().any(|code| code == country)
+    }
+
+    /// The published country the release has no rules for, or `None` where it has them or none is published.
+    #[must_use]
+    pub fn not_carried(&self) -> Option<&str> {
+        self.published
+            .as_deref()
+            .filter(|country| !self.carries(country))
     }
 }
 

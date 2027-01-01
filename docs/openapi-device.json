@@ -2571,6 +2571,29 @@
           }
         }
       },
+      "CountryBeat": {
+        "type": "object",
+        "description": "What one heartbeat said about the store's country\n([ADR-0390](../../../../docs/adr/0390-a-store-server-carries-every-country-and-its-store-says-which-acts.md)\ndecision 3): the one published for the store as its server holds it, and those its release carries.",
+        "required": [
+          "carried"
+        ],
+        "properties": {
+          "carried": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The countries the store's release has rules for."
+          },
+          "published": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The published country, ISO 3166-1 alpha-2, or `null` where the store holds none."
+          }
+        }
+      },
       "DeviceId": {
         "type": "string",
         "description": "A `DeviceId`: a ULID, 26 Crockford base-32 characters",
@@ -3062,6 +3085,17 @@
               {
                 "$ref": "#/components/schemas/ConfigWakeBeat",
                 "description": "How configuration reaches the store and how fast\n([ADR-0195](../../../docs/adr/0195-the-cloud-wakes-a-store-to-pull-its-config.md)), or `None`\nwhen the store said nothing about it, which leaves what was recorded alone."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "country": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CountryBeat",
+                "description": "The country published for the store and those its release carries\n([ADR-0390](../../../docs/adr/0390-a-store-server-carries-every-country-and-its-store-says-which-acts.md)),\nor `None` when the store said nothing about it, which leaves what was recorded alone."
               },
               {
                 "type": "null"

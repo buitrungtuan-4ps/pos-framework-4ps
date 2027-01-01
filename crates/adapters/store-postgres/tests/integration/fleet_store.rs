@@ -806,6 +806,49 @@ fn a_tills_report_reaches_the_fleet_row_and_the_next_replaces_it() {
     });
 }
 
+/// A heartbeat's country report lands on the liveness row and comes back out of the fleet read at its
+/// column, 40, and out of the read a publish makes (ADR-0390); the next report replaces it.
+#[test]
+fn a_country_report_reaches_the_fleet_row_and_the_next_replaces_it() {
+    block_on(async {
+        let (store, _admin) = prepared().await.expect("prepare the database");
+        let trees = store.config_trees();
+        let tenant = TenantId::new(Ulid::from_u128(0x000F_1EEB));
+        let shop = StoreId::new(Ulid::from_u128(0x570F));
+        store
+            .registry()
+            .insert_store(&shop.to_string(), &tenant.to_string(), None, "Country")
+            .await
+            .expect("insert the store");
+        assert_eq!(
+            trees.country_report((tenant, shop)).await.expect("read"),
+            None,
+            "no heartbeat yet"
+        );
+        trees
+            .record_seen(tenant, shop, None, 1000)
+            .await
+            .expect("a liveness row");
+        for report in [
+            serde_json::json!({ "published": "TH", "carried": ["JP", "VN"] }),
+            serde_json::json!({ "published": "TH", "carried": ["JP", "TH", "VN"] }),
+        ] {
+            trees
+                .record_country_beat((tenant, shop), 2000, &report.to_string())
+                .await
+                .expect("record");
+            let parsed = |text: Option<String>| {
+                text.map(|text| serde_json::from_str::<serde_json::Value>(&text).expect("JSON"))
+            };
+            let rows = store.fleet().list(&tenant.to_string()).await.expect("list");
+            let row = rows.into_iter().next().expect("the store");
+            assert_eq!(parsed(row.country_report_json), Some(report.clone()));
+            let read = trees.country_report((tenant, shop)).await.expect("read");
+            assert_eq!(parsed(read), Some(report));
+        }
+    });
+}
+
 /// A heartbeat's disk reading lands on the liveness row and comes back out of the fleet read at its
 /// columns, 37 to 39 (ADR-0284); the next report replaces it.
 #[test]

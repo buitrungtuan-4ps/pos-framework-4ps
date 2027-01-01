@@ -56,6 +56,7 @@ use pos_edge_app::store::EdgeStore;
 use pos_core::lease::LeaseGeneration;
 use pos_proto::ClockSource as _;
 use pos_proto::ids::DeviceId;
+use pos_proto::locale::CountryCode;
 
 use crate::app::{ConfigWakeReport, DeviceRead, Edge, RefusedPackage};
 use crate::clock::SystemClock;
@@ -122,6 +123,19 @@ pub struct HeartbeatReport {
     pub disk: Option<crate::disk::DiskSpace>,
     /// How many paired devices last used HTTP and HTTPS (ADR-0281), or `None` if not looked at.
     pub store_lan_devices: Option<(u32, u32)>,
+    /// The country published for the store and those this release carries
+    /// ([ADR-0390](../../../docs/adr/0390-a-store-server-carries-every-country-and-its-store-says-which-acts.md)),
+    /// or `None` if this source did not look.
+    pub country: Option<CountryReport>,
+}
+
+/// The country published for the store and those this release carries.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CountryReport {
+    /// The published country, or `None` where the store holds none.
+    pub published: Option<CountryCode>,
+    /// The countries this release has rules for.
+    pub carried: Vec<CountryCode>,
 }
 
 /// Adds a report's `config_wake` and `devices` fields to a heartbeat body, each only when the
@@ -140,12 +154,26 @@ pub fn insert_delivery_fields(
         let counts = serde_json::json!({ "http": http, "https": https });
         fields.insert("store_lan_devices".to_owned(), counts);
     }
+    if let Some(country) = &report.country {
+        fields.insert("country".to_owned(), country_json(country));
+    }
     if let Some(disk) = report.disk {
         fields.insert(
             "disk".to_owned(),
             serde_json::json!({ "free_bytes": disk.free_bytes, "total_bytes": disk.total_bytes }),
         );
     }
+}
+
+/// The heartbeat body's `country` field: `{published, carried}`, `published` `null` where the store holds
+/// none.
+#[must_use]
+pub fn country_json(country: &CountryReport) -> serde_json::Value {
+    let carried: Vec<&str> = country.carried.iter().map(CountryCode::as_str).collect();
+    serde_json::json!({
+        "published": country.published.as_ref().map(CountryCode::as_str),
+        "carried": carried,
+    })
 }
 
 /// The heartbeat body's `devices` field: one `{device_id, package_version_id, read_at_ms}` per till,
@@ -300,6 +328,7 @@ where
             devices: Some(self.device_reads().snapshot()),
             disk: None,
             store_lan_devices: None,
+            country: None,
         }
     }
 }
@@ -402,6 +431,10 @@ where
                 .store_lan_devices
                 .as_ref()
                 .map(|seen| seen.counts(now_ms)),
+            country: Some(CountryReport {
+                published: self.edge.session().country.map(|country| country.code),
+                carried: crate::countries::registry().country_codes(),
+            }),
         }
     }
 }
@@ -724,6 +757,7 @@ mod tests {
                 devices: None,
                 disk: None,
                 store_lan_devices: None,
+                country: None,
             }
         }
     }
@@ -742,6 +776,7 @@ mod tests {
                 devices: None,
                 disk: None,
                 store_lan_devices: None,
+                country: None,
             }
         }
     }
@@ -856,10 +891,37 @@ mod tests {
                 devices: None,
                 disk: None,
                 store_lan_devices: None,
+                country: None,
             }),
             "the last beat carries the drained zero and the generation this box held — the two \
              facts the cloud's clear is keyed on"
         );
+    }
+
+    /// The body says the published country and those carried, `null` for none, and nothing when the source
+    /// did not look (ADR-0390).
+    #[test]
+    fn the_heartbeat_body_carries_the_country_or_nothing() {
+        let code = |text| super::CountryCode::parse(text).expect("a country");
+        let mut report = HeartbeatReport::default();
+        let mut fields = serde_json::Map::new();
+        super::insert_delivery_fields(&mut fields, &report);
+        assert!(!fields.contains_key("country"));
+        report.country = Some(super::CountryReport {
+            published: Some(code("TH")),
+            carried: vec![code("JP"), code("VN")],
+        });
+        super::insert_delivery_fields(&mut fields, &report);
+        assert_eq!(
+            fields["country"],
+            serde_json::json!({ "published": "TH", "carried": ["JP", "VN"] })
+        );
+        report.country = Some(super::CountryReport {
+            published: None,
+            carried: vec![],
+        });
+        super::insert_delivery_fields(&mut fields, &report);
+        assert!(fields["country"]["published"].is_null());
     }
 
     #[tokio::test]
@@ -885,6 +947,7 @@ mod tests {
                 devices: None,
                 disk: None,
                 store_lan_devices: None,
+                country: None,
             }),
             "the depth the source read is the depth the transport sent"
         );

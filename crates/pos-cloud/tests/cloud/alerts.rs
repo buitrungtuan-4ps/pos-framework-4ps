@@ -200,6 +200,7 @@ async fn one_evaluator_tick_pushes_the_newly_opened_alerts_to_the_channel() {
             config_wake: None,
             devices: None,
             disk: None,
+            country: None,
         },
     );
     let channel = SpyAlertChannel::default();
@@ -292,6 +293,7 @@ async fn an_evaluator_tick_without_a_channel_still_stores_the_alert() {
             config_wake: None,
             devices: None,
             disk: None,
+            country: None,
         },
     );
     let alerts = FakeAlerts::default();

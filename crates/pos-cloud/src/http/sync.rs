@@ -20,8 +20,8 @@ use serde::{Deserialize, Serialize};
 use crate::auth::apikey::{ApiKeyStore, Scope};
 use crate::auth::bearer::{authenticate, require_scope, require_store};
 use crate::config_tree::{
-    CapabilityValidator, ConfigStoreError, ConfigTree, ConfigTreeStore, DeviceReadBeat, DiskBeat,
-    StoreLanBeat, SyncOutcome,
+    CapabilityValidator, ConfigStoreError, ConfigTree, ConfigTreeStore, CountryBeat,
+    DeviceReadBeat, DiskBeat, StoreLanBeat, SyncOutcome,
 };
 use crate::fleet::PrintAgentStanding;
 use crate::http::config_publish::strip_tree_version;
@@ -282,7 +282,7 @@ where
     };
     let (at, beats) = (
         (grant.tenant(), store_id, now),
-        (&report.disk, &report.store_lan_devices),
+        (&report.disk, &report.store_lan_devices, &report.country),
     );
     let recorded = match recorded {
         Ok(()) => record_machine_beats(&app.config_trees, at, beats).await,
@@ -294,12 +294,16 @@ where
     }
 }
 
-/// Records what a heartbeat said about the store server's machine: its disk (ADR-0284) and how
-/// many devices use HTTP and HTTPS (ADR-0281), each only when it said something.
+/// Records what a heartbeat said about the store server itself: its disk (ADR-0284), how many devices use
+/// HTTP and HTTPS (ADR-0281) and its country (ADR-0390), each only when it said something.
 async fn record_machine_beats<T: ConfigTreeStore>(
     config_trees: &T,
     (tenant, store_id, now): (TenantId, StoreId, Timestamp),
-    (disk, store_lan): (&Option<DiskBeat>, &Option<StoreLanBeat>),
+    (disk, store_lan, country): (
+        &Option<DiskBeat>,
+        &Option<StoreLanBeat>,
+        &Option<CountryBeat>,
+    ),
 ) -> Result<(), ConfigStoreError> {
     if let Some(beat) = disk {
         config_trees
@@ -309,6 +313,11 @@ async fn record_machine_beats<T: ConfigTreeStore>(
     if let Some(beat) = store_lan {
         config_trees
             .record_store_lan_beat(tenant, store_id, now, beat)
+            .await?;
+    }
+    if let Some(beat) = country {
+        config_trees
+            .record_country_beat(tenant, store_id, now, beat)
             .await?;
     }
     Ok(())
@@ -326,6 +335,17 @@ fn unbounded_report(report: &HeartbeatBody) -> Option<Response> {
             ErrorStatus::InvalidArgument,
             "the heartbeat's store-LAN device counts are not ones an edge sends",
             &[("store_lan_devices", "INVALID_VALUE")],
+        ));
+    }
+    if report
+        .country
+        .as_ref()
+        .is_some_and(|beat| !beat.is_bounded())
+    {
+        return Some(api_error_with_details(
+            ErrorStatus::InvalidArgument,
+            "the heartbeat's country report is not one an edge sends",
+            &[("country", "INVALID_VALUE")],
         ));
     }
     if report.disk.as_ref().is_some_and(|beat| !beat.is_bounded()) {
@@ -634,6 +654,11 @@ struct HeartbeatBody {
     /// or `None` when the store said nothing about them, which leaves what was recorded alone.
     #[serde(default)]
     store_lan_devices: Option<StoreLanBeat>,
+    /// The country published for the store and those its release carries
+    /// ([ADR-0390](../../../docs/adr/0390-a-store-server-carries-every-country-and-its-store-says-which-acts.md)),
+    /// or `None` when the store said nothing about it, which leaves what was recorded alone.
+    #[serde(default)]
+    country: Option<CountryBeat>,
 }
 
 /// Reads a heartbeat's optional body. An empty body is the older edge and yields the default —
