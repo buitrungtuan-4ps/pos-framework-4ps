@@ -611,10 +611,6 @@ env_template() {
 # sealed under the vault key where one is (ADR-0151). To use a store key (read_config +
 # relay_orders) instead, uncomment this line and paste the key after the =.
 # POS_EDGE_SYNC_KEY=
-#
-# Where the store publishes its committed events: tls://:<token>@<cloud host>:4222, where the token
-# is the fleet's, read on the cloud box with: sudo sed -n 's/  token: //p' deploy/secrets/nats.conf
-# POS_EDGE_NATS_URL=
 POS_EDGE_ENV
 }
 
@@ -650,17 +646,6 @@ cloud_url = "@CLOUD_URL@"
 
 # Optional — where the SQLite event store lives (default store.sqlite):
 # store_path = "store.sqlite"
-
-# Where this store publishes its committed events. Both values are the whole fleet's, not this
-# store's, and they must match the [nats] section of cloud.toml on the cloud box — which is why
-# they are generated rather than typed. The server URL is NOT here: it carries the broker token,
-# so it lives in the env file below.
-#
-# Keep this table LAST. Everything above it is a top-level key, and a commented line moved below
-# this header would be read as part of [nats] and refused at load.
-[nats]
-stream = "POS_FLEET"
-subject = "pos.fleet.events"
 POS_EDGE_CONFIG
 }
 
