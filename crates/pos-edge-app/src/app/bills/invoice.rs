@@ -119,7 +119,7 @@ impl<S: EdgeStore> Edge<S> {
             delay_minutes: session.einvoice.delay_minutes(),
             batch_minute: session.einvoice.batch_minute(),
         };
-        let limit = self.issue_limit.read().ok().and_then(|limit| *limit);
+        let limit = session.country_law().invoice_issue_limit;
         let due = due_time(schedule, ctx.now, &session.timezone, limit)
             .map_err(|_clock| AppError::Clock)?;
         Ok(due.map(|due_time| FiscalInvoiceScheduled {
