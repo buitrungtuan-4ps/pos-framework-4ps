@@ -47,7 +47,6 @@
 //! ticket *says* helps diagnose a stalled agent, so nothing a ticket says is sent.
 
 use core::future::Future;
-use core::num::NonZeroU32;
 use core::time::Duration;
 use std::sync::Arc;
 
@@ -55,14 +54,13 @@ use crate::store_lan::devices::DeviceTransports;
 use pos_edge_app::store::EdgeStore;
 
 use pos_core::lease::LeaseGeneration;
-use pos_ports::event_store::LogPosition;
 use pos_proto::ClockSource as _;
-use pos_proto::ids::{DeviceId, EventId};
-use pos_proto::ulid::Ulid;
+use pos_proto::ids::DeviceId;
 
 use crate::app::{ConfigWakeReport, DeviceRead, Edge, RefusedPackage};
 use crate::clock::SystemClock;
 use crate::lease_state::LeaseAuthority;
+use crate::outbox_report::{AllSent, all_sent, outbox_depth};
 use crate::print_agent::{AgentBacklog, PrintAgents};
 
 /// A failure of the heartbeat transport itself — the cloud is unreachable or refused the ping.
@@ -127,30 +125,6 @@ pub struct HeartbeatReport {
     pub store_lan_devices: Option<(u32, u32)>,
     /// When the store found nothing waiting to be sent, or `None` if something was or it did not look.
     pub all_sent: Option<AllSent>,
-}
-
-/// The store looked, and had nothing left to send
-/// ([ADR-0385](../../../docs/adr/0385-a-report-is-live-says-up-to-when-it-is-complete-and-is-checked-against-the-log.md)
-/// decision 4). Everything it had committed by `looked` is acknowledged, `last_event_id` the last of it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct AllSent {
-    /// When it began to look, by the running clock no one can set.
-    pub looked: tokio::time::Instant,
-    /// The last event it had committed, or `None` for a store that has committed none.
-    pub last_event_id: Option<EventId>,
-}
-
-impl AllSent {
-    /// The heartbeat body's `all_sent` field. The age counts the longest the request may take on its way, so
-    /// the cloud never reads it as younger than it is.
-    fn to_json(self) -> serde_json::Value {
-        let age = self.looked.elapsed() + cloud_sync_http::REQUEST_TIMEOUT;
-        let age_ms = u64::try_from(age.as_millis()).unwrap_or(u64::MAX);
-        match self.last_event_id {
-            Some(id) => serde_json::json!({ "age_ms": age_ms, "last_event_id": id.to_string() }),
-            None => serde_json::json!({ "age_ms": age_ms }),
-        }
-    }
 }
 
 /// Adds a report's `config_wake` and `devices` fields to a heartbeat body, each only when the
@@ -463,64 +437,6 @@ fn standings(backlogs: &[AgentBacklog], now_ms: i64) -> Vec<PrintAgentStanding> 
             }),
         })
         .collect()
-}
-
-/// How far behind the store's event publishing is, or `None` if its log could not be read.
-///
-/// Deliberately not "0 on failure": zero is the *good* answer, so reporting it for a store whose log
-/// is unreadable would report the healthiest possible state for the least healthy one.
-async fn outbox_depth<S>(edge: &Arc<Edge<S>>) -> Option<u64>
-where
-    S: EdgeStore + Send + Sync,
-{
-    match edge.store().outbox_depth(edge.store_id()).await {
-        Ok(depth) => {
-            // The same depth the status bar grades (ADR-0137): recording it here is what logs a
-            // threshold crossing on a box nobody is looking at.
-            edge.sync().record_depth(depth, tokio::time::Instant::now());
-            Some(depth)
-        }
-        Err(error) => {
-            tracing::warn!(%error, "could not read the outbox depth; the heartbeat reports none");
-            None
-        }
-    }
-}
-
-/// Whether nothing waits to be sent, and the last event committed. The last event is read before the outbox:
-/// one committed in between waits, or was sent, and either way nothing claimed here is missing.
-async fn all_sent<S>(edge: &Edge<S>) -> Option<AllSent>
-where
-    S: EdgeStore + Send + Sync,
-{
-    let looked = tokio::time::Instant::now();
-    let (store, store_id) = (edge.store(), edge.store_id());
-    let read = async {
-        let last = match store.chain_head(store_id).await? {
-            None => None,
-            Some(head) => {
-                let before = LogPosition {
-                    position: head.seq.saturating_sub(1),
-                    event_id: EventId::new(Ulid::from_u128(u128::MAX)),
-                };
-                let last = store.read_committed(store_id, Some(before), NonZeroU32::MIN);
-                match last.await?.first() {
-                    Some(event) => Some(event.envelope.event_id),
-                    // Sent long ago and no longer kept: there is no event to name.
-                    None => return Ok(None),
-                }
-            }
-        };
-        let waiting = store.outbox_depth(store_id).await?;
-        Ok::<_, pos_ports::PortError>((waiting == 0).then_some(AllSent {
-            looked,
-            last_event_id: last,
-        }))
-    };
-    read.await.unwrap_or_else(|error| {
-        tracing::warn!(%error, "could not read whether everything is sent; the heartbeat does not say");
-        None
-    })
 }
 
 /// The heartbeat client: a transport to the cloud, where to read the report, and the interval
