@@ -13,7 +13,7 @@ use pos_ports::event_store::EventStore;
 use pos_proto::ErrorStatus;
 use pos_proto::determinism::ClockSource;
 use pos_proto::envelope::{EventEnvelope, RawPayload};
-use pos_proto::ids::{ConfigVersionId, EventId, StoreId, TenantId};
+use pos_proto::ids::{ConfigVersionId, StoreId, TenantId};
 use pos_proto::time::Timestamp;
 use serde::{Deserialize, Serialize};
 
@@ -280,19 +280,17 @@ where
         }
         (outcome, _) => outcome,
     };
-    let (at, beats) = (
-        (grant.tenant(), store_id, now),
-        (&report.disk, &report.store_lan_devices),
-    );
+    let at = (grant.tenant(), store_id, now);
+    let beats = (&report.disk, &report.store_lan_devices);
     let recorded = match recorded {
         Ok(()) => record_machine_beats(&app.config_trees, at, beats).await,
         outcome => outcome,
     };
-    if let (Ok(()), Some(beat)) = (&recorded, &report.all_sent) {
-        record_all_sent(&app.config_trees, at, beat, beat.last_event_id).await;
-    }
     match recorded {
-        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Ok(()) => {
+            record_all_sent(&app.config_trees, at, report.all_sent).await;
+            StatusCode::NO_CONTENT.into_response()
+        }
         Err(error) => config_store_error_response(&error),
     }
 }
@@ -302,14 +300,13 @@ where
 async fn record_all_sent<T: ConfigTreeStore>(
     config_trees: &T,
     (tenant, store_id, now): (TenantId, StoreId, Timestamp),
-    beat: &AllSentBeat,
-    last_event_id: Option<EventId>,
+    beat: Option<AllSentBeat>,
 ) {
-    let Some(until) = beat.sent_until(now) else {
+    let Some((beat, until)) = beat.and_then(|beat| Some((beat, beat.sent_until(now)?))) else {
         return;
     };
     if let Err(error) = config_trees
-        .record_all_sent(tenant, store_id, until, last_event_id)
+        .record_all_sent(tenant, store_id, until, beat.last_event_id)
         .await
     {
         tracing::warn!(%store_id, %error, "recording up to when a store has sent everything failed");
@@ -502,10 +499,13 @@ where
     let now = app.clock.now();
     match app.cloud.ingest(&batch.events).await {
         Ok(_outcome) => {
-            if let (Some(beat), Some(last)) = (batch.all_sent, batch.events.last()) {
-                let id = Some(last.event_id);
-                record_all_sent(&app.config_trees, (tenant, store_id, now), &beat, id).await;
-            }
+            let last_event_id = batch.events.last().map(|event| event.event_id);
+            let beat = batch.all_sent.filter(|_| last_event_id.is_some());
+            let beat = beat.map(|beat| AllSentBeat {
+                last_event_id,
+                ..beat
+            });
+            record_all_sent(&app.config_trees, (tenant, store_id, now), beat).await;
             (
                 StatusCode::OK,
                 Json(PublishedEventsAccepted {
