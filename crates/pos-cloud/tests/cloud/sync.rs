@@ -424,7 +424,7 @@ async fn a_compressed_batch_is_unpacked_up_to_the_limit() {
             axum::http::header::CONTENT_ENCODING,
             axum::http::HeaderValue::from_static("gzip"),
         );
-        *request.body_mut() = axum::body::Body::from(packed);
+        *request.body_mut() = packed.into();
         let answered = router.clone().oneshot(request).await.expect("route it");
         assert_eq!(answered.status(), status);
     }
