@@ -449,7 +449,6 @@ mod tests {
             &thresholds,
             &one_tenant(vec![in_store, hosted, never]),
             &[],
-            None,
         );
         let severity_of = |id: u128| {
             firing
@@ -508,7 +507,6 @@ mod tests {
             &AlertThresholds::default(),
             &one_tenant(fleet),
             &[],
-            None,
         );
         assert!(firing.is_empty());
     }
@@ -531,7 +529,6 @@ mod tests {
             &thresholds,
             &one_tenant(vec![by_age, by_count, fine]),
             &[],
-            None,
         );
         let backlog: Vec<_> = firing
             .iter()
@@ -659,7 +656,6 @@ mod tests {
             &thresholds,
             &one_tenant(vec![never_said, said_none]),
             &[],
-            None,
         );
         assert!(
             firing.is_empty(),

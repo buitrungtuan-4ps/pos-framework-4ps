@@ -351,7 +351,7 @@ fn default_store_path() -> PathBuf {
 mod tests {
     use std::path::Path;
 
-    use super::{DEFAULT_BIND, EdgeConfig, default_bind};
+    use super::{DEFAULT_BIND, EdgeConfig, default_bind, refuse_bus_address};
 
     #[test]
     fn the_default_bind_literal_parses() {
