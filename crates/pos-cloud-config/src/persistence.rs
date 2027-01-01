@@ -22,7 +22,7 @@ use pos_cloud_api::paged::ListFilter;
 use pos_cloud_api::paging::{Page, PageRequest};
 use pos_ports::PortError;
 
-use pos_proto::ids::{ConfigVersionId, DeviceId, StoreId, TenantId};
+use pos_proto::ids::{ConfigVersionId, DeviceId, EventId, StoreId, TenantId};
 use pos_proto::locale::CountryCode;
 use pos_proto::settings::SettingScope;
 use pos_proto::time::Timestamp;
@@ -379,6 +379,19 @@ impl ConfigTreeStore for PostgresConfigTrees {
         )
         .await
         .map_err(|error| ConfigStoreError::new(error.to_string()))
+    }
+
+    async fn record_all_sent(
+        &self,
+        tenant: TenantId,
+        store: StoreId,
+        sent_until: Timestamp,
+        last_event_id: Option<EventId>,
+    ) -> Result<(), ConfigStoreError> {
+        let until = sent_until.as_milliseconds_since_epoch();
+        PostgresConfigTrees::record_all_sent(self, (tenant, store), until, last_event_id)
+            .await
+            .map_err(|error| ConfigStoreError::new(error.to_string()))
     }
 
     async fn record_store_lan_beat(

@@ -56,11 +56,12 @@ use pos_edge_app::store::EdgeStore;
 use pos_core::lease::LeaseGeneration;
 use pos_proto::ClockSource as _;
 use pos_proto::ids::DeviceId;
-use pos_proto::locale::CountryCode;
 
 use crate::app::{ConfigWakeReport, DeviceRead, Edge, RefusedPackage};
 use crate::clock::SystemClock;
+use crate::countries::CountryReport;
 use crate::lease_state::LeaseAuthority;
+use crate::outbox_report::{AllSent, all_sent, outbox_depth};
 use crate::print_agent::{AgentBacklog, PrintAgents};
 
 /// A failure of the heartbeat transport itself — the cloud is unreachable or refused the ping.
@@ -123,19 +124,12 @@ pub struct HeartbeatReport {
     pub disk: Option<crate::disk::DiskSpace>,
     /// How many paired devices last used HTTP and HTTPS (ADR-0281), or `None` if not looked at.
     pub store_lan_devices: Option<(u32, u32)>,
+    /// When the store found nothing waiting to be sent, or `None` if something was or it did not look.
+    pub all_sent: Option<AllSent>,
     /// The country published for the store and those this release carries
     /// ([ADR-0390](../../../docs/adr/0390-a-store-server-carries-every-country-and-its-store-says-which-acts.md)),
     /// or `None` if this source did not look.
     pub country: Option<CountryReport>,
-}
-
-/// The country published for the store and those this release carries.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct CountryReport {
-    /// The published country, or `None` where the store holds none.
-    pub published: Option<CountryCode>,
-    /// The countries this release has rules for.
-    pub carried: Vec<CountryCode>,
 }
 
 /// Adds a report's `config_wake` and `devices` fields to a heartbeat body, each only when the
@@ -155,7 +149,10 @@ pub fn insert_delivery_fields(
         fields.insert("store_lan_devices".to_owned(), counts);
     }
     if let Some(country) = &report.country {
-        fields.insert("country".to_owned(), country_json(country));
+        fields.insert("country".to_owned(), country.to_json());
+    }
+    if let Some(all_sent) = report.all_sent {
+        fields.insert("all_sent".to_owned(), all_sent.to_json());
     }
     if let Some(disk) = report.disk {
         fields.insert(
@@ -163,17 +160,6 @@ pub fn insert_delivery_fields(
             serde_json::json!({ "free_bytes": disk.free_bytes, "total_bytes": disk.total_bytes }),
         );
     }
-}
-
-/// The heartbeat body's `country` field: `{published, carried}`, `published` `null` where the store holds
-/// none.
-#[must_use]
-pub fn country_json(country: &CountryReport) -> serde_json::Value {
-    let carried: Vec<&str> = country.carried.iter().map(CountryCode::as_str).collect();
-    serde_json::json!({
-        "published": country.published.as_ref().map(CountryCode::as_str),
-        "carried": carried,
-    })
 }
 
 /// The heartbeat body's `devices` field: one `{device_id, package_version_id, read_at_ms}` per till,
@@ -329,6 +315,7 @@ where
             disk: None,
             store_lan_devices: None,
             country: None,
+            all_sent: all_sent(self).await,
         }
     }
 }
@@ -419,6 +406,7 @@ where
                 .flatten(),
             None => None,
         };
+        let all_sent = all_sent(&self.edge).await;
         HeartbeatReport {
             outbox_depth: outbox_depth(&self.edge).await,
             lease_generation,
@@ -431,10 +419,8 @@ where
                 .store_lan_devices
                 .as_ref()
                 .map(|seen| seen.counts(now_ms)),
-            country: Some(CountryReport {
-                published: self.edge.session().country.map(|country| country.code),
-                carried: crate::countries::registry().country_codes(),
-            }),
+            country: Some(CountryReport::of(self.edge.session().country)),
+            all_sent,
         }
     }
 }
@@ -461,28 +447,6 @@ fn standings(backlogs: &[AgentBacklog], now_ms: i64) -> Vec<PrintAgentStanding> 
             }),
         })
         .collect()
-}
-
-/// How far behind the store's event publishing is, or `None` if its log could not be read.
-///
-/// Deliberately not "0 on failure": zero is the *good* answer, so reporting it for a store whose log
-/// is unreadable would report the healthiest possible state for the least healthy one.
-async fn outbox_depth<S>(edge: &Arc<Edge<S>>) -> Option<u64>
-where
-    S: EdgeStore + Send + Sync,
-{
-    match edge.store().outbox_depth(edge.store_id()).await {
-        Ok(depth) => {
-            // The same depth the status bar grades (ADR-0137): recording it here is what logs a
-            // threshold crossing on a box nobody is looking at.
-            edge.sync().record_depth(depth, tokio::time::Instant::now());
-            Some(depth)
-        }
-        Err(error) => {
-            tracing::warn!(%error, "could not read the outbox depth; the heartbeat reports none");
-            None
-        }
-    }
 }
 
 /// The heartbeat client: a transport to the cloud, where to read the report, and the interval
@@ -751,13 +715,7 @@ mod tests {
             HeartbeatReport {
                 outbox_depth: Some(self.0.load(Ordering::SeqCst)),
                 lease_generation: Some(4),
-                print_agents: None,
-                package: None,
-                config_wake: None,
-                devices: None,
-                disk: None,
-                store_lan_devices: None,
-                country: None,
+                ..HeartbeatReport::default()
             }
         }
     }
@@ -770,13 +728,7 @@ mod tests {
             HeartbeatReport {
                 outbox_depth: self.0,
                 lease_generation: None,
-                print_agents: None,
-                package: None,
-                config_wake: None,
-                devices: None,
-                disk: None,
-                store_lan_devices: None,
-                country: None,
+                ..HeartbeatReport::default()
             }
         }
     }
@@ -885,43 +837,11 @@ mod tests {
             Some(HeartbeatReport {
                 outbox_depth: Some(0),
                 lease_generation: Some(4),
-                print_agents: None,
-                package: None,
-                config_wake: None,
-                devices: None,
-                disk: None,
-                store_lan_devices: None,
-                country: None,
+                ..HeartbeatReport::default()
             }),
             "the last beat carries the drained zero and the generation this box held — the two \
              facts the cloud's clear is keyed on"
         );
-    }
-
-    /// The body says the published country and those carried, `null` for none, and nothing when the source
-    /// did not look (ADR-0390).
-    #[test]
-    fn the_heartbeat_body_carries_the_country_or_nothing() {
-        let code = |text| super::CountryCode::parse(text).expect("a country");
-        let mut report = HeartbeatReport::default();
-        let mut fields = serde_json::Map::new();
-        super::insert_delivery_fields(&mut fields, &report);
-        assert!(!fields.contains_key("country"));
-        report.country = Some(super::CountryReport {
-            published: Some(code("TH")),
-            carried: vec![code("JP"), code("VN")],
-        });
-        super::insert_delivery_fields(&mut fields, &report);
-        assert_eq!(
-            fields["country"],
-            serde_json::json!({ "published": "TH", "carried": ["JP", "VN"] })
-        );
-        report.country = Some(super::CountryReport {
-            published: None,
-            carried: vec![],
-        });
-        super::insert_delivery_fields(&mut fields, &report);
-        assert!(fields["country"]["published"].is_null());
     }
 
     #[tokio::test]
@@ -941,13 +861,7 @@ mod tests {
             Some(HeartbeatReport {
                 outbox_depth: Some(42),
                 lease_generation: None,
-                print_agents: None,
-                package: None,
-                config_wake: None,
-                devices: None,
-                disk: None,
-                store_lan_devices: None,
-                country: None,
+                ..HeartbeatReport::default()
             }),
             "the depth the source read is the depth the transport sent"
         );
