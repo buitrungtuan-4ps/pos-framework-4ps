@@ -184,7 +184,7 @@ fi
 
 if [ "$TLS_MODE" != external ] && have ss; then
   caddy_up=0
-  if have docker && docker compose -f "$HERE/compose.yml" ps --status running --services 2>/dev/null | grep -qx caddy; then caddy_up=1; fi
+  if have docker && docker compose -f "$HERE/compose.yml" ps --status running --services 2>/dev/null | grep -x caddy >/dev/null; then caddy_up=1; fi
   for port in 80 443; do
     if [ -z "$(ss -Hltn "sport = :$port" 2>/dev/null)" ]; then
       ok ":$port is free for Caddy"
