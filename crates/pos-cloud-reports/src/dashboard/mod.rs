@@ -8,6 +8,7 @@
 //! every store.
 
 pub mod channels;
+pub mod check;
 pub mod drops;
 pub mod floats;
 pub mod from_log;

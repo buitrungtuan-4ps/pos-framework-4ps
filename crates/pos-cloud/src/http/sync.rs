@@ -20,8 +20,8 @@ use serde::{Deserialize, Serialize};
 use crate::auth::apikey::{ApiKeyStore, Scope};
 use crate::auth::bearer::{authenticate, require_scope, require_store};
 use crate::config_tree::{
-    CapabilityValidator, ConfigStoreError, ConfigTree, ConfigTreeStore, DeviceReadBeat, DiskBeat,
-    StoreLanBeat, SyncOutcome,
+    AllSentBeat, CapabilityValidator, ConfigStoreError, ConfigTree, ConfigTreeStore, CountryBeat,
+    DeviceReadBeat, DiskBeat, StoreLanBeat, SyncOutcome,
 };
 use crate::fleet::PrintAgentStanding;
 use crate::http::config_publish::strip_tree_version;
@@ -46,9 +46,9 @@ pub(in crate::http) struct ConfigSyncQuery {
 enum ConfigSyncResponse {
     /// The store already holds the current version; it applies nothing.
     UpToDate,
-    /// The store should apply this snapshot or delta.
+    /// The store should apply this: the whole document (ADR-0387).
     Update {
-        /// The snapshot or collapsed delta to apply ([ADR-0033](../../../docs/adr/0033-config-tree.md)).
+        /// The snapshot to apply ([ADR-0033](../../../docs/adr/0033-config-tree.md)).
         update: ConfigUpdate,
     },
 }
@@ -63,8 +63,8 @@ enum ConfigSyncResponse {
                                                                 Absent when it holds none"),
     ),
     responses(
-        (status = 200, body = ConfigSyncResponse, description = "`status`: `up_to_date`, or `update` with the snapshot or collapsed \
-                                      delta that brings the store to the current version (ADR-0039)"),
+        (status = 200, body = ConfigSyncResponse, description = "`status`: `up_to_date`, or `update` with a snapshot, the whole \
+                                      current document (ADR-0387)"),
         (status = 400, description = "store_id is not a ULID, or held_version is not a ULID", body = pos_cloud_api::error_schema::ErrorResponse),
         (status = 401, description = "No credential, or one the cloud does not accept: one answer for every \
                                       credential problem", body = pos_cloud_api::error_schema::ErrorResponse),
@@ -77,8 +77,9 @@ enum ConfigSyncResponse {
     ),
     tag = "configuration",
 )]
-/// Serves a store its own configuration update: nothing (up to date), a delta, or a full snapshot
-/// past *K* versions behind ([ADR-0039](../../../docs/adr/0039-config-delivery.md)).
+/// Serves a store its own configuration update: nothing when it holds the current version, the
+/// whole document otherwise ([ADR-0039](../../../docs/adr/0039-config-delivery.md),
+/// [ADR-0387](../../../docs/adr/0387-a-changed-configuration-travels-whole-and-compressed.md)).
 ///
 /// Requires a valid API key with the `read_config` scope, and answers **only** for that key's tenant:
 /// the tenant comes from the verified grant, never the path, so a store can pull a `store_id` only
@@ -142,7 +143,7 @@ where
     }
     match app
         .config_trees
-        .load_for_sync(grant.tenant(), store_id, held)
+        .load(grant.tenant(), store_id)
         .await
         .map(strip_tree_version)
     {
@@ -280,26 +281,49 @@ where
         }
         (outcome, _) => outcome,
     };
-    let (at, beats) = (
-        (grant.tenant(), store_id, now),
-        (&report.disk, &report.store_lan_devices),
-    );
+    let at = (grant.tenant(), store_id, now);
+    let beats = (&report.disk, &report.store_lan_devices, &report.country);
     let recorded = match recorded {
         Ok(()) => record_machine_beats(&app.config_trees, at, beats).await,
         outcome => outcome,
     };
     match recorded {
-        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Ok(()) => {
+            record_all_sent(&app.config_trees, at, report.all_sent).await;
+            StatusCode::NO_CONTENT.into_response()
+        }
         Err(error) => config_store_error_response(&error),
     }
 }
 
-/// Records what a heartbeat said about the store server's machine: its disk (ADR-0284) and how
-/// many devices use HTTP and HTTPS (ADR-0281), each only when it said something.
+/// Records up to when the store has sent everything, by the cloud's clock. A failure is logged and not
+/// answered: the events are stored, and the next statement says the same of a later instant.
+async fn record_all_sent<T: ConfigTreeStore>(
+    config_trees: &T,
+    (tenant, store_id, now): (TenantId, StoreId, Timestamp),
+    beat: Option<AllSentBeat>,
+) {
+    let Some((beat, until)) = beat.and_then(|beat| Some((beat, beat.sent_until(now)?))) else {
+        return;
+    };
+    if let Err(error) = config_trees
+        .record_all_sent(tenant, store_id, until, beat.last_event_id)
+        .await
+    {
+        tracing::warn!(%store_id, %error, "recording up to when a store has sent everything failed");
+    }
+}
+
+/// Records what a heartbeat said about the store server itself: its disk (ADR-0284), how many devices use
+/// HTTP and HTTPS (ADR-0281) and its country (ADR-0390), each only when it said something.
 async fn record_machine_beats<T: ConfigTreeStore>(
     config_trees: &T,
     (tenant, store_id, now): (TenantId, StoreId, Timestamp),
-    (disk, store_lan): (&Option<DiskBeat>, &Option<StoreLanBeat>),
+    (disk, store_lan, country): (
+        &Option<DiskBeat>,
+        &Option<StoreLanBeat>,
+        &Option<CountryBeat>,
+    ),
 ) -> Result<(), ConfigStoreError> {
     if let Some(beat) = disk {
         config_trees
@@ -309,6 +333,11 @@ async fn record_machine_beats<T: ConfigTreeStore>(
     if let Some(beat) = store_lan {
         config_trees
             .record_store_lan_beat(tenant, store_id, now, beat)
+            .await?;
+    }
+    if let Some(beat) = country {
+        config_trees
+            .record_country_beat(tenant, store_id, now, beat)
             .await?;
     }
     Ok(())
@@ -326,6 +355,17 @@ fn unbounded_report(report: &HeartbeatBody) -> Option<Response> {
             ErrorStatus::InvalidArgument,
             "the heartbeat's store-LAN device counts are not ones an edge sends",
             &[("store_lan_devices", "INVALID_VALUE")],
+        ));
+    }
+    if report
+        .country
+        .as_ref()
+        .is_some_and(|beat| !beat.is_bounded())
+    {
+        return Some(api_error_with_details(
+            ErrorStatus::InvalidArgument,
+            "the heartbeat's country report is not one an edge sends",
+            &[("country", "INVALID_VALUE")],
         ));
     }
     if report.disk.as_ref().is_some_and(|beat| !beat.is_bounded()) {
@@ -382,6 +422,10 @@ pub const MAX_PUBLISHED_EVENTS_BYTES: usize = 4 * 1024 * 1024;
 #[derive(Debug, Deserialize, utoipa::ToSchema)]
 struct PublishedEvents {
     events: Vec<EventEnvelope<RawPayload>>,
+    /// That these events were all the store had left to send, and how long ago (ADR-0385 decision 4).
+    /// Absent when there is more behind them. Its `last_event_id` is not read: it is the batch's last.
+    #[serde(default)]
+    all_sent: Option<AllSentBeat>,
 }
 
 /// What a publish came to: how many envelopes, counted from the first, the cloud holds. Always the
@@ -442,11 +486,11 @@ where
     K: ApiKeyStore + Clone + Send + Sync + 'static,
     C: ClockSource + Clone + Send + Sync + 'static,
     A: Clone + Send + Sync + 'static,
-    T: Clone + Send + Sync + 'static,
+    T: ConfigTreeStore + Clone + Send + Sync + 'static,
     W: Clone + Send + Sync + 'static,
 {
-    let store_id = match publishing_store(&app, &headers, &store_id).await {
-        Ok(store_id) => store_id,
+    let (tenant, store_id) = match publishing_store(&app, &headers, &store_id).await {
+        Ok(key) => key,
         Err(refusal) => return refusal,
     };
     let batch = match serde_json::from_slice::<PublishedEvents>(&body) {
@@ -472,14 +516,25 @@ where
             "every event in a batch must belong to the store it is published for",
         );
     }
+    // Read before the batch is stored: what the store says is an age, and storing takes time too.
+    let now = app.clock.now();
     match app.cloud.ingest(&batch.events).await {
-        Ok(_outcome) => (
-            StatusCode::OK,
-            Json(PublishedEventsAccepted {
-                accepted: batch.events.len(),
-            }),
-        )
-            .into_response(),
+        Ok(_outcome) => {
+            let last_event_id = batch.events.last().map(|event| event.event_id);
+            let beat = batch.all_sent.filter(|_| last_event_id.is_some());
+            let beat = beat.map(|beat| AllSentBeat {
+                last_event_id,
+                ..beat
+            });
+            record_all_sent(&app.config_trees, (tenant, store_id, now), beat).await;
+            (
+                StatusCode::OK,
+                Json(PublishedEventsAccepted {
+                    accepted: batch.events.len(),
+                }),
+            )
+                .into_response()
+        }
         Err(error) => error_response(&error),
     }
 }
@@ -529,8 +584,8 @@ where
     T: Clone + Send + Sync + 'static,
     W: Clone + Send + Sync + 'static,
 {
-    let store_id = match publishing_store(&app, &headers, &store_id).await {
-        Ok(store_id) => store_id,
+    let (_, store_id) = match publishing_store(&app, &headers, &store_id).await {
+        Ok(key) => key,
         Err(refusal) => return refusal,
     };
     let hello = match serde_json::from_slice::<pos_proto::protocol::Hello>(&body) {
@@ -562,7 +617,7 @@ async fn publishing_store<S, R, K, C, A, T, W>(
     app: &CloudApp<S, R, K, C, A, T, W>,
     headers: &HeaderMap,
     store_id: &str,
-) -> Result<StoreId, Response>
+) -> Result<(TenantId, StoreId), Response>
 where
     K: ApiKeyStore + Send + Sync,
     C: ClockSource + Send + Sync,
@@ -576,7 +631,7 @@ where
         Err(refusal) => return Err(refusal),
     };
     require_store(&grant, store_id).map_err(IntoResponse::into_response)?;
-    Ok(store_id)
+    Ok((grant.tenant(), store_id))
 }
 
 /// What a heartbeat may carry beyond "I am here" ([ADR-0068](../../../docs/adr/0068-fleet-liveness.md)).
@@ -634,6 +689,16 @@ struct HeartbeatBody {
     /// or `None` when the store said nothing about them, which leaves what was recorded alone.
     #[serde(default)]
     store_lan_devices: Option<StoreLanBeat>,
+    /// The country published for the store and those its release carries
+    /// ([ADR-0390](../../../docs/adr/0390-a-store-server-carries-every-country-and-its-store-says-which-acts.md)),
+    /// or `None` when the store said nothing about it, which leaves what was recorded alone.
+    #[serde(default)]
+    country: Option<CountryBeat>,
+    /// That the store had nothing left to send, and when
+    /// ([ADR-0385](../../../docs/adr/0385-a-report-is-live-says-up-to-when-it-is-complete-and-is-checked-against-the-log.md)
+    /// decision 4), or `None` when something waited or the store did not say.
+    #[serde(default)]
+    all_sent: Option<AllSentBeat>,
 }
 
 /// Reads a heartbeat's optional body. An empty body is the older edge and yields the default —

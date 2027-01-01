@@ -22,7 +22,7 @@ path = "src/main.rs"
 # By default the SolidJS build (ui/dist) is compiled into the binary, so the
 # store is one static file (ADR-0018, ADR-0002). `dev-ui` flips rust-embed to
 # read from disk, so a UI change is a browser refresh, not a Rust rebuild.
-default = []
+default = ["country-vn", "country-jp", "country-in"]
 dev-ui  = []
 # Fixtures a demo store needs and a real one never does: the PIN hasher and the
 # configuration document `examples/minimal-edge` publishes to itself (`src/demo.rs`).
@@ -33,12 +33,12 @@ dev-ui  = []
 # `--workspace` build does turn it on, because the example in the same workspace asks
 # for it, exactly as `country-zz` behaves.
 demo-fixtures = ["pos-edge-app/demo-fixtures"]
-# Country modules are selected per binary as a Cargo feature (ADR-0027): a cell
-# serves one country, so a fork enables one line and compiles nothing else.
-# `country-zz` is the reference module; the rest are real markets (ADR-0105).
-# None is enabled by default, because a default country would silently pick a tax
-# regime. `cargo xtask countries` enforces that every wired country crate is
-# selectable from a binary.
+# Country modules, each a Cargo feature (ADR-0027). Every real market is in the
+# default (ADR-0390), so the release's own build line carries them all, and the
+# country published for a store chooses the one that acts: none is picked by the
+# build. `cargo xtask countries` holds the default to the tree. `country-zz` is
+# the reference module and stays out. A fork that wants fewer builds with
+# `--no-default-features` and names its own.
 country-zz = ["dep:pos-country-zz"]
 country-vn = ["dep:pos-country-vn"]
 country-jp = ["dep:pos-country-jp"]

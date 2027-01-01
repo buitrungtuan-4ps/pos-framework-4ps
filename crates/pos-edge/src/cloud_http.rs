@@ -33,7 +33,7 @@ use std::sync::Arc;
 use bytes::Bytes;
 use http_body_util::{BodyExt, Full};
 use hyper::Request;
-use hyper::header::{AUTHORIZATION, CONTENT_TYPE, HOST};
+use hyper::header::{ACCEPT_ENCODING, AUTHORIZATION, CONTENT_ENCODING, CONTENT_TYPE, HOST};
 use hyper_util::rt::TokioIo;
 use tokio::net::TcpStream;
 use tokio_rustls::TlsConnector;
@@ -48,13 +48,20 @@ use crate::heartbeat_client::{HeartbeatError, HeartbeatReport, HeartbeatTranspor
 /// How long any one request may take, end to end (resolve → connect → handshake → send → read). A
 /// black-hole cloud must never wedge a loop; a timeout is an ordinary transport failure the loop
 /// backs off from, and the store keeps trading locally meanwhile (ADR-0001).
-const REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
+const REQUEST_TIMEOUT: Duration = cloud_sync_http::REQUEST_TIMEOUT;
 
 /// How long a relay pull may take. The cloud **parks** a pull with nothing to give for up to 20
 /// seconds ([ADR-0061](../../../docs/adr/0061-order-relay.md)) before answering with an empty batch,
 /// so the ordinary [`REQUEST_TIMEOUT`] would cut every poll short and a quiet store would never see a
 /// parked order (ADR-0087). This allows the full park plus margin.
 const RELAY_REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// The most a compressed answer may unpack to, for a route that states nothing else: the orders a pull
+/// hands over, the store's translations and every short answer are far below it.
+const ANSWER_LIMIT: usize = 8 * 1024 * 1024;
+
+/// The same for the configuration, whose document of 300 dishes in four channels is under 1 MB.
+const CONFIG_ANSWER_LIMIT: usize = 32 * 1024 * 1024;
 
 /// A failure of the outbound cloud transport — the cloud could not be reached, or answered in a way
 /// the client could not use. Carries a human-readable reason for the store's log; configuration and
@@ -94,6 +101,8 @@ pub struct CloudHttpClient {
     bearer: Arc<str>,
     tls: Arc<ClientConfig>,
     timeout: Duration,
+    /// The most an answer that came compressed may unpack to.
+    answer_limit: usize,
 }
 
 impl fmt::Debug for CloudHttpClient {
@@ -159,6 +168,7 @@ impl CloudHttpClient {
             bearer: Arc::from(bearer.into()),
             tls: Arc::new(tls),
             timeout: REQUEST_TIMEOUT,
+            answer_limit: ANSWER_LIMIT,
         })
     }
 
@@ -171,6 +181,13 @@ impl CloudHttpClient {
     #[must_use]
     pub const fn with_timeout(mut self, timeout: Duration) -> Self {
         self.timeout = timeout;
+        self
+    }
+
+    /// The same client reading compressed answers of up to `bytes` unpacked: each route that needs more
+    /// than [`ANSWER_LIMIT`] says so (ADR-0386 decision 6).
+    const fn with_answer_limit(mut self, bytes: usize) -> Self {
+        self.answer_limit = bytes;
         self
     }
 
@@ -288,6 +305,7 @@ impl CloudHttpClient {
             .method(method)
             .uri(&request_target)
             .header(HOST, host.as_str())
+            .header(ACCEPT_ENCODING, "gzip")
             .header(AUTHORIZATION, format!("Bearer {}", self.bearer));
         if has_body {
             builder = builder.header(CONTENT_TYPE, content_type);
@@ -306,6 +324,10 @@ impl CloudHttpClient {
         // Collected before the body is consumed, because `into_body` takes the response. A value
         // that is not valid UTF-8 is dropped rather than failing the whole response: a header no
         // caller reads must not be able to break a fetch.
+        let packed = response
+            .headers()
+            .get(CONTENT_ENCODING)
+            .is_some_and(|encoding| encoding.as_bytes().eq_ignore_ascii_case(b"gzip"));
         let headers = response
             .headers()
             .iter()
@@ -324,9 +346,15 @@ impl CloudHttpClient {
                 CloudHttpError::new(format!("reading the response body failed: {error}"))
             })?
             .to_bytes();
+        let body = if packed {
+            cloud_sync_http::unpack(&bytes, self.answer_limit)
+                .map_err(|error| CloudHttpError::new(error.to_string()))?
+        } else {
+            bytes.to_vec()
+        };
         Ok(CloudResponse {
             status,
-            body: bytes.to_vec(),
+            body,
             headers,
         })
     }
@@ -381,9 +409,8 @@ enum ConfigSyncWire {
 }
 
 /// The update inside an [`ConfigSyncWire::Update`], mirroring `pos_ports::config_store::ConfigUpdate`
-/// (tag `update_kind`). A `Delta` is a patch the edge cannot apply without the prior document (which
-/// it does not yet persist — ADR-0085), so its fields are ignored: the transport re-pulls a full
-/// snapshot instead.
+/// (tag `update_kind`). The cloud sends snapshots alone (ADR-0387). A `Delta` is a patch no store
+/// applies, so its fields are ignored and the transport pulls the whole document instead.
 #[derive(serde::Deserialize)]
 #[serde(tag = "update_kind", rename_all = "snake_case")]
 enum ConfigUpdateWire {
@@ -447,7 +474,10 @@ impl ConfigHttpTransport {
     /// Builds a config transport over `client` for `store_id`.
     #[must_use]
     pub fn new(client: CloudHttpClient, store_id: StoreId) -> Self {
-        Self { client, store_id }
+        Self {
+            client: client.with_answer_limit(CONFIG_ANSWER_LIMIT),
+            store_id,
+        }
     }
 
     /// One `GET /sync/stores/{store_id}/config`, reporting the held version if any.

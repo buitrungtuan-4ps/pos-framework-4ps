@@ -12,6 +12,7 @@
 pub mod backup;
 pub mod chain;
 pub mod channel;
+pub mod differ;
 pub mod einvoice;
 pub mod email;
 pub mod eval;

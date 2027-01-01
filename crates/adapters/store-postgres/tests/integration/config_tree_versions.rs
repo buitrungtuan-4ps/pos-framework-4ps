@@ -159,36 +159,6 @@ fn a_publish_writes_one_version_row_and_a_load_carries_only_the_head() {
 }
 
 #[test]
-fn a_poll_load_carries_the_held_version_only_within_k() {
-    block_on(async {
-        let (database, _admin) = prepared().await.expect("prepare the database");
-        let trees = database.config_trees();
-        publish_each(
-            &trees,
-            2,
-            &[("V1", &[]), ("V2", &[]), ("V3", &[]), ("V4", &[])],
-        )
-        .await;
-
-        let sync = |held: &'static str| {
-            let trees = trees.clone();
-            async move {
-                let (loaded, _) = trees
-                    .load_state_for_sync(tenant(), store(), Some(held))
-                    .await
-                    .expect("load")
-                    .expect("a row");
-                history_ids(&loaded)
-            }
-        };
-        assert_eq!(sync("V2").await, ["V2", "V4"], "two behind, within K = 2");
-        assert_eq!(sync("V1").await, ["V4"], "three behind: a snapshot");
-        assert_eq!(sync("V4").await, ["V4"], "the head itself");
-        assert_eq!(sync("NEVER").await, ["V4"], "a version never published");
-    });
-}
-
-#[test]
 fn a_save_deletes_what_retention_no_longer_keeps_and_a_lost_race_writes_nothing() {
     block_on(async {
         let (database, admin) = prepared().await.expect("prepare the database");

@@ -1547,11 +1547,36 @@ CREATE TABLE rollup_days (
     revenue jsonb,
     cash jsonb,
     vendors jsonb,
-    CONSTRAINT rollup_days_pkey PRIMARY KEY (tenant_id, store_id, business_date)
+    written_position bigint DEFAULT 0 NOT NULL,
+    to_check boolean DEFAULT true NOT NULL,
+    check_asked boolean DEFAULT false NOT NULL,
+    currency_code text GENERATED ALWAYS AS (revenue ->> 'currency_code'::text) STORED,
+    bills bigint GENERATED ALWAYS AS ((revenue ->> 'bills'::text)::bigint) STORED,
+    net bigint GENERATED ALWAYS AS ((revenue ->> 'net'::text)::bigint) STORED,
+    CONSTRAINT rollup_days_pkey PRIMARY KEY (tenant_id, store_id, business_date) INCLUDE (currency_code, bills, net)
 );
+CREATE INDEX rollup_days_to_check ON rollup_days USING btree (tenant_id, store_id, business_date) WHERE to_check;
 ALTER TABLE rollup_days ENABLE ROW LEVEL SECURITY;
 CREATE POLICY rollup_days_tenant_isolation ON rollup_days USING ((tenant_id = current_setting('app.tenant_id'::text, true)));
 GRANT SELECT ON TABLE rollup_days TO app_tenant;
+
+-- One row per closed day whose figures are not what the log gives, or could not be checked: the figures that
+-- differ, and what a person said of it.
+-- ADR-0385.
+CREATE TABLE rollup_differences (
+    tenant_id text NOT NULL,
+    store_id text NOT NULL,
+    business_date date NOT NULL,
+    checkable boolean NOT NULL,
+    figures jsonb NOT NULL,
+    found_at_ms bigint NOT NULL,
+    acknowledged_at_ms bigint,
+    acknowledged_reason text,
+    CONSTRAINT rollup_differences_pkey PRIMARY KEY (tenant_id, store_id, business_date)
+);
+ALTER TABLE rollup_differences ENABLE ROW LEVEL SECURITY;
+CREATE POLICY rollup_differences_tenant_isolation ON rollup_differences USING ((tenant_id = current_setting('app.tenant_id'::text, true)));
+GRANT SELECT ON TABLE rollup_differences TO app_tenant;
 
 -- One row per store, day and rollup pass: the ids of the events the pass counted, 16 bytes each. id_day is
 -- the UTC day inside the id, in days since 1970-01-01. A day's rows are joined into rows of at most 4,096 ids.
@@ -1785,6 +1810,9 @@ CREATE TABLE store_liveness (
     reported_at bigint,
     outbox_depth bigint,
     outbox_reported_at bigint,
+    all_sent_until bigint,
+    all_sent_event_id text,
+    all_sent_position bigint,
     lease_generation bigint,
     lease_reported_at bigint,
     print_agents jsonb,
@@ -1807,6 +1835,8 @@ CREATE TABLE store_liveness (
     lan_http_devices integer,
     lan_https_devices integer,
     lan_devices_reported_at bigint,
+    country_report jsonb,
+    country_reported_at bigint,
     CONSTRAINT store_liveness_pkey PRIMARY KEY (tenant_id, store_id)
 );
 ALTER TABLE store_liveness ENABLE ROW LEVEL SECURITY;

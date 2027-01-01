@@ -22,7 +22,7 @@ use pos_cloud_api::paged::ListFilter;
 use pos_cloud_api::paging::{Page, PageRequest};
 use pos_ports::PortError;
 
-use pos_proto::ids::{ConfigVersionId, DeviceId, StoreId, TenantId};
+use pos_proto::ids::{ConfigVersionId, DeviceId, EventId, StoreId, TenantId};
 use pos_proto::locale::CountryCode;
 use pos_proto::settings::SettingScope;
 use pos_proto::time::Timestamp;
@@ -140,20 +140,6 @@ impl ConfigTreeStore for PostgresConfigTrees {
                 .await
                 .map_err(|error| store_error(&error))?,
         )
-    }
-
-    async fn load_for_sync(
-        &self,
-        tenant: TenantId,
-        store: StoreId,
-        held: Option<ConfigVersionId>,
-    ) -> Result<Option<Versioned<ConfigTreeState>>, ConfigStoreError> {
-        let held = held.map(|version| version.to_string());
-        let loaded = self
-            .load_state_for_sync(tenant, store, held.as_deref())
-            .await
-            .map_err(|error| store_error(&error))?;
-        decode_tree(loaded)
     }
 
     async fn head(
@@ -335,6 +321,33 @@ impl ConfigTreeStore for PostgresConfigTrees {
             .map_err(|error| ConfigStoreError::new(error.to_string()))
     }
 
+    async fn record_country_beat(
+        &self,
+        tenant: TenantId,
+        store: StoreId,
+        seen_at: Timestamp,
+        beat: &crate::config_tree::CountryBeat,
+    ) -> Result<(), ConfigStoreError> {
+        let json = serde_json::to_string(beat)
+            .map_err(|error| ConfigStoreError::new(error.to_string()))?;
+        let seen_at_ms = seen_at.as_milliseconds_since_epoch();
+        PostgresConfigTrees::record_country_beat(self, (tenant, store), seen_at_ms, &json)
+            .await
+            .map_err(|error| ConfigStoreError::new(error.to_string()))
+    }
+
+    async fn country_beat(
+        &self,
+        tenant: TenantId,
+        store: StoreId,
+    ) -> Result<Option<crate::config_tree::CountryBeat>, ConfigStoreError> {
+        let json = PostgresConfigTrees::country_report(self, (tenant, store))
+            .await
+            .map_err(|error| ConfigStoreError::new(error.to_string()))?;
+        // A report that no longer parses is one nobody made: it says nothing.
+        Ok(json.and_then(|json| serde_json::from_str(&json).ok()))
+    }
+
     async fn record_disk_beat(
         &self,
         tenant: TenantId,
@@ -352,6 +365,19 @@ impl ConfigTreeStore for PostgresConfigTrees {
         )
         .await
         .map_err(|error| ConfigStoreError::new(error.to_string()))
+    }
+
+    async fn record_all_sent(
+        &self,
+        tenant: TenantId,
+        store: StoreId,
+        sent_until: Timestamp,
+        last_event_id: Option<EventId>,
+    ) -> Result<(), ConfigStoreError> {
+        let until = sent_until.as_milliseconds_since_epoch();
+        PostgresConfigTrees::record_all_sent(self, (tenant, store), until, last_event_id)
+            .await
+            .map_err(|error| ConfigStoreError::new(error.to_string()))
     }
 
     async fn record_store_lan_beat(

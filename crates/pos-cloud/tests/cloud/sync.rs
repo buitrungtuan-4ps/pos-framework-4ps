@@ -715,6 +715,52 @@ async fn a_heartbeat_reports_how_config_reaches_the_store() {
     assert_eq!(beat(unbounded).await, StatusCode::BAD_REQUEST);
 }
 
+/// A store says that it has nothing left to send on its heartbeat, and on a batch of events that was all it
+/// held; the cloud takes the age off its own clock (ADR-0385 decision 4). A batch with more behind it, and a
+/// box that does not know the field, say nothing.
+#[tokio::test]
+async fn a_store_says_up_to_when_it_has_sent_everything() {
+    let keys = FakeKeys::default();
+    let config_trees = FakeConfigTrees::default();
+    let router = http::router(app_all(
+        Cloud::new(FakeStore::new()),
+        FakeRollups::default(),
+        keys.clone(),
+        provisioned_admin(),
+        config_trees.clone(),
+        FakeWebhooks::default(),
+    ));
+    let token = issue_device_credential(&keys, tenant(), store_id());
+    let send = async |route: &str, body: serde_json::Value| {
+        let uri = format!("/sync/stores/{}/{route}", store_id().as_ulid());
+        let request = post_json_bearer(&uri, &body, &token);
+        let answer = router.clone().oneshot(request).await.expect("route it");
+        assert!(answer.status().is_success(), "{route}: {}", answer.status());
+    };
+    // How long ago it speaks of, in whole seconds, and the event it names; read once.
+    let said = || {
+        let mut said = config_trees.all_sent.lock().expect("lock");
+        let (until, last) = said.remove(&(tenant(), store_id()))?;
+        let now = pos_proto::ClockSource::now(&crate::test_app::clock());
+        let ms = now.as_milliseconds_since_epoch() - until.as_milliseconds_since_epoch();
+        Some((ms / 10_000, last))
+    };
+    let events = fixtures::activations(store_id(), 1, 5);
+    let last = events[4].event_id;
+
+    send("events", serde_json::json!({ "events": events })).await;
+    send("heartbeat", serde_json::json!({ "outbox_depth": 3 })).await;
+    assert_eq!(said(), None);
+
+    let batch = serde_json::json!({ "events": events, "all_sent": { "age_ms": 15_000 } });
+    send("events", batch).await;
+    assert_eq!(said(), Some((1, Some(last))));
+
+    let beat = serde_json::json!({ "all_sent": { "age_ms": 45_000, "last_event_id": last } });
+    send("heartbeat", beat).await;
+    assert_eq!(said(), Some((4, Some(last))));
+}
+
 /// A heartbeat carries the room left on the store's database volume (ADR-0284); a beat that says
 /// nothing leaves it, and a reading no edge could send (no size, more free than the size) is refused.
 #[tokio::test]
@@ -761,6 +807,48 @@ async fn a_heartbeat_reports_the_stores_free_disk() {
     );
     assert_eq!(beat(disk(1, 0)).await, StatusCode::BAD_REQUEST);
     assert_eq!(beat(disk(70_000, 64_000)).await, StatusCode::BAD_REQUEST);
+}
+
+/// A heartbeat carries the store's country and those its release has rules for (ADR-0390); a beat that says
+/// nothing leaves them, and a country that is none is refused.
+#[tokio::test]
+async fn a_heartbeat_reports_which_countries_the_release_carries() {
+    let keys = FakeKeys::default();
+    let config_trees = FakeConfigTrees::default();
+    let router = http::router(app_all(
+        Cloud::new(FakeStore::new()),
+        FakeRollups::default(),
+        keys.clone(),
+        provisioned_admin(),
+        config_trees.clone(),
+        FakeWebhooks::default(),
+    ));
+    let uri = format!("/sync/stores/{}/heartbeat", store_id().as_ulid());
+    let token = issue_store_key(&keys, tenant(), store_id(), &[Scope::ReadConfig]);
+    for (body, expected) in [
+        (
+            serde_json::json!({ "country": { "published": "TH", "carried": ["JP", "VN"] } }),
+            StatusCode::NO_CONTENT,
+        ),
+        (
+            serde_json::json!({ "outbox_depth": 0 }),
+            StatusCode::NO_CONTENT,
+        ),
+        (
+            serde_json::json!({ "country": { "published": null, "carried": ["Vietnam"] } }),
+            StatusCode::BAD_REQUEST,
+        ),
+    ] {
+        let answer = router
+            .clone()
+            .oneshot(post_json_bearer(&uri, &body, &token))
+            .await
+            .expect("route the heartbeat");
+        assert_eq!(answer.status(), expected, "{body}");
+        let countries = config_trees.countries.lock().expect("lock");
+        let held = countries.get(&(tenant(), store_id())).expect("a report");
+        assert_eq!(held.not_carried(), Some("TH"));
+    }
 }
 
 /// A heartbeat carries how many paired devices last used HTTP and HTTPS (ADR-0281); a beat that

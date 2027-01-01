@@ -4,7 +4,9 @@
 //! The fleet read model: identity + liveness + config drift + relay backlog (ADR-0068 slice 3).
 
 use super::{block_on, prepared};
-use pos_proto::{StoreId, TenantId, Ulid};
+use pos_ports::event_store::EventStore as _;
+use pos_ports::{Transactional as _, TxContext as _};
+use pos_proto::{EventId, StoreId, TenantId, Ulid};
 
 /// The placement the bump wrote comes back out of the fleet read
 /// ([ADR-0110](../../../../../docs/adr/0110-edge-placement-is-a-deployment-axis.md)).
@@ -676,6 +678,71 @@ fn the_releases_read_is_the_stores_that_reported_one() {
     });
 }
 
+/// A store is taken at its word only when the log holds the event it names, and never back in time (ADR-0385
+/// decision 4).
+#[test]
+fn a_store_has_sent_everything_only_if_its_last_event_is_held() {
+    block_on(async {
+        let (store, admin) = prepared().await.expect("prepare the database");
+        let trees = store.config_trees();
+        let shop = StoreId::new(Ulid::from_u128(0x570D));
+        let first = pos_contract_tests::fixtures::activation(shop, 1);
+        let second = pos_contract_tests::fixtures::activation(shop, 2);
+        let tenant = first.tenant_id;
+        trees
+            .record_seen(tenant, shop, None, 1000)
+            .await
+            .expect("a liveness row");
+        let say = async |until: i64, last: Option<EventId>| {
+            trees
+                .record_all_sent((tenant, shop), until, last)
+                .await
+                .expect("record");
+            let row = admin
+                .query_one(
+                    "SELECT all_sent_until, all_sent_position FROM store_liveness",
+                    &[],
+                )
+                .await
+                .expect("read");
+            (
+                row.get::<_, Option<i64>>(0),
+                row.get::<_, Option<i64>>(1).unwrap_or(0) > 0,
+            )
+        };
+        let none = (Some(5), false);
+        assert_eq!(
+            say(5, None).await,
+            none,
+            "it has committed nothing, nor has the log"
+        );
+        assert_eq!(
+            say(10, Some(first.event_id)).await,
+            none,
+            "an event the cloud lacks"
+        );
+        let mut tx = store.begin().await.expect("begin");
+        store
+            .append(&mut tx, core::slice::from_ref(&first))
+            .await
+            .expect("append");
+        tx.commit().await.expect("commit");
+        assert_eq!(say(10, Some(first.event_id)).await, (Some(10), true));
+        assert_eq!(say(20, Some(second.event_id)).await, (Some(10), true));
+        assert_eq!(
+            say(20, None).await,
+            (Some(10), true),
+            "it holds events of the store"
+        );
+        assert_eq!(say(9, Some(first.event_id)).await, (Some(10), true));
+        admin
+            .batch_execute("DELETE FROM events")
+            .await
+            .expect("archived since");
+        assert_eq!(say(30, Some(first.event_id)).await, (Some(30), true));
+    });
+}
+
 /// A heartbeat's config delivery report lands on the liveness row and comes back out of the fleet
 /// read at its columns, 30 to 34 (ADR-0195); the next report replaces it.
 #[test]
@@ -803,6 +870,49 @@ fn a_tills_report_reaches_the_fleet_row_and_the_next_replaces_it() {
             (Some(serde_json::json!([])), Some(3000)),
             "the next report replaces the last"
         );
+    });
+}
+
+/// A heartbeat's country report lands on the liveness row and comes back out of the fleet read at its
+/// column, 40, and out of the read a publish makes (ADR-0390); the next report replaces it.
+#[test]
+fn a_country_report_reaches_the_fleet_row_and_the_next_replaces_it() {
+    block_on(async {
+        let (store, _admin) = prepared().await.expect("prepare the database");
+        let trees = store.config_trees();
+        let tenant = TenantId::new(Ulid::from_u128(0x000F_1EEB));
+        let shop = StoreId::new(Ulid::from_u128(0x570F));
+        store
+            .registry()
+            .insert_store(&shop.to_string(), &tenant.to_string(), None, "Country")
+            .await
+            .expect("insert the store");
+        assert_eq!(
+            trees.country_report((tenant, shop)).await.expect("read"),
+            None,
+            "no heartbeat yet"
+        );
+        trees
+            .record_seen(tenant, shop, None, 1000)
+            .await
+            .expect("a liveness row");
+        for report in [
+            serde_json::json!({ "published": "TH", "carried": ["JP", "VN"] }),
+            serde_json::json!({ "published": "TH", "carried": ["JP", "TH", "VN"] }),
+        ] {
+            trees
+                .record_country_beat((tenant, shop), 2000, &report.to_string())
+                .await
+                .expect("record");
+            let parsed = |text: Option<String>| {
+                text.map(|text| serde_json::from_str::<serde_json::Value>(&text).expect("JSON"))
+            };
+            let rows = store.fleet().list(&tenant.to_string()).await.expect("list");
+            let row = rows.into_iter().next().expect("the store");
+            assert_eq!(parsed(row.country_report_json), Some(report.clone()));
+            let read = trees.country_report((tenant, shop)).await.expect("read");
+            assert_eq!(parsed(read), Some(report));
+        }
     });
 }
 

@@ -138,6 +138,7 @@ pub(crate) mod reconcile;
 pub(crate) mod reconcile_days;
 pub(crate) mod registry;
 mod release_schedule;
+pub mod reports_live;
 mod security_headers;
 mod settings;
 mod settings_confirm;
@@ -275,6 +276,7 @@ pub(crate) use reason_codes::{
 pub use reason_codes::{config_reason_codes_router, reason_code_router};
 pub use reconcile::reconcile_router;
 pub use registry::registry_router;
+pub use reports_live::{CountedUpTo, ReportsLive, reports_live_router};
 use setting_refusal::save_if_confirmed;
 pub use store_lan::{StoreLanDevices, store_lan_router};
 pub(crate) use sync::{
@@ -318,7 +320,8 @@ use pos_cloud_reports::revenue::{
     admin_revenue_by_store, admin_revenue_daily,
 };
 use pos_cloud_reports::rollups::{
-    admin_daily_rollups, admin_export_rollups, admin_rollups_reset, daily_rollups,
+    admin_daily_rollups, admin_export_rollups, admin_reports_check, admin_rollups_reset,
+    daily_rollups,
 };
 use pos_cloud_reports::state::ReportsState;
 // The console's permission check, tenant query and audit entry live in pos-cloud-api, and the

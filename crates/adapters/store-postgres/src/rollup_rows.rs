@@ -52,6 +52,9 @@ pub struct RollupKeptText {
     pub value: String,
 }
 
+/// A store, the position its reports are counted up to, and up to when it has reported.
+pub type HeadPosition = ((TenantId, StoreId), (u64, Option<i64>));
+
 /// Which report's column of `rollup_days` a read selects.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RollupDayColumn {
@@ -114,10 +117,10 @@ impl From<tokio_postgres::Error> for RollupWriteError {
     }
 }
 
-const DAY_COLUMNS: &str = "business_date::text, activity::text, revenue::text, cash::text, \
+pub(crate) const DAY_COLUMNS: &str = "business_date::text, activity::text, revenue::text, cash::text, \
                            vendors::text";
 
-fn day_of(row: &tokio_postgres::Row) -> RollupDayText {
+pub(crate) fn day_of(row: &tokio_postgres::Row) -> RollupDayText {
     RollupDayText {
         business_date: row.get(0),
         activity: row.get(1),
@@ -143,22 +146,19 @@ pub struct StoreRevenueRow {
 }
 
 /// `totals`: each active store's bills and takings per currency, over the newest `$4` of its days
-/// between `$2` and `$3`.
-const STORE_REVENUE: &str = "WITH dated AS ( \
-         SELECT store_id, revenue, \
-                row_number() OVER (PARTITION BY store_id ORDER BY business_date DESC) AS newest \
-         FROM rollup_days \
-         WHERE tenant_id = $1 AND revenue IS NOT NULL \
-           AND ($2::text IS NULL OR business_date >= $2::text::date) \
-           AND ($3::text IS NULL OR business_date <= $3::text::date) \
-     ), days AS ( \
-         SELECT store_id, day.currency_code, day.bills, day.net \
-         FROM dated, jsonb_to_record(revenue) AS day(currency_code text, bills bigint, net bigint) \
-         WHERE newest <= $4 AND day.currency_code <> '' \
-     ), totals AS ( \
+/// between `$2` and `$3`. A day's three figures are columns beside its key in the table's index, so a chain of
+/// a thousand stores is compared without opening a day's product mix, which is most of its row.
+const STORE_REVENUE: &str = "WITH totals AS ( \
          SELECT s.store_id, s.name, COALESCE(d.currency_code, '') AS currency_code, \
                 COALESCE(sum(d.bills), 0)::bigint AS bills, COALESCE(sum(d.net), 0)::bigint AS net \
-         FROM stores s LEFT JOIN days d ON d.store_id = s.store_id \
+         FROM stores s LEFT JOIN LATERAL ( \
+             SELECT day.currency_code, day.bills, day.net FROM rollup_days day \
+             WHERE day.tenant_id = s.tenant_id AND day.store_id = s.store_id \
+               AND day.net IS NOT NULL \
+               AND ($2::text IS NULL OR day.business_date >= $2::text::date) \
+               AND ($3::text IS NULL OR day.business_date <= $3::text::date) \
+             ORDER BY day.business_date DESC LIMIT $4 \
+         ) d ON d.currency_code <> '' \
          WHERE s.tenant_id = $1 AND s.status = 'active' \
          GROUP BY s.store_id, s.name, d.currency_code \
      )";
@@ -183,6 +183,36 @@ impl PostgresRollups {
             .await
             .map_err(unavailable)?;
         row.map_or(Ok(None), |row| log_position::read(row.get(0), row.get(1)))
+    }
+
+    /// How far every store's reports have been counted, and up to when it has reported: its tenant, itself,
+    /// the position and the time. Four reads a second come here while a console is open, so it reads plain
+    /// columns alone.
+    ///
+    /// # Errors
+    ///
+    /// [`PortError::unavailable`] if the database cannot be reached.
+    pub async fn head_positions(&self) -> Result<Vec<HeadPosition>, PortError> {
+        let connection = self.pool.get().await.map_err(pool_unavailable)?;
+        let rows = connection
+            .query(
+                "SELECT tenant_id, store_id, r.cursor_position, l.all_sent_until \
+                 FROM rollup_heads r LEFT JOIN store_liveness l USING (tenant_id, store_id)",
+                &[],
+            )
+            .await
+            .map_err(unavailable)?;
+        // Every row was written from ids, so none is left out in practice.
+        Ok(rows
+            .iter()
+            .filter_map(|row| {
+                let key = (
+                    row.get::<_, &str>(0).parse().ok()?,
+                    row.get::<_, &str>(1).parse().ok()?,
+                );
+                Some((key, (u64::try_from(row.get::<_, i64>(2)).ok()?, row.get(3))))
+            })
+            .collect())
     }
 
     /// The store's head as JSON text, or `None` where it has no head row yet.
@@ -505,6 +535,7 @@ impl PostgresRollups {
             "rollup_days",
             "rollup_kept",
             "rollup_folded",
+            "rollup_differences",
         ] {
             transaction
                 .execute(
@@ -599,19 +630,23 @@ async fn write_days(
     [tenant, store]: &[String; 2],
     write: &RollupRowsWrite,
 ) -> Result<(), RollupWriteError> {
+    let (position, _) = log_position::columns(write.cursor);
     let unnest = "unnest($3::text[], $4::text[], $5::text[], $6::text[], $7::text[]) \
                   AS u(d, a, r, c, v)";
     if !write.days_inserted.is_empty() {
         let days = day_arrays(&write.days_inserted);
         let sql = format!(
-            "INSERT INTO rollup_days \
-             SELECT $1, $2, d::date, a::jsonb, r::jsonb, c::jsonb, v::jsonb FROM {unnest} \
+            "INSERT INTO rollup_days (tenant_id, store_id, business_date, activity, revenue, cash, \
+                 vendors, written_position) \
+             SELECT $1, $2, d::date, a::jsonb, r::jsonb, c::jsonb, v::jsonb, $8 FROM {unnest} \
              ON CONFLICT DO NOTHING"
         );
         let inserted = transaction
             .execute(
                 &sql,
-                &[tenant, store, &days.0, &days.1, &days.2, &days.3, &days.4],
+                &[
+                    tenant, store, &days.0, &days.1, &days.2, &days.3, &days.4, &position,
+                ],
             )
             .await?;
         if usize::try_from(inserted).ok() != Some(days.0.len()) {
@@ -624,13 +659,16 @@ async fn write_days(
         let days = day_arrays(&write.days_updated);
         let sql = format!(
             "UPDATE rollup_days AS t SET activity = u.a::jsonb, revenue = u.r::jsonb, \
-             cash = u.c::jsonb, vendors = u.v::jsonb FROM {unnest} \
+             cash = u.c::jsonb, vendors = u.v::jsonb, written_position = $8, to_check = true \
+             FROM {unnest} \
              WHERE t.tenant_id = $1 AND t.store_id = $2 AND t.business_date = u.d::date"
         );
         transaction
             .execute(
                 &sql,
-                &[tenant, store, &days.0, &days.1, &days.2, &days.3, &days.4],
+                &[
+                    tenant, store, &days.0, &days.1, &days.2, &days.3, &days.4, &position,
+                ],
             )
             .await?;
     }

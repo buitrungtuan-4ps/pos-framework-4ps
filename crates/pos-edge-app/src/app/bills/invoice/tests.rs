@@ -357,7 +357,15 @@ fn the_countrys_limit_clamps_a_late_schedule() {
             Some("1C26MAA"),
             (1_440, 1_320),
         );
-        edge.limit_invoice_issue(Some(pos_proto::einvoice::IssueLimit::MinutesAfterSale(0)));
+        let mut session = (*edge.session()).clone();
+        session.country = Some(crate::app::country::StoreCountry {
+            code: pos_proto::locale::CountryCode::VN,
+            law: Some(crate::app::country::CountryLaw {
+                invoice_issue_limit: Some(pos_proto::einvoice::IssueLimit::MinutesAfterSale(0)),
+                ..Default::default()
+            }),
+        });
+        edge.apply_session(session);
         settle_one(&edge, 1, None).await.expect("settles");
         assert_eq!(
             edge.issue_due_invoices().await.expect("issues"),

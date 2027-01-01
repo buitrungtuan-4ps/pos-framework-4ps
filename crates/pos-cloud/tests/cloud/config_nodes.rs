@@ -361,6 +361,54 @@ async fn locale_publish_validates_and_writes_the_locale_node() {
     }
 }
 
+/// A store whose heartbeat said which countries its release carries is not given another (ADR-0390 decision 3);
+/// it keeps taking the rest of its locale under the country it has, and a store that has said nothing, one not
+/// yet installed, takes any.
+#[tokio::test]
+async fn a_country_the_stores_release_lacks_is_not_published() {
+    let trees = FakeConfigTrees::default();
+    let router = locale_publish_app(provisioned_admin(), trees.clone());
+    let cookie = admin_cookie(&router).await;
+    let publish = |country: &str, currency: &str, cutoff: u8| {
+        let body = serde_json::json!({
+            "tenant_id": tenant().to_string(),
+            "store_id": store_id().to_string(),
+            "country_code": country,
+            "currency_code": currency,
+            "timezone": "Asia/Tokyo",
+            "cutoff_hour": cutoff,
+        });
+        let request = put_with_cookie("/admin/config/locale", &body, &cookie);
+        let router = router.clone();
+        async move { router.oneshot(request).await.expect("route the publish") }
+    };
+    assert_eq!(publish("VN", "VND", 4).await.status(), StatusCode::OK);
+
+    let carries = |codes: &[&str]| {
+        let beat = pos_cloud::config_tree::CountryBeat {
+            published: Some("VN".to_owned()),
+            carried: codes.iter().map(|&code| code.to_owned()).collect(),
+        };
+        let mut countries = trees.countries.lock().expect("lock");
+        countries.insert((tenant(), store_id()), beat);
+    };
+    carries(&[]);
+    let refused = publish("JP", "JPY", 4).await;
+    assert_eq!(refused.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    let payload = json_body(refused).await;
+    assert_eq!(
+        payload["error"]["details"][0]["reason"],
+        "COUNTRY_NOT_CARRIED"
+    );
+    assert_eq!(
+        publish("VN", "VND", 5).await.status(),
+        StatusCode::OK,
+        "the country it already has"
+    );
+    carries(&["JP", "VN"]);
+    assert_eq!(publish("JP", "JPY", 4).await.status(), StatusCode::OK);
+}
+
 /// How long a store keeps its events is read here as the store runs it, and written as a setting: the old
 /// write answers where, whatever the figure, and changes nothing (ADR-0374 decision 4).
 #[tokio::test]
@@ -798,7 +846,7 @@ async fn each_vietnamese_store_is_allocated_a_symbol_of_its_own() {
         trees.seed_store_layer(
             tenant(),
             store,
-            serde_json::json!({ "locale": { "country_code": "VN" } }),
+            serde_json::json!({ "locale": { "country_code": "VN", "timezone": "Asia/Ho_Chi_Minh" } }),
         );
     }
     let router = symbol_router(&trees);
@@ -889,6 +937,65 @@ async fn each_vietnamese_store_is_allocated_a_symbol_of_its_own() {
     assert_eq!(node["offline_symbol"], offline.as_str());
 }
 
+/// ADR-0391 decision 2: a store activated on the morning of 1 January is given that year's symbol, on its own
+/// calendar and not UTC's, which is still in December.
+#[tokio::test]
+async fn a_symbol_carries_the_year_it_is_where_the_store_is() {
+    use pos_cloud::einvoice::automatic::{Trigger, allocate_if_automatic};
+    // 2027-01-01T00:00 in Vietnam.
+    let new_year = 1_798_736_400_000_i64;
+    for (now_ms, year) in [(new_year - 1, "26"), (new_year, "27")] {
+        let trees = FakeConfigTrees::default();
+        trees.seed_store_layer(
+            tenant(),
+            store_id(),
+            serde_json::json!({
+                "locale": { "country_code": "VN", "timezone": "Asia/Ho_Chi_Minh" },
+                "einvoice": { "symbol_allocation": "EINVOICE_SYMBOL_ALLOCATION_AUTOMATIC" },
+            }),
+        );
+        let record = allocate_if_automatic(
+            &trees,
+            &InMemorySymbolLedger::default(),
+            tenant(),
+            store_id(),
+            None,
+            pos_proto::time::Timestamp::from_milliseconds_since_epoch(now_ms).expect("an instant"),
+            Trigger::Activation,
+        )
+        .await
+        .expect("a symbol");
+        assert_eq!(record.symbol.get(2..4), Some(year), "{}", record.symbol);
+    }
+}
+
+/// A store with no timezone has no year of its own, so no symbol is guessed for it.
+#[tokio::test]
+async fn a_store_without_a_timezone_is_not_allocated_a_symbol() {
+    let trees = FakeConfigTrees::default();
+    trees.seed_store_layer(
+        tenant(),
+        store_id(),
+        serde_json::json!({ "locale": { "country_code": "VN" } }),
+    );
+    let router = symbol_router(&trees);
+    let cookie = admin_cookie(&router).await;
+    let refused = router
+        .oneshot(post_with_cookie(
+            "/admin/config/einvoice-symbol/allocate",
+            &symbol_body(store_id(), None),
+            &cookie,
+        ))
+        .await
+        .expect("route");
+    assert_eq!(refused.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    let body = json_body(refused).await;
+    assert_eq!(
+        body["error"]["details"][0]["reason"],
+        "TIMEZONE_NOT_PUBLISHED"
+    );
+}
+
 /// ADR-0240 decision 3: a store with no country, or one with no rule, is told to type it by hand.
 #[tokio::test]
 async fn a_store_whose_country_has_no_rule_is_not_allocated_a_symbol() {
@@ -896,7 +1003,7 @@ async fn a_store_whose_country_has_no_rule_is_not_allocated_a_symbol() {
     trees.seed_store_layer(
         tenant(),
         store_id(),
-        serde_json::json!({ "locale": { "country_code": "JP" } }),
+        serde_json::json!({ "locale": { "country_code": "JP", "timezone": "Asia/Tokyo" } }),
     );
     let router = symbol_router(&trees);
     let cookie = admin_cookie(&router).await;

@@ -77,6 +77,10 @@ pub enum AlertKind {
     /// ([ADR-0284](../../../../docs/adr/0284-a-store-reports-its-free-disk-and-the-cloud-alerts-before-it-fills.md)).
     /// A warning, critical below half of either threshold; clears once space is back.
     StoreDiskLow,
+    /// A store runs a release without the rules of its own country, so it sells under none
+    /// ([ADR-0390](../../../../docs/adr/0390-a-store-server-carries-every-country-and-its-store-says-which-acts.md)
+    /// decision 3). Clears once it runs one that has them.
+    CountryNotCarried,
     /// Events of a store arrived after ones with higher ids
     /// ([ADR-0349](../../../../docs/adr/0349-a-reader-of-the-log-pages-by-where-the-event-was-stored.md)
     /// decision 6). Clears 24 hours after the last one.
@@ -94,9 +98,13 @@ pub enum AlertKind {
     /// ([ADR-0381](../../../../docs/adr/0381-a-store-compares-its-log-with-the-clouds-once-a-day.md)
     /// decision 6). Clears once a comparison finds no such day, or a person acknowledged each with a reason.
     EventsMissing,
-    /// A store sent again events the cloud had lost, so the store's reports may count them twice until they
-    /// are built again ([ADR-0357](../../../../docs/adr/0357-the-rollup-reset-empties-the-stores-rows.md)).
-    /// Stays until a person closes it: nothing says that the reports are right.
+    /// A closed day's figures are not what the log gives
+    /// ([ADR-0385](../../../../docs/adr/0385-a-report-is-live-says-up-to-when-it-is-complete-and-is-checked-against-the-log.md)
+    /// decision 8). Clears once each such day is found equal, or a person acknowledged it with a reason.
+    ReportsDiffer,
+    /// A store sent again events the cloud had lost. Its reports count each once
+    /// ([ADR-0384](../../../../docs/adr/0384-a-report-counts-an-event-once-by-its-id.md)). Stays until a
+    /// person closes it: that the cloud lost them is for a person to look into.
     EventsResent,
     /// The copies of the cloud's own database do not keep up, or there are none
     /// ([ADR-0388](../../../../docs/adr/0388-the-cloud-recovers-to-minutes-and-grows-by-adding-a-server.md)
@@ -116,10 +124,12 @@ impl AlertKind {
         Self::ChainBroken,
         Self::EInvoiceOverdue,
         Self::StoreDiskLow,
+        Self::CountryNotCarried,
         Self::EventsArrivedLate,
         Self::OrdersUnserved,
         Self::OrdersExpired,
         Self::EventsMissing,
+        Self::ReportsDiffer,
         Self::EventsResent,
         Self::BackupBehind,
     ];
@@ -137,10 +147,12 @@ impl AlertKind {
             Self::ChainBroken => "chain_broken",
             Self::EInvoiceOverdue => "einvoice_overdue",
             Self::StoreDiskLow => "store_disk_low",
+            Self::CountryNotCarried => "country_not_carried",
             Self::EventsArrivedLate => "events_arrived_late",
             Self::OrdersUnserved => "orders_unserved",
             Self::OrdersExpired => "orders_expired",
             Self::EventsMissing => "events_missing",
+            Self::ReportsDiffer => "reports_differ",
             Self::EventsResent => "events_resent",
             Self::BackupBehind => "backup_behind",
         }
@@ -180,6 +192,8 @@ impl AlertKind {
             | Self::ChainBroken
             | Self::EInvoiceOverdue
             | Self::EventsMissing
+            | Self::CountryNotCarried
+            | Self::ReportsDiffer
             | Self::BackupBehind => AlertSeverity::Critical,
         }
     }

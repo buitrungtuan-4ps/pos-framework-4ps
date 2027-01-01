@@ -31,6 +31,8 @@ tokio           = { version = "1", features = ["net", "time", "rt"] }
 tokio-rustls    = { version = "0.26", default-features = false, features = ["ring", "tls12", "logging"] }
 webpki-roots    = "1"
 url             = "2"
+# Answers unpacked from gzip (ADR-0387); already in the lock through the store's own backup.
+flate2          = "1"
 
 [dev-dependencies]
 # The shared CloudSync contract suite. It runs against a stub transport (tests/contract.rs) that

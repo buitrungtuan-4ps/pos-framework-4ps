@@ -15,6 +15,7 @@ use pos_proto::ErrorStatus;
 use pos_proto::determinism::ClockSource;
 use pos_proto::ids::{StoreId, TenantId};
 
+use crate::coverage::with_coverage;
 use crate::dashboard::{RollupStore, RollupWindow, revenue};
 use crate::export;
 use crate::refusal::{rollup_error_response, window_refusal};
@@ -247,7 +248,17 @@ where
         Ok(days) => days,
         Err(error) => return rollup_error_response(&error),
     };
-    let Ok(body) = (file.write)(&days) else {
+    let reported = match app
+        .rollups
+        .reported(tenant_id, Some(store_id), &window)
+        .await
+    {
+        Ok(reported) => reported,
+        Err(error) => return rollup_error_response(&error),
+    };
+    let now_ms = app.clock.now().as_milliseconds_since_epoch();
+    let body = (file.write)(&days).and_then(|body| with_coverage(&body, reported.first(), now_ms));
+    let Ok(body) = body else {
         return api_error(ErrorStatus::Internal, "could not build the CSV");
     };
     audit_action(
@@ -282,7 +293,7 @@ where
     responses(
         (status = 200, body = String, content_type = "text/csv", description = "`revenue.csv`, as a `text/csv` attachment: the header \
                                       `business_date,currency_code,bills,gross,reductions,\
-                                      service_charge,tax,net`, then one row per trading day, \
+                                      service_charge,tax,net,reported_until,complete`, then one row per trading day, \
                                       oldest first, in the currency's minor units. The audit entry \
                                       records how many rows, never what they held"),
         (status = 400, description = "tenant_id or store_id is absent or not a ULID, a date is \
@@ -337,7 +348,7 @@ where
     responses(
         (status = 200, body = String, content_type = "text/csv", description = "`revenue-fees.csv`, as a `text/csv` attachment. The header \
                                       is `business_date,currency_code,fee_code,fee_name,bills,\
-                                      amount,tax`, then one row per trading day per fee code the \
+                                      amount,tax,reported_until,complete`, then one row per trading day per fee code the \
                                       day's settled bills charged, oldest day first and then by \
                                       code: the fee's name, the bills that charged it, what it \
                                       charged and the tax on it, in the store's currency's minor \
@@ -360,7 +371,7 @@ where
 /// ([ADR-0159](../../../docs/adr/0159-a-fee-is-configuration.md) decision 4).
 ///
 /// Windowed as the revenue read is, and long-format: a file of its own rather than columns added to
-/// `revenue.csv`, whose header stays as every spreadsheet built on it reads it. Prices are **T2**,
+/// `revenue.csv`, whose columns stay as every spreadsheet built on it reads them. Prices are **T2**,
 /// so it needs `console.reports.revenue`, as `GET /admin/stores/{store_id}/revenue/export` does,
 /// and the audit trail records how many rows were exported, never what they held.
 pub async fn admin_export_revenue_fees<R, K, C, A, T>(
@@ -403,7 +414,7 @@ where
     responses(
         (status = 200, body = String, content_type = "text/csv", description = "`revenue-tax.csv`, as a `text/csv` attachment. The header \
                                       is `business_date,currency_code,component_name,\
-                                      rate_basis_points,tax`, then one row per trading day per \
+                                      rate_basis_points,tax,reported_until,complete`, then one row per trading day per \
                                       tax component name and rate the day's settled bills \
                                       recorded, oldest day first and then by name and rate: the \
                                       tax their tax lines recorded under it, in the store's \

@@ -19,10 +19,11 @@ use pos_proto::determinism::ClockSource;
 use pos_proto::einvoice::{EInvoiceSymbolAllocation, PublishedEInvoice};
 use pos_proto::ids::{DeviceId, StoreId, TenantId};
 
+use super::store_date::{local_date, store_place};
 use super::symbols::{SymbolLedger, SymbolRecord, allocate};
 use crate::audit::AuditRecorder;
 use crate::config_tree::{ConfigLevel, ConfigTreeStore};
-use crate::http::config_nodes::{symbol_node, utc_year};
+use crate::http::config_nodes::symbol_node;
 
 /// What asked for the allocation, as the audit trail records it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -75,15 +76,19 @@ pub async fn allocate_if_automatic<Cfg: ConfigTreeStore>(
         return None;
     }
     let countries = crate::countries::registry();
-    let country = crate::http::locale_node::published_country(&tree.record)
-        .and_then(|code| countries.get(code));
+    let place = store_place(&tree.record);
+    let Some(date) = place.zone.as_ref().and_then(|zone| local_date(now, zone)) else {
+        tracing::warn!(store = %store, "the store has no timezone published, so the year of its e-invoice symbol cannot be told and none was allocated");
+        return None;
+    };
+    let country = place.country.and_then(|code| countries.get(code));
     match allocate(
         ledger,
         country,
         tenant,
         Some(store),
         lease_generation,
-        utc_year(now),
+        date.year(),
         now,
     )
     .await

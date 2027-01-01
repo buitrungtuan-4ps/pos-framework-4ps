@@ -55,6 +55,8 @@ mod integration_runs;
 mod inventory;
 mod job_lease;
 mod late_events;
+mod liveness_all_sent;
+mod liveness_country;
 mod liveness_devices;
 mod liveness_disk;
 mod liveness_store_lan;
@@ -73,6 +75,8 @@ mod qr_progress;
 mod reason_codes;
 mod reconcile;
 mod registry;
+mod reported;
+mod rollup_checks;
 mod rollup_rows;
 mod scheduling;
 mod schema;
@@ -171,8 +175,12 @@ pub use qr_progress::{ProgressRow, ProgressStepKind, ProgressStepRow};
 pub use reason_codes::{PostgresReasonCodes, ReasonCodeRow};
 pub use reconcile::{PostgresReconcile, ReconcileRunRow};
 pub use registry::{BrandRow, DeviceRow, PostgresRegistry, StoreOrder, StoreRow, TenantRow};
+pub use reported::StoreReportedRow;
+pub use rollup_checks::{
+    CountedDay, DayToCheck, DifferenceRow, LogReplay, ReplayOrder, StoreDifferencesRow,
+};
 pub use rollup_rows::{
-    PostgresRollups, RollupDayColumn, RollupDayText, RollupKeptText, RollupRowsWrite,
+    HeadPosition, PostgresRollups, RollupDayColumn, RollupDayText, RollupKeptText, RollupRowsWrite,
     RollupWriteError, StoreRevenueRow,
 };
 pub use scheduling::{

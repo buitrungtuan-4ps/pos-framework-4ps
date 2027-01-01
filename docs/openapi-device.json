@@ -653,7 +653,7 @@
         "tags": [
           "configuration"
         ],
-        "summary": "Serves a store its own configuration update: nothing (up to date), a delta, or a full snapshot\npast *K* versions behind ([ADR-0039](../../../docs/adr/0039-config-delivery.md)).",
+        "summary": "Serves a store its own configuration update: nothing when it holds the current version, the\nwhole document otherwise ([ADR-0039](../../../docs/adr/0039-config-delivery.md),\n[ADR-0387](../../../docs/adr/0387-a-changed-configuration-travels-whole-and-compressed.md)).",
         "description": "Requires a valid API key with the `read_config` scope, and answers **only** for that key's tenant:\nthe tenant comes from the verified grant, never the path, so a store can pull a `store_id` only\nwithin its own tenant. A store outside the tenant, or one with nothing published, reads `404`.",
         "operationId": "edge_config_sync",
         "parameters": [
@@ -678,7 +678,7 @@
         ],
         "responses": {
           "200": {
-            "description": "`status`: `up_to_date`, or `update` with the snapshot or collapsed delta that brings the store to the current version (ADR-0039)",
+            "description": "`status`: `up_to_date`, or `update` with a snapshot, the whole current document (ADR-0387)",
             "content": {
               "application/json": {
                 "schema": {
@@ -2229,6 +2229,28 @@
           }
         }
       },
+      "AllSentBeat": {
+        "type": "object",
+        "description": "A store saying that it had nothing left to send\n([ADR-0385](../../../../docs/adr/0385-a-report-is-live-says-up-to-when-it-is-complete-and-is-checked-against-the-log.md)\ndecision 4).",
+        "required": [
+          "age_ms"
+        ],
+        "properties": {
+          "age_ms": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How long ago at most it looked, in milliseconds, by the store server's own running clock and with\nthe longest its request may take added.",
+            "minimum": 0
+          },
+          "last_event_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The last event it had committed, a ULID; absent for a store that has committed none, and in a batch\nof events, whose last event it is."
+          }
+        }
+      },
       "ArchiveAcceptedResponse": {
         "type": "object",
         "description": "What the cloud recorded, echoed so a store can log what it shipped.",
@@ -2462,7 +2484,7 @@
           },
           {
             "type": "object",
-            "description": "The store should apply this snapshot or delta.",
+            "description": "The store should apply this: the whole document (ADR-0387).",
             "required": [
               "update",
               "status"
@@ -2476,7 +2498,7 @@
               },
               "update": {
                 "$ref": "#/components/schemas/ConfigUpdate",
-                "description": "The snapshot or collapsed delta to apply ([ADR-0033](../../../docs/adr/0033-config-tree.md))."
+                "description": "The snapshot to apply ([ADR-0033](../../../docs/adr/0033-config-tree.md))."
               }
             }
           }
@@ -2568,6 +2590,29 @@
             "format": "int32",
             "description": "How many wake-to-apply times the figures are drawn from; the edge keeps its latest 128.",
             "minimum": 0
+          }
+        }
+      },
+      "CountryBeat": {
+        "type": "object",
+        "description": "What one heartbeat said about the store's country\n([ADR-0390](../../../../docs/adr/0390-a-store-server-carries-every-country-and-its-store-says-which-acts.md)\ndecision 3): the one published for the store as its server holds it, and those its release carries.",
+        "required": [
+          "carried"
+        ],
+        "properties": {
+          "carried": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The countries the store's release has rules for."
+          },
+          "published": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The published country, ISO 3166-1 alpha-2, or `null` where the store holds none."
           }
         }
       },
@@ -3057,11 +3102,33 @@
         "type": "object",
         "description": "What a heartbeat may carry beyond \"I am here\" ([ADR-0068](../../../docs/adr/0068-fleet-liveness.md)).\n\nEvery field is optional and the whole body is optional, because the body is younger than the\nroute: a store running an older binary posts nothing at all, and must keep being recorded as\nalive rather than refused for sending the empty body it has always sent.",
         "properties": {
+          "all_sent": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AllSentBeat",
+                "description": "That the store had nothing left to send, and when\n([ADR-0385](../../../docs/adr/0385-a-report-is-live-says-up-to-when-it-is-complete-and-is-checked-against-the-log.md)\ndecision 4), or `None` when something waited or the store did not say."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "config_wake": {
             "oneOf": [
               {
                 "$ref": "#/components/schemas/ConfigWakeBeat",
                 "description": "How configuration reaches the store and how fast\n([ADR-0195](../../../docs/adr/0195-the-cloud-wakes-a-store-to-pull-its-config.md)), or `None`\nwhen the store said nothing about it, which leaves what was recorded alone."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "country": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CountryBeat",
+                "description": "The country published for the store and those its release carries\n([ADR-0390](../../../docs/adr/0390-a-store-server-carries-every-country-and-its-store-says-which-acts.md)),\nor `None` when the store said nothing about it, which leaves what was recorded alone."
               },
               {
                 "type": "null"
@@ -3412,6 +3479,17 @@
           "events"
         ],
         "properties": {
+          "all_sent": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AllSentBeat",
+                "description": "That these events were all the store had left to send, and how long ago (ADR-0385 decision 4).\nAbsent when there is more behind them. Its `last_event_id` is not read: it is the batch's last."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "events": {
             "type": "array",
             "items": {

@@ -170,6 +170,20 @@ A whole fleet, measured the same way: 1,000 stores, each with 30 day rows and on
 
 Both fit inside the 30 s interval. The one-blob projector, from the single-store figures above, would have taken about 390 s for the idle pass and about 1,000 s for the busy one at day 30, and both grew with every trading day. Concurrency overlaps database round trips on one task; above about 8 the folds' own CPU, on that one task, is what remains, and the database pool (16 connections) caps it.
 
+### What a live, checked report costs
+
+Measured on the same shared machine ([ADR-0385](adr/0385-a-report-is-live-says-up-to-when-it-is-complete-and-is-checked-against-the-log.md)), PostgreSQL 16, 1,000 stores with 90 trading days each and 80 dishes a day:
+
+| What | How often | Time of one |
+|---|---|---|
+| Asking which stores have events to count | 4 a second a cell | 0.5 ms |
+| Reading every store's cursor for the open consoles | 4 a second a node, while one is open | 0.2 ms |
+| How complete a chain's report is | At most once in 5 s an open chain screen | 1 ms |
+| The chain's stores compared, newest 90 days | At most once in 5 s an open chain screen, when a figure moved | 40 ms (713 ms before the day's three figures were kept in its index) |
+| A closed day worked out again from its events and compared, 4,000 events a day | Once a day a store | 0.18 s in a release build |
+
+So 20 open chain screens cost the database about 0.17 of one core while the chain sells, and next to nothing while it does not: a store in contact moves only the time it has reported up to, and no figure is read again for that. The checks of 1,000 stores take about 3 minutes of one core a day.
+
 ## 10. More than one cloud node
 
 A cell may run more than one `pos_cloud` node over its one PostgreSQL ([ADR-0309](adr/0309-the-clouds-background-jobs-run-on-one-node-under-a-postgresql-lease.md)). Every node serves HTTP. The background jobs that must not run twice each run on **one node at a time**, the one that holds the job's lease: a PostgreSQL session advisory lock (`pos_cloud.job/<name>`) on a connection each node keeps outside its pool.
@@ -203,9 +217,11 @@ Selling never waits on any of these: stores trade without the cloud.
 
 A store does not wait for its poll. The order request it holds open says which configuration version it was last told of, and a save on the node that holds the request ends it at once; the store then pulls after a random wait of up to 300 ms, so that a publish to a whole fleet does not bring every store back together ([ADR-0376](adr/0376-the-configuration-wake-travels-on-the-order-request-a-store-holds-open.md)). A store is told at most once a second. A request held by another node than the one that saved finds the change at its next look, within 5 s, and a store whose order request fails keeps the poll. Each held request reads the tree's head beside the order queue every 5 s, about 200 one-row reads a second for 1,000 stores. A store's heartbeat says which it is, `config_wake`, with the 95th-percentile and longest time from hearing of a version to applying it over its latest 128, and the console's fleet view shows both.
 
-Every store polls `GET /sync/stores/{id}/config` every 30 s with the version it holds, which is about 33 polls a second for 1,000 stores. The cloud reads only the tree's head and answers *up to date* without reading a document; a store that is behind reads the current version and the one it holds, and a publish reads the current version and writes one version row ([ADR-0306](adr/0306-config-history-lives-in-its-own-table-and-an-up-to-date-poll-reads-only-the-head.md)). Each store keeps its newest `config_history.versions_kept` versions (default 100).
+Every store polls `GET /sync/stores/{id}/config` every 30 s with the version it holds, which is about 33 polls a second for 1,000 stores. The cloud reads only the tree's head and answers *up to date* without reading a document; a store that is behind reads the current version, and a publish reads the current version and writes one version row ([ADR-0306](adr/0306-config-history-lives-in-its-own-table-and-an-up-to-date-poll-reads-only-the-head.md)). Each store keeps its newest `config_history.versions_kept` versions (default 100).
 
-Measured end to end through the `ConfigTreeStore` (SQL, decode and the snapshot-or-delta decision), single-threaded, release build, PostgreSQL 16 on loopback, with menu-shaped documents of about 31 KB (about 2.3 KB each once PostgreSQL compresses them; real menus compress less), on a shared 4-vCPU box under load. Before is the layout where the row held every version:
+One price changed on a menu of 300 dishes with four channels and three languages is 73 kB to each store, compressed by the proxy, where a dropped delta and the whole behind it were 1,383 kB ([ADR-0387](adr/0387-a-changed-configuration-travels-whole-and-compressed.md)). A change to the whole chain reaches 1,000 stores over about 5 s and costs the proxy about 4.4 s of processor time (4 cores, made-up data).
+
+Measured end to end through the `ConfigTreeStore` (SQL, decode and the decision what to send, a delta at the time), single-threaded, release build, PostgreSQL 16 on loopback, with menu-shaped documents of about 31 KB (about 2.3 KB each once PostgreSQL compresses them; real menus compress less), on a shared 4-vCPU box under load. Before is the layout where the row held every version:
 
 | Versions a store has published | Up-to-date poll, before | Up-to-date poll, after | Poll one version behind, before | Poll one version behind, after |
 |---|---|---|---|---|

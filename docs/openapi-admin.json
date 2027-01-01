@@ -610,7 +610,7 @@
           }
         ],
         "requestBody": {
-          "description": "Needed for `events_missing` alone: the `reason`",
+          "description": "Needed for `events_missing` and `reports_differ` alone: the `reason`",
           "content": {
             "application/json": {
               "schema": {
@@ -622,10 +622,10 @@
         },
         "responses": {
           "204": {
-            "description": "Acknowledged, and audited. Idempotent. An alert whose kind does not clear by itself (`chain_broken`, `events_resent`) is resolved by the same acknowledgement, and so is `events_missing`, whose days then raise it no more; the audit entry says so"
+            "description": "Acknowledged, and audited. Idempotent. An alert whose kind does not clear by itself (`chain_broken`, `events_resent`) is resolved by the same acknowledgement, and so is `events_missing` and `reports_differ`, whose days then raise it no more; the audit entry says so"
           },
           "400": {
-            "description": "An `events_missing` alert without a reason, or one longer than 280 characters",
+            "description": "An `events_missing` or `reports_differ` alert without a reason, or one longer than 280 characters",
             "content": {
               "application/json": {
                 "schema": {
@@ -9445,7 +9445,7 @@
             }
           },
           "422": {
-            "description": "The store's country has no allocation rule, or the store has published no country: type the symbol by hand (`E_INVOICE_SYMBOL_NO_RULE` on `symbol`)",
+            "description": "The store's country has no allocation rule, or the store has published no country: type the symbol by hand (`E_INVOICE_SYMBOL_NO_RULE` on `symbol`), or it has published no timezone, which the year is read in (`TIMEZONE_NOT_PUBLISHED`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -10151,7 +10151,7 @@
             }
           },
           "422": {
-            "description": "The store's configuration would not validate with the node",
+            "description": "The store last said that its release has no rules for a new `country_code` (`COUNTRY_NOT_CARRIED`, ADR-0390), or its configuration would not validate with the node",
             "content": {
               "application/json": {
                 "schema": {
@@ -13967,7 +13967,7 @@
             }
           },
           "422": {
-            "description": "The store's country has no symbol rule for the correction symbol (`E_INVOICE_SYMBOL_NO_RULE` on `symbol`)",
+            "description": "The store's country has no symbol rule for the correction symbol (`E_INVOICE_SYMBOL_NO_RULE` on `symbol`), or the store has published no timezone, which the correction is dated in (`TIMEZONE_NOT_PUBLISHED`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -23233,6 +23233,198 @@
         "x-permission": "self"
       }
     },
+    "/admin/reports/coverage": {
+      "get": {
+        "tags": [
+          "reports"
+        ],
+        "summary": "How complete a report is, for the line beside its figures. Read on its own, so that a report whose\ncoverage cannot be read says so and still shows its figures.",
+        "operationId": "admin_report_coverage",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "query",
+            "description": "The tenant whose report it is (a 26-character ULID)",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "store_id",
+            "in": "query",
+            "description": "The one store the report is about; every active store when absent",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "description": "The first trading day, `YYYY-MM-DD`, inclusive",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "description": "The last trading day, `YYYY-MM-DD`, inclusive",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Up to when every store in the report has reported, and the stores that are not whole, each with its reason (ADR-0385). No figure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Coverage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "tenant_id is absent or not a ULID, store_id is not one, a date is not `YYYY-MM-DD`, or `from` is after `to`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The role lacks console.data.read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The rollup store is unreachable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session_cookie": []
+          }
+        ],
+        "x-permission": "console.data.read"
+      }
+    },
+    "/admin/reports/live": {
+      "get": {
+        "tags": [
+          "reports"
+        ],
+        "summary": "Follows a tenant's reports. The tenant is the one the request names, as in every report route, because a\nconsole session belongs to none; the permission is the one those routes ask for.",
+        "operationId": "admin_reports_live",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "query",
+            "description": "The tenant whose reports to follow (a 26-character ULID)",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "store_id",
+            "in": "query",
+            "description": "One store of it; every store when absent",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A stream of `changed` events, the first at once, each `{\"store_ids\": [...]}` with the stores whose figures changed, or none where more than 50 did: read the figures again. `reported` is the same for stores of which only the time they have reported up to moved. It ends after five minutes, and the next one asks for the session and its role again (ADR-0385). No figure",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "tenant_id is absent or not a ULID, or store_id is not one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The role lacks console.data.read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "The session holds five streams, or the node 2,000: read the reports from time to time instead",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session_cookie": []
+          }
+        ],
+        "x-permission": "console.data.read"
+      }
+    },
     "/admin/reports/revenue-by-store": {
       "get": {
         "tags": [
@@ -28703,6 +28895,111 @@
         "x-permission": "console.stores.manage"
       }
     },
+    "/admin/stores/{store_id}/reports/check": {
+      "post": {
+        "tags": [
+          "reports"
+        ],
+        "summary": "Asks that a store's closed days be held against its events now, not at the next hourly check\n([ADR-0385](../../../docs/adr/0385-a-report-is-live-says-up-to-when-it-is-complete-and-is-checked-against-the-log.md)\ndecision 9).",
+        "operationId": "admin_reports_check",
+        "parameters": [
+          {
+            "name": "store_id",
+            "in": "path",
+            "description": "The store (a 26-character ULID)",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "tenant_id",
+            "in": "query",
+            "description": "The tenant that store belongs to (a 26-character ULID)",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "description": "The first trading day, `YYYY-MM-DD`, inclusive",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "description": "The last trading day, `YYYY-MM-DD`, inclusive",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Asked. Each closed day in range is worked out again from the events within a few minutes; one that is not equal raises `reports_differ` (ADR-0385). A day not yet over is checked once it is",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CheckAsked"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "tenant_id or store_id is absent or not a ULID, a date is not `YYYY-MM-DD`, or `from` is after `to`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The role lacks console.config.publish",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The rollup store is unreachable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session_cookie": []
+          }
+        ],
+        "x-permission": "console.config.publish"
+      }
+    },
     "/admin/stores/{store_id}/reports/xz": {
       "get": {
         "tags": [
@@ -28975,7 +29272,7 @@
         ],
         "responses": {
           "200": {
-            "description": "`revenue.csv`, as a `text/csv` attachment: the header `business_date,currency_code,bills,gross,reductions,service_charge,tax,net`, then one row per trading day, oldest first, in the currency's minor units. The audit entry records how many rows, never what they held",
+            "description": "`revenue.csv`, as a `text/csv` attachment: the header `business_date,currency_code,bills,gross,reductions,service_charge,tax,net,reported_until,complete`, then one row per trading day, oldest first, in the currency's minor units. The audit entry records how many rows, never what they held",
             "content": {
               "text/csv": {
                 "schema": {
@@ -29049,7 +29346,7 @@
           "reports"
         ],
         "summary": "A store's fees by code as a CSV download, one row per trading day per code\n([ADR-0159](../../../docs/adr/0159-a-fee-is-configuration.md) decision 4).",
-        "description": "Windowed as the revenue read is, and long-format: a file of its own rather than columns added to\n`revenue.csv`, whose header stays as every spreadsheet built on it reads it. Prices are **T2**,\nso it needs `console.reports.revenue`, as `GET /admin/stores/{store_id}/revenue/export` does,\nand the audit trail records how many rows were exported, never what they held.",
+        "description": "Windowed as the revenue read is, and long-format: a file of its own rather than columns added to\n`revenue.csv`, whose columns stay as every spreadsheet built on it reads them. Prices are **T2**,\nso it needs `console.reports.revenue`, as `GET /admin/stores/{store_id}/revenue/export` does,\nand the audit trail records how many rows were exported, never what they held.",
         "operationId": "admin_export_revenue_fees",
         "parameters": [
           {
@@ -29101,7 +29398,7 @@
         ],
         "responses": {
           "200": {
-            "description": "`revenue-fees.csv`, as a `text/csv` attachment. The header is `business_date,currency_code,fee_code,fee_name,bills,amount,tax`, then one row per trading day per fee code the day's settled bills charged, oldest day first and then by code: the fee's name, the bills that charged it, what it charged and the tax on it, in the store's currency's minor units. A day that charged no fee has no row, and neither has a bill settled by an edge from before fee lines, whose charge is only in `revenue.csv`'s `service_charge`. Only the header for a window with no fees, and for a store whose rollup has not been projected yet",
+            "description": "`revenue-fees.csv`, as a `text/csv` attachment. The header is `business_date,currency_code,fee_code,fee_name,bills,amount,tax,reported_until,complete`, then one row per trading day per fee code the day's settled bills charged, oldest day first and then by code: the fee's name, the bills that charged it, what it charged and the tax on it, in the store's currency's minor units. A day that charged no fee has no row, and neither has a bill settled by an edge from before fee lines, whose charge is only in `revenue.csv`'s `service_charge`. Only the header for a window with no fees, and for a store whose rollup has not been projected yet",
             "content": {
               "text/csv": {
                 "schema": {
@@ -29227,7 +29524,7 @@
         ],
         "responses": {
           "200": {
-            "description": "`revenue-tax.csv`, as a `text/csv` attachment. The header is `business_date,currency_code,component_name,rate_basis_points,tax`, then one row per trading day per tax component name and rate the day's settled bills recorded, oldest day first and then by name and rate: the tax their tax lines recorded under it, in the store's currency's minor units. A fee's tax is inside its tax line, so it adds no row of its own. Nothing is invented: a bill that recorded no components, settled before its store recorded them or taxed at rates with none, is in `revenue.csv`'s `tax` and in no row here, so a day's rows can sum to less than its tax and no row stands for the difference. Only the header for a window with no components, as for a store whose tax table names none, and for a store whose rollup has not been projected yet",
+            "description": "`revenue-tax.csv`, as a `text/csv` attachment. The header is `business_date,currency_code,component_name,rate_basis_points,tax,reported_until,complete`, then one row per trading day per tax component name and rate the day's settled bills recorded, oldest day first and then by name and rate: the tax their tax lines recorded under it, in the store's currency's minor units. A fee's tax is inside its tax line, so it adds no row of its own. Nothing is invented: a bill that recorded no components, settled before its store recorded them or taxed at rates with none, is in `revenue.csv`'s `tax` and in no row here, so a day's rows can sum to less than its tax and no row stands for the difference. Only the header for a window with no components, as for a store whose tax table names none, and for a store whose rollup has not been projected yet",
             "content": {
               "text/csv": {
                 "schema": {
@@ -29470,7 +29767,7 @@
         ],
         "responses": {
           "200": {
-            "description": "`rollups.csv`, as a `text/csv` attachment: the header `business_date,total_events`, then one row per trading day, oldest first. The audit entry records how many rows, never what they held",
+            "description": "`rollups.csv`, as a `text/csv` attachment: the header `business_date,total_events,reported_until,complete`, then one row per trading day, oldest first. The audit entry records how many rows, never what they held",
             "content": {
               "text/csv": {
                 "schema": {
@@ -31337,7 +31634,7 @@
         "properties": {
           "reason": {
             "type": "string",
-            "description": "Why the days an `events_missing` alert names stay as they are: one sentence, at most 280 characters."
+            "description": "Why the days an `events_missing` or `reports_differ` alert names stay as they are: one sentence, at most 280 characters."
           }
         }
       },
@@ -33212,6 +33509,21 @@
           }
         }
       },
+      "CheckAsked": {
+        "type": "object",
+        "description": "How many days a check was asked for.",
+        "required": [
+          "days"
+        ],
+        "properties": {
+          "days": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The days with figures in the window.",
+            "minimum": 0
+          }
+        }
+      },
       "CheckStatus": {
         "type": "string",
         "description": "Where a check stands.",
@@ -34089,6 +34401,57 @@
         "type": "string",
         "description": "A `CourseId`: a ULID, 26 Crockford base-32 characters",
         "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
+      },
+      "Coverage": {
+        "type": "object",
+        "description": "How complete a report is.",
+        "required": [
+          "complete",
+          "reported_until_ms",
+          "stores",
+          "not_started",
+          "not_whole_total",
+          "not_whole"
+        ],
+        "properties": {
+          "complete": {
+            "type": "boolean",
+            "description": "Whether every store in the report has reported for the whole of its window."
+          },
+          "not_started": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How many more there are that have never been in contact, and so have sold nothing to report.",
+            "minimum": 0
+          },
+          "not_whole": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StoreNotWhole"
+            },
+            "description": "The first 100 of them, by name."
+          },
+          "not_whole_total": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How many stores are not whole.",
+            "minimum": 0
+          },
+          "reported_until_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The time up to which every store has reported, in Unix milliseconds, or `null` where one of them\nhas not said."
+          },
+          "stores": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How many stores the report covers.",
+            "minimum": 0
+          }
+        }
       },
       "CreateApiKeyRequest": {
         "type": "object",
@@ -39737,6 +40100,17 @@
           }
         }
       },
+      "NotWhole": {
+        "type": "string",
+        "description": "Why a store's figures may not be whole.",
+        "enum": [
+          "BEHIND",
+          "OFFLINE",
+          "COUNTING",
+          "EVENTS_MISSING",
+          "FIGURES_DIFFER"
+        ]
+      },
       "ObjectType": {
         "type": "object",
         "description": "A new kind of object, such as a reservation or a locker.",
@@ -45222,6 +45596,47 @@
           },
           "store_id": {
             "type": "string"
+          }
+        }
+      },
+      "StoreNotWhole": {
+        "type": "object",
+        "description": "A store whose figures may not be whole.",
+        "required": [
+          "store_id",
+          "name",
+          "reason",
+          "reported_until_ms",
+          "last_seen_at_ms"
+        ],
+        "properties": {
+          "last_seen_at_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "When it was last in contact, in Unix milliseconds."
+          },
+          "name": {
+            "type": "string",
+            "description": "Its name."
+          },
+          "reason": {
+            "$ref": "#/components/schemas/NotWhole",
+            "description": "Why."
+          },
+          "reported_until_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Up to when it has reported, in Unix milliseconds, or `null` if it has not said."
+          },
+          "store_id": {
+            "type": "string",
+            "description": "The store."
           }
         }
       },
