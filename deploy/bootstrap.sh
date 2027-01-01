@@ -984,11 +984,16 @@ if [ "${POS_BOOTSTRAP_NO_UP:-0}" != "1" ] && command -v docker >/dev/null 2>&1; 
       # A single-node layout, assigned once. `garage status` prints the node id in its first column;
       # `layout assign` is a no-op message on a node that already has a role, so the guard is the
       # layout version rather than the assign itself.
-      node_id="$(garage_cli status | awk '/^[0-9a-f]{16}/ { print $1; exit }')"
+      #
+      # Both answers are read whole before they are searched. A reader that stops at its match closes the
+      # pipe on garage, which then fails, and under `pipefail` "no layout" was now and then read as
+      # "there is one": the run ended there, with no object store and no setup token printed.
+      node_id="$(garage_cli status | awk '/^[0-9a-f]{16}/ && !id { id = $1 } END { print id }' || true)"
       if [ -z "$node_id" ]; then
         echo "warn   could not read the garage node id; [artifacts] not written"
       else
-        if garage_cli layout show | grep -q 'NO ROLE\|No nodes'; then
+        layout="$(garage_cli layout show || true)"
+        if grep -q 'NO ROLE\|No nodes' <<< "$layout"; then
           garage_cli layout assign -z pos -c 10G "$node_id" >/dev/null || true
           garage_cli layout apply --version 1 >/dev/null || true
           echo "create garage layout (single node, zone pos)"
