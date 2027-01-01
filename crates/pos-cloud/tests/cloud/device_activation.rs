@@ -334,14 +334,14 @@ async fn activating_a_box_allocates_an_automatic_store_its_symbol() {
     for (layer, expected) in [
         (
             serde_json::json!({
-                "locale": { "country_code": "VN" },
+                "locale": { "country_code": "VN", "timezone": "Asia/Ho_Chi_Minh" },
                 "einvoice": { "symbol_allocation": "EINVOICE_SYMBOL_ALLOCATION_AUTOMATIC" },
             }),
             "1C23MAA",
         ),
         (
             serde_json::json!({
-                "locale": { "country_code": "VN" },
+                "locale": { "country_code": "VN", "timezone": "Asia/Ho_Chi_Minh" },
                 "einvoice": {
                     "symbol_allocation": "EINVOICE_SYMBOL_ALLOCATION_AUTOMATIC",
                     "symbol": "1C23MKK",
