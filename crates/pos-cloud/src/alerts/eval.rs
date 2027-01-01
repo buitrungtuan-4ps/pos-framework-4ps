@@ -693,7 +693,6 @@ mod tests {
                 &AlertThresholds::default(),
                 &one_tenant(vec![row]),
                 &[],
-                None,
             )
             .into_iter()
             .any(|alert| alert.kind == AlertKind::CountryNotCarried)
