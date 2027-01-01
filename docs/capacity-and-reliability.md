@@ -182,6 +182,8 @@ Measured on the same shared machine ([ADR-0385](adr/0385-a-report-is-live-says-u
 | The chain's stores compared, newest 90 days | At most once in 5 s an open chain screen, when a figure moved | 40 ms (713 ms before the day's three figures were kept in its index) |
 | A closed day worked out again from its events and compared, 4,000 events a day | Once a day a store | 0.18 s in a release build |
 
+From the moment a store's batch is posted to the cloud until the open store page shows its figure: 0.35 s in the middle of 150 sales, 0.52 s for 95 in a hundred and 0.86 s for the slowest. That is with 1,000 stores and 55 sales a second beside, in a debug build on the same machine, with the cloud, its database, the browser and the load all on it. A quarter of a second of it at most is the wait for the next question.
+
 So 20 open chain screens cost the database about 0.17 of one core while the chain sells, and next to nothing while it does not: a store in contact moves only the time it has reported up to, and no figure is read again for that. The checks of 1,000 stores take about 3 minutes of one core a day.
 
 ## 10. More than one cloud node

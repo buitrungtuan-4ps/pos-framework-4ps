@@ -2,7 +2,7 @@
 // over the window, each with the same figure for the period just before it. The previous period is
 // one more read of the same revenue route.
 
-import { createResource, For, Show } from "solid-js";
+import { createMemo, createResource, For, Show } from "solid-js";
 
 import { api } from "../../api/client";
 import type { DailyRevenue } from "../../api/schemas";
@@ -20,11 +20,17 @@ export function Headline(props: { days: readonly DailyRevenue[]; from: string; t
     const shown = window();
     return shown === null ? null : previousWindow(shown);
   };
-  const [before] = createResource(
+  // Compared by what it says: the days are read again while a store sells, and the period before them is not.
+  const asked = createMemo(
     () => {
       const range = previous();
       return range === null ? null : { tenant: tenantId(), store: storeId(), ...range };
     },
+    null,
+    { equals: (a, b) => JSON.stringify(a) === JSON.stringify(b) },
+  );
+  const [before] = createResource(
+    asked,
     (range) => api.dailyRevenue(range.tenant, range.store, { from: range.from, to: range.to }),
   );
   const now = () => headline(props.days);

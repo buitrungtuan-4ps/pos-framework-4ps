@@ -13,10 +13,12 @@ import { createSignal, Match, Show, Switch } from "solid-js";
 import { api } from "../api/client";
 import { t } from "../i18n";
 import { createAdminResource, failureOf } from "../lib/resource";
+import { followReports } from "../lib/follow-reports";
 import { RequireContext } from "../lib/scoped";
 import { actingAdmin } from "../state/session";
 import { Banner, Button, Card, PageHeader } from "../components/ui";
 import { DateRange, Tabs } from "../components/kit";
+import { ReportCoverage } from "./reports/ReportCoverage";
 import { ProductMix } from "./reports/ProductMix";
 import { CompareStores } from "./reports/CompareStores";
 import { DeliveryReconciliation } from "./reports/Delivery";
@@ -55,6 +57,8 @@ export function Reports() {
     { scope: "store" },
   );
 
+  followReports("store", windowed.refetch);
+
   const revenue = (): DailyRevenue[] => windowed.value() ?? [];
 
   return (
@@ -88,7 +92,7 @@ export function Reports() {
                   date fields beside it. A window nobody has changed needs no button, and does not
                   get one — the read above re-runs on its own when the shop changes. */}
               <Button
-                disabled={windowed.loading()}
+                disabled={windowed.state().state === "loading"}
                 onClick={() => void windowed.refetch()}
               >
                 {t("reports.applyWindow")}
@@ -103,6 +107,7 @@ export function Reports() {
             fallback={<p class="text-sm text-ink-muted">{t("reports.needsRevenue")}</p>}
           >
             <RequireContext need="store">
+              <ReportCoverage of="store" window={win} />
               <Headline days={revenue()} from={from()} to={to()} />
             </RequireContext>
             <Tabs

@@ -6,6 +6,7 @@ import { For, Show } from "solid-js";
 
 import { deliveryReconciliation, type DeliveryReconciliationRow } from "../../api/delivery";
 import { t } from "../../i18n";
+import { followReports } from "../../lib/follow-reports";
 import { createAdminResource } from "../../lib/resource";
 import { formatAmount } from "../../state/money";
 import { Card } from "../../components/ui";
@@ -23,6 +24,7 @@ export function DeliveryReconciliation(props: { window: () => { from?: string; t
     (tenant, store) => deliveryReconciliation(tenant, store, props.window()),
     { scope: "store" },
   );
+  followReports("store", rows.refetch);
   return (
     <Card title={t("reports.deliveryTitle")}>
       <Show

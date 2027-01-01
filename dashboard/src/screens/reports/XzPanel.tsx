@@ -9,6 +9,7 @@ import { Button, Card } from "../../components/ui";
 import { DateField, Toolbar } from "../../components/kit";
 import { t } from "../../i18n";
 import { apiMessage } from "../../lib/errors";
+import { followReports } from "../../lib/follow-reports";
 import { formatCount } from "../../lib/format";
 import { onScopedContext } from "../../lib/scoped";
 import { formatAmount } from "../../state/money";
@@ -55,22 +56,23 @@ function XzExtras(props: { report: XzReport }) {
 }
 
 export function XzPanel() {
-  const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal("");
   const [xz, setXz] = createSignal<XzReport | null>(null);
   const [xzDate, setXzDate] = createSignal("");
   const loadXz = async () => {
-    setBusy(true);
     try {
       setXz(await api.xzReport(tenantId(), storeId(), xzDate() || undefined));
       setError("");
     } catch (caught) {
       setError(apiMessage(caught));
-    } finally {
-      setBusy(false);
     }
   };
   onScopedContext("store", () => void loadXz());
+  // The day on screen, not one being typed into the field and not yet asked for.
+  followReports("store", async () => {
+    const shown = xz();
+    if (shown === null || shown.business_date === (xzDate() || shown.business_date)) await loadXz();
+  });
   return (
     <div class="flex flex-col gap-3">
       <Show when={error()}>{(message) => <Banner tone="danger" message={message()} />}</Show>
@@ -79,7 +81,7 @@ export function XzPanel() {
         <p class="mb-3 text-sm text-ink-muted">{t("reports.xzHint")}</p>
         <Toolbar
           trailing={
-            <Button variant="secondary" disabled={busy()} onClick={() => void loadXz()}>
+            <Button variant="secondary" onClick={() => void loadXz()}>
               {t("reports.xzView")}
             </Button>
           }
