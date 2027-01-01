@@ -964,5 +964,9 @@
   "nav.signout_failed": "ストアサーバーでサインアウトできませんでした。このレジはまだあなたのサインインのままかもしれません。離れる前に、もう一度サインアウトしてください。",
   "kiosk.still_there": "まだご利用中ですか？",
   "kiosk.still_there_detail": "注文を続ける場合は、下のボタンをタップしてください。{count}秒後に注文は取り消され、次のお客様の画面に戻ります。",
-  "kiosk.keep_ordering": "注文を続ける"
+  "kiosk.keep_ordering": "注文を続ける",
+  "country.none_title": "この店舗には国が設定されていません",
+  "country.none_detail": "本部がPOS Consoleの「設定」の「店舗プロフィールと言語」で国を選び、適用するまで、会計を開始できません。",
+  "country.not_carried_title": "この店舗サーバーには店舗の国のルールがありません",
+  "country.not_carried_detail": "販売は続けられますが、国の税とインボイスの確認は行われません。店舗サーバーの更新を本部に依頼してください。"
 }

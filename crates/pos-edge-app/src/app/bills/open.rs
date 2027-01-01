@@ -88,6 +88,7 @@ impl<S: EdgeStore> Edge<S> {
         order_id: OrderId,
     ) -> Result<BillView, AppError> {
         ctx.require(Permission::OpenBill)?;
+        self.require_country()?;
         let table_id = self.billable_order(order_id)?;
         self.check_flow_guard("billing.bill.open", order_id)?;
 

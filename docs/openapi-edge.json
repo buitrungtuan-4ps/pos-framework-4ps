@@ -9119,6 +9119,7 @@
           "order_types",
           "sale_sources",
           "check_before_payment",
+          "country_standing",
           "may_ask_hq_correction",
           "discount_entry",
           "scan_keystroke_window_ms",
@@ -9152,6 +9153,10 @@
           "check_before_payment": {
             "type": "boolean",
             "description": "Whether the store takes payment only once a check showing what the bill now comes to has\nbeen printed, from its `billing` node\n([ADR-0218](../../../../docs/adr/0218-a-printed-check-is-an-event-every-till-sees.md)): `false`\nuntil a store turns it on. The pay screen refuses such a payment before it paints, with the\nedge's own `CHECK_REQUIRED`; a till reading an edge older than the field takes it as `false`\nand the edge still refuses."
+          },
+          "country_standing": {
+            "type": "string",
+            "description": "How the store stands with its country\n([ADR-0390](../../../../docs/adr/0390-a-store-server-carries-every-country-and-its-store-says-which-acts.md)\ndecision 3): `COUNTRY_ACTING`, `COUNTRY_NOT_CARRIED` where this release has no rules for the\npublished one, or `COUNTRY_NONE` where none is published and no bill opens. The till says the\nlast two on every screen."
           },
           "courses": {
             "type": "array",
