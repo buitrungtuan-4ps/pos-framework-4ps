@@ -345,7 +345,8 @@ pub(in crate::http) fn checked_locale_node(
         (status = 403, description = "The role lacks console.config.publish", body = crate::openapi_admin::ErrorResponse),
         (status = 412, description = "Every attempt to write the store's configuration lost a race \
                                       with another publish: try again", body = crate::openapi_admin::ErrorResponse),
-        (status = 422, description = "The store's configuration would not validate with the \
+        (status = 422, description = "The store last said that its release has no rules for a new `country_code` \
+                                      (`COUNTRY_NOT_CARRIED`, ADR-0390), or its configuration would not validate with the \
                                       node", body = crate::openapi_admin::ErrorResponse),
         (status = 503, description = "The configuration store is unreachable", body = crate::openapi_admin::ErrorResponse),
     ),

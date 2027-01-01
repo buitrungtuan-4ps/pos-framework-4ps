@@ -69,6 +69,7 @@ fn full_row() -> FleetStoreRow {
         disk_free_bytes: Some(5_000_000_000),
         disk_total_bytes: Some(64_000_000_000),
         disk_reported_at_ms: Some(12_000),
+        country_report_json: Some(r#"{"published":"TH","carried":["VN"]}"#.to_owned()),
     }
 }
 

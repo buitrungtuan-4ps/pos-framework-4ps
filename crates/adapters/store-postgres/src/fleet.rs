@@ -153,6 +153,9 @@ pub struct FleetStoreRow {
     pub disk_total_bytes: Option<i64>,
     /// Unix ms of the heartbeat that reported them.
     pub disk_reported_at_ms: Option<i64>,
+    /// The countries the store's release carries and the one published for it (ADR-0390), as the JSON the
+    /// heartbeat sent, or `None` until a heartbeat reports.
+    pub country_report_json: Option<String>,
 }
 
 /// The orders a page of the fleet comes in. Each is made total by the store id, and each puts the
@@ -272,7 +275,8 @@ const FLEET_SELECT: &str = "SELECT \
      l.device_reads_reported_at, \
      l.disk_free_bytes, \
      l.disk_total_bytes, \
-     l.disk_reported_at";
+     l.disk_reported_at, \
+     l.country_report::text";
 
 /// Where [`FLEET_SELECT`]'s columns come from.
 const FLEET_FROM: &str = "FROM stores s \
@@ -433,5 +437,6 @@ fn fleet_row(row: &tokio_postgres::Row) -> FleetStoreRow {
         disk_free_bytes: row.get(37),
         disk_total_bytes: row.get(38),
         disk_reported_at_ms: row.get(39),
+        country_report_json: row.get(40),
     }
 }
