@@ -82,7 +82,8 @@ printf 'subjectAltName=DNS:%s\n' "$WALK_DOMAIN" > "$WORK/san"
 openssl x509 -req -in "$WORK/csr" -CA "$WORK/ca.pem" -CAkey "$WORK/ca.key" -CAcreateserial -days 3 \
   -extfile "$WORK/san" -out "$WORK/deploy/secrets/tls/fullchain.pem" 2>/dev/null
 export DOMAIN="$WALK_DOMAIN" TLS_MODE=byo-cert
-"$WORK/deploy/doctor.sh" | tail -1
+"$WORK/deploy/doctor.sh" > "$WORK/doctor.log" || { cat "$WORK/doctor.log" >&2; exit 1; }
+tail -1 "$WORK/doctor.log"
 POS_BOOTSTRAP_NO_BUILD=1 POS_CLOUD_IMAGE="$COMPOSE_PROJECT_NAME-cloud" CADDY_IMAGE=caddy:2.8.4 \
   "$WORK/deploy/bootstrap.sh" > "$WORK/bootstrap.log" 2>&1 || { tail -30 "$WORK/bootstrap.log" >&2; exit 1; }
 grep -q '^\[artifacts\]' "$WORK/deploy/secrets/cloud.toml" || { echo "the cloud has no object store: $WORK/bootstrap.log" >&2; exit 1; }

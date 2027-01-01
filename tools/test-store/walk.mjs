@@ -100,12 +100,14 @@ let base = "";
 let query = "";
 const open = (path) => hq.goto(`${base}/${path}${path.includes("?") ? "&" : "?"}${query}`);
 const said = (text) => hq.getByText(text).first().waitFor();
-/** Applies every change that waits, and waits for the bar to say nothing does. */
+/** Applies every change that waits. The bar counts a save a moment late, so it is asked until it says none does. */
 async function applyAll() {
-  await hq.getByText("Review & apply", { exact: true }).first().click();
-  await dialog.getByRole("button", { name: "Apply", exact: true }).last().click();
-  await dialog.waitFor({ state: "hidden" });
-  await said("Nothing waiting to be applied");
+  await until("every change is applied", async () => {
+    await hq.getByText("Review & apply", { exact: true }).first().click();
+    await dialog.getByRole("button", { name: "Apply", exact: true }).last().click();
+    await dialog.waitFor({ state: "hidden" });
+    return hq.getByText("Nothing waiting to be applied").first().waitFor({ timeout: 4000 }).then(() => true, () => false);
+  });
 }
 
 let activation = "";
@@ -348,7 +350,7 @@ try {
   await step("the invoice symbol and the store's printer", hq, async () => {
     await open("einvoices");
     await press("Allocate the next symbol");
-    await until("a symbol", async () => /[1-9]C\d\d[A-Z]{3}/u.test(await main.innerText()));
+    await said(/^Symbol [1-9]C\d\d[A-Z]{3} published to the store\./u);
     await open("settings?group=einvoice");
     await main.locator("select", { has: hq.locator('option:text-is("Manager asks HQ")') }).selectOption({ label: "Manager asks HQ" });
     await press("Save");
@@ -521,3 +523,5 @@ try {
   await browser.close();
   printer.close();
 }
+// The store server may hold its line to the printer open, which would keep this process waiting for it.
+process.exit();
