@@ -186,23 +186,33 @@ impl<U: CountedUpTo> ReportsLive<U> {
 
     /// Tells each listener of the stores among `changed` it asked about, and lets go of those that left or
     /// whose time is over. Whether anybody still listens.
-    fn tell(&self, changed: &[(TenantId, StoreId)], now: Instant) -> bool {
+    fn tell(&self, changed: &[Change], now: Instant) -> bool {
         let mut listeners = self.listeners();
         listeners.open.retain_mut(|open| {
             if now >= open.ends || open.sender.is_closed() {
                 return false;
             }
-            let own: Vec<StoreId> = changed
-                .iter()
-                .filter(|(tenant, store)| {
-                    *tenant == open.tenant && open.store.is_none_or(|asked| asked == *store)
-                })
-                .map(|(_, store)| *store)
-                .collect();
+            let own = |counted: bool| -> Vec<StoreId> {
+                let own = changed.iter().filter(|change| {
+                    change.counted == counted
+                        && change.tenant == open.tenant
+                        && open.store.is_none_or(|asked| asked == change.store)
+                });
+                own.map(|change| change.store).collect()
+            };
+            let (counted, reported) = (own(true), own(false));
+            let quiet = counted.is_empty() && reported.is_empty();
             let said = if open.owed {
-                event(&[])
-            } else if !own.is_empty() {
-                event(if own.len() > NAMED_MAX { &[] } else { &own })
+                event(CHANGED, &[])
+            } else if !quiet {
+                let mut said = Vec::new();
+                if !counted.is_empty() {
+                    said.extend(event(CHANGED, &counted));
+                }
+                if !reported.is_empty() {
+                    said.extend(event(REPORTED, &reported));
+                }
+                Bytes::from(said)
             } else if now.duration_since(open.last_said) >= STILL_HERE {
                 Bytes::from_static(b": still here\n\n")
             } else {
@@ -212,7 +222,7 @@ impl<U: CountedUpTo> ReportsLive<U> {
                 open.last_said = now;
                 open.owed = false;
             } else {
-                open.owed = open.owed || !own.is_empty();
+                open.owed = open.owed || !quiet;
             }
             true
         });
@@ -221,20 +231,49 @@ impl<U: CountedUpTo> ReportsLive<U> {
     }
 }
 
-/// The stores counted further, for the first time, or from the start again.
-fn changed(before: &Cursors, now: &Cursors) -> Vec<(TenantId, StoreId)> {
-    let moved = now
-        .iter()
-        .filter(|(store, at)| before.get(*store) != Some(*at));
-    let gone = before.iter().filter(|(store, _)| !now.contains_key(*store));
-    moved.chain(gone).map(|(store, _)| *store).collect()
+/// One store of which something changed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Change {
+    tenant: TenantId,
+    store: StoreId,
+    /// Whether its figures moved, or only the time up to which it has reported.
+    counted: bool,
 }
 
-/// One `changed` event. No store named means that any may have changed.
-fn event(stores: &[StoreId]) -> Bytes {
-    let stores: Vec<String> = stores.iter().map(ToString::to_string).collect();
+/// The stores counted further, for the first time or from the start again, and those that only reported.
+fn changed(before: &Cursors, now: &Cursors) -> Vec<Change> {
+    let change = |(tenant, store): &(TenantId, StoreId), counted| Change {
+        tenant: *tenant,
+        store: *store,
+        counted,
+    };
+    let moved = now
+        .iter()
+        .filter_map(|(store, at)| match before.get(store) {
+            Some(before) if before == at => None,
+            Some((counted, _)) => Some(change(store, *counted != at.0)),
+            None => Some(change(store, true)),
+        });
+    let gone = before.keys().filter(|store| !now.contains_key(*store));
+    moved.chain(gone.map(|store| change(store, true))).collect()
+}
+
+/// The event that says figures moved.
+const CHANGED: &str = "changed";
+/// The event that says only how complete a report is moved: a store in contact says so every minute, and a
+/// chain's figures are not read again for that.
+const REPORTED: &str = "reported";
+
+/// One event of `kind`. No store named means that any may have changed.
+fn event(kind: &str, stores: &[StoreId]) -> Bytes {
+    let named = if stores.len() > NAMED_MAX {
+        &[]
+    } else {
+        stores
+    };
+    let stores: Vec<String> = named.iter().map(ToString::to_string).collect();
     let data = serde_json::json!({ "store_ids": stores });
-    Bytes::from(format!("event: changed\ndata: {data}\n\n"))
+    Bytes::from(format!("event: {kind}\ndata: {data}\n\n"))
 }
 
 /// What the route needs.
@@ -277,8 +316,9 @@ struct LiveQuery {
     responses(
         (status = 200, body = String, content_type = "text/event-stream", description = "A stream of `changed` \
                                       events, the first at once, each `{\"store_ids\": [...]}` with the stores whose \
-                                      reports changed, or none where more than 50 did: read the \
-                                      figures again. It ends after five minutes, and the next one \
+                                      figures changed, or none where more than 50 did: read the \
+                                      figures again. `reported` is the same for stores of which \
+                                      only the time they have reported up to moved. It ends after five minutes, and the next one \
                                       asks for the session and its role again (ADR-0385). No figure"),
         (status = 400, description = "tenant_id is absent or not a ULID, or store_id is not one", body = crate::openapi_admin::ErrorResponse),
         (status = 401, description = "No session", body = crate::openapi_admin::ErrorResponse),
@@ -430,6 +470,29 @@ mod tests {
         tokio::time::sleep(super::EVERY * 2).await;
         assert_eq!(heard(&mut one), [[store(1).to_string()]], "reset");
         assert!(heard(&mut other).is_empty());
+    }
+
+    /// A heartbeat moves the time a store has reported up to, and no figure: that is another event, so that a
+    /// chain's screen does not read its figures again for it.
+    #[tokio::test(start_paused = true)]
+    async fn a_store_that_only_reported_is_another_event() {
+        let counted = Fake::default();
+        counted.count(tenant(1), store(1), 1);
+        let live = ReportsLive::new(counted.clone());
+        let mut chain = live.listen((tenant(1), None), [1; 32]).expect("a stream");
+        tokio::time::sleep(super::EVERY * 2).await;
+        heard(&mut chain);
+        let report = |to, until| {
+            let mut cursors = counted.0.lock().expect("lock");
+            cursors.insert((tenant(1), store(1)), (to, Some(until)));
+        };
+        report(1, 60);
+        tokio::time::sleep(super::EVERY * 2).await;
+        let said = chain.try_recv().expect("an event");
+        assert!(said.starts_with(b"event: reported\n"), "{said:?}");
+        report(2, 70);
+        tokio::time::sleep(super::EVERY * 2).await;
+        assert_eq!(heard(&mut chain), [[store(1).to_string()]]);
     }
 
     /// Many stores at once are one short event, and a listener that does not read is owed one, not a queue.
