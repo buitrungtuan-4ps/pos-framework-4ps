@@ -35,9 +35,8 @@ the ones it opened with. Nothing compares a figure with the events it came from 
    `projector_interval_secs` stays: it covers a store whose pass failed, which is not tried again before it,
    and the custom values.
 2. **The screen follows.** `GET /admin/reports/live` answers server-sent events for a tenant, or for one of
-   its stores, with the permission the report reads have. The tenant is the one the request
-   names, as in every report route, because a console session belongs to none; the stream asks for the same
-   permission. A stream names only stores whose reports its listener may read. One session holds at most five
+   its stores, with the permission the report reads have. The tenant comes from the session, never from the
+   request. A stream names only stores whose reports its listener may read. One session holds at most five
    streams. An event carries store ids and no figure. A node
    reads the cursors four times a second while anybody listens, once for all its listeners. A stream ends
    after five minutes, so that signing in and permissions are asked again; the browser opens the next. A node
@@ -96,3 +95,11 @@ events the daily comparison sends again say nothing of what waits. The age also 
 request may take at most, so the time the cloud works out is not later than the moment the store looked. The
 exception is a request the cloud reads only after the store gave up on it: its time can be too late by that
 delay, and an event committed in the meantime is missing from the log until the store's next batch brings it.
+
+## Amendment 2, 2027-01-01: the stream's tenant is the one the request names
+
+To decision 2. "The tenant comes from the session, never from the request" cannot hold: a console session
+belongs to an admin and to no tenant, and every report route takes the tenant from its request and asks for
+the role's permission. The stream does the same. It names only the stores of that tenant, which the report
+routes would answer for too, so it tells nobody of a store whose reports they may not read. Tying a session
+to a tenant would be a change of permissions and is not decided here.
