@@ -4,7 +4,7 @@
 // how long it took; the first that fails stops the walk, with a picture beside the message.
 
 import { spawnSync } from "node:child_process";
-import { createHmac } from "node:crypto";
+import { createHmac, randomUUID } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { createServer } from "node:net";
@@ -119,9 +119,9 @@ let credentials = {};
 /** Asks the store server for a bill as the till does, for an order that is not there. */
 const openBill = () =>
   till.evaluate(async (headers) => {
-    const answer = await fetch("/api/orders/01J00000000000000000000000/bill", { method: "POST", headers: { "content-type": "application/json", "idempotency-key": crypto.randomUUID(), ...headers }, body: "{}" });
+    const answer = await fetch("/api/orders/01J00000000000000000000000/bill", { method: "POST", headers: { "content-type": "application/json", ...headers }, body: "{}" });
     return { status: answer.status, text: await answer.text() };
-  }, credentials);
+  }, { ...credentials, "idempotency-key": randomUUID() });
 
 async function pairAndSignIn(page, person) {
   const digits = onStorePc("journalctl -u pos-edge | grep -o 'pair?code=[0-9]*' | tail -1").trim().slice(-6);
@@ -132,8 +132,9 @@ async function pairAndSignIn(page, person) {
 async function signIn(page, { code: badge, pin }) {
   await page.locator("#signin-code").fill(badge);
   await page.locator("input[type=password]").fill(pin);
-  await page.getByRole("button", { name: "Đăng nhập", exact: true }).click();
-  await page.getByRole("button", { name: "Đăng xuất" }).waitFor();
+  // In English until the store's language is published.
+  await page.getByRole("button", { name: /^(?:Đăng nhập|Sign in)$/u }).click();
+  await page.getByRole("button", { name: /Đăng xuất|Sign out/u }).waitFor();
 }
 const go = (page, name) => page.getByRole("link", { name }).first().click();
 const tap = (page, name) => page.getByRole("button", { name }).last().click();
@@ -165,12 +166,15 @@ try {
     base = await until("the chain is in the address", () => /^(https:\/\/[^/]+\/t\/[^/?]+)/u.exec(hq.url())?.[1]);
     await main.getByLabel("Country").selectOption("VN");
     await main.getByLabel("Name", { exact: true }).fill(STORE);
-    await press("Nothing");
+    await main.getByRole("button", { name: /^Start from/u }).click();
     await hq.getByRole("option", { name: /Vietnam starter/u }).click();
     await press("Create the store");
     await said("Store created.");
-    await hq.getByRole("button", { name: /Working in/u }).click();
-    await dialog.getByRole("button", { name: new RegExp(STORE.slice(0, 12), "u") }).click();
+    // Leaving before this leaves the starter half written.
+    await said(/^Filled in: 1 tax class, 5 rates, 5 reason codes, 2 stations/u);
+    await said(/^Gave this store the new-store settings/u);
+    // The links here open at the new store, as its owner follows them.
+    await main.getByRole("link", { name: "Activate this store's devices" }).click();
     query = await until("the store is in the address", () => /store=[0-9A-Z]{26}/u.exec(hq.url())?.[0]);
   });
 
@@ -253,9 +257,9 @@ try {
   });
 
   await step("without a country the store opens no bill, and the till says why", till, async () => {
-    await pageSays(till, "Cửa hàng này chưa có quốc gia");
+    await till.locator('[data-outcome="country-notice"]').waitFor();
     const answer = await openBill();
-    assert(answer.status === 409 && answer.text.includes("COUNTRY_NOT_PUBLISHED"), `a bill at a store without a country: ${answer.status} ${answer.text}`);
+    assert(answer.status === 409 && answer.text.includes("no country is published"), `a bill at a store without a country: ${answer.status} ${answer.text}`);
   });
 
   await step("the store's profile and language, applied", hq, async () => {
@@ -264,7 +268,7 @@ try {
     await until("the country fills the form", async () => (await main.getByLabel(/^Currency/u).inputValue()) === "VND");
     await press("Save draft");
     await said("Language, currency and time: saved by");
-    await main.getByLabel("Registered name").fill("Công ty Thử Nghiệm (giả)");
+    await main.getByLabel("Registered name", { exact: true }).fill("Công ty Thử Nghiệm (giả)");
     await main.getByLabel(/^Registered address/u).fill("1 Đường Thử\nThành phố Giả");
     await main.getByLabel(/^Tax registration number/u).fill("0100000000");
     await main.getByLabel("Receipt footer").fill("Hóa đơn thử, không có giá trị");
@@ -274,9 +278,10 @@ try {
   });
 
   await step("with its country the till stops saying so", till, async () => {
-    await till.getByText("Cửa hàng này chưa có quốc gia").waitFor({ state: "hidden", timeout: 60_000 });
+    await till.locator('[data-outcome="country-notice"]').waitFor({ state: "hidden", timeout: 60_000 });
+    await until("the till is in the store's language", () => till.getByRole("button", { name: "Đăng xuất" }).isVisible());
     const answer = await openBill();
-    assert(!answer.text.includes("COUNTRY_NOT_PUBLISHED"), `still refused for its country: ${answer.text}`);
+    assert(!answer.text.includes("no country is published"), `still refused for its country: ${answer.text}`);
   });
 
   await step("three dishes with prices for eating in, taking away and QR", hq, async () => {
@@ -295,7 +300,7 @@ try {
     await press("Open items");
     for (const [name, price] of DISHES) {
       await press("Add an item to this menu");
-      await dialog.getByRole("button", { name: "Choose an item" }).click();
+      await dialog.getByRole("button", { name: /Choose an item$/u }).click();
       await hq.getByRole("option", { name }).click();
       for (const channel of ["Dine-in", "Takeaway", "QR"]) await dialog.getByLabel(channel).fill(String(price));
       await dialog.getByRole("button", { name: "Save placement" }).click();
@@ -345,7 +350,7 @@ try {
     await press("Allocate the next symbol");
     await until("a symbol", async () => /[1-9]C\d\d[A-Z]{3}/u.test(await main.innerText()));
     await open("settings?group=einvoice");
-    await main.getByLabel(new RegExp(`^Value for`, "u")).first().selectOption({ label: "Manager asks HQ" });
+    await main.locator("select", { has: hq.locator('option:text-is("Manager asks HQ")') }).selectOption({ label: "Manager asks HQ" });
     await press("Save");
     await applyAll();
     await open("devices");
@@ -362,7 +367,12 @@ try {
   });
 
   await step("bind the till and print a test page", till, async () => {
-    await go(till, "Thiết bị");
+    // The page reads the tills as it opens, and the configuration may be a moment behind.
+    await until("the till and its printer reach the store", async () => {
+      await go(till, "Sơ đồ bàn");
+      await go(till, "Thiết bị");
+      return till.getByRole("button", { name: "In thử" }).first().waitFor({ timeout: 2000 }).then(() => true, () => false);
+    });
     await tap(till, "Quầy 1");
     await tap(till, /^Gắn máy này/u);
     await pageSays(till, "Máy này là quầy thu ngân Quầy 1.");
@@ -401,7 +411,7 @@ try {
     await fields.nth(0).fill("10");
     await fields.nth(1).fill(MANAGER.code);
     await fields.nth(2).fill(MANAGER.pin);
-    await sheet.locator('[data-step], button').filter({ hasText: /Guest complaint|Khách phàn nàn/u }).first().click();
+    await sheet.getByRole("button", { name: "Guest complaint" }).click();
     await pageSays(till, "374.000₫");
     onStorePc(`ip route add blackhole ${ADDRESS}/32`);
     await tap(till, "Chia cho 2 người");

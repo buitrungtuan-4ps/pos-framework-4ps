@@ -89,8 +89,9 @@ starter's names, the kitchen stations and the reasons, are created in that langu
 
 1. **Working in** (Đang làm việc tại), at the top → **New chain name** (Tên chuỗi mới) → **Create**.
 2. **Open a store → Stores & brands → New store** (Mở cửa hàng → Cửa hàng & thương hiệu). Choose the
-   **Country** first: Vietnam. Under *Start from*, choose the **Vietnam starter**; it stands at *Nothing* until you do.
-   Create it, then choose the store at the top.
+   **Country** first: Vietnam. Under *Start from*, choose the **starter of Vietnam** (Mẫu khởi đầu của Việt Nam); it stands at *Nothing* until you do.
+   Create it. **You should see** "Filled in: 1 tax class, 5 rates, 5 reason codes, 2 stations": stay on the page until
+   you do. Then check that the store is the one chosen at the top.
 3. **Settings → Store profile and language** (Cài đặt): choose the country **again**, which fills the currency, the
    time zone and the rounding, and save the draft. Fill in the made-up company, and "Hóa đơn thử, không có giá trị"
    as the footer. Save it, then **Review & apply** (Xem & áp dụng) at the top → **Apply**.
@@ -100,13 +101,13 @@ starter's names, the kitchen stations and the reasons, are created in that langu
    Then choose the menu under **Menu to publish** and press **Publish**.
 5. **Floor plan** (Sơ đồ bàn): add an area and a few tables. Call a table `1`, not "Bàn 1": the till writes "Bàn" itself.
    **Publish to store**.
-6. **Settings → Channels and payments**: save both as they stand. **Settings → QR ordering**: turn it on. Then
+6. **Settings → Sales channels and payment methods**: save both as they stand. **Settings → QR ordering**: turn it on. Then
    **Review & apply**.
 7. **People** (Nhân sự): add yourself as a manager and one cashier. Each needs a staff code, a **PIN** of 4 to 8 digits
    and a role **at this store**. **Publish to store**.
 8. **E-invoices** (Hóa đơn điện tử): **Allocate the next symbol** (Cấp ký hiệu tiếp theo).
-9. To let a manager ask for a paid bill to be cancelled, set **Settings → Shared settings → E-invoices → correcting an
-   issued invoice** to **Manager asks HQ** (Quản lý gửi trụ sở duyệt) and apply it. Until then only the console can.
+9. To let a manager ask for a paid bill to be cancelled, set **Settings → E-invoices → Voiding a bill with an
+   e-invoice** to **Manager asks HQ** (Quản lý gửi trụ sở duyệt) and apply it. Until then only the console can.
 10. **Devices & activation** (Máy & kích hoạt): **New till**, "Quầy 1". Then **Add a printer** (Thêm máy in): its name
     and its address in the shop, such as `192.168.1.50`. **Approve** it, then **Publish to this store**.
 
@@ -182,10 +183,21 @@ expected: [start over](#starting-over).
 - **Only the store.** Issue a new code under **Devices & activation**, and remove the store server's data on its computer:
   on Ubuntu `sudo systemctl stop pos-edge && sudo rm -rf /var/lib/pos-edge /etc/pos-edge`. Then step 4 again. Sales the
   cloud already has stay there.
-- **Everything.** On the server, in `deploy/`: `docker compose down -v`, then `./bootstrap.sh`. **All chains, stores, people and
-  sales are gone**, and you begin at step 2 with `/setup`. The setup token is the one in `secrets/cloud.toml`
-  (`sudo grep admin_setup_token secrets/cloud.toml`). The store computer has to be activated again too. The
-  [deploy runbook](../deploy-runbook.md#emptying-a-test-cloud-before-launch-only) has the version that keeps the pictures.
+- **Everything.** On the server, in `deploy/`:
+
+  ```bash
+  docker compose down
+  docker volume ls -q --filter name=pgdata
+  docker volume rm <the name it printed>
+  ./bootstrap.sh
+  ```
+
+  **All chains, stores, people and sales are gone**, and you begin again at `/setup` with the same setup token
+  (`sudo grep admin_setup_token secrets/cloud.toml`) and a new authenticator key. The store computer has to be
+  installed and activated again too. If the copies below are on, run `./recovery/install.sh` once more.
+
+  Do **not** use `docker compose down -v`: it also deletes the certificates, which are issued only a few times a
+  week, and the object store, which `bootstrap.sh` then does not set up again.
 
 ## Before the first real sale
 
@@ -224,6 +236,7 @@ Then [Go live](../go-live.md).
 | The installer says the program cannot run on this Linux | It is older than Ubuntu 24.04. Nothing was changed |
 | "Cửa hàng này chưa có quốc gia" on the till, and no bill opens | Step 3, point 3, and **Apply** |
 | Nobody can sign in at the till | The person has no PIN, or no role at this store, or **Publish to store** was not pressed |
+| **Thiết bị** lists no till or no printer | The page was open before the console published. Leave it and come back |
 | Cash is refused | The device is not bound to a till: step 5, point 3 |
 | The pairing link no longer works | It is older than five minutes: step 5, point 1 |
 | Nothing prints | From the store computer, `ping` the printer. Then look at its address in **Devices & activation** and publish again |
