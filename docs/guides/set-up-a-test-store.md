@@ -6,6 +6,11 @@ From nothing to a first receipt at one Vietnamese test store that you own: the s
 tablet, a phone and a printer. Plan half a day the first time. Each step says what you should see before you go
 on; if you see something else, stop there and look at [When it goes wrong](#when-it-goes-wrong).
 
+**What nobody has tried yet.** A script does these steps on one Linux machine, with stand-ins. So these are
+written from the code and not from experience: **a Windows computer, a real printer, a real certificate, and copies at a
+real second provider**. Nor has anybody yet used a rented server, a tablet, or cut a release from today's `main`. Expect
+something to differ there, and write down what.
+
 The words in **bold** are the English console's, with the Vietnamese in brackets. The till shows Vietnamese.
 
 ## What a test store must never hold
@@ -41,17 +46,42 @@ by USB to the store computer. You can do everything else without a printer.
 **Do not use v0.14.0.** It is the newest release at the time of writing, it is far behind `main`, and its store
 server does not work with a cloud built from today's `main`. Cut a new one first:
 
-1. A pull request that runs `cargo xtask changelog`, merged, with `main` green.
-2. Tag it: `git tag v0.15.0 && git push origin v0.15.0`.
-3. GitHub → **Actions** → **release**. Approve the `production` environment when it asks; it may ask twice.
+**Once, before the first release**, in the repository on GitHub → **Settings**:
 
-**You should see**, after about half an hour, a release `v0.15.0` marked *Pre-release* with **14 files**: for each
-of Linux on Intel, Linux on ARM and Windows an archive and a bare program, each with a `.minisig` beside it, then
-`SHA256SUMS` and its `.minisig`.
+1. **Environments → production**: it exists, and names you under *Required reviewers*.
+2. In that environment, under *Environment secrets*: `MINISIGN_SECRET_KEY`, the whole signing key file, **both lines**.
+3. **Secrets and variables → Actions → Variables**: `POS_EDGE_TRUSTED_KEYS`, the **second line** of the public key file.
 
-It needs two things set once, by you: the secret `MINISIGN_SECRET_KEY` and the variable `POS_EDGE_TRUSTED_KEYS`. The
-[release runbook](../release-runbook.md) says how. A run without them stops in the first minute and names what is
-missing.
+The [release runbook](../release-runbook.md#one-time-generate-the-signing-key-and-tell-the-fleet-to-trust-it) says how the
+two key files are made. If v0.14.0 was made with your keys, all three are there already: change nothing.
+
+**Each time:**
+
+1. On the repository's front page, look at the newest commit of `main`. **You must see** a green tick beside it. If it is
+   yellow, wait; if it is red, stop.
+2. Somebody with the code on their computer runs `cargo xtask changelog`, opens a pull request with what it changed and merges
+   it when it is green. **You must see** the files in `changes/` gone from `main` and their text in `CHANGELOG.md`.
+3. On a computer with the code, type these three lines. The number is the next free one; it starts with `v`.
+
+   ```bash
+   git switch main && git pull
+   git tag v0.15.0
+   git push origin v0.15.0
+   ```
+
+   **You must see** `* [new tag] v0.15.0 -> v0.15.0`.
+4. On GitHub, click **Actions**, then **release** on the left. **You must see** a run named after your tag, waiting, in yellow.
+5. Click the run → **Review deployments** → tick **production** → **Approve and deploy**. GitHub may ask for this **twice**, the
+   second time after the Windows part is built: come back after ten to fifteen minutes and look. **You must see** every
+   part turn green. That takes about half an hour in all.
+6. On the repository's front page, click **Releases**. **You must see** `pos-edge v0.15.0`, marked *Pre-release*, and under
+   *Assets* **14 files** besides the two "Source code" ones: for each of Linux on Intel (`x86_64-unknown-linux-gnu`), Linux on ARM
+   (`aarch64-unknown-linux-gnu`) and Windows (`x86_64-pc-windows-msvc`) an archive and a bare program (`.bin`, or `.exe` for
+   Windows), each with a `.minisig` beside it; then `SHA256SUMS` and its `.minisig`.
+
+If a part turns red, click it. In the first minute it can only be a missing or broken key, and the message names which. If
+it failed later for no clear reason, go to **Actions → release → Run workflow**, type the same tag and start it again:
+that is safe. Never move a tag that has a release: take the next number.
 
 ## 2. The cloud
 
