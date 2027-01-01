@@ -509,11 +509,7 @@ impl OtaHttpTransport {
 }
 
 impl cloud_sync_http::HttpTransport for OtaHttpTransport {
-    async fn post_json(
-        &self,
-        path: &str,
-        body: Vec<u8>,
-    ) -> Result<cloud_sync_http::HttpResponse, cloud_sync_http::TransportError> {
+    async fn post_json(&self, path: &str, body: Vec<u8>) -> Result<HttpResponse, TransportError> {
         self.client.post_json(path, body).await
     }
 
@@ -522,7 +518,7 @@ impl cloud_sync_http::HttpTransport for OtaHttpTransport {
         path: &str,
         content_type: &str,
         body: Vec<u8>,
-    ) -> Result<cloud_sync_http::HttpResponse, cloud_sync_http::TransportError> {
+    ) -> Result<HttpResponse, TransportError> {
         self.client.post_bytes(path, content_type, body).await
     }
 }

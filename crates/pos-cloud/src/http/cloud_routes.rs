@@ -7,6 +7,8 @@
 //! by its path and method whichever sub-router registered it, so splitting the table changes no
 //! route, no precedence and no layer.
 
+use core::convert::Infallible;
+
 use super::{
     AdminStore, ApiKeyAdminStore, ApiKeyStore, ClockSource, CloudApp, ConfigTreeStore, EventStore,
     MAX_PUBLISHED_EVENTS_BYTES, PublishedTillNames, RollupStore, Router, WebhookEndpointStore,
@@ -98,7 +100,7 @@ where
             // A store sends its events compressed (ADR-0386). They are unpacked as the handler reads
             // them, after it knows who is asking, and the limit counts what comes out.
             post(edge_publish_events::<S, R, K, C, A, T, W>)
-                .layer(axum::extract::DefaultBodyLimit::max(
+                .layer::<_, Infallible>(axum::extract::DefaultBodyLimit::max(
                     MAX_PUBLISHED_EVENTS_BYTES,
                 ))
                 .layer(tower_http::decompression::RequestDecompressionLayer::new()),
