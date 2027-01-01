@@ -12239,6 +12239,85 @@
         "x-permission": "console.data.read"
       }
     },
+    "/admin/devices/printers": {
+      "post": {
+        "tags": [
+          "device onboarding"
+        ],
+        "summary": "A super-admin adds a printer by its address.",
+        "description": "Nothing in this release finds a printer on the shop's network, so without this a printer could be\nproposed only by a call with a store's API key. It joins the queue a store's own proposal joins\n([ADR-0041](../../../docs/adr/0041-device-onboarding.md)), pending: approving it is still the act\nthat says how it is attached and what it prints.",
+        "operationId": "add_printer",
+        "requestBody": {
+          "description": "`tenant_id`, the `store_id` the printer stands in, its `name` and its `address`: a network address, or a device path on the store server",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddPrinterRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Added: its `id`, and `status` pending until it is approved, where how it is attached and the station it serves are said. Audited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProposeDeviceResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "tenant_id or store_id is not a ULID, name or address is blank, or the address is a web address or holds a space",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The role lacks console.devices.manage",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The device store or the entropy source is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session_cookie": []
+          }
+        ],
+        "x-permission": "console.devices.manage"
+      }
+    },
     "/admin/devices/proposals": {
       "get": {
         "tags": [
@@ -31636,6 +31715,34 @@
           }
         }
       },
+      "AddPrinterRequest": {
+        "type": "object",
+        "description": "An operator adds a printer they can read the address of.",
+        "required": [
+          "tenant_id",
+          "store_id",
+          "name",
+          "address"
+        ],
+        "properties": {
+          "address": {
+            "type": "string",
+            "description": "Where the store server reaches it: `192.168.1.50:9100` on the network (a bare address gets\nport 9100), or the device's path on the store server, such as `/dev/usb/lp0`."
+          },
+          "name": {
+            "type": "string",
+            "description": "What to call it on every screen that names it."
+          },
+          "store_id": {
+            "type": "string",
+            "description": "The store the printer stands in (a ULID)."
+          },
+          "tenant_id": {
+            "type": "string",
+            "description": "The tenant the store belongs to (a 26-character ULID)."
+          }
+        }
+      },
       "AddRolePresetsRequest": {
         "type": "object",
         "description": "A `POST /admin/role-presets` body.",
@@ -41517,6 +41624,24 @@
           }
         ],
         "description": "A property's value: the literal itself, read by the kind the catalogue gives the property.\n\nUntagged, so `true`, `3` and `\"order.send\"` are the values themselves. A\n[`PropertyKind::TranslationKey`], a [`PropertyKind::Token`] and a [`PropertyKind::Field`] are\nall text."
+      },
+      "ProposeDeviceResponse": {
+        "type": "object",
+        "description": "The id and status of a freshly-proposed device (always `pending`).",
+        "required": [
+          "id",
+          "status"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The proposal's id (a ULID)."
+          },
+          "status": {
+            "$ref": "#/components/schemas/DeviceProposalStatus",
+            "description": "The status — `pending` until an operator resolves it."
+          }
+        }
       },
       "ProviderView": {
         "type": "object",
