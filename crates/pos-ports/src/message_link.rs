@@ -5,7 +5,7 @@
 //!
 //! # This port has no transaction, and cannot have one
 //!
-//! The cloud is a separate system, reached over NATS (`link-nats`) or HTTPS (`cloud-sync-http`,
+//! The cloud is a separate system, reached over HTTPS (`cloud-sync-http`,
 //! [ADR-0143](../../../docs/adr/0143-the-device-credential-syncs-and-events-travel-over-https.md)),
 //! and no two-phase commit exists between it and SQLite. Any design that appears to publish
 //! transactionally is either losing events on a crash between commit and publish, or publishing
@@ -25,8 +25,7 @@
 //! deferred a cloud→store `live` mode that would have added a receive side here, and
 //! [ADR-0062](../../../docs/adr/0062-the-relay-wake.md) declined it: the cloud cannot dial a store, a
 //! second delivery path can disagree with the durable order queue about whether an order was handed
-//! over, and the broker token every box holds is fleet-wide with no per-subject permissions, so a
-//! per-store order subject would let any store read *or publish onto* another's inbox. So the port
+//! over. So the port
 //! keeps its four methods — no `subscribe`, no `receive`, no callback — and nothing is pending
 //! against that shape.
 
@@ -70,11 +69,9 @@ impl PublishOutcome {
 
 /// How much room is left on the far side.
 ///
-/// `docs/capacity-and-reliability.md` puts an alert at 80% of a JetStream stream's
-/// `max_bytes` or `max_age`, and the failure it guards against is subtle: a full stream
-/// halts synchronisation silently while stores keep selling and their outboxes keep
-/// growing. So the number has to be observable from the store side, not only from the
-/// broker's own metrics.
+/// The failure it guards against is subtle: a far side that takes nothing more halts
+/// synchronisation silently while stores keep selling and their outboxes keep growing. So
+/// it has to be observable from the store side.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LinkCapacity {
     /// Messages the far side currently holds.
