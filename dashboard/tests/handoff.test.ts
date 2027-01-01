@@ -16,6 +16,7 @@
 //     through `t()` at render time, so a typo is a screen that shows a key to an operator rather
 //     than a compile error.
 
+import { EDGE_UNIT } from "../src/installer-files.mjs";
 import { describe, expect, it } from "vitest";
 
 import { HANDOFF_FILES, RECOVERY } from "../src/lib/handoff";
@@ -106,7 +107,8 @@ describe("the files a replacement box needs", () => {
     const body = named("install-pos-edge.sh").render(VALUES);
     expect(body).toContain("/usr/local/libexec/pos-edge/pos-edge-vault seal");
     expect(body).toContain("systemctl restart pos-edge");
-    expect(body).not.toContain("systemctl enable --now pos-edge");
+    // The unit the installer carries names that command in its own header, for a person who installs by hand.
+    expect(body.replace(EDGE_UNIT, "")).not.toContain("systemctl enable --now pos-edge");
     // The drop-in only after a seal that succeeded, and gone when none did: an edge whose drop-in
     // cannot get it a key answers vault errors, where the keyring would at least activate it.
     // The full path, because the helper's own header, embedded above, names `pos-edge-vault seal`.
@@ -115,6 +117,14 @@ describe("the files a replacement box needs", () => {
     expect(body.indexOf(seal)).toBeGreaterThan(-1);
     expect(body.indexOf(seal)).toBeLessThan(body.indexOf(dropIn));
     expect(body).toContain("rm -f /etc/systemd/system/pos-edge.service.d/vault.conf");
+  });
+
+  it("has the Linux installer carry its unit, and say to activate before it says to pair", () => {
+    const body = named("install-pos-edge.sh").render(VALUES);
+    const port = VALUES.bindPort || "8787";
+    expect(body).toContain("ExecStart=/var/lib/pos-edge/bin/current");
+    expect(body.indexOf(`:${port}/setup`)).toBeGreaterThan(-1);
+    expect(body.indexOf(`:${port}/setup`)).toBeLessThan(body.indexOf(`:${port}/pair`));
   });
 
   it("has the Windows installer drop the last run's pairing code and wait for the store", () => {
