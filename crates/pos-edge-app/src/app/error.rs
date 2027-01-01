@@ -327,6 +327,10 @@ pub enum AppError {
     /// an order on a channel its published `channels` node leaves out.
     #[error("this store does not accept orders on that sales channel")]
     ChannelNotAccepted,
+    /// The cloud has published no country for this store (ADR-0390 decision 3), so no bill is opened:
+    /// it would carry terms no country chose.
+    #[error("no country is published for this store, so it opens no bill")]
+    CountryNotPublished,
     /// The store issues an e-invoice for this bill and the cloud has published no symbol to number
     /// it under (ADR-0225 decision 2): the sale is not taken, because an invoice cannot be numbered
     /// later.

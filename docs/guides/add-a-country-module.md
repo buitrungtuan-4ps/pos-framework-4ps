@@ -80,16 +80,19 @@ by hand.
    and `crates/pos-cloud/Cargo.toml`, and an arm in each binary's `src/countries.rs`:
    ```toml
    [features]
+   default    = ["country-vn", "country-jp", "country-in"]   # pos-edge: every country but the reference one
    country-vn = ["dep:pos-country-vn"]
    [dependencies]
    pos-country-vn = { path = "../../countries/vn", optional = true }
    ```
    A country wired into the workspace but into no binary's features compiles and tests green yet can
-   never be selected — which is why edit 3 exists.
+   never be selected, and one left out of `pos-edge`'s default is in no released store server
+   ([ADR-0390](../adr/0390-a-store-server-carries-every-country-and-its-store-says-which-acts.md)) —
+   which is why edit 3 exists.
 
 All three edits are checked: `cargo xtask countries` (run by `just links` and `just preflight`) fails
-if a `countries/` directory is not a member, is misnamed, or is selectable from no binary. So a
-half-finished country fails CI rather than looking finished.
+if a `countries/` directory is not a member, is misnamed, is selectable from no binary, or is not in the
+store server's default. So a half-finished country fails CI rather than looking finished.
 
 ## Fill in the country's obligations
 
@@ -150,5 +153,6 @@ half-finished country fails CI rather than looking finished.
 cargo run -p pos-edge --no-default-features --features country-vn
 ```
 
-A fork edits one line in `default = [...]` to bake its country in. Deleting a country you do not ship
-is deleting nothing — you simply never enable its feature.
+Nothing has to be selected for an ordinary build: a store server carries every country in its default, and the
+country published for each store chooses the one that acts. The line above is for a fork that ships fewer. Deleting
+a country you do not ship is deleting nothing — you simply never enable its feature.

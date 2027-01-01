@@ -225,7 +225,15 @@ fn a_country_that_forbids_a_typed_weight_refuses_one_whatever_the_setting_says()
         let scale = FakeScale::new();
         let edge = edge(&scale, true);
         assert!(edge.manual_weight_allowed());
-        edge.forbid_manual_weight();
+        let mut session = (*edge.session()).clone();
+        session.country = Some(pos_edge::app::country::StoreCountry {
+            code: pos_proto::locale::CountryCode::JP,
+            law: Some(pos_edge::app::country::CountryLaw {
+                manual_weight_forbidden: true,
+                ..Default::default()
+            }),
+        });
+        edge.apply_session(session);
         assert!(!edge.manual_weight_allowed());
         let order_id = order(&edge).await;
         let refused = edge

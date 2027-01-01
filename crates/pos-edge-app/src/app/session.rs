@@ -35,6 +35,7 @@ use pos_proto::store_profile::StoreProfile;
 use pos_proto::tender_keys::PublishedTenderKeys;
 use pos_proto::{PaymentMethod, SalesChannel};
 
+use crate::app::country::StoreCountry;
 use crate::app::roster::StaffRoster;
 
 mod reads;
@@ -71,6 +72,9 @@ pub struct EdgeSession {
     /// pack (ADR-0105), or `None` where the node states none. What a receipt prints in under
     /// `RECEIPT_LANGUAGE_COUNTRY` (ADR-0160).
     pub country_language: Option<String>,
+    /// The country published for the store and the law it brings, or `None` until one is published
+    /// ([ADR-0390](../../../../docs/adr/0390-a-store-server-carries-every-country-and-its-store-says-which-acts.md)).
+    pub country: Option<StoreCountry>,
     /// The store's currency.
     pub currency: CurrencyCode,
     /// How many decimal places that currency has
@@ -117,8 +121,8 @@ pub struct EdgeSession {
     /// bill did before the setting existed. A bill is computed with the mode the session holds when
     /// it is computed; the cash rounding of its total is half-up whatever this says.
     pub tax_rounding: TaxRounding,
-    /// Whether tax rounds once per class or once per rate: the law of the country this binary
-    /// serves (ADR-0226), applied with the `locale` node.
+    /// Whether tax rounds once per class or once per rate: the law of the store's country
+    /// (ADR-0226), applied with the `locale` node that names it.
     pub tax_rounding_scope: pos_proto::locale::TaxRoundingScope,
     /// Whether an unpaid bill takes a rate published after it opened: the `locale` node's `tax_point`
     /// (ADR-0355 decision 5), [`TaxPoint::Settled`](pos_proto::locale::TaxPoint) wherever it does not say.
