@@ -1,5 +1,6 @@
 // The walk itself: every step of docs/guides/set-up-a-test-store.md that a machine can take, in real
-// browsers, in the order the guide gives. `walk.sh` prepares the servers and calls this. Each step says
+// browsers. `walk.sh` prepares the servers and calls this. The order is the guide's but for one thing: the
+// country comes late here, so that the walk sees the refusal without it before it sells. Each step says
 // how long it took; the first that fails stops the walk, with a picture beside the message.
 
 import { spawnSync } from "node:child_process";
@@ -113,6 +114,14 @@ let edge = "";
 let expected = 0;
 let till;
 let kitchen;
+let credentials = {};
+
+/** Asks the store server for a bill as the till does, for an order that is not there. */
+const openBill = () =>
+  till.evaluate(async (headers) => {
+    const answer = await fetch("/api/orders/01J00000000000000000000000/bill", { method: "POST", headers: { "content-type": "application/json", "idempotency-key": crypto.randomUUID(), ...headers }, body: "{}" });
+    return { status: answer.status, text: await answer.text() };
+  }, credentials);
 
 async function pairAndSignIn(page, person) {
   const digits = onStorePc("journalctl -u pos-edge | grep -o 'pair?code=[0-9]*' | tail -1").trim().slice(-6);
@@ -165,6 +174,90 @@ try {
     query = await until("the store is in the address", () => /store=[0-9A-Z]{26}/u.exec(hq.url())?.[0]);
   });
 
+  await step("three people, each with a PIN and a role", hq, async () => {
+    await open("people");
+    for (const person of PEOPLE) {
+      await press("Add an employee");
+      await dialog.getByLabel("Staff code").fill(person.code);
+      await dialog.getByLabel("Name").fill(person.name);
+      await dialog.getByRole("button", { name: "Create" }).click();
+      await dialog.waitFor({ state: "hidden" });
+      await main.locator("tr", { hasText: person.name }).getByRole("button", { name: "Set PIN" }).click();
+      await dialog.locator("input").fill(person.pin);
+      await dialog.getByRole("button", { name: "Set PIN" }).click();
+      await dialog.waitFor({ state: "hidden" });
+    }
+    for (const person of PEOPLE) {
+      const change = main.getByRole("button", { name: "Change", exact: true });
+      if (await change.count()) await change.last().click();
+      const search = hq.getByLabel("Employee", { exact: true }).last();
+      if (await search.count()) {
+        await search.fill(person.code);
+        await hq.getByText(`(${person.code})`).last().click();
+      }
+      await hq.locator('[data-step="setAssignRole"]').selectOption({ label: person.role });
+      await press("Assign");
+      await main.locator("tr", { hasText: `(${person.code})` }).waitFor();
+    }
+    await press("Publish to store");
+    await said("Published to the store.");
+  });
+
+  await step("a till and the store server's code", hq, async () => {
+    await open("devices");
+    await press("New till");
+    await dialog.getByLabel(/^Name/u).fill("Quầy 1");
+    await dialog.getByRole("button", { name: "Create" }).click();
+    await dialog.waitFor({ state: "hidden" });
+    await press("Add a device");
+    await dialog.getByLabel("Name").fill("Máy chủ cửa hàng");
+    await dialog.getByRole("button", { name: "Save" }).click();
+    await dialog.waitFor({ state: "hidden" });
+    await press("Issue");
+    await dialog.getByRole("button", { name: "Issue" }).click();
+    activation = await until("the code", async () => /(?:[A-Z0-9]+-)?[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}/u.exec(await dialog.innerText())?.[0]);
+    await dialog.getByRole("button", { name: "Close" }).last().click();
+  });
+
+  await step("install the store server with the console's installer", hq, async () => {
+    await open("stores/technician");
+    await main.getByText(/^Skip the key/u).click();
+    const [file] = await Promise.all([hq.waitForEvent("download"), press("Download installer")]);
+    const script = join(DIR, "install-pos-edge.sh");
+    await file.saveAs(script);
+    docker("exec", STORE_PC, "mkdir", "-p", "/root/setup");
+    docker("cp", "-q", script, `${STORE_PC}:/root/setup/`);
+    docker("cp", "-q", need("WALK_POS_EDGE"), `${STORE_PC}:/root/setup/pos-edge`);
+    const out = onStorePc("cd /root/setup && sh install-pos-edge.sh ./pos-edge 2>&1");
+    edge = /http:\/\/[0-9.]+:8787/u.exec(out)?.[0] ?? "";
+    assert(edge !== "" && out.includes("/setup"), `the installer named no address to activate at:\n${out}`);
+    // Only this walk's cloud has a certificate of its own, so only its store is told of the CA.
+    docker("cp", "-q", join(DIR, "ca.pem"), `${STORE_PC}:/etc/pos-edge/cloud-ca.pem`);
+    onStorePc(`chmod 644 /etc/pos-edge/cloud-ca.pem
+      sed -i '/^cloud_url/a cloud_ca_file = "/etc/pos-edge/cloud-ca.pem"' /var/lib/pos-edge/config.toml
+      systemctl restart pos-edge`);
+  });
+
+  till = await device("vi-VN");
+  await step("activate it, pair a till and sign in", till, async () => {
+    await until("the store server answers", () => till.goto(`${edge}/setup`).then((r) => r.ok(), () => false));
+    await till.locator("input").first().fill(activation);
+    await till.locator("button").last().click();
+    await till.waitForURL(/\/pair/u, { timeout: 60_000 });
+    await until("the configuration arrives", () => onStorePc("journalctl -u pos-edge").includes("applied a new store config"));
+    till.on("request", (request) => {
+      const headers = request.headers();
+      if (headers.authorization !== undefined) credentials = { authorization: headers.authorization };
+    });
+    await pairAndSignIn(till, MANAGER);
+  });
+
+  await step("without a country the store opens no bill, and the till says why", till, async () => {
+    await pageSays(till, "Cửa hàng này chưa có quốc gia");
+    const answer = await openBill();
+    assert(answer.status === 409 && answer.text.includes("COUNTRY_NOT_PUBLISHED"), `a bill at a store without a country: ${answer.status} ${answer.text}`);
+  });
+
   await step("the store's profile and language, applied", hq, async () => {
     await open("settings?node=store");
     await main.locator("select", { has: hq.locator('option[value="VN"]') }).first().selectOption("VN");
@@ -178,6 +271,12 @@ try {
     await main.getByRole("button", { name: "Save draft" }).last().click();
     await said("Store profile: saved by");
     await applyAll();
+  });
+
+  await step("with its country the till stops saying so", till, async () => {
+    await till.getByText("Cửa hàng này chưa có quốc gia").waitFor({ state: "hidden", timeout: 60_000 });
+    const answer = await openBill();
+    assert(!answer.text.includes("COUNTRY_NOT_PUBLISHED"), `still refused for its country: ${answer.text}`);
   });
 
   await step("three dishes with prices for eating in, taking away and QR", hq, async () => {
@@ -241,36 +340,7 @@ try {
     await applyAll();
   });
 
-  await step("three people, each with a PIN and a role", hq, async () => {
-    await open("people");
-    for (const person of PEOPLE) {
-      await press("Add an employee");
-      await dialog.getByLabel("Staff code").fill(person.code);
-      await dialog.getByLabel("Name").fill(person.name);
-      await dialog.getByRole("button", { name: "Create" }).click();
-      await dialog.waitFor({ state: "hidden" });
-      await main.locator("tr", { hasText: person.name }).getByRole("button", { name: "Set PIN" }).click();
-      await dialog.locator("input").fill(person.pin);
-      await dialog.getByRole("button", { name: "Set PIN" }).click();
-      await dialog.waitFor({ state: "hidden" });
-    }
-    for (const person of PEOPLE) {
-      const change = main.getByRole("button", { name: "Change", exact: true });
-      if (await change.count()) await change.last().click();
-      const search = hq.getByLabel("Employee", { exact: true }).last();
-      if (await search.count()) {
-        await search.fill(person.code);
-        await hq.getByText(`(${person.code})`).last().click();
-      }
-      await hq.locator('[data-step="setAssignRole"]').selectOption({ label: person.role });
-      await press("Assign");
-      await main.locator("tr", { hasText: `(${person.code})` }).waitFor();
-    }
-    await press("Publish to store");
-    await said("Published to the store.");
-  });
-
-  await step("a till, the store's printer, the invoice symbol and the store server's code", hq, async () => {
+  await step("the invoice symbol and the store's printer", hq, async () => {
     await open("einvoices");
     await press("Allocate the next symbol");
     await until("a symbol", async () => /[1-9]C\d\d[A-Z]{3}/u.test(await main.innerText()));
@@ -279,10 +349,6 @@ try {
     await press("Save");
     await applyAll();
     await open("devices");
-    await press("New till");
-    await dialog.getByLabel(/^Name/u).fill("Quầy 1");
-    await dialog.getByRole("button", { name: "Create" }).click();
-    await dialog.waitFor({ state: "hidden" });
     await press("Add a printer");
     await dialog.getByLabel("Name").fill("Máy in quầy");
     await dialog.getByLabel("Address").fill(`${ADDRESS}:${printer.address().port}`);
@@ -291,45 +357,11 @@ try {
     await said("Proposal approved.");
     await press("Publish to this store");
     await said(/Published 2 devices/u);
-    await press("Add a device");
-    await dialog.getByLabel("Name").fill("Máy chủ cửa hàng");
-    await dialog.getByRole("button", { name: "Save" }).click();
-    await dialog.waitFor({ state: "hidden" });
-    await press("Issue");
-    await dialog.getByRole("button", { name: "Issue" }).click();
-    activation = await until("the code", async () => /(?:[A-Z0-9]+-)?[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}/u.exec(await dialog.innerText())?.[0]);
-    await dialog.getByRole("button", { name: "Close" }).last().click();
     await open("open-store");
     await said(/8 of 8 steps/u);
   });
 
-  await step("install the store server with the console's installer", hq, async () => {
-    await open("stores/technician");
-    await main.getByText(/^Skip the key/u).click();
-    const [file] = await Promise.all([hq.waitForEvent("download"), press("Download installer")]);
-    const script = join(DIR, "install-pos-edge.sh");
-    await file.saveAs(script);
-    docker("exec", STORE_PC, "mkdir", "-p", "/root/setup");
-    docker("cp", "-q", script, `${STORE_PC}:/root/setup/`);
-    docker("cp", "-q", need("WALK_POS_EDGE"), `${STORE_PC}:/root/setup/pos-edge`);
-    const out = onStorePc("cd /root/setup && sh install-pos-edge.sh ./pos-edge 2>&1");
-    edge = /http:\/\/[0-9.]+:8787/u.exec(out)?.[0] ?? "";
-    assert(edge !== "" && out.includes("/setup"), `the installer named no address to activate at:\n${out}`);
-    // Only this walk's cloud has a certificate of its own, so only its store is told of the CA.
-    docker("cp", "-q", join(DIR, "ca.pem"), `${STORE_PC}:/etc/pos-edge/cloud-ca.pem`);
-    onStorePc(`chmod 644 /etc/pos-edge/cloud-ca.pem
-      sed -i '/^cloud_url/a cloud_ca_file = "/etc/pos-edge/cloud-ca.pem"' /var/lib/pos-edge/config.toml
-      systemctl restart pos-edge`);
-  });
-
-  till = await device("vi-VN");
-  await step("activate it, pair a till and bind it", till, async () => {
-    await until("the store server answers", () => till.goto(`${edge}/setup`).then((r) => r.ok(), () => false));
-    await till.locator("input").first().fill(activation);
-    await till.locator("button").last().click();
-    await till.waitForURL(/\/pair/u, { timeout: 60_000 });
-    await until("the configuration arrives", () => onStorePc("journalctl -u pos-edge").includes("applied a new store config"));
-    await pairAndSignIn(till, MANAGER);
+  await step("bind the till and print a test page", till, async () => {
     await go(till, "Thiết bị");
     await tap(till, "Quầy 1");
     await tap(till, /^Gắn máy này/u);

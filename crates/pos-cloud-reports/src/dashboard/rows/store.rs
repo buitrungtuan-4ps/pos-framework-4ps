@@ -14,6 +14,7 @@ use pos_cloud_api::paging::{Page, PageRequest};
 use pos_ports::event_store::LogPosition;
 use pos_proto::ids::{StoreId, TenantId};
 
+use super::counted::CountedIds;
 use super::{BillRow, Changes, DayRow, OrderRow, RollupHead, RollupRows};
 use crate::dashboard::projection::{RollupError, StoredRollups};
 use crate::dashboard::rollup::{RollupWindow, window_slice};
@@ -88,6 +89,10 @@ pub struct RowChanges {
     pub bills: Changes<BillRow>,
     /// Kept orders.
     pub orders: Changes<OrderRow>,
+    /// The ids the pass counted (ADR-0384).
+    pub counted: CountedIds,
+    /// The day whose rows of counted ids are joined, if the pass counted the first event of a later one.
+    pub packed: Option<i32>,
 }
 
 /// A store's kept bills and orders, by id.
@@ -128,6 +133,14 @@ pub trait RollupStore: Sync {
         store_id: StoreId,
         select: Select<'_>,
     ) -> impl Future<Output = Result<BTreeMap<String, DayRow>, RollupError>> + Send;
+
+    /// The ids counted whose day inside them is one of `days` (ADR-0384 decision 2).
+    fn load_counted(
+        &self,
+        tenant: TenantId,
+        store_id: StoreId,
+        days: &BTreeSet<i32>,
+    ) -> impl Future<Output = Result<CountedIds, RollupError>> + Send;
 
     /// Writes one pass's changes and cursor together, or nothing.
     ///
@@ -275,6 +288,17 @@ impl<R: WholeRollup> RollupStore for R {
             .collect())
     }
 
+    async fn load_counted(
+        &self,
+        tenant: TenantId,
+        store_id: StoreId,
+        days: &BTreeSet<i32>,
+    ) -> Result<CountedIds, RollupError> {
+        let mut counted = self.load(tenant, store_id).await?.counted;
+        counted.retain(|day, _| days.contains(day));
+        Ok(counted)
+    }
+
     async fn write_rows(
         &self,
         tenant: TenantId,
@@ -285,6 +309,10 @@ impl<R: WholeRollup> RollupStore for R {
         if changes.loaded_cursor != stored.cursor {
             return Err(RollupError::Conflict("the cursor moved".to_owned()));
         }
+        let mut counted = stored.counted.clone();
+        for (day, ids) in &changes.counted {
+            counted.entry(*day).or_default().extend(ids);
+        }
         let mut rows = RollupRows::from_stored(stored);
         rows.head = changes.head.clone();
         changes.days.apply_to(&mut rows.days);
@@ -292,6 +320,7 @@ impl<R: WholeRollup> RollupStore for R {
         changes.orders.apply_to(&mut rows.orders);
         let mut stored = rows.into_stored();
         stored.cursor = Some(changes.cursor);
+        stored.counted = counted;
         self.save(tenant, store_id, &stored).await
     }
 

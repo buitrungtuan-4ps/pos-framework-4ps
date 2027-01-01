@@ -412,12 +412,13 @@ also holds the rclone configuration with the crypt remote.
    It refuses a server that has a database, and prints when the last write it recovered was made.
 3. `./recovery/install.sh`, so that the new server is copied in its turn.
 4. `./bootstrap.sh`, with the `CELL_SIZE` the old server had (`small` when none is given), then point the name in DNS at the new server.
-5. **E-invoices are held**: nothing goes to the provider and no correction is numbered, because the numbers
+5. `./recovery/objects.sh restore` brings back the pictures, the stores' archives and the old months of events.
+6. **E-invoices are held**: nothing goes to the provider and no correction is numbered, because the numbers
    given in the lost minutes are not known here. `docker compose exec pos_cloud pos-cloud einvoice held` prints
    the last number of each correction symbol. Compare each with the provider's, then
    `pos-cloud einvoice release`, adding `<tenant id> <symbol>/<number>` for each that is higher at the provider.
    Ask the accountant about a correction the provider already has before you release: it may be sent again.
-6. Do again what was done in the lost minutes and only the cloud knew:
+7. Do again what was done in the lost minutes and only the cloud knew:
    - a person removed, a role taken away, a key revoked: **first**, since each works again until then;
    - a person's data erased: the Data Protection contact runs the erasure again;
    - configuration published, devices paired, invitations;

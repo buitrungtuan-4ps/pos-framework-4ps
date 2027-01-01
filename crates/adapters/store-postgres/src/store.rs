@@ -35,7 +35,8 @@ use pos_proto::ids::{EventId, StoreId, TenantId};
 ///    it has (ADR-0349 decision 1). A row restored from an archive is stored at position 0: every reader
 ///    passed it before it was archived, and none reads it again (ADR-0351 decision 6).
 ///  * An event that arrives with an id below the store's highest is counted on its head row, with the time
-///    (ADR-0349 decision 6). Nothing is refused for it.
+///    (ADR-0349 decision 6). Nothing is refused for it. The head row also keeps the newest position, which a
+///    reader compares with its cursor.
 ///  * No outbox row is written. The cloud is where events end, so nothing waits to be sent on
 ///    ([ADR-0307](../../../../docs/adr/0307-the-cloud-keeps-no-outbox.md)).
 ///
@@ -55,14 +56,15 @@ const APPEND_BATCH: &str = "WITH input AS ( \
             CASE WHEN $6 THEN nextval('events_position_seq') ELSE 0 END \
      FROM (SELECT * FROM firsts ORDER BY ord) in_order \
      ON CONFLICT (business_date, event_id) DO NOTHING \
-     RETURNING event_id \
+     RETURNING event_id, position \
  ), arrived AS ( \
-     SELECT count(*) AS stored, max(event_id) AS highest, \
+     SELECT count(*) AS stored, max(event_id) AS highest, max(position) AS last, \
             count(*) FILTER (WHERE event_id < \
                 (SELECT highest_event_id FROM store_log_heads WHERE store_id = $5)) AS late \
      FROM inserted \
  ), head AS ( \
      UPDATE store_log_heads SET highest_event_id = GREATEST(highest_event_id, arrived.highest), \
+            last_position = GREATEST(last_position, arrived.last), \
             late_events = late_events + arrived.late, \
             last_late_time = CASE WHEN arrived.late > 0 THEN now() ELSE last_late_time END \
      FROM arrived WHERE store_id = $5 AND $6 AND arrived.stored > 0 \
@@ -492,6 +494,33 @@ impl PostgresStore {
     /// Every `(tenant, store)` that has ever recorded an event — the fleet the rollup projector keeps
     /// current ([ADR-0036](../../../../docs/adr/0036-materialised-rollups.md)).
     ///
+    /// The stores whose log goes on past their rollup's cursor, whatever their state in the registry
+    /// ([ADR-0384](../../../../docs/adr/0384-a-report-counts-an-event-once-by-its-id.md) decision 6).
+    ///
+    /// # Errors
+    ///
+    /// [`PortError::unavailable`] if the database cannot be reached.
+    pub async fn list_stores_to_count(&self) -> Result<Vec<(TenantId, StoreId)>, PortError> {
+        let connection = self.connection().await?;
+        let rows = connection
+            .query(
+                "SELECT h.tenant_id, h.store_id FROM store_log_heads h LEFT JOIN rollup_heads r \
+                     ON r.tenant_id = h.tenant_id AND r.store_id = h.store_id \
+                 WHERE h.last_position > COALESCE(r.cursor_position, 0)",
+                &[],
+            )
+            .await
+            .map_err(unavailable)?;
+        Ok(rows
+            .iter()
+            .filter_map(|row| {
+                let tenant: String = row.get(0);
+                let store: String = row.get(1);
+                Some((tenant.parse().ok()?, store.parse().ok()?))
+            })
+            .collect())
+    }
+
     /// The fleet the rollup projector maintains: every **Active** store in the registry
     /// ([ADR-0065](../../../../docs/adr/0065-cloud-org-registry.md)), read as the trusted role so it
     /// spans every tenant (RLS bypassed).
@@ -499,8 +528,9 @@ impl PostgresStore {
     /// This reads the registry `stores` table rather than `SELECT DISTINCT … FROM events` (the O4
     /// perf-wave-2 change, [ADR-0081](../../../../docs/adr/0081-reports-and-analytics.md)): a metadata
     /// read instead of a full scan of the event log on every projector pass. A store is registered at
-    /// provisioning, so a store that has emitted events is registered; an archived store drops out of
-    /// the sweep (its stored rollup is left intact and still readable), and a registered store with no
+    /// provisioning, so a store that has emitted events is registered; an archived store drops out
+    /// (its stored rollup is left intact and readable, and what it still sends is counted through
+    /// [`list_stores_to_count`](Self::list_stores_to_count)), and a registered store with no
     /// events simply folds nothing. A row whose ids are not ULIDs (impossible for rows this adapter
     /// wrote) is skipped rather than failing the whole listing.
     ///
