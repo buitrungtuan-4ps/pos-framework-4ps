@@ -38,6 +38,7 @@ use crate::config_tree::ConfigTreeStore;
 use crate::einvoice::corrections::{Correction, CorrectionError, record_correction};
 use crate::einvoice::feed::{SubmissionStore, is_taken, issued_number};
 use crate::einvoice::requests::CorrectionRequests;
+use crate::einvoice::store_date::store_place;
 use crate::einvoice::symbols::SymbolLedger;
 use crate::einvoice::vendor_numbers::is_pending;
 use crate::http::Json;
@@ -243,7 +244,8 @@ pub(crate) struct CorrectEInvoiceRequest {
         (status = 404, description = "No such invoice in the tenant", body = crate::openapi_admin::ErrorResponse),
         (status = 409, description = "`correction_id` names another invoice or another correction (`ALREADY_EXISTS` on `correction_id`)", body = crate::openapi_admin::ErrorResponse),
         (status = 422, description = "The store's country has no symbol rule for the correction symbol \
-                                      (`E_INVOICE_SYMBOL_NO_RULE` on `symbol`)", body = crate::openapi_admin::ErrorResponse),
+                                      (`E_INVOICE_SYMBOL_NO_RULE` on `symbol`), or the store has published no timezone, which the \
+                                      correction is dated in (`TIMEZONE_NOT_PUBLISHED`)", body = crate::openapi_admin::ErrorResponse),
         (status = 503, description = "The submissions or the ledger are unreachable", body = crate::openapi_admin::ErrorResponse),
     ),
     tag = "e-invoices",
@@ -304,15 +306,14 @@ where
         .load(tenant, store)
         .await
         .map_err(|_| service_unavailable("configuration"))?;
-    let countries = crate::countries::registry();
-    let country = tree
+    let place = tree
         .as_ref()
-        .and_then(|tree| crate::http::locale_node::published_country(&tree.record))
-        .and_then(|code| countries.get(code));
+        .map(|tree| store_place(&tree.record))
+        .unwrap_or_default();
     let (recorded, new) = record_correction(
         state.submissions.as_ref(),
         state.ledger.as_ref(),
-        country,
+        &place,
         &original,
         correction,
         id,
@@ -460,6 +461,11 @@ fn refusal(error: CorrectionError) -> Response {
             ErrorStatus::Unprocessable,
             "no correction symbol could be allocated from the store's country rule",
             &[("symbol", "E_INVOICE_SYMBOL_NO_RULE")],
+        ),
+        CorrectionError::NoTimezone => api_error_with_details(
+            ErrorStatus::Unprocessable,
+            "the store has no timezone published, so its date cannot be told: publish its profile and language first",
+            &[("store_id", "TIMEZONE_NOT_PUBLISHED")],
         ),
         CorrectionError::Unavailable(what) => service_unavailable(what),
     }
