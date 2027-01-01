@@ -97,8 +97,8 @@ where
         )
         .route(
             "/sync/stores/{store_id}/events",
-            // A store sends its events compressed (ADR-0386). They are unpacked as the handler reads
-            // them, after it knows who is asking, and the limit counts what comes out.
+            // A store sends its events compressed (ADR-0386). They are unpacked as they are read, which
+            // the handler does once it knows who is asking, and the limit counts what comes out.
             post(edge_publish_events::<S, R, K, C, A, T, W>)
                 .layer::<_, Infallible>(axum::extract::DefaultBodyLimit::max(
                     MAX_PUBLISHED_EVENTS_BYTES,
