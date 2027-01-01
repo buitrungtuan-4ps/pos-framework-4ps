@@ -53,9 +53,18 @@ use crate::app::Edge;
 use crate::clock::SystemClock;
 use pos_edge_app::store::EdgeStore;
 
-/// How long to wait after draining everything before looking again. The outbox is local, so this is
-/// a cheap query; the interval keeps an idle store from spinning.
+/// How long to wait after draining everything before looking again when no command said that it
+/// wrote. A sale is sent within [`GATHER`] of its commit; this is the fallback for what is written
+/// any other way.
 const IDLE_INTERVAL: Duration = Duration::from_secs(5);
+
+/// How long the loop waits after a command wrote before it reads the outbox, so what one tap or two
+/// quick ones write goes out as one batch.
+const GATHER: Duration = Duration::from_millis(200);
+
+/// The shortest time between two passes a commit starts. In a busy store it bounds the requests, and
+/// the cloud's transactions, to one a second; in a quiet one it is long past.
+const SPACING: Duration = Duration::from_secs(1);
 
 /// How long to wait after a failure — the link is down, the stream is full, or the store could not
 /// be read. Nothing is lost meanwhile: the outbox holds, and the counter keeps trading (ADR-0001).
@@ -313,6 +322,14 @@ where
         );
     }
 
+    /// Resolves when a pass is due because something was written since the last one, which began at
+    /// `started`.
+    async fn something_to_send(&self, started: tokio::time::Instant) {
+        self.edge.written().await;
+        let gathered = tokio::time::Instant::now() + GATHER;
+        tokio::time::sleep_until(gathered.max(started + SPACING)).await;
+    }
+
     /// Runs until `shutdown` resolves: handshake, then drain the outbox as fast as it fills.
     ///
     /// A full batch means there is probably more waiting, so the loop goes straight round again; an
@@ -361,7 +378,11 @@ where
         }
 
         loop {
+            let started = tokio::time::Instant::now();
             let pass = self.drain_once().await;
+            // A commit starts the next pass only while the link takes events: after a failure or a
+            // stall the loop keeps its own pause, however much is sold meanwhile.
+            let taking = matches!(pass, Ok(Drained::Empty | Drained::Published(_)));
             // What the status bar says about the cloud (ADR-0137). A stalled pass reached the far
             // side and moved nothing, which is "offline" to the one person reading the bar: their
             // sales are not reaching the cloud.
@@ -396,6 +417,7 @@ where
                     self.drain_before_stop().await;
                     return;
                 }
+                () = self.something_to_send(started), if taking => {}
                 () = tokio::time::sleep(wait) => {}
             }
         }
