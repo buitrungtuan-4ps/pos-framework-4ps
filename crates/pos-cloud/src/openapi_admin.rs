@@ -174,6 +174,8 @@ pub(crate) use pos_cloud_api::error_schema::{ErrorBody, ErrorDetail, ErrorRespon
         pos_cloud_reports::revenue::admin_export_revenue_tax,
         pos_cloud_reports::rollups::admin_daily_rollups,
         pos_cloud_reports::rollups::admin_export_rollups,
+        pos_cloud_reports::coverage::admin_report_coverage,
+        pos_cloud_reports::rollups::admin_reports_check,
         pos_cloud_reports::rollups::admin_rollups_reset,
         pos_cloud_reports::revenue::admin_revenue_by_store,
         pos_cloud_reports::revenue::admin_revenue_daily,

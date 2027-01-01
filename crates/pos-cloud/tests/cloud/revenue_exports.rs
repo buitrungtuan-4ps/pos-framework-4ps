@@ -202,10 +202,10 @@ async fn the_fees_export_is_a_row_per_day_per_code_and_needs_the_revenue_permiss
     // One row per day per code, oldest day first and then by code; the day with no fee has none.
     assert_eq!(
         text_body(exported).await,
-        "business_date,currency_code,fee_code,fee_name,bills,amount,tax\n\
-         2026-03-15,VND,PACK,Packaging,1,5000,0\n\
-         2026-03-15,VND,SVC,Service charge,3,15000,1200\n\
-         2026-03-17,VND,SVC,Phí phục vụ,2,10000,800\n"
+        "business_date,currency_code,fee_code,fee_name,bills,amount,tax,reported_until,complete\n\
+         2026-03-15,VND,PACK,Packaging,1,5000,0,2026-03-20T00:00:00Z,true\n\
+         2026-03-15,VND,SVC,Service charge,3,15000,1200,2026-03-20T00:00:00Z,true\n\
+         2026-03-17,VND,SVC,Phí phục vụ,2,10000,800,2026-03-20T00:00:00Z,true\n"
     );
 
     // Audited by the rows it exported, never their contents.
@@ -354,13 +354,13 @@ async fn the_tax_export_is_a_row_per_day_per_component_and_rate_and_needs_the_re
     // window only; the day with none has no row.
     assert_eq!(
         text_body(exported).await,
-        "business_date,currency_code,component_name,rate_basis_points,tax\n\
-         2026-03-15,INR,CGST,250,2500\n\
-         2026-03-15,INR,CGST,900,900\n\
-         2026-03-15,INR,SGST,250,2500\n\
-         2026-03-15,INR,SGST,900,900\n\
-         2026-03-17,INR,CGST,250,5000\n\
-         2026-03-17,INR,SGST,250,5000\n"
+        "business_date,currency_code,component_name,rate_basis_points,tax,reported_until,complete\n\
+         2026-03-15,INR,CGST,250,2500,2026-03-20T00:00:00Z,true\n\
+         2026-03-15,INR,CGST,900,900,2026-03-20T00:00:00Z,true\n\
+         2026-03-15,INR,SGST,250,2500,2026-03-20T00:00:00Z,true\n\
+         2026-03-15,INR,SGST,900,900,2026-03-20T00:00:00Z,true\n\
+         2026-03-17,INR,CGST,250,5000,2026-03-20T00:00:00Z,true\n\
+         2026-03-17,INR,SGST,250,5000,2026-03-20T00:00:00Z,true\n"
     );
     // Audited by the rows it held, never their contents.
     assert_eq!(
@@ -389,7 +389,7 @@ async fn a_store_whose_tax_table_names_no_components_exports_only_the_tax_header
     assert_eq!(exported.status(), StatusCode::OK);
     assert_eq!(
         text_body(exported).await,
-        "business_date,currency_code,component_name,rate_basis_points,tax\n"
+        "business_date,currency_code,component_name,rate_basis_points,tax,reported_until,complete\n"
     );
     assert_eq!(
         tax_exports_audited(&audit).await,

@@ -6,6 +6,7 @@
 use std::sync::{Arc, Mutex};
 
 use axum::http::StatusCode;
+use pos_cloud::alerts::differ::DifferingReports;
 use pos_cloud::alerts::missing::{GapsAcknowledged, MissingEvents, MissingFuture};
 use pos_cloud::alerts::{AlertKind, AlertRecord, AlertStore, AlertStoreError, ReadModels};
 use pos_cloud::audit::AuditSink;
@@ -18,7 +19,7 @@ use pos_fakes::FakeStore;
 use pos_proto::ids::{StoreId, TenantId};
 use pos_proto::time::Timestamp;
 use pos_proto::ulid::Ulid;
-use store_postgres::{StoreGapsRow, StoreResentRow};
+use store_postgres::{StoreDifferencesRow, StoreGapsRow, StoreResentRow};
 use tower::ServiceExt;
 
 use crate::{
@@ -214,10 +215,12 @@ async fn one_evaluator_tick_pushes_the_newly_opened_alerts_to_the_channel() {
             webhooks: FakeWebhooks::default(),
             chain_findings: None,
             einvoice_submissions: None,
+            store_places: None,
             late_events: None,
             unserved_orders: None,
             expired_orders: None,
             missing_events: None,
+            differing_reports: None,
             copies_its_database: false,
         },
         FakeTaskHealth::default(),
@@ -305,10 +308,12 @@ async fn an_evaluator_tick_without_a_channel_still_stores_the_alert() {
             webhooks: FakeWebhooks::default(),
             chain_findings: None,
             einvoice_submissions: None,
+            store_places: None,
             late_events: None,
             unserved_orders: None,
             expired_orders: None,
             missing_events: None,
+            differing_reports: None,
             copies_its_database: false,
         },
         FakeTaskHealth::default(),
@@ -376,6 +381,7 @@ fn alerts_app_with_audit(
         FakeWebhooks::default(),
     );
     let days = Arc::new(FakeDays::default());
+    let days = (days.clone() as Arc<dyn MissingEvents>, days as _);
     http::router(app).merge(http::alerts_router(alerts, days, admin, clock(), audit))
 }
 
@@ -589,6 +595,7 @@ async fn acknowledging_a_chain_break_closes_it_and_the_audit_trail_says_who() {
 #[derive(Debug, Default)]
 struct FakeDays {
     said: Mutex<Vec<GapsAcknowledged>>,
+    differing: Mutex<Vec<GapsAcknowledged>>,
 }
 
 impl MissingEvents for FakeDays {
@@ -621,6 +628,56 @@ impl MissingEvents for FakeDays {
     }
 }
 
+impl DifferingReports for FakeDays {
+    fn stores(&self) -> MissingFuture<'_, Vec<StoreDifferencesRow>> {
+        Box::pin(async move { Ok(Vec::new()) })
+    }
+
+    fn acknowledge(&self, said: GapsAcknowledged) -> MissingFuture<'_, u64> {
+        self.differing.lock().expect("lock").push(said);
+        Box::pin(async move { Ok(1) })
+    }
+}
+
+/// A `reports_differ` alert is acknowledged with a reason, kept with its own days and not with those of
+/// events that are missing (ADR-0385 decision 8).
+#[tokio::test]
+async fn a_day_that_differs_is_acknowledged_with_a_reason() {
+    let alerts = FakeAlerts::default();
+    let kind = AlertKind::ReportsDiffer;
+    alerts.seed(vec![alert_at("d1", kind, Some(tenant()), "store-x", false)]);
+    let days = Arc::new(FakeDays::default());
+    let admin = provisioned_admin();
+    let app = app_all(
+        Cloud::new(FakeStore::new()),
+        FakeRollups::default(),
+        FakeKeys::default(),
+        admin.clone(),
+        FakeConfigTrees::default(),
+        FakeWebhooks::default(),
+    );
+    let router = http::router(app).merge(http::alerts_router(
+        alerts,
+        (days.clone(), days.clone()),
+        admin,
+        clock(),
+        Arc::new(NoopAuditRecorder),
+    ));
+    let cookie = admin_cookie(&router).await;
+    let ack = async |body: serde_json::Value| {
+        let request = post_with_cookie("/admin/alerts/d1/ack", &body, &cookie);
+        let answer = router.clone().oneshot(request).await;
+        answer.expect("route the acknowledgement").status()
+    };
+    assert_eq!(ack(serde_json::json!({})).await, StatusCode::BAD_REQUEST);
+    let reason = serde_json::json!({ "reason": "The month is archived." });
+    assert_eq!(ack(reason).await, StatusCode::NO_CONTENT);
+    let kept = days.differing.lock().expect("lock").clone();
+    assert_eq!(kept.len(), 1);
+    assert_eq!(kept[0].reason, "The month is archived.");
+    assert!(days.said.lock().expect("lock").is_empty());
+}
+
 /// ADR-0381 decisions 5 and 6: events sent again warn, for the reports, until a person closes it, and days that
 /// cannot be repaired stand as Critical until a person says why they stay. Neither is raised again after.
 #[tokio::test]
@@ -639,7 +696,7 @@ async fn the_comparisons_alerts_are_closed_by_a_person_the_missing_days_with_a_r
     );
     let router = http::router(app).merge(http::alerts_router(
         alerts.clone(),
-        days.clone(),
+        (days.clone(), days.clone()),
         admin,
         clock(),
         Arc::new(AuditSink::new(audit.clone())),

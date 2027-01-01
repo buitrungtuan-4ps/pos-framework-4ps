@@ -87,28 +87,6 @@ pub trait ConfigTreeStore: Sync {
         }
     }
 
-    /// What a store poll needs when the store is behind (ADR-0306 decision 4): the tree with a
-    /// history holding the current version and, when it is within *K* of current, the version the
-    /// store holds, so [`ConfigTree::update_for`](super::ConfigTree::update_for) sends a delta from
-    /// it, or a snapshot when it is absent. The default is [`Self::load`], whose history holds both
-    /// whenever the store keeps them.
-    ///
-    /// # Errors
-    ///
-    /// [`ConfigStoreError`] if the store could not be read.
-    fn load_for_sync(
-        &self,
-        tenant: TenantId,
-        store: StoreId,
-        held: Option<ConfigVersionId>,
-    ) -> impl Future<Output = Result<Option<Versioned<ConfigTreeState>>, ConfigStoreError>> + Send
-    where
-        Self: Sync,
-    {
-        let _ = held;
-        self.load(tenant, store)
-    }
-
     /// Every version the store still keeps that a person published, and the current one, oldest first — the
     /// console's version list (ADR-0069 G2, ADR-0368 decision 3) — or `None` when the store has no tree.
     ///

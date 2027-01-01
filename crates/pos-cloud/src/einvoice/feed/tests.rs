@@ -35,6 +35,7 @@ use crate::einvoice::feed::FeedFuture;
 use crate::einvoice::held_voids::{HeldVoids, InMemoryHeldVoids};
 use crate::einvoice::requests::{CorrectionRequests as _, InMemoryCorrectionRequests};
 use crate::einvoice::sandbox::{SandboxEInvoice, SandboxMode};
+use crate::einvoice::store_date::StorePlace;
 use crate::einvoice::symbols::{
     InMemorySymbolLedger, SymbolLedger as _, SymbolRecord, SymbolSource,
 };
@@ -89,6 +90,7 @@ async fn append(events: &FakeStore, batch: &[EventEnvelope<RawPayload>]) {
 struct Catalog;
 
 /// A store whose `einvoice` node says `correction_kind`, in no country.
+#[derive(Debug)]
 struct Node(&'static str);
 
 impl StoreEInvoice for Node {
@@ -96,10 +98,14 @@ impl StoreEInvoice for Node {
         &self,
         _tenant: TenantId,
         _store: StoreId,
-    ) -> FeedFuture<'_, (PublishedEInvoice, Option<pos_proto::locale::CountryCode>)> {
+    ) -> FeedFuture<'_, (PublishedEInvoice, StorePlace)> {
         let node = serde_json::from_value(serde_json::json!({ "correction_kind": self.0 }))
             .unwrap_or_default();
-        Box::pin(async move { Ok((node, None)) })
+        let place = StorePlace {
+            country: None,
+            zone: pos_core::business_date::StoreTimeZone::from_iana_name("Asia/Ho_Chi_Minh").ok(),
+        };
+        Box::pin(async move { Ok((node, place)) })
     }
 }
 

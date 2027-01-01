@@ -253,6 +253,8 @@ mod refusals;
 mod registry;
 #[path = "cloud/registry_apps.rs"]
 mod registry_apps;
+#[path = "cloud/report_coverage.rs"]
+mod report_coverage;
 #[path = "cloud/requests.rs"]
 mod requests;
 #[path = "cloud/revenue_exports.rs"]

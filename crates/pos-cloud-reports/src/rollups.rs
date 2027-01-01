@@ -7,7 +7,7 @@
 
 use axum::Json;
 use axum::extract::{Path, Query, State};
-use axum::http::{HeaderMap, StatusCode};
+use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
 
@@ -15,6 +15,7 @@ use pos_proto::ErrorStatus;
 use pos_proto::determinism::ClockSource;
 use pos_proto::ids::{StoreId, TenantId};
 
+use crate::coverage::{coverage, with_coverage};
 use crate::dashboard::rollup::WindowError;
 use crate::dashboard::{RollupError, RollupStore, RollupWindow, dashboard};
 use crate::export;
@@ -41,7 +42,11 @@ use pos_cloud_api::response::{api_error, csv_download_response, parse_ulid_field
     params(("store_id" = String, Path, description = "The store's 26-character ULID")),
     security(("api_key" = ["read_rollups"])),
     responses(
-        (status = 200, description = "Daily activity rollups, oldest day first", body = Vec<DailyRollup>),
+        (status = 200, description = "Daily activity rollups, oldest day first", body = Vec<DailyRollup>,
+            headers(
+                ("report-complete" = String, description = "`true` where the store has reported for the whole of the window, else `false`: the counts may then rise (ADR-0385)"),
+                ("reported-until-ms" = i64, description = "Up to when the store has reported, in Unix milliseconds; absent where it has not said"),
+            )),
         (status = 400, description = "The store id is not a ULID"),
         (status = 401, description = "The API key is missing, malformed, or invalid"),
         (status = 403, description = "The API key lacks the read_rollups scope"),
@@ -83,10 +88,26 @@ where
         Err(error) => return window_refusal(error),
     };
     // The tenant is the grant's, not the request's — this is the isolation boundary.
-    match dashboard(&app.rollups, grant.tenant(), store_id, &window).await {
-        Ok(rollups) => (StatusCode::OK, Json(rollups)).into_response(),
-        Err(error) => rollup_error_response(&error),
+    let tenant = grant.tenant();
+    let rollups = match dashboard(&app.rollups, tenant, store_id, &window).await {
+        Ok(rollups) => rollups,
+        Err(error) => return rollup_error_response(&error),
+    };
+    let reported = match app.rollups.reported(tenant, Some(store_id), &window).await {
+        Ok(reported) => reported,
+        Err(error) => return rollup_error_response(&error),
+    };
+    let (_, to, _) = window.bounds();
+    let covered = coverage(&reported, to, app.clock.now().as_milliseconds_since_epoch());
+    let mut response = (StatusCode::OK, Json(rollups)).into_response();
+    let headers = response.headers_mut();
+    let complete = covered.complete && covered.stores > 0;
+    let complete = if complete { "true" } else { "false" };
+    headers.insert("report-complete", HeaderValue::from_static(complete));
+    if let Some(until) = covered.reported_until_ms.map(HeaderValue::from) {
+        headers.insert("reported-until-ms", until);
     }
+    response
 }
 
 /// The date-range window params shared by the rollup read routes (ADR-0081, Track O4): an inclusive
@@ -212,7 +233,7 @@ pub struct AdminRollupWindowQuery {
     ),
     responses(
         (status = 200, body = String, content_type = "text/csv", description = "`rollups.csv`, as a `text/csv` attachment: the header \
-                                      `business_date,total_events`, then one row per trading day, \
+                                      `business_date,total_events,reported_until,complete`, then one row per trading day, \
                                       oldest first. The audit entry records how many rows, never \
                                       what they held"),
         (status = 400, description = "tenant_id or store_id is absent or not a ULID, a date is \
@@ -259,7 +280,18 @@ where
         Ok(days) => days,
         Err(error) => return rollup_error_response(&error),
     };
-    let Ok(body) = export::rollups_csv(&days) else {
+    let reported = match app
+        .rollups
+        .reported(tenant_id, Some(store_id), &window)
+        .await
+    {
+        Ok(reported) => reported,
+        Err(error) => return rollup_error_response(&error),
+    };
+    let now_ms = app.clock.now().as_milliseconds_since_epoch();
+    let body =
+        export::rollups_csv(&days).and_then(|body| with_coverage(&body, reported.first(), now_ms));
+    let Ok(body) = body else {
         return api_error(ErrorStatus::Internal, "could not build the CSV");
     };
     audit_action(
@@ -355,6 +387,93 @@ where
             "a month of this store's events is archived out of the log: restore it and hold it, then \
              reset; a month whose archive was deleted cannot be rebuilt",
         ),
+        Err(error) => rollup_error_response(&error),
+    }
+}
+
+/// How many days a check was asked for.
+#[derive(Debug, Clone, Copy, serde::Serialize, utoipa::ToSchema)]
+pub struct CheckAsked {
+    /// The days with figures in the window.
+    pub days: u64,
+}
+
+#[utoipa::path(
+    post,
+    path = "/admin/stores/{store_id}/reports/check",
+    extensions(("x-permission" = json!("console.config.publish"))),
+    security(("session_cookie" = [])),
+    params(
+        ("store_id" = String, Path, description = "The store (a 26-character ULID)"),
+        ("tenant_id" = String, Query, description = "The tenant that store belongs to (a 26-character ULID)"),
+        ("from" = Option<String>, Query, description = "The first trading day, `YYYY-MM-DD`, inclusive"),
+        ("to" = Option<String>, Query, description = "The last trading day, `YYYY-MM-DD`, inclusive"),
+    ),
+    responses(
+        (status = 202, body = CheckAsked, description = "Asked. Each closed day in range is worked out \
+                                      again from the events within a few minutes; one that is not \
+                                      equal raises `reports_differ` (ADR-0385). A day not yet over \
+                                      is checked once it is"),
+        (status = 400, description = "tenant_id or store_id is absent or not a ULID, a date is not \
+                                      `YYYY-MM-DD`, or `from` is after `to`", body = pos_cloud_api::error_schema::ErrorResponse),
+        (status = 401, description = "No session", body = pos_cloud_api::error_schema::ErrorResponse),
+        (status = 403, description = "The role lacks console.config.publish", body = pos_cloud_api::error_schema::ErrorResponse),
+        (status = 503, description = "The rollup store is unreachable", body = pos_cloud_api::error_schema::ErrorResponse),
+    ),
+    tag = "reports",
+)]
+/// Asks that a store's closed days be held against its events now, not at the next hourly check
+/// ([ADR-0385](../../../docs/adr/0385-a-report-is-live-says-up-to-when-it-is-complete-and-is-checked-against-the-log.md)
+/// decision 9).
+pub async fn admin_reports_check<R, K, C, A, T>(
+    State(app): State<ReportsState<R, K, C, A, T>>,
+    headers: HeaderMap,
+    Path(store_id): Path<String>,
+    Query(query): Query<AdminRollupWindowQuery>,
+) -> Response
+where
+    R: RollupStore + Clone + Send + Sync + 'static,
+    K: Clone + Send + Sync + 'static,
+    C: ClockSource + Clone + Send + Sync + 'static,
+    A: AdminStore + Clone + Send + Sync + 'static,
+    T: Clone + Send + Sync + 'static,
+{
+    let context = match require_permission(
+        &app.admin,
+        &app.clock,
+        &headers,
+        ConsolePermission::PublishConfig,
+    )
+    .await
+    {
+        Ok(context) => context,
+        Err(denied) => return denied,
+    };
+    let (tenant_id, store_id) =
+        match parse_ulid_fields([("tenant_id", &query.tenant_id), ("store_id", &store_id)]) {
+            Ok([tenant_id, store_id]) => (TenantId::new(tenant_id), StoreId::new(store_id)),
+            Err(refusal) => return refusal,
+        };
+    let window = match RollupWindow::new(query.from, query.to, query.limit) {
+        Ok(window) => window,
+        Err(error) => return window_refusal(error),
+    };
+    match app.rollups.ask_check(tenant_id, store_id, &window).await {
+        Ok(days) => {
+            audit_action(
+                &app.audit,
+                &app.clock,
+                &context,
+                Some(tenant_id),
+                "reports.check",
+                "store",
+                &store_id.to_string(),
+                None,
+                Some(serde_json::json!({ "days": days })),
+            )
+            .await;
+            (StatusCode::ACCEPTED, Json(CheckAsked { days })).into_response()
+        }
         Err(error) => rollup_error_response(&error),
     }
 }
