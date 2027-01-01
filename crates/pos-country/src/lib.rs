@@ -252,40 +252,6 @@ impl CountryRegistry {
         self.modules.iter().map(Box::as_ref)
     }
 
-    /// The tax rounding scope of the country this build serves: per rate where any module says so
-    /// (a cell serves one country), per class otherwise (ADR-0226).
-    #[must_use]
-    pub fn tax_rounding_scope(&self) -> pos_proto::locale::TaxRoundingScope {
-        if self.modules().any(|module| {
-            module.tax_rounding_scope() == pos_proto::locale::TaxRoundingScope::PerRate
-        }) {
-            pos_proto::locale::TaxRoundingScope::PerRate
-        } else {
-            pos_proto::locale::TaxRoundingScope::PerClass
-        }
-    }
-
-    /// The strictest e-invoice issue limit of the countries in this build (ADR-0229 decision 2), or
-    /// `None` where none states one. A cell serves one country, so this is that country's.
-    #[must_use]
-    pub fn einvoice_issue_limit(&self) -> Option<pos_proto::einvoice::IssueLimit> {
-        self.modules()
-            .filter_map(CountryModule::einvoice_issue_limit)
-            .min_by_key(|limit| limit.max_delay_minutes())
-    }
-
-    /// Whether any country in this build forbids `setting_key` to be `value`
-    /// ([`CountryModule::forbidden_settings`], ADR-0223).
-    #[must_use]
-    pub fn forbids(&self, setting_key: &str, value: SettingDefaultValue) -> bool {
-        self.modules().any(|module| {
-            module
-                .forbidden_settings()
-                .iter()
-                .any(|forbidden| forbidden.setting_key == setting_key && forbidden.value == value)
-        })
-    }
-
     /// Every country code in this build.
     ///
     /// Logged once at startup. `docs/architecture.md` §8 wants a deployment to be diagnosable from
@@ -309,19 +275,6 @@ impl CountryRegistry {
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.modules.is_empty()
-    }
-
-    /// The one country this build serves, if there is exactly one.
-    ///
-    /// The supported shape: a cell is one country, so a correctly built edge binary answers here.
-    /// `None` for zero **or** more than one, which forces a caller wanting the sole country to say
-    /// what it does otherwise rather than quietly taking the first.
-    #[must_use]
-    pub fn sole(&self) -> Option<&dyn CountryModule> {
-        match self.modules.as_slice() {
-            [only] => Some(only.as_ref()),
-            _ => None,
-        }
     }
 
     /// Fails if two modules claim the same country.
@@ -487,23 +440,8 @@ mod tests {
         // country module is needed, so a build with no country feature must still start.
         let none = CountryRegistry::empty();
         assert!(none.is_empty());
-        assert!(none.sole().is_none());
         assert!(none.get(CountryCode::VN).is_none());
         none.validate().expect("an empty registry is valid");
-    }
-
-    #[test]
-    fn sole_answers_only_when_there_is_exactly_one() {
-        // A cell is one country, so a correct edge build answers here. Returning None for two forces
-        // the caller to say what it does instead of silently taking the first.
-        assert!(registry(&[CountryCode::VN]).sole().is_some());
-        assert!(
-            registry(&[CountryCode::VN, CountryCode::JP])
-                .sole()
-                .is_none(),
-            "two countries have no sole country, and picking one would be arbitrary"
-        );
-        assert!(CountryRegistry::empty().sole().is_none());
     }
 
     #[test]
@@ -553,12 +491,8 @@ mod tests {
             Stub::of(CountryCode::VN).starter(),
             crate::StarterContent::default()
         );
-        // Nor forbids one (ADR-0223), so a registry of such packs forbids nothing.
+        // Nor forbids one (ADR-0223).
         assert!(Stub::of(CountryCode::VN).forbidden_settings().is_empty());
-        assert!(!registry(&[CountryCode::VN]).forbids(
-            "weighing.manual_entry",
-            crate::SettingDefaultValue::Bool(true)
-        ));
     }
 
     #[test]
