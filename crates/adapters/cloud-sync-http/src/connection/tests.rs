@@ -5,6 +5,11 @@
 //! one that refuses, one that swallows what it is sent, one behind a line that goes dead without a word.
 //! They run on the real clock, because the sockets do.
 
+#![expect(
+    clippy::indexing_slicing,
+    reason = "a test that was asked fewer times than it expects should fail where it reads"
+)]
+
 use core::future::Future;
 use core::net::SocketAddr;
 use core::pin::Pin;
@@ -257,8 +262,8 @@ async fn a_large_json_body_is_sent_compressed_and_a_small_one_is_not() {
         (b"{}".to_vec(), "application/json"),
     ] {
         let request = CloudRequest {
-            body,
             content_type,
+            body,
             ..asking("/events", Again::Never)
         };
         connection.send(&request, LIMIT).await.expect("answered");

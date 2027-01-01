@@ -12,8 +12,8 @@ Nothing.
 
 ## Depends on / used by
 
-- **Depends on** (workspace crates): none.
-- **Used by** (workspace crates): none.
+- **Depends on** (workspace crates): no workspace crate.
+- **Used by** (workspace crates): no workspace crate.
 
 ## Entry points
 

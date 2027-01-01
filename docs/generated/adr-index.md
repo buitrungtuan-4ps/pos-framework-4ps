@@ -28,10 +28,7 @@ A citation is `ADR-NNNN`, or a link to `adr/NNNN-…`, in a tracked file under `
 - [ADR-0293](../adr/0293-each-api-key-has-its-own-rate-limit-under-its-tenants.md) Each API key has its own rate limit, under its tenant's
 - [ADR-0310](../adr/0310-the-event-bus-port-opens-only-when-the-deployer-opts-in.md) The event bus's port opens only when the deployer opts in
 - [ADR-0311](../adr/0311-a-staff-phone-keeps-a-short-lived-token-in-the-os-key-store-and-is-issued-through-mdm.md) A staff phone keeps a short-lived token in the OS key store, and is issued through MDM
-- [ADR-0363](../adr/0363-events-reach-the-cloud-over-https-only-and-a-cell-runs-no-bus.md) Events reach the cloud over HTTPS only, and a cell runs no bus
 - [ADR-0379](../adr/0379-a-guests-network-address-has-a-budget-held-only-in-memory.md) A guest's network address has a budget beside the table's, and is held only in memory
-- [ADR-0386](../adr/0386-a-store-keeps-one-connection-to-the-cloud.md) A store keeps one connection to the cloud, over HTTP/2, and compresses what it sends
-- [ADR-0387](../adr/0387-a-changed-configuration-travels-whole-and-compressed.md) A changed configuration travels whole and compressed, once
 - [ADR-0389](../adr/0389-a-server-joins-a-cell-with-one-command.md) A server joins a cell with one command, and a person moves the master
 
 ## Citations of ADRs that do not exist

@@ -108,6 +108,19 @@ skip = [
     # one VPS, never on the thousand shop machines the ban is mostly written for. It disappears when
     # `png` follows flate2 onto 0.9. Checked against the lock 2026-12-29. review: 2027-03-31
     { crate = "miniz_oxide@0.8", reason = "png 0.18 pins the 0.8 line; flate2 1.1.10's default backend moved to 0.9 — cloud-only" },
+    # The five below were there before and were hidden: one skip of `async-nats`'s whole subtree covered
+    # them until the event bus went (ADR-0363). Each is now named by itself, so the next one shows.
+    #
+    # axum is on base64 0.22; rcgen's `pem` and the PostgreSQL client are on 0.23. Checked against the lock 2027-01-01. review: 2027-03-31
+    { crate = "base64@0.22", reason = "axum is on 0.22; pem and postgres-protocol are on 0.23" },
+    # `ring`, the one TLS provider, is on getrandom 0.2, and rand 0.9 is on 0.3. Checked against the lock 2027-01-01. review: 2027-03-31
+    { crate = "getrandom@0.2", reason = "ring 0.17 pins the 0.2 line; rand 0.9 is on 0.3" },
+    # Derive macros are moving from syn 2 to syn 3. It runs at build time and is in no binary. Checked against the lock 2027-01-01. review: 2027-03-31
+    { crate = "syn@2", reason = "derive macros mid-migration to syn 3; build time only" },
+    # tokio is on windows-link 0.101, the windows-sys line below it on 0.2. Declarations only. Checked against the lock 2027-01-01. review: 2027-03-31
+    { crate = "windows-link@0.2", reason = "windows-sys 0.61 is on 0.2; tokio 1.55 is on 0.101" },
+    # keyring is on windows-sys 0.60, the rest of the store's Windows stack on 0.61. Checked against the lock 2027-01-01. review: 2027-03-31
+    { crate = "windows-sys@0.60", reason = "keyring 3 pins the 0.60 line; the rest of the tree is on 0.61" },
 ]
 skip-tree = [
     # Two RustCrypto lines coexist during the 0.10 -> 0.11 migration: rust-embed
