@@ -156,7 +156,9 @@ person decides which key the fleet trusts. Do the one-time setup below before th
    `.tar.gz` and the `.zip` have their own signatures and their own consumer — a person, and R3's
    installer; unpacking one server-side would install bytes nobody signed.
 
-6. **Check what is hosted, then promote.** The **Check** button on the same panel lists the targets
+6. **Update the cloud first, then check what is hosted and promote.** A newer store may say something an
+   older cloud does not read: what it sends then waits in the store, and nothing is lost, but the cloud hears
+   of no sale until it is updated too. A newer cloud reads what an older store sends. The **Check** button on the same panel lists the targets
    the cloud holds (`GET /admin/ota/releases/1.2.3` is the same read). Then publish the rollout
    (`PUT /admin/config/ota`, or the OTA screen's rollout panel below). Promoting a
    version with no hosted artifact is refused — before the guard existed, a typo published fine and
