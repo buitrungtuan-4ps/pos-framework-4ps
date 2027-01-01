@@ -202,13 +202,11 @@ updater-minisign = { path = "../adapters/updater-minisign" }
 [dev-dependencies]
 # Exercise the router without a socket: build the Router and drive it with ServiceExt::oneshot.
 tower = { version = "0.5", features = ["util"] }
-# The paused clock the loops' tests run on.
-tokio = { version = "1", features = ["test-util"] }
 # Generate a valid image in the media upload test (ADR-0075); already a normal dep, so no new
 # cargo-deny surface.
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 http-body-util = "0.1"
-tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "test-util"] }
 # The ingest and rollup code runs against the in-memory fakes in tests, exactly as it will against
 # store-postgres in the cloud; the fixtures build the event batches.
 pos-fakes = { path = "../pos-fakes" }
