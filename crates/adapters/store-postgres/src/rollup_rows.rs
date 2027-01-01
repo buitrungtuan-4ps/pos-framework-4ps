@@ -52,6 +52,9 @@ pub struct RollupKeptText {
     pub value: String,
 }
 
+/// A store, the position its reports are counted up to, and up to when it has reported.
+pub type HeadPosition = ((TenantId, StoreId), (u64, Option<i64>));
+
 /// Which report's column of `rollup_days` a read selects.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RollupDayColumn {
@@ -183,6 +186,36 @@ impl PostgresRollups {
             .await
             .map_err(unavailable)?;
         row.map_or(Ok(None), |row| log_position::read(row.get(0), row.get(1)))
+    }
+
+    /// How far every store's reports have been counted, and up to when it has reported: its tenant, itself,
+    /// the position and the time. Four reads a second come here while a console is open, so it reads plain
+    /// columns alone.
+    ///
+    /// # Errors
+    ///
+    /// [`PortError::unavailable`] if the database cannot be reached.
+    pub async fn head_positions(&self) -> Result<Vec<HeadPosition>, PortError> {
+        let connection = self.pool.get().await.map_err(pool_unavailable)?;
+        let rows = connection
+            .query(
+                "SELECT tenant_id, store_id, r.cursor_position, l.all_sent_until \
+                 FROM rollup_heads r LEFT JOIN store_liveness l USING (tenant_id, store_id)",
+                &[],
+            )
+            .await
+            .map_err(unavailable)?;
+        // Every row was written from ids, so none is left out in practice.
+        Ok(rows
+            .iter()
+            .filter_map(|row| {
+                let key = (
+                    row.get::<_, &str>(0).parse().ok()?,
+                    row.get::<_, &str>(1).parse().ok()?,
+                );
+                Some((key, (u64::try_from(row.get::<_, i64>(2)).ok()?, row.get(3))))
+            })
+            .collect())
     }
 
     /// The store's head as JSON text, or `None` where it has no head row yet.

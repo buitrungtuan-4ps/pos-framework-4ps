@@ -23338,6 +23338,93 @@
         "x-permission": "console.data.read"
       }
     },
+    "/admin/reports/live": {
+      "get": {
+        "tags": [
+          "reports"
+        ],
+        "summary": "Follows a tenant's reports. The tenant is the one the request names, as in every report route, because a\nconsole session belongs to none; the permission is the one those routes ask for.",
+        "operationId": "admin_reports_live",
+        "parameters": [
+          {
+            "name": "tenant_id",
+            "in": "query",
+            "description": "The tenant whose reports to follow (a 26-character ULID)",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "store_id",
+            "in": "query",
+            "description": "One store of it; every store when absent",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A stream of `changed` events, the first at once, each `{\"store_ids\": [...]}` with the stores whose reports changed, or none where more than 50 did: read the figures again. It ends after five minutes, and the next one asks for the session and its role again (ADR-0385). No figure",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "tenant_id is absent or not a ULID, or store_id is not one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The role lacks console.data.read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "The session holds five streams, or the node 2,000: read the reports from time to time instead",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session_cookie": []
+          }
+        ],
+        "x-permission": "console.data.read"
+      }
+    },
     "/admin/reports/revenue-by-store": {
       "get": {
         "tags": [
