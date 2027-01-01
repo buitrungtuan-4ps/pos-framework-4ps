@@ -16,6 +16,7 @@ export type CreateApiKeyResponse = Schemas["CreateApiKeyResponse"];
 export type PublishDevicesResponse = Schemas["DevicesPublished"];
 export type DeviceProposalSummary = Schemas["DeviceProposalSummary"];
 export type CreateTerminalResponse = Schemas["CreateTerminalResponse"];
+export type ProposeDeviceResponse = Schemas["ProposeDeviceResponse"];
 export type RegisterWebhookResponse = Schemas["RegisterWebhookResponse"];
 export type PublishedConfig = Schemas["PublishedConfig"];
 export type RolledBackConfig = Schemas["RolledBackConfig"];

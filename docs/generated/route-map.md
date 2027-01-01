@@ -260,6 +260,7 @@ From [`docs/openapi-admin.json`](../openapi-admin.json).
 | GET | `/admin/config/vendors` | `admin_read_vendors` | `session_cookie` | `console.data.read` | [`crates/pos-cloud/src/http/config_nodes/vendors.rs`](../../crates/pos-cloud/src/http/config_nodes/vendors.rs) |
 | PUT | `/admin/config/vendors` | `admin_publish_vendors` | `session_cookie` | `console.config.publish` | [`crates/pos-cloud/src/http/config_nodes/vendors.rs`](../../crates/pos-cloud/src/http/config_nodes/vendors.rs) |
 | GET | `/admin/countries` | `admin_list_countries` | `session_cookie` | `console.data.read` | [`crates/pos-cloud/src/http/countries.rs`](../../crates/pos-cloud/src/http/countries.rs) |
+| POST | `/admin/devices/printers` | `add_printer` | `session_cookie` | `console.devices.manage` | [`crates/pos-cloud-devices/src/routes/printers.rs`](../../crates/pos-cloud-devices/src/routes/printers.rs) |
 | GET | `/admin/devices/proposals` | `list_pending_devices` | `session_cookie` | `console.data.read` | [`crates/pos-cloud-devices/src/routes/proposals.rs`](../../crates/pos-cloud-devices/src/routes/proposals.rs) |
 | POST | `/admin/devices/proposals/{id}/agent` | `set_print_agent` | `session_cookie` | `console.devices.manage` | [`crates/pos-cloud-devices/src/routes/printers.rs`](../../crates/pos-cloud-devices/src/routes/printers.rs) |
 | POST | `/admin/devices/proposals/{id}/approve` | `approve_device` | `session_cookie` | `console.devices.manage` | [`crates/pos-cloud-devices/src/routes/proposals.rs`](../../crates/pos-cloud-devices/src/routes/proposals.rs) |
