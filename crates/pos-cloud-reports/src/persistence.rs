@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use store_postgres::{
     PostgresRollups, RollupDayColumn, RollupDayText, RollupKeptText, RollupRowsWrite,
-    RollupWriteError,
+    RollupWriteError, StoreReportedRow,
 };
 
 use pos_cloud_api::paging::{Page, PageRequest};
@@ -217,6 +217,18 @@ impl RollupStore for PostgresRollups {
         } else {
             Err(RollupError::MonthOutOfLog)
         }
+    }
+
+    async fn reported(
+        &self,
+        tenant: TenantId,
+        store_id: Option<StoreId>,
+        window: &RollupWindow,
+    ) -> Result<Vec<StoreReportedRow>, RollupError> {
+        let (from, to, _) = window.bounds();
+        self.stores_reported(tenant, store_id, (from, to))
+            .await
+            .map_err(store_error)
     }
 
     async fn ask_check(
