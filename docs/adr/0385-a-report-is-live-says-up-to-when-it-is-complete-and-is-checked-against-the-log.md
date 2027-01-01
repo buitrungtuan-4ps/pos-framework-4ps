@@ -35,9 +35,8 @@ the ones it opened with. Nothing compares a figure with the events it came from 
    `projector_interval_secs` stays: it covers a store whose pass failed, which is not tried again before it,
    and the custom values.
 2. **The screen follows.** `GET /admin/reports/live` answers server-sent events for a tenant, or for one of
-   its stores, with the permission the report reads have. The tenant is the one the request
-   names, as in every report route, because a console session belongs to none; the stream asks for the same
-   permission. A stream names only stores whose reports its listener may read. One session holds at most five
+   its stores, with the permission the report reads have. The tenant comes from the session, never from the
+   request. A stream names only stores whose reports its listener may read. One session holds at most five
    streams. An event carries store ids and no figure. A node
    reads the cursors four times a second while anybody listens, once for all its listeners. A stream ends
    after five minutes, so that signing in and permissions are asked again; the browser opens the next. A node
@@ -46,9 +45,7 @@ the ones it opened with. Nothing compares a figure with the events it came from 
    and a chain's at most once in five. A hidden tab closes its stream and reads when it is seen again.
 4. **Up to when a store has reported.** The heartbeat says how long ago, by the store server's own running
    clock, it found nothing waiting, and names the last event it had committed then. The cloud takes that time
-   off its own, and counts the store as reported only if it holds that event and has counted it. A batch of
-   events that is all the store had waiting says the same, so the time keeps up while a store sells. The age
-   counts the 15 seconds a request may take at most, so the time is never too late. A store counts as reported for a window if that time is within
+   off its own, and counts the store as reported only if it holds that event and has counted it. A store counts as reported for a window if that time is within
    three minutes of now, or later than any time zone could end the window's last day, and if everything the
    cloud received from it is counted.
 5. **`GET /admin/reports/coverage`** answers for one store or all active ones: the time up to which every
@@ -89,3 +86,20 @@ None. `projector_interval_secs` keeps its meaning as the fallback. The times abo
 - A store server whose release does not yet say when it found nothing waiting has no time to show, and its
   reports say so. A cloud that does not know the field ignores it.
 - A chain's screen can be five seconds older than the newest sale.
+
+## Amendment 1, 2027-01-01: a batch of events says it too
+
+To decision 4. A batch of events that is all the store had waiting makes the same statement, its last event
+being the one named, so the time keeps up while a store sells. Only the link that sends the outbox makes it:
+events the daily comparison sends again say nothing of what waits. The age also counts the 15 seconds a
+request may take at most, so the time the cloud works out is not later than the moment the store looked. The
+exception is a request the cloud reads only after the store gave up on it: its time can be too late by that
+delay, and an event committed in the meantime is missing from the log until the store's next batch brings it.
+
+## Amendment 2, 2027-01-01: the stream's tenant is the one the request names
+
+To decision 2. "The tenant comes from the session, never from the request" cannot hold: a console session
+belongs to an admin and to no tenant, and every report route takes the tenant from its request and asks for
+the role's permission. The stream does the same. It names only the stores of that tenant, which the report
+routes would answer for too, so it tells nobody of a store whose reports they may not read. Tying a session
+to a tenant would be a change of permissions and is not decided here.
