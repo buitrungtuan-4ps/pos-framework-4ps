@@ -86,3 +86,12 @@ None. `projector_interval_secs` keeps its meaning as the fallback. The times abo
 - A store server whose release does not yet say when it found nothing waiting has no time to show, and its
   reports say so. A cloud that does not know the field ignores it.
 - A chain's screen can be five seconds older than the newest sale.
+
+## Amendment 1, 2027-01-01: a batch of events says it too
+
+To decision 4. A batch of events that is all the store had waiting makes the same statement, its last event
+being the one named, so the time keeps up while a store sells. Only the link that sends the outbox makes it:
+events the daily comparison sends again say nothing of what waits. The age also counts the 15 seconds a
+request may take at most, so the time the cloud works out is not later than the moment the store looked. The
+exception is a request the cloud reads only after the store gave up on it: its time can be too late by that
+delay, and an event committed in the meantime is missing from the log until the store's next batch brings it.

@@ -710,7 +710,7 @@ async fn a_lease_bump_gives_an_automatic_store_a_new_symbol_with_its_lease() {
         tenant(),
         store_id(),
         serde_json::json!({
-            "locale": { "country_code": "VN" },
+            "locale": { "country_code": "VN", "timezone": "Asia/Ho_Chi_Minh" },
             "einvoice": {
                 "symbol_allocation": "EINVOICE_SYMBOL_ALLOCATION_AUTOMATIC",
                 "issue_moment": "EINVOICE_ISSUE_MOMENT_IMMEDIATE",
@@ -758,7 +758,7 @@ async fn a_lease_bump_gives_a_manual_store_no_symbol() {
     config_trees.seed_store_layer(
         tenant(),
         store_id(),
-        serde_json::json!({ "locale": { "country_code": "VN" } }),
+        serde_json::json!({ "locale": { "country_code": "VN", "timezone": "Asia/Ho_Chi_Minh" } }),
     );
     let router = ota_app(provisioned_admin(), config_trees.clone());
     let cookie = admin_cookie(&router).await;

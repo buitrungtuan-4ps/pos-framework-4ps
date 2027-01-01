@@ -177,11 +177,8 @@ impl<S: EdgeStore> Edge<S> {
             fresh_slips: Mutex::new(super::record_slip::FreshSlips::default()),
             requests: super::requests::Requests::new()?,
             turns: super::turn::Turns::default(),
-            issue_limit: RwLock::new(None),
             scale: Arc::new(super::orders::NoScale),
             card_terminal: None,
-            manual_weight_forbidden: std::sync::atomic::AtomicBool::new(false),
-            modifier_rows_law: RwLock::new(None),
         })
     }
 
@@ -209,53 +206,6 @@ impl<S: EdgeStore> Edge<S> {
     {
         self.card_terminal = Some(super::bills::CardTerminal(Arc::new(terminal)));
         self
-    }
-
-    /// Refuses every weight typed by hand from now on, as this binary's country pack forbids one
-    /// (ADR-0223 decision 3), whatever the store's setting says.
-    pub fn forbid_manual_weight(&self) {
-        self.manual_weight_forbidden
-            .store(true, std::sync::atomic::Ordering::Relaxed);
-    }
-
-    /// Records that this binary's country requires a receipt's modifier rows (ADR-0298 decision
-    /// 1), and whether it forbids `RECEIPT_MODIFIER_ROWS_OPTIONAL` besides.
-    pub fn require_modifier_rows(&self, optional_forbidden: bool) {
-        if let Ok(mut held) = self.modifier_rows_law.write() {
-            *held = Some(optional_forbidden);
-        }
-    }
-
-    /// Whether a receipt prints its modifier rows whatever its template says: while the country
-    /// requires them, unless the store's `receipt.modifier_rows` is `OPTIONAL` and the country does
-    /// not forbid that value. The country's required list, as the setting edits it, is the one rule
-    /// the cloud's template check reads too.
-    #[must_use]
-    pub fn modifier_rows_required(&self) -> bool {
-        let law = self.modifier_rows_law.read().map_or(None, |held| *held);
-        law.is_some_and(|optional_forbidden| {
-            optional_forbidden
-                || self.session().receipt.modifier_rows()
-                    != pos_proto::receipt::ReceiptModifierRows::Optional
-        })
-    }
-
-    /// Holds every e-invoice schedule to `limit`, the latest this binary's country lets an invoice
-    /// be issued after its sale (ADR-0229 decision 2), whatever the store's setting says.
-    pub fn limit_invoice_issue(&self, limit: Option<pos_proto::einvoice::IssueLimit>) {
-        if let Ok(mut held) = self.issue_limit.write() {
-            *held = limit;
-        }
-    }
-
-    /// Whether a weight may be typed by hand here: the store's `weighing.manual_entry`, unless the
-    /// country forbids it.
-    #[must_use]
-    pub fn manual_weight_allowed(&self) -> bool {
-        !self
-            .manual_weight_forbidden
-            .load(std::sync::atomic::Ordering::Relaxed)
-            && self.session().weighing.manual_entry()
     }
 
     /// The PIN lockout sign-ins and approvals share ([`Lockout`], ADR-0030).

@@ -68,7 +68,7 @@ async fn app_with_queue() -> (
     trees.seed_store_layer(
         tenant(),
         store_id(),
-        serde_json::json!({ "locale": { "country_code": "VN" } }),
+        serde_json::json!({ "locale": { "country_code": "VN", "timezone": "Asia/Ho_Chi_Minh" } }),
     );
     let submissions = InMemorySubmissions::default();
     submissions.record(original()).await.expect("record");
@@ -410,7 +410,7 @@ async fn hq_approves_or_declines_a_request_and_the_store_learns_it_on_its_einvoi
     trees.seed_store_layer(
         tenant(),
         store_id(),
-        serde_json::json!({ "locale": { "country_code": "VN" }, "einvoice": { "symbol": "1C23MAA" } }),
+        serde_json::json!({ "locale": { "country_code": "VN", "timezone": "Asia/Ho_Chi_Minh" }, "einvoice": { "symbol": "1C23MAA" } }),
     );
     queue.record(pending(REQUEST, BILL)).await.expect("record");
     let other = "01KGGGGGGGGGGGGGGGGGGGGGGG";
