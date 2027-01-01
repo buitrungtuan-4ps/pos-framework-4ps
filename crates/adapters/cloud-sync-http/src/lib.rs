@@ -48,12 +48,14 @@
 
 mod claim;
 mod client;
+mod connection;
 mod link;
 mod packed;
 mod wire;
 
 pub use claim::{Collection, HttpClaim, OpenedClaim};
 pub use client::HttpCloudSync;
+pub use connection::{Again, CloudConnection, CloudRequest, trust_store};
 pub use link::{HttpLink, MAX_BATCH, MAX_BODY_BYTES, REQUEST_TIMEOUT};
 pub use packed::unpack;
 pub use wire::{

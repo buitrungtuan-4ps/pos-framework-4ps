@@ -12,7 +12,7 @@ use core::sync::atomic::{AtomicU32, Ordering};
 use core::time::Duration;
 use std::sync::Arc;
 
-use cloud_sync_http::{HttpLink, HttpTransport};
+use cloud_sync_http::{CloudConnection, HttpLink, HttpTransport};
 use pos_core::business_date::derive_business_date;
 use pos_ports::message_link::MessageLink as _;
 use pos_proto::ClockSource as _;
@@ -285,8 +285,9 @@ impl<T: HttpTransport + Clone> LogCompare<T> {
         serde_json::from_slice(&response.body).map_err(failed)
     }
 
-    /// Compares whenever it is due, for as long as the process lives. Nothing here stops a sale.
-    async fn run(self) {
+    /// Compares whenever it is due, for as long as the process lives, and calls `rest` after each time.
+    /// Nothing here stops a sale.
+    async fn run(self, rest: impl Fn()) {
         let mut due = Due::first(Instant::now(), self.edge.store_id());
         loop {
             tokio::time::sleep(LOOK_EVERY).await;
@@ -295,6 +296,7 @@ impl<T: HttpTransport + Clone> LogCompare<T> {
                 continue;
             }
             let outcome = self.compare_once(now).await;
+            rest();
             log(&outcome);
             due = due.after(Instant::now(), &outcome);
         }
@@ -330,8 +332,15 @@ pub fn spawn(edge: Arc<Edge<SqliteStore>>, config: &EdgeConfig) {
             return;
         };
         let roots = crate::cloud_roots::load(ca_file).await;
-        match CloudHttpClient::trusting(&cloud_url, credential, &roots) {
-            Ok(client) => LogCompare::new(edge, client, PACE).run().await,
+        // A connection of its own, closed after each comparison: what is sent again in bulk must not hold a
+        // sale up.
+        match CloudConnection::trusting(&cloud_url, &roots) {
+            Ok(connection) => {
+                let client = CloudHttpClient::over(&connection, credential);
+                LogCompare::new(edge, client, PACE)
+                    .run(|| connection.close())
+                    .await;
+            }
             Err(error) => tracing::error!(%error, "the log cannot be compared with the cloud's"),
         }
     });

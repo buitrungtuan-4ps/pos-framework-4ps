@@ -116,3 +116,9 @@ tower-http's gzip are in the lock file already.
 - One lost packet delays every request on the connection by one retransmission.
 - An operator who counts connections sees stores as few and long, not many and short.
 - Where no proxy compresses in front of the cloud, answers travel as they are; requests are compressed.
+
+## Amendment 1 — 2027-01-01: the pause between two moves ends at one minute
+
+Decision 4's pause doubles to 1 minute, not 5, and has a random part, so a fleet does not move in step. It holds
+back the next move, never a request. After five minutes a store could still be on a dead server although the
+other had long been back, and one move a minute from each store costs next to nothing.
