@@ -16,7 +16,6 @@ use std::sync::Arc;
 use pos_country::CountryModule;
 use pos_proto::einvoice::{EInvoiceKind, PublishedEInvoice};
 use pos_proto::ids::{StoreId, TenantId};
-use pos_proto::locale::CountryCode;
 use pos_proto::time::Timestamp;
 use pos_proto::ulid::Ulid;
 use store_postgres::{HeldVoidRow, RecordOutcome, SubmissionRow};
@@ -24,9 +23,9 @@ use store_postgres::{HeldVoidRow, RecordOutcome, SubmissionRow};
 use super::feed::{
     FeedFuture, STATE_PENDING, STATE_REJECTED, SubmissionStore, is_taken, kind_token,
 };
+use super::store_date::{StorePlace, local_date, store_place, written};
 use super::symbols::{SymbolLedger, allocate};
 use crate::config_tree::ConfigTreeStore;
-use crate::http::config_nodes::utc_year;
 
 /// Why a correction was not recorded.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -35,6 +34,8 @@ pub enum CorrectionError {
     BelowZero,
     /// The store's country has no rule to allocate the tenant's correction symbol from.
     NoRule,
+    /// The store has no timezone published, so its date cannot be told (ADR-0391 decision 2).
+    NoTimezone,
     /// The named store could not be read or written.
     Unavailable(&'static str),
 }
@@ -93,8 +94,8 @@ impl Correction {
 
 /// Numbers `correction` of `original` under the tenant's correction symbol and records it as
 /// `invoice_id`, `PENDING` and due at once; answers the row recorded under that id, and whether this
-/// call recorded it. The symbol is the ledger's for this year, or allocated
-/// from `country`'s rule.
+/// call recorded it. The correction is dated at `place`, and its symbol is the ledger's for that year, or
+/// allocated from the country's rule.
 ///
 /// # Errors
 ///
@@ -103,7 +104,7 @@ impl Correction {
 pub async fn record_correction(
     submissions: &dyn SubmissionStore,
     ledger: &dyn SymbolLedger,
-    country: Option<&dyn CountryModule>,
+    place: &StorePlace,
     original: &SubmissionRow,
     correction: Correction,
     invoice_id: Ulid,
@@ -130,7 +131,16 @@ pub async fn record_correction(
     {
         return Err(CorrectionError::BelowZero);
     }
-    let symbol = correction_symbol(ledger, country, tenant, now).await?;
+    // One reading of the clock, in the zone of the store whose invoice is corrected: it dates the
+    // correction and picks the year of its symbol (ADR-0391 decision 2).
+    let date = place
+        .zone
+        .as_ref()
+        .and_then(|zone| local_date(now, zone))
+        .ok_or(CorrectionError::NoTimezone)?;
+    let countries = crate::countries::registry();
+    let country = place.country.and_then(|code| countries.get(code));
+    let symbol = correction_symbol(ledger, country, tenant, date.year(), now).await?;
     let last = submissions
         .last_number(tenant, symbol.clone())
         .await
@@ -149,7 +159,7 @@ pub async fn record_correction(
         invoice_id: invoice_id.to_string(),
         invoice_number: format!("{symbol}/{sequence:08}"),
         kind: kind_token(correction.kind).to_owned(),
-        issued_on: utc_date(now_ms),
+        issued_on: written(date),
         total_minor: correction.total_minor,
         buyer_subject_id: None,
         corrects_invoice_number: Some(original.invoice_number.clone()),
@@ -181,15 +191,15 @@ pub async fn record_correction(
         .ok_or(CorrectionError::Unavailable("e-invoice submissions"))
 }
 
-/// The tenant's correction symbol for this year: the ledger's, or a new one allocated from
+/// The tenant's correction symbol for `year`: the ledger's, or a new one allocated from
 /// `country`'s rule (ADR-0240 decision 6).
 async fn correction_symbol(
     ledger: &dyn SymbolLedger,
     country: Option<&dyn CountryModule>,
     tenant: TenantId,
+    year: i16,
     now: Timestamp,
 ) -> Result<String, CorrectionError> {
-    let year = utc_year(now);
     let year_digits = format!("{:02}", year.rem_euclid(100));
     let held = ledger
         .list(tenant)
@@ -208,26 +218,26 @@ async fn correction_symbol(
 
 /// What a correction reads of a store's configuration: its effective `einvoice` node and its
 /// country. Object-safe, so the feed holds it beside the ledger.
-pub trait StoreEInvoice: Send + Sync {
-    /// The store's effective `einvoice` node (the default where none is published) and the country
+pub trait StoreEInvoice: std::fmt::Debug + Send + Sync {
+    /// The store's effective `einvoice` node (the default where none is published) and the place
     /// its `locale` node names.
     fn read(
         &self,
         tenant: TenantId,
         store: StoreId,
-    ) -> FeedFuture<'_, (PublishedEInvoice, Option<CountryCode>)>;
+    ) -> FeedFuture<'_, (PublishedEInvoice, StorePlace)>;
 }
 
 /// [`StoreEInvoice`] over the configuration trees.
 #[derive(Debug, Clone)]
 pub struct Trees<Cfg>(pub Cfg);
 
-impl<Cfg: ConfigTreeStore + Send + Sync> StoreEInvoice for Trees<Cfg> {
+impl<Cfg: ConfigTreeStore + std::fmt::Debug + Send + Sync> StoreEInvoice for Trees<Cfg> {
     fn read(
         &self,
         tenant: TenantId,
         store: StoreId,
-    ) -> FeedFuture<'_, (PublishedEInvoice, Option<CountryCode>)> {
+    ) -> FeedFuture<'_, (PublishedEInvoice, StorePlace)> {
         Box::pin(async move {
             let Some(tree) = self
                 .0
@@ -235,7 +245,7 @@ impl<Cfg: ConfigTreeStore + Send + Sync> StoreEInvoice for Trees<Cfg> {
                 .await
                 .map_err(|e| e.to_string())?
             else {
-                return Ok((PublishedEInvoice::default(), None));
+                return Ok((PublishedEInvoice::default(), StorePlace::default()));
             };
             let node = tree
                 .record
@@ -243,10 +253,7 @@ impl<Cfg: ConfigTreeStore + Send + Sync> StoreEInvoice for Trees<Cfg> {
                 .get(PublishedEInvoice::NODE)
                 .and_then(|node| serde_json::from_value(node.clone()).ok())
                 .unwrap_or_default();
-            Ok((
-                node,
-                crate::http::locale_node::published_country(&tree.record),
-            ))
+            Ok((node, store_place(&tree.record)))
         })
     }
 }
@@ -255,7 +262,7 @@ impl<Cfg: ConfigTreeStore + Send + Sync> StoreEInvoice for Trees<Cfg> {
 /// queue it records a store's correction requests in (ADR-0250).
 #[derive(Clone)]
 pub struct Corrector {
-    /// The stores' `einvoice` nodes and countries.
+    /// The stores' `einvoice` nodes and places.
     pub settings: Arc<dyn StoreEInvoice>,
     /// The tenants' symbols.
     pub ledger: Arc<dyn SymbolLedger>,
@@ -407,7 +414,7 @@ pub async fn correct_voided_bill(
     let earlier = submissions
         .corrections_of(tenant, original.invoice_number.clone())
         .await?;
-    let (node, country) = corrector.settings.read(tenant, store).await?;
+    let (node, place) = corrector.settings.read(tenant, store).await?;
     let kind = match applied {
         Some(kind) => kind,
         None => match corrector
@@ -423,12 +430,10 @@ pub async fn correct_voided_bill(
     let Some(correction) = void_correction(kind, standing_total(&original, &earlier)) else {
         return Ok(VoidOutcome::Nothing);
     };
-    let countries = crate::countries::registry();
-    let country = country.and_then(|code| countries.get(code));
     match record_correction(
         submissions,
         corrector.ledger.as_ref(),
-        country,
+        &place,
         &original,
         correction,
         void_event,
@@ -445,7 +450,8 @@ pub async fn correct_voided_bill(
     }
 }
 
-/// `YYYY-MM-DD` of `ms` in UTC.
+/// `YYYY-MM-DD` of `ms` in UTC, for the operator's own records: an invoice's date is its store's
+/// ([`super::store_date`]).
 #[must_use]
 pub fn utc_date(ms: i64) -> String {
     let days = ms.div_euclid(86_400_000);

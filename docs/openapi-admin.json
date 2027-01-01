@@ -9445,7 +9445,7 @@
             }
           },
           "422": {
-            "description": "The store's country has no allocation rule, or the store has published no country: type the symbol by hand (`E_INVOICE_SYMBOL_NO_RULE` on `symbol`)",
+            "description": "The store's country has no allocation rule, or the store has published no country: type the symbol by hand (`E_INVOICE_SYMBOL_NO_RULE` on `symbol`), or it has published no timezone, which the year is read in (`TIMEZONE_NOT_PUBLISHED`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -13967,7 +13967,7 @@
             }
           },
           "422": {
-            "description": "The store's country has no symbol rule for the correction symbol (`E_INVOICE_SYMBOL_NO_RULE` on `symbol`)",
+            "description": "The store's country has no symbol rule for the correction symbol (`E_INVOICE_SYMBOL_NO_RULE` on `symbol`), or the store has published no timezone, which the correction is dated in (`TIMEZONE_NOT_PUBLISHED`)",
             "content": {
               "application/json": {
                 "schema": {
