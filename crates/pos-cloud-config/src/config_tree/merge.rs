@@ -46,9 +46,8 @@ fn merge_into(base: &mut Value, overlay: &Value) {
 
 /// Applies an RFC 7386 merge patch to `target` in place.
 ///
-/// In a patch, an object recurses, a `null` deletes the key, and any other value replaces. This is
-/// exactly what a store does to a snapshot to reach the next version, so sender and receiver share
-/// this one definition ([ADR-0033](../../../../docs/adr/0033-config-tree.md)).
+/// In a patch, an object recurses, a `null` deletes the key, and any other value replaces. The
+/// tests hold [`diff`] to it ([ADR-0033](../../../../docs/adr/0033-config-tree.md)).
 pub fn apply_merge_patch(target: &mut Value, patch: &Value) {
     let Value::Object(patch_map) = patch else {
         // A non-object patch replaces the target wholesale (RFC 7386 §2).

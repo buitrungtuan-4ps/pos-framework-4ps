@@ -49,11 +49,13 @@
 mod claim;
 mod client;
 mod link;
+mod packed;
 mod wire;
 
 pub use claim::{Collection, HttpClaim, OpenedClaim};
 pub use client::HttpCloudSync;
 pub use link::{HttpLink, MAX_BATCH, MAX_BODY_BYTES, REQUEST_TIMEOUT};
+pub use packed::unpack;
 pub use wire::{
     HttpResponse, HttpTransport, TlsHttpTransport, TransportError, Unreached, unreached,
 };
