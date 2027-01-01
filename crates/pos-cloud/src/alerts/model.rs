@@ -94,9 +94,13 @@ pub enum AlertKind {
     /// ([ADR-0381](../../../../docs/adr/0381-a-store-compares-its-log-with-the-clouds-once-a-day.md)
     /// decision 6). Clears once a comparison finds no such day, or a person acknowledged each with a reason.
     EventsMissing,
-    /// A store sent again events the cloud had lost, so the store's reports may count them twice until they
-    /// are built again ([ADR-0357](../../../../docs/adr/0357-the-rollup-reset-empties-the-stores-rows.md)).
-    /// Stays until a person closes it: nothing says that the reports are right.
+    /// A closed day's figures are not what the log gives
+    /// ([ADR-0385](../../../../docs/adr/0385-a-report-is-live-says-up-to-when-it-is-complete-and-is-checked-against-the-log.md)
+    /// decision 8). Clears once each such day is found equal, or a person acknowledged it with a reason.
+    ReportsDiffer,
+    /// A store sent again events the cloud had lost. Its reports count each once
+    /// ([ADR-0384](../../../../docs/adr/0384-a-report-counts-an-event-once-by-its-id.md)). Stays until a
+    /// person closes it: that the cloud lost them is for a person to look into.
     EventsResent,
     /// The copies of the cloud's own database do not keep up, or there are none
     /// ([ADR-0388](../../../../docs/adr/0388-the-cloud-recovers-to-minutes-and-grows-by-adding-a-server.md)
@@ -120,6 +124,7 @@ impl AlertKind {
         Self::OrdersUnserved,
         Self::OrdersExpired,
         Self::EventsMissing,
+        Self::ReportsDiffer,
         Self::EventsResent,
         Self::BackupBehind,
     ];
@@ -141,6 +146,7 @@ impl AlertKind {
             Self::OrdersUnserved => "orders_unserved",
             Self::OrdersExpired => "orders_expired",
             Self::EventsMissing => "events_missing",
+            Self::ReportsDiffer => "reports_differ",
             Self::EventsResent => "events_resent",
             Self::BackupBehind => "backup_behind",
         }
@@ -180,6 +186,7 @@ impl AlertKind {
             | Self::ChainBroken
             | Self::EInvoiceOverdue
             | Self::EventsMissing
+            | Self::ReportsDiffer
             | Self::BackupBehind => AlertSeverity::Critical,
         }
     }

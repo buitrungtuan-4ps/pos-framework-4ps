@@ -6,6 +6,7 @@
 
 use core::num::NonZeroU32;
 
+use pos_cloud_reports::dashboard::check::{Checked, check_day};
 use pos_cloud_reports::dashboard::projection::RollupError;
 use pos_cloud_reports::dashboard::rows::pass::{PassSettings, project_rows};
 use pos_contract_tests::fixtures;
@@ -17,7 +18,7 @@ use pos_proto::events::EventType;
 use pos_proto::ids::{EventId, StoreId, TenantId};
 use pos_proto::ulid::Ulid;
 use serde_json::json;
-use store_postgres::PostgresStore;
+use store_postgres::{DayToCheck, PostgresStore};
 use tokio_postgres::NoTls;
 
 pub(crate) type Event = EventEnvelope<RawPayload>;
@@ -148,6 +149,29 @@ impl Bench {
     pub(crate) async fn reset(&self) {
         let done = self.pg.rollups().reset(self.tenant, self.store).await;
         assert!(done.expect("reset"));
+    }
+
+    /// The store's day `day`, as the check is given it.
+    pub(crate) async fn check(&self, day: u8) -> Checked {
+        let day = DayToCheck {
+            tenant: self.tenant,
+            store: self.store,
+            business_date: format!("{:04}-11-{day:02}", self.year),
+        };
+        check_day(&self.pg.rollups(), &day, 7, 1_000)
+            .await
+            .expect("a check")
+    }
+
+    /// The store's days that are due on `today`.
+    pub(crate) async fn due(&self, today: &str) -> Vec<String> {
+        let rollups = self.pg.rollups();
+        let due = rollups.days_to_check(today, false, 1_000_000).await;
+        due.expect("the days")
+            .into_iter()
+            .filter(|day| day.store == self.store)
+            .map(|day| day.business_date)
+            .collect()
     }
 
     /// How many rows hold the store's counted ids.

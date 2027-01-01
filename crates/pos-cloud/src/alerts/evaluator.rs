@@ -90,6 +90,8 @@ pub struct ReadModels<Rg, Fl, Wh> {
     /// What the daily comparisons left behind, which raises `events_missing` and `events_resent` (ADR-0381), or
     /// `None`.
     pub missing_events: Option<Arc<dyn super::missing::MissingEvents>>,
+    /// What the checks of closed days found, which raises `reports_differ` (ADR-0385), or `None`.
+    pub differing_reports: Option<Arc<dyn super::differ::DifferingReports>>,
     /// Whether this cloud's server copies its own database, so that copies which stop raise `backup_behind`
     /// (ADR-0388). Off where somebody else keeps the database.
     pub copies_its_database: bool,
@@ -274,6 +276,8 @@ where
             .await
             .map_err(|e| e.to_string())?,
     );
+    let differing = models.differing_reports.as_deref();
+    firing.extend(super::differ::differ_alerts(differing, &tenant_ids).await);
     if models.copies_its_database {
         firing.extend(super::backup::backup_behind(&health, now));
     }
