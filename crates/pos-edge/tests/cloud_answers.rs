@@ -21,8 +21,8 @@ use pos_proto::ids::StoreId;
 use pos_proto::ulid::Ulid;
 use serde_json::{Value, json};
 
-/// What each request asked for, in order: its query, and the encodings it takes.
-type Asked = Arc<Mutex<Vec<(Option<String>, Option<String>)>>>;
+/// What each request asked for, in order: its path and query, and the encodings it takes.
+type Asked = Arc<Mutex<Vec<(String, Option<String>)>>>;
 
 fn compressed(answer: &Value) -> impl IntoResponse + use<> {
     let mut packed = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
@@ -50,16 +50,18 @@ async fn store_of(answer: fn(bool) -> Value) -> (ConfigHttpTransport, Asked) {
             .get(header::ACCEPT_ENCODING)
             .and_then(|value| value.to_str().ok())
             .map(str::to_owned);
-        let query = uri.query().map(str::to_owned);
-        let answer = answer(query.is_some());
-        seen.lock().expect("asked").push((query, takes.clone()));
+        let answer = answer(uri.query().is_some());
+        let target = uri.path_and_query().expect("a path").to_string();
+        seen.lock().expect("asked").push((target, takes.clone()));
         if takes.as_deref() == Some("gzip") {
             compressed(&answer).into_response()
         } else {
             axum::Json(answer).into_response()
         }
     }));
-    let cloud = stand_in::cloud(router).await;
+    let mut cloud = stand_in::cloud(router).await;
+    // The `/sync` routes live at the origin, whatever path the configured URL carries.
+    cloud.url.set_path("/ignored/base/path");
     let client =
         CloudHttpClient::trusting(&cloud.url, "posdev_fake", &[cloud.root]).expect("a client");
     let store = StoreId::new(Ulid::from_u128(1));
@@ -84,11 +86,12 @@ async fn a_store_sent_a_delta_asks_for_the_whole_and_is_given_it_compressed() {
     assert_eq!(given.config_version_id, "01TO");
     assert_eq!(given.document, json!({ "note": "the whole" }));
     let gzip = Some("gzip".to_owned());
+    let config = format!("/sync/stores/{}/config", Ulid::from_u128(1));
     assert_eq!(
         *asked.lock().expect("asked"),
         [
-            (Some("held_version=01FROM".to_owned()), gzip.clone()),
-            (None, gzip)
+            (format!("{config}?held_version=01FROM"), gzip.clone()),
+            (config, gzip)
         ]
     );
 }

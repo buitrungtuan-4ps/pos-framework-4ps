@@ -118,7 +118,14 @@ async fn two_nodes_run_each_job_once_and_hand_it_over_when_the_leader_goes() {
     // The leader dies: its task is aborted and its connection closes, as a crash closes it.
     first.abort();
     let _ = first.await;
-    assert_eq!(projector.read().0, 0, "the dead node runs nothing");
+    // Its jobs are tasks of their own: the runtime ends them just after, on whichever thread has them.
+    // Long before the lease is over, which is what keeps two nodes from running one job.
+    let ended = tokio::time::timeout(TIMINGS.heartbeat, async {
+        while projector.read().0 + webhooks.read().0 > 0 {
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+    });
+    assert!(ended.await.is_ok(), "the dead node runs nothing");
     // The second node wins at its next heartbeat and starts one lease later.
     tokio::time::sleep(Duration::from_secs(5)).await;
     assert_eq!(

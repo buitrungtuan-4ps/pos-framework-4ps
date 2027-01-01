@@ -29,6 +29,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { configToml } from "../src/installers.mjs";
 import { startCloud, totp } from "./cloud.mjs";
 
 /** The store binary. `POS_EDGE_BIN` overrides it. */
@@ -123,14 +124,19 @@ async function storeBox(cloud, store) {
   writeFileSync(vaultKey, randomBytes(32), { mode: 0o600 });
   writeFileSync(
     config,
-    [
-      `store_id = "${store.store_id}"`,
-      `cloud_url = "${cloud.consoleURL}"`,
-      `cloud_ca_file = "${cloud.caFile}"`,
-      `bind = "127.0.0.1:${port}"`,
-      `store_path = "${join(directory, "store.sqlite")}"`,
-      "",
-    ].join("\n"),
+    // The file the console's wizard writes for this store, and the one line an operator adds for a cloud on
+    // a private CA.
+    configToml({
+      storeName: "",
+      storeId: store.store_id,
+      tenantLabel: "",
+      tenantId: "",
+      cloudUrl: cloud.consoleURL,
+      cloudHost: "",
+      bindPort: String(port),
+      key: null,
+      storePath: join(directory, "store.sqlite"),
+    }) + `cloud_ca_file = "${cloud.caFile}"\n`,
   );
   const lines = [];
   let child = null;
@@ -271,6 +277,26 @@ async function main() {
           ? true
           : undefined,
     );
+
+    // What the store writes reaches the cloud from that file as it is: a till is paired, and the cloud hears.
+    const pairingCode = await until("the edge to say its pairing code", () =>
+      edge.lines.map((line) => /pair\?code=([A-Z0-9-]+)/u.exec(line.text)?.[1]).findLast(Boolean),
+    );
+    const paired = await fetch(`${edge.baseURL}/api/pair`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ code: pairingCode }),
+    });
+    if (!paired.ok) {
+      throw new Error(`the box refused its pairing code: ${paired.status} ${await paired.text()}`);
+    }
+    await until("the cloud to hear of the paired till", async () => {
+      const heard = await cloud.call(
+        "GET",
+        `/admin/stores/${store.store_id}/devices/admitted?tenant_id=${tenant.tenant_id}`,
+      );
+      return JSON.stringify(heard).includes("device_id") ? true : undefined;
+    });
 
     // Lock the store to the first version, untimed, and wait until it runs it.
     await setting("package.locked_version_id", versions[0]);

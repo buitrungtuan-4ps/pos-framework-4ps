@@ -352,17 +352,6 @@ bind = "0.0.0.0:$BindPort"
 # System32. The systemd unit sets WorkingDirectory= and has no such problem.
 store_path = "$storeToml"
 
-# Where this store publishes its committed events. Both values are the whole fleet's, not this
-# store's, and they must match the [nats] section of cloud.toml on the cloud box — which is why
-# they are generated rather than typed. The server URL is NOT here: it carries the broker token,
-# so it lives in the env file below.
-#
-# Keep this table LAST. Everything above it is a top-level key, and a commented line moved below
-# this header would be read as part of [nats] and refused at load.
-[nats]
-stream = "POS_FLEET"
-subject = "pos.fleet.events"
-
 "@
 # UTF-8 without a BOM: the TOML parser reads a leading BOM as part of the first key and refuses
 # the file. Set-Content -Encoding utf8 writes one on Windows PowerShell 5.1, which is what ships.
@@ -415,14 +404,6 @@ if (-not $SyncKey -and $AskSyncKey) {
 if ($SyncKey) {
     $environment += "POS_EDGE_SYNC_KEY=$SyncKey"
 }
-
-# Without an event-bus URL the box publishes its events over HTTPS to the cloud with its device
-# credential. Add one only if your cloud runs the NATS stream for store events. It is ONE secret
-# shared by the whole fleet, held on the cloud box, so the console cannot fill it in without
-# spreading it across every machine in the estate. Recover it on the cloud box, then add it here
-# and restart:
-#
-#   $env = 'POS_EDGE_NATS_URL=tls://:<that token>@<your cloud host>:4222'
 
 New-ItemProperty -Path $key -Name 'Environment' -PropertyType MultiString -Value $environment -Force | Out-Null
 

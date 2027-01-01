@@ -13,7 +13,9 @@ use pos_proto::ids::{StoreId, SubjectId};
 use pos_proto::time::Timestamp;
 use serde::Deserialize;
 
-use super::{CloudHttpClient, CloudResponse, RELAY_REQUEST_TIMEOUT};
+use cloud_sync_http::{Again, HttpResponse};
+
+use super::{CloudHttpClient, RELAY_REQUEST_TIMEOUT};
 use crate::delivery_answers::{AnswerBody, AnswerTransport, Posted};
 use crate::held_request::{CONFIG_VERSION_HEADER, HeldRequest};
 use crate::relay_client::{PendingOrderDto, RelayTransport, RelayTransportError, StoreOutcome};
@@ -47,12 +49,11 @@ impl RelayHttpTransport {
     }
 
     /// One pull, whatever it says of the configuration.
-    async fn pull_once(&self) -> Result<CloudResponse, RelayTransportError> {
-        let path = relay_pull_path(self.store_id);
-        let query = self.held.query();
+    async fn pull_once(&self) -> Result<HttpResponse, RelayTransportError> {
+        let path = format!("{}?{}", relay_pull_path(self.store_id), self.held.query());
         let response = self
             .client
-            .request_full(&hyper::Method::GET, &path, Some(&query), Vec::new())
+            .get(&path)
             .await
             .map_err(|error| RelayTransportError::new(error.to_string()))?;
         match response.status {
@@ -91,11 +92,12 @@ impl RelayTransport for RelayHttpTransport {
         let body = serde_json::to_vec(outcome).map_err(|error| {
             RelayTransportError::new(format!("the ack body could not be encoded: {error}"))
         })?;
-        let (status, _body) = self
-            .client
-            .request(&hyper::Method::POST, &path, None, body)
-            .await
-            .map_err(|error| RelayTransportError::new(error.to_string()))?;
+        // Safe to send again: an ack changes only a row that still waits.
+        let HttpResponse { status, .. } =
+            self.client
+                .post(&path, body, Again::AfterABreak)
+                .await
+                .map_err(|error| RelayTransportError::new(error.to_string()))?;
         match status {
             // The cloud answers 204 whether or not the row was still pending: acking twice is not an
             // error, which is what makes at-least-once redelivery safe.
@@ -145,13 +147,8 @@ pub(super) async fn fetch_recipient(
     store_id: StoreId,
     subject_id: SubjectId,
 ) -> Result<Option<SubjectRecord>, RelayTransportError> {
-    let (status, body) = client
-        .request(
-            &hyper::Method::GET,
-            &recipient_path(store_id, subject_id),
-            None,
-            Vec::new(),
-        )
+    let HttpResponse { status, body, .. } = client
+        .get(&recipient_path(store_id, subject_id))
         .await
         .map_err(|error| RelayTransportError::new(error.to_string()))?;
     match status {
@@ -187,14 +184,10 @@ impl AnswerTransport for RelayHttpTransport {
     async fn post(&self, body: &AnswerBody) -> Result<Posted, RelayTransportError> {
         let bytes = serde_json::to_vec(body)
             .map_err(|_| RelayTransportError::new("the answer could not be encoded"))?;
-        let (status, _body) = self
+        // Safe to send again: the cloud gives the vendor the same idempotency key for the same answer.
+        let HttpResponse { status, .. } = self
             .client
-            .request(
-                &hyper::Method::POST,
-                &answers_path(self.store_id),
-                None,
-                bytes,
-            )
+            .post(&answers_path(self.store_id), bytes, Again::AfterABreak)
             .await
             .map_err(|error| RelayTransportError::new(error.to_string()))?;
         Ok(Posted::of_status(status))
