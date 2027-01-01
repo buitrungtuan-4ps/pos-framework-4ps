@@ -56,6 +56,10 @@ impl StoreCatalog for PostgresStore {
     async fn active_stores(&self) -> Result<Vec<(TenantId, StoreId)>, PortError> {
         self.list_active_stores().await
     }
+
+    async fn stores_to_count(&self) -> Result<Vec<(TenantId, StoreId)>, PortError> {
+        self.list_stores_to_count().await
+    }
 }
 
 /// A row the sweep read, as the record it masks: `fetch_due` and `fetch_expired` return only

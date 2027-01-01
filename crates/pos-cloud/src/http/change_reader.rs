@@ -222,7 +222,7 @@ where
             let tree = self
                 .reader
                 .config_trees
-                .load_for_sync(self.tenant_id, store_id, None)
+                .load(self.tenant_id, store_id)
                 .await
                 .map_err(|error| error.to_string())?
                 .map(|versioned| Arc::new(versioned.record));

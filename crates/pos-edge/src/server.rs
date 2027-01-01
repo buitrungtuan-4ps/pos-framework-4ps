@@ -10,7 +10,7 @@ use store_lan_serve::{HttpsBits, HttpsSide};
 
 use tokio::net::TcpListener;
 
-use cloud_sync_http::{HttpCloudSync, TlsHttpTransport};
+use cloud_sync_http::{CloudConnection, HttpCloudSync, TlsHttpTransport};
 use key_vault_keyring::OsVault;
 use pos_core::activation::ActivationStanding;
 use pos_ports::config_store::ConfigStore;
@@ -1286,7 +1286,15 @@ where
     P: crate::print_agent::PrintAgents + 'static,
     V: KeyVault,
 {
-    let (edge, cloud) = (wiring.edge, (wiring.cloud_url, wiring.cloud_roots));
+    let edge = wiring.edge;
+    // One connection, whatever credential each loop presents on it (ADR-0386).
+    let cloud = match CloudConnection::trusting(wiring.cloud_url, wiring.cloud_roots) {
+        Ok(connection) => connection,
+        Err(error) => {
+            tracing::error!(%error, "no connection can be made of cloud_url; running without cloud sync");
+            return CloudSurface::without_sync(app);
+        }
+    };
     let sync_key = resolve_sync_key(vault).await;
     // The signal that releases the stopping store's last beat. Created here so the sender
     // travels back out to whoever owns the lifetime and the receiver goes into the loop —
@@ -1295,7 +1303,9 @@ where
     let mut keyed_client = None;
     let mut farewell = None;
     let rail = event_rail::connect_nats(nats).await;
-    if let Some(loops) = spawn_cloud_loops(wiring, sync_key, shutdown_rx, drained_rx, grid_file) {
+    if let Some(loops) =
+        spawn_cloud_loops(wiring, &cloud, sync_key, shutdown_rx, drained_rx, grid_file)
+    {
         keyed_client = Some(loops.client);
         farewell = Some(FarewellBeat {
             drained: drained_tx,
@@ -1305,11 +1315,11 @@ where
     // The event rail is spawned beside the `/sync` loops rather than inside them: it has its
     // own endpoint and presents the device credential whatever key the loops use
     // (ADR-0087, ADR-0143).
-    let publisher = event_rail::spawn_event_publish(edge, rail, cloud, vault, shutdown_rx).await;
+    let publisher = event_rail::spawn_event_publish(edge, rail, &cloud, vault, shutdown_rx).await;
     // The till's lookups go out beside the loops, over the device credential (ADR-0214).
-    let app = gateway_link::with_gateway(app, edge.store_id(), cloud, vault).await;
+    let app = gateway_link::with_gateway(app, edge.store_id(), &cloud, vault).await;
     // The store server's intermediate, kept current over the device credential (ADR-0281).
-    store_lan_link::spawn_renewal(edge.store_id(), cloud, vault, state_dir, shutdown_rx).await;
+    store_lan_link::spawn_renewal(edge.store_id(), &cloud, vault, state_dir, shutdown_rx).await;
     CloudSurface {
         app,
         cloud: keyed_client,

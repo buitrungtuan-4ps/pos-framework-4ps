@@ -466,6 +466,7 @@ name = "cloud-sync-http"
 version = "0.1.0"
 dependencies = [
  "bytes",
+ "flate2",
  "http-body-util",
  "hyper",
  "hyper-util",
@@ -1968,6 +1969,7 @@ dependencies = [
  "thiserror",
  "time",
  "tokio",
+ "tokio-postgres",
  "tokio-rustls",
  "toml",
  "tower",

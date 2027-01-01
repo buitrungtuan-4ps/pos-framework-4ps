@@ -15,18 +15,8 @@
 
 use std::path::{Path, PathBuf};
 
-use tokio_rustls::rustls::RootCertStore;
 use tokio_rustls::rustls::pki_types::CertificateDer;
 use tokio_rustls::rustls::pki_types::pem::PemObject as _;
-
-/// The roots a cloud client trusts: the bundled Mozilla set plus `extra`.
-#[must_use]
-pub fn trust_store(extra: &[CertificateDer<'static>]) -> RootCertStore {
-    let mut roots = RootCertStore::empty();
-    roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
-    roots.add_parsable_certificates(extra.iter().cloned());
-    roots
-}
 
 /// The certificates in `pem`, every one of which must be usable as a root.
 ///
@@ -101,7 +91,9 @@ mod tests {
 
     use tokio_rustls::rustls::pki_types::pem::PemObject as _;
 
-    use super::{CertificateDer, parse, trust_store};
+    use cloud_sync_http::trust_store;
+
+    use super::{CertificateDer, parse};
 
     /// A throwaway private CA (`CN=pos-edge test private CA`), as a company's own would be. Only
     /// certificates are here; the keys that signed them were never kept.

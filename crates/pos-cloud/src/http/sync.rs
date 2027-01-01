@@ -46,9 +46,9 @@ pub(in crate::http) struct ConfigSyncQuery {
 enum ConfigSyncResponse {
     /// The store already holds the current version; it applies nothing.
     UpToDate,
-    /// The store should apply this snapshot or delta.
+    /// The store should apply this: the whole document (ADR-0387).
     Update {
-        /// The snapshot or collapsed delta to apply ([ADR-0033](../../../docs/adr/0033-config-tree.md)).
+        /// The snapshot to apply ([ADR-0033](../../../docs/adr/0033-config-tree.md)).
         update: ConfigUpdate,
     },
 }
@@ -63,8 +63,8 @@ enum ConfigSyncResponse {
                                                                 Absent when it holds none"),
     ),
     responses(
-        (status = 200, body = ConfigSyncResponse, description = "`status`: `up_to_date`, or `update` with the snapshot or collapsed \
-                                      delta that brings the store to the current version (ADR-0039)"),
+        (status = 200, body = ConfigSyncResponse, description = "`status`: `up_to_date`, or `update` with a snapshot, the whole \
+                                      current document (ADR-0387)"),
         (status = 400, description = "store_id is not a ULID, or held_version is not a ULID", body = pos_cloud_api::error_schema::ErrorResponse),
         (status = 401, description = "No credential, or one the cloud does not accept: one answer for every \
                                       credential problem", body = pos_cloud_api::error_schema::ErrorResponse),
@@ -77,8 +77,9 @@ enum ConfigSyncResponse {
     ),
     tag = "configuration",
 )]
-/// Serves a store its own configuration update: nothing (up to date), a delta, or a full snapshot
-/// past *K* versions behind ([ADR-0039](../../../docs/adr/0039-config-delivery.md)).
+/// Serves a store its own configuration update: nothing when it holds the current version, the
+/// whole document otherwise ([ADR-0039](../../../docs/adr/0039-config-delivery.md),
+/// [ADR-0387](../../../docs/adr/0387-a-changed-configuration-travels-whole-and-compressed.md)).
 ///
 /// Requires a valid API key with the `read_config` scope, and answers **only** for that key's tenant:
 /// the tenant comes from the verified grant, never the path, so a store can pull a `store_id` only
@@ -142,7 +143,7 @@ where
     }
     match app
         .config_trees
-        .load_for_sync(grant.tenant(), store_id, held)
+        .load(grant.tenant(), store_id)
         .await
         .map(strip_tree_version)
     {
@@ -400,7 +401,8 @@ struct PublishedEventsAccepted {
     ),
     request_body(
         content = PublishedEvents, description = "`events`: the store's committed event envelopes, oldest first, at most 256 and 4 MiB, \
-                       each naming this store (ADR-0143)",
+                       each naming this store (ADR-0143). May be sent with `Content-Encoding: gzip`; the \
+                       limit counts the unpacked body (ADR-0386)",
         content_type = "application/json",
     ),
     responses(

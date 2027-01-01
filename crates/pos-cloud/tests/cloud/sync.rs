@@ -386,6 +386,50 @@ async fn a_box_publishes_its_events_with_its_device_credential() {
     assert_eq!(held.len(), 5, "the replay stored nothing twice");
 }
 
+/// A store sends its events compressed (ADR-0386): what is stored is the same, and the size limit counts
+/// what comes out, so a small body cannot unpack to a huge one.
+#[tokio::test]
+async fn a_compressed_batch_is_unpacked_up_to_the_limit() {
+    use std::io::Write as _;
+
+    let keys = FakeKeys::default();
+    let router = http::router(app_all(
+        Cloud::new(FakeStore::new()),
+        FakeRollups::default(),
+        keys.clone(),
+        provisioned_admin(),
+        FakeConfigTrees::default(),
+        FakeWebhooks::default(),
+    ));
+    let token = issue_device_credential(&keys, tenant(), store_id());
+    let events = serde_json::to_vec(
+        &serde_json::json!({ "events": fixtures::activations(store_id(), 1, 5) }),
+    )
+    .expect("JSON");
+    let too_large = vec![b' '; http::MAX_PUBLISHED_EVENTS_BYTES + 1];
+    for (body, status) in [
+        (events, StatusCode::OK),
+        (too_large, StatusCode::PAYLOAD_TOO_LARGE),
+    ] {
+        let mut packed = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+        packed.write_all(&body).expect("packs");
+        let packed = packed.finish().expect("packs");
+        assert!(packed.len() < body.len() / 2);
+        let mut request = post_json_bearer(
+            &format!("/sync/stores/{}/events", store_id().as_ulid()),
+            &serde_json::Value::Null,
+            &token,
+        );
+        request.headers_mut().insert(
+            axum::http::header::CONTENT_ENCODING,
+            axum::http::HeaderValue::from_static("gzip"),
+        );
+        *request.body_mut() = axum::body::Body::from(packed);
+        let answered = router.clone().oneshot(request).await.expect("route it");
+        assert_eq!(answered.status(), status);
+    }
+}
+
 /// No credential writes another shop's history (ADR-0143). A batch with any other store in it is
 /// refused whole; so is a path naming another store, a store key without `publish_events`, and a
 /// batch over the limit. A store key that holds the scope publishes, for a fork that prefers keys.

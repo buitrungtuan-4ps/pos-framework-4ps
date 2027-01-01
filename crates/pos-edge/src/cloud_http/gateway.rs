@@ -8,6 +8,8 @@
 
 use pos_proto::ids::StoreId;
 
+use cloud_sync_http::Again;
+
 use super::CloudHttpClient;
 use crate::http::gateway::{GATEWAY_WAIT, GatewayCalls, GatewayFuture};
 
@@ -38,14 +40,10 @@ fn gateway_path(store_id: StoreId) -> String {
 impl GatewayCalls for GatewayHttpTransport {
     fn call(&self, body: Vec<u8>) -> GatewayFuture<'_> {
         Box::pin(async move {
-            self.client
-                .request(
-                    &hyper::Method::POST,
-                    &gateway_path(self.store_id),
-                    None,
-                    body,
-                )
-                .await
+            // Never sent again: a lookup may cost money or reserve something at the vendor's.
+            let path = gateway_path(self.store_id);
+            let answer = self.client.post(&path, body, Again::Never).await?;
+            Ok((answer.status, answer.body))
         })
     }
 }

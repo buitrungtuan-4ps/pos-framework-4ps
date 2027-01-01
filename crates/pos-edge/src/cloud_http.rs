@@ -9,9 +9,7 @@
 //! ([`heartbeat_client`](crate::heartbeat_client)), and order-relay
 //! ([`relay_client`](crate::relay_client)) loops each hide their HTTP behind a seam so the loop logic
 //! is tested with no socket. This module is the field implementation of those seams: one
-//! small rustls/hyper client ([`CloudHttpClient`]) — the same stack the webhook sender
-//! ([ADR-0038](../../../docs/adr/0038-webhook-tls-sender.md)) and `cloud-sync-http`
-//! ([ADR-0054](../../../docs/adr/0054-edge-cloud-http-client.md)) pin — reused by
+//! small client ([`CloudHttpClient`]) over `cloud-sync-http`'s connection, reused by
 //! [`ConfigHttpTransport`], [`HeartbeatHttpTransport`], and the order relay's
 //! [`RelayHttpTransport`] ([ADR-0087](../../../docs/adr/0087-edge-relay-and-event-publish.md)).
 //!
@@ -21,24 +19,20 @@
 //! the credential the `/sync` routes verify today; the key is supplied out-of-band (never in
 //! `config.toml`, never committed — ADR-0085) and the caller passes it here.
 //!
-//! The socket lives in [`CloudHttpClient::request`]; everything the tests need — the request line the
-//! path and query produce, and the interpretation of a config-sync response — is a pure function
-//! beside it, so the branching is checked in the fast gate without a peer.
+//! The socket lives in [`CloudConnection`], one for every loop of the store
+//! ([ADR-0386](../../../docs/adr/0386-a-store-keeps-one-connection-to-the-cloud.md)); the interpretation
+//! of a config-sync response is a pure function here, checked in the fast gate without a peer.
 
 use core::fmt;
 use core::time::Duration;
-use std::net::SocketAddr;
 use std::sync::Arc;
 
-use bytes::Bytes;
-use http_body_util::{BodyExt, Full};
-use hyper::Request;
-use hyper::header::{AUTHORIZATION, CONTENT_TYPE, HOST};
-use hyper_util::rt::TokioIo;
-use tokio::net::TcpStream;
-use tokio_rustls::TlsConnector;
-use tokio_rustls::rustls::ClientConfig;
-use tokio_rustls::rustls::pki_types::{CertificateDer, ServerName};
+/// Why a request to the cloud got no answer: it could not be reached, or did not answer in time. Carries a
+/// reason for the store's log; the loops hold their last-known state either way.
+pub use cloud_sync_http::TransportError as CloudHttpError;
+use cloud_sync_http::{Again, CloudConnection, CloudRequest, HttpResponse, TransportError};
+use hyper::Method;
+use tokio_rustls::rustls::pki_types::CertificateDer;
 
 use pos_proto::ids::StoreId;
 
@@ -56,44 +50,25 @@ const REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
 /// parked order (ADR-0087). This allows the full park plus margin.
 const RELAY_REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 
-/// A failure of the outbound cloud transport — the cloud could not be reached, or answered in a way
-/// the client could not use. Carries a human-readable reason for the store's log; configuration and
-/// heartbeats carry no personal data, so the reason is safe to log.
-#[derive(Debug, thiserror::Error)]
-#[error("the cloud transport failed: {0}")]
-pub struct CloudHttpError(String);
+/// The most a compressed answer may unpack to, for a route that states nothing else: the orders a pull
+/// hands over, the store's translations and every short answer are far below it.
+const ANSWER_LIMIT: usize = 8 * 1024 * 1024;
 
-impl CloudHttpError {
-    /// Wraps a reason.
-    #[must_use]
-    pub fn new(message: impl Into<String>) -> Self {
-        Self(message.into())
-    }
-}
+/// The same for the configuration, whose document of 300 dishes in four channels is under 1 MB.
+const CONFIG_ANSWER_LIMIT: usize = 32 * 1024 * 1024;
 
-/// One response from the store's cloud: the status, the body, and the headers as `(name, value)`
-/// with names lowercased.
+/// A client of the store's own cloud, with the credential it presents.
 ///
-/// Private: [`RelayHttpTransport`] reads one header, and [`OtaHttpTransport`] converts straight into
-/// `cloud-sync-http`'s own `HttpResponse` — which is the type the artifact parser reads them
-/// through.
-#[derive(Debug)]
-struct CloudResponse {
-    status: u16,
-    body: Vec<u8>,
-    headers: Vec<(String, String)>,
-}
-
-/// One HTTPS client to the store's own cloud, reused across calls.
-///
-/// Cheap to clone — it holds a shared rustls [`ClientConfig`], the parsed base URL, and the bearer
-/// key — so the edge builds one and hands a clone to each transport.
+/// Cheap to clone, and every clone shares one [`CloudConnection`]
+/// ([ADR-0386](../../../docs/adr/0386-a-store-keeps-one-connection-to-the-cloud.md)): the edge opens one
+/// and hands it to each loop, whatever credential the loop carries.
 #[derive(Clone)]
 pub struct CloudHttpClient {
-    base: url::Url,
+    connection: CloudConnection,
     bearer: Arc<str>,
-    tls: Arc<ClientConfig>,
     timeout: Duration,
+    /// The most an answer that came compressed may unpack to.
+    answer_limit: usize,
 }
 
 impl fmt::Debug for CloudHttpClient {
@@ -102,7 +77,7 @@ impl fmt::Debug for CloudHttpClient {
     /// which ADR-0117 makes durable on a Windows store.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("CloudHttpClient")
-            .field("base", &self.base)
+            .field("connection", &self.connection)
             .field("bearer", &"<redacted>")
             .field("timeout", &self.timeout)
             .finish_non_exhaustive()
@@ -110,23 +85,29 @@ impl fmt::Debug for CloudHttpClient {
 }
 
 impl CloudHttpClient {
-    /// Builds a client pointed at `base_url` (the store's cloud), presenting `bearer` (the scoped
-    /// `read_config` API key) on every request, trusting the bundled Mozilla roots.
-    ///
-    /// The `ring` crypto provider is selected explicitly, not via the ambient default, so feature
-    /// unification can never pull `aws-lc-rs` (ADR-0038).
+    /// A client that presents `bearer` (the scoped `read_config` API key, or the box's device credential)
+    /// on every request, over `connection`.
+    #[must_use]
+    pub fn over(connection: &CloudConnection, bearer: impl Into<String>) -> Self {
+        Self {
+            connection: connection.clone(),
+            bearer: Arc::from(bearer.into()),
+            timeout: REQUEST_TIMEOUT,
+            answer_limit: ANSWER_LIMIT,
+        }
+    }
+
+    /// [`Self::over`] a connection of its own to `base_url`, trusting the bundled Mozilla roots.
     ///
     /// # Errors
     ///
-    /// [`CloudHttpError`] if `base_url` is not an `https` URL with a host, or if the `ring` provider
-    /// cannot supply the safe default TLS versions (a build-time impossibility, a `Result` only to
-    /// keep the constructor panic-free per the workspace lints).
-    pub fn new(base_url: &url::Url, bearer: impl Into<String>) -> Result<Self, CloudHttpError> {
+    /// [`TransportError`] if `base_url` is not an `https` URL with a host.
+    pub fn new(base_url: &url::Url, bearer: impl Into<String>) -> Result<Self, TransportError> {
         Self::trusting(base_url, bearer, &[])
     }
 
-    /// [`Self::new`], also trusting `extra_roots` — the private CA `cloud_ca_file` names
-    /// ([`crate::cloud_roots`]) — beside the bundled Mozilla roots, not instead of them.
+    /// [`Self::new`], also trusting `extra_roots`: the roots of a private CA the store's cloud
+    /// presents a certificate from (`cloud_ca_file` in `config.toml`).
     ///
     /// # Errors
     ///
@@ -135,230 +116,71 @@ impl CloudHttpClient {
         base_url: &url::Url,
         bearer: impl Into<String>,
         extra_roots: &[CertificateDer<'static>],
-    ) -> Result<Self, CloudHttpError> {
-        if base_url.scheme() != "https" {
-            return Err(CloudHttpError::new("the cloud base URL must use https"));
-        }
-        if base_url.host_str().is_none() {
-            return Err(CloudHttpError::new("the cloud base URL has no host"));
-        }
-        let roots = crate::cloud_roots::trust_store(extra_roots);
-        let tls = ClientConfig::builder_with_provider(Arc::new(
-            tokio_rustls::rustls::crypto::ring::default_provider(),
-        ))
-        .with_safe_default_protocol_versions()
-        .map_err(|error| {
-            CloudHttpError::new(format!(
-                "the ring provider rejected the safe defaults: {error}"
-            ))
-        })?
-        .with_root_certificates(roots)
-        .with_no_client_auth();
-        Ok(Self {
-            base: base_url.clone(),
-            bearer: Arc::from(bearer.into()),
-            tls: Arc::new(tls),
-            timeout: REQUEST_TIMEOUT,
-        })
+    ) -> Result<Self, TransportError> {
+        CloudConnection::trusting(base_url, extra_roots)
+            .map(|connection| Self::over(&connection, bearer))
     }
 
-    /// The same client with a different per-request timeout.
-    ///
-    /// One route on the `/sync` surface — the relay pull — is deliberately slow, because the cloud
-    /// parks it until an order arrives (ADR-0061). Rather than raise the timeout for every caller,
-    /// each transport takes the client it wants: config-pull and heartbeat keep [`REQUEST_TIMEOUT`],
-    /// the relay takes [`RELAY_REQUEST_TIMEOUT`].
+    /// Overrides the default request timeout, builder-style.
     #[must_use]
     pub const fn with_timeout(mut self, timeout: Duration) -> Self {
         self.timeout = timeout;
         self
     }
 
-    /// The absolute request URL for an origin-rooted `path` (e.g. `/sync/stores/…/config`) and an
-    /// optional raw `query` (e.g. `held_version=…`). The base is treated as an origin — its own path,
-    /// if any, is replaced — because the cloud's `/sync` routes are rooted at the origin.
-    fn target(&self, path: &str, query: Option<&str>) -> url::Url {
-        let mut target = self.base.clone();
-        target.set_path(path);
-        target.set_query(query);
-        target
+    /// The same client reading compressed answers of up to `bytes` unpacked: each route that needs more
+    /// than [`ANSWER_LIMIT`] says so (ADR-0386 decision 6).
+    const fn with_answer_limit(mut self, bytes: usize) -> Self {
+        self.answer_limit = bytes;
+        self
     }
 
-    /// Performs one request under the timeout: resolve → connect → TLS handshake against the hostname
-    /// → one HTTP/1.1 request carrying the bearer → read the whole body. Returns the status and body.
-    ///
-    /// # Errors
-    ///
-    /// [`CloudHttpError`] for any transport failure (resolution, connection, handshake, timeout, or a
-    /// body that could not be read). A non-2xx *response* is not an error here — it comes back in the
-    /// status for the caller to map.
-    async fn request(
-        &self,
-        method: &hyper::Method,
-        path: &str,
-        query: Option<&str>,
-        body: Vec<u8>,
-    ) -> Result<(u16, Vec<u8>), CloudHttpError> {
-        let response = self.request_full(method, path, query, body).await?;
-        Ok((response.status, response.body))
-    }
-
-    /// The same request, keeping the response headers.
-    ///
-    /// Config-pull, heartbeat and the relay read nothing but the status and the body, so
-    /// [`Self::request`] drops the headers for them. The OTA artifact fetch cannot: its signature
-    /// travels in `X-Pos-Artifact-Signature` while the body stays the raw binary
-    /// ([ADR-0092](../../../docs/adr/0092-artifact-trust-chain.md)), and a fetch that could not read
-    /// that header would come back as bytes with nothing to judge them.
-    ///
-    /// # Errors
-    ///
-    /// As [`Self::request`].
-    async fn request_full(
-        &self,
-        method: &hyper::Method,
-        path: &str,
-        query: Option<&str>,
-        body: Vec<u8>,
-    ) -> Result<CloudResponse, CloudHttpError> {
-        self.request_full_as(method, path, query, "application/json", body)
-            .await
-    }
-
-    /// [`Self::request_full`] with the body's content type spelled out, for the one payload that
-    /// is not JSON: a sealed store archive
-    /// ([ADR-0124](../../../docs/adr/0124-a-store-that-can-be-restored.md)).
-    async fn request_full_as(
-        &self,
-        method: &hyper::Method,
-        path: &str,
-        query: Option<&str>,
-        content_type: &str,
-        body: Vec<u8>,
-    ) -> Result<CloudResponse, CloudHttpError> {
-        match tokio::time::timeout(
-            self.timeout,
-            self.send(method, path, query, content_type, body),
-        )
-        .await
-        {
-            Ok(result) => result,
-            Err(_elapsed) => Err(CloudHttpError::new("the request to the cloud timed out")),
-        }
-    }
-
-    /// The unbounded body of one request; [`Self::request_full`] wraps it in the timeout.
+    /// One request, within the client's timeout. A black-hole cloud never wedges the caller.
     async fn send(
         &self,
-        method: &hyper::Method,
+        method: Method,
         path: &str,
-        query: Option<&str>,
-        content_type: &str,
-        body: Vec<u8>,
-    ) -> Result<CloudResponse, CloudHttpError> {
-        let target = self.target(path, query);
-        let host = target
-            .host_str()
-            .ok_or_else(|| CloudHttpError::new("the request URL has no host"))?
-            .to_owned();
-        let port = target.port_or_known_default().unwrap_or(443);
-        let request_target = request_line(&target);
-
-        let stream = Self::connect(&host, port).await?;
-        // SNI and certificate verification bind to the hostname, not the dialed address.
-        let server_name = ServerName::try_from(host.clone())
-            .map_err(|_ignored| CloudHttpError::new("the cloud host is not a valid TLS name"))?;
-        let connector = TlsConnector::from(Arc::clone(&self.tls));
-        let tls = connector
-            .connect(server_name, stream)
-            .await
-            .map_err(|error| CloudHttpError::new(format!("the TLS handshake failed: {error}")))?;
-
-        let (mut sender, connection) = hyper::client::conn::http1::handshake(TokioIo::new(tls))
-            .await
-            .map_err(|error| CloudHttpError::new(format!("the HTTP handshake failed: {error}")))?;
-        // The connection future must be driven for the request to progress; it ends when the request
-        // completes and `sender` drops.
-        tokio::spawn(async move {
-            let _ignored = connection.await;
-        });
-
-        let has_body = !body.is_empty();
-        let mut builder = Request::builder()
-            .method(method)
-            .uri(&request_target)
-            .header(HOST, host.as_str())
-            .header(AUTHORIZATION, format!("Bearer {}", self.bearer));
-        if has_body {
-            builder = builder.header(CONTENT_TYPE, content_type);
-        }
-        let request = builder
-            .body(Full::new(Bytes::from(body)))
-            .map_err(|error| {
-                CloudHttpError::new(format!("building the request failed: {error}"))
-            })?;
-
-        let response = sender
-            .send_request(request)
-            .await
-            .map_err(|error| CloudHttpError::new(format!("sending the request failed: {error}")))?;
-        let status = response.status().as_u16();
-        // Collected before the body is consumed, because `into_body` takes the response. A value
-        // that is not valid UTF-8 is dropped rather than failing the whole response: a header no
-        // caller reads must not be able to break a fetch.
-        let headers = response
-            .headers()
-            .iter()
-            .filter_map(|(name, value)| {
-                value
-                    .to_str()
-                    .ok()
-                    .map(|text| (name.as_str().to_ascii_lowercase(), text.to_owned()))
-            })
-            .collect();
-        let bytes = response
-            .into_body()
-            .collect()
-            .await
-            .map_err(|error| {
-                CloudHttpError::new(format!("reading the response body failed: {error}"))
-            })?
-            .to_bytes();
-        Ok(CloudResponse {
-            status,
-            body: bytes.to_vec(),
-            headers,
-        })
+        (content_type, body): (&str, Vec<u8>),
+        again: Again,
+    ) -> Result<HttpResponse, TransportError> {
+        let request = CloudRequest {
+            method,
+            path,
+            bearer: Some(&self.bearer),
+            content_type,
+            body,
+            again,
+            answer_limit: self.answer_limit,
+        };
+        self.connection.send(&request, self.timeout).await
     }
 
-    /// Connects to the first resolved address that accepts a TCP connection.
-    async fn connect(host: &str, port: u16) -> Result<TcpStream, CloudHttpError> {
-        let addresses: Vec<SocketAddr> = tokio::net::lookup_host((host, port))
+    /// Reads `path`. A read is asked again when its connection breaks.
+    async fn get(&self, path: &str) -> Result<HttpResponse, TransportError> {
+        let nothing = (JSON, Vec::new());
+        self.send(Method::GET, path, nothing, Again::AfterABreak)
             .await
-            .map_err(|error| {
-                CloudHttpError::new(format!("resolving the cloud host failed: {error}"))
-            })?
-            .collect();
-        let mut last_error = None;
-        for address in &addresses {
-            match TcpStream::connect(address).await {
-                Ok(stream) => return Ok(stream),
-                Err(error) => last_error = Some(error),
-            }
-        }
-        Err(CloudHttpError::new(match last_error {
-            Some(error) => format!("connecting to the cloud failed: {error}"),
-            None => "the cloud host resolved to no addresses".to_owned(),
-        }))
+    }
+
+    /// Sends `body` to `path` as JSON.
+    async fn post(
+        &self,
+        path: &str,
+        body: Vec<u8>,
+        again: Again,
+    ) -> Result<HttpResponse, TransportError> {
+        self.send(Method::POST, path, (JSON, body), again).await
     }
 }
 
-/// The origin-form request target for a URL: its path, plus `?query` when there is one. Pure, so the
-/// path-and-query the transports build is checked without a socket.
-fn request_line(target: &url::Url) -> String {
-    match target.query() {
-        Some(query) => format!("{}?{}", target.path(), query),
-        None => target.path().to_owned(),
+/// What every body but an archive is.
+const JSON: &str = "application/json";
+
+/// `path`, asking for what the store does not hold yet.
+fn since(path: &str, held_version: Option<&str>) -> String {
+    match held_version {
+        Some(held) => format!("{path}?held_version={held}"),
+        None => path.to_owned(),
     }
 }
 
@@ -381,9 +203,8 @@ enum ConfigSyncWire {
 }
 
 /// The update inside an [`ConfigSyncWire::Update`], mirroring `pos_ports::config_store::ConfigUpdate`
-/// (tag `update_kind`). A `Delta` is a patch the edge cannot apply without the prior document (which
-/// it does not yet persist — ADR-0085), so its fields are ignored: the transport re-pulls a full
-/// snapshot instead.
+/// (tag `update_kind`). The cloud sends snapshots alone (ADR-0387). A `Delta` is a patch no store
+/// applies, so its fields are ignored and the transport pulls the whole document instead.
 #[derive(serde::Deserialize)]
 #[serde(tag = "update_kind", rename_all = "snake_case")]
 enum ConfigUpdateWire {
@@ -447,16 +268,18 @@ impl ConfigHttpTransport {
     /// Builds a config transport over `client` for `store_id`.
     #[must_use]
     pub fn new(client: CloudHttpClient, store_id: StoreId) -> Self {
-        Self { client, store_id }
+        Self {
+            client: client.with_answer_limit(CONFIG_ANSWER_LIMIT),
+            store_id,
+        }
     }
 
     /// One `GET /sync/stores/{store_id}/config`, reporting the held version if any.
     async fn pull(&self, held_version: Option<&str>) -> Result<ConfigPull, ConfigTransportError> {
         let path = format!("/sync/stores/{}/config", self.store_id);
-        let query = held_version.map(|held| format!("held_version={held}"));
-        let (status, body) = self
+        let HttpResponse { status, body, .. } = self
             .client
-            .request(&hyper::Method::GET, &path, query.as_deref(), Vec::new())
+            .get(&since(&path, held_version))
             .await
             .map_err(|error| ConfigTransportError::new(error.to_string()))?;
         match status {
@@ -533,9 +356,9 @@ impl GridHttpTransport {
         String,
     > {
         let path = format!("/sync/stores/{}/translations", self.store_id);
-        let (status, body) = self
+        let HttpResponse { status, body, .. } = self
             .client
-            .request(&hyper::Method::GET, &path, None, Vec::new())
+            .get(&path)
             .await
             .map_err(|error| error.to_string())?;
         if status != 200 {
@@ -624,9 +447,10 @@ impl HeartbeatTransport for HeartbeatHttpTransport {
             serde_json::to_vec(&serde_json::Value::Object(fields))
                 .map_err(|error| HeartbeatError::new(error.to_string()))?
         };
-        let (status, _body) = self
+        // Not sent again: the next one says more.
+        let HttpResponse { status, .. } = self
             .client
-            .request(&hyper::Method::POST, &path, None, body)
+            .post(&path, body, Again::Never)
             .await
             .map_err(|error| HeartbeatError::new(error.to_string()))?;
         match status {
@@ -658,8 +482,7 @@ pub use relay::RelayHttpTransport;
 /// client already attaches it to every request. So the OTA loop composes `HttpCloudSync` over *this*
 /// transport rather than that one; nothing else changes about the adapter.
 ///
-/// It is the one transport that needs the response headers, which is why
-/// [`CloudHttpClient::request_full`] exists: the artifact's signature rides
+/// It is this client with a longer timeout: the artifact's signature rides
 /// `X-Pos-Artifact-Signature` and the body stays the raw binary.
 #[derive(Debug, Clone)]
 pub struct OtaHttpTransport {
@@ -709,20 +532,12 @@ impl cloud_sync_http::HttpTransport for OtaHttpTransport {
 /// as it is ([ADR-0143](../../../docs/adr/0143-the-device-credential-syncs-and-events-travel-over-https.md)),
 /// and [`OtaHttpTransport`] is this with a longer timeout.
 impl cloud_sync_http::HttpTransport for CloudHttpClient {
-    async fn post_json(
-        &self,
-        path: &str,
-        body: Vec<u8>,
-    ) -> Result<cloud_sync_http::HttpResponse, cloud_sync_http::TransportError> {
-        let response = self
-            .request_full(&hyper::Method::POST, path, None, body)
-            .await
-            .map_err(|error| cloud_sync_http::TransportError::new(error.to_string()))?;
-        Ok(cloud_sync_http::HttpResponse {
-            status: response.status,
-            body: response.body,
-            headers: response.headers,
-        })
+    async fn post_json(&self, path: &str, body: Vec<u8>) -> Result<HttpResponse, TransportError> {
+        self.post(path, body, Again::Never).await
+    }
+
+    async fn post_events(&self, path: &str, body: Vec<u8>) -> Result<HttpResponse, TransportError> {
+        self.post(path, body, Again::AfterSilence).await
     }
 
     async fn post_bytes(
@@ -730,22 +545,9 @@ impl cloud_sync_http::HttpTransport for CloudHttpClient {
         path: &str,
         content_type: &str,
         body: Vec<u8>,
-    ) -> Result<cloud_sync_http::HttpResponse, cloud_sync_http::TransportError> {
-        // The path carries the query for an archive upload (`?taken_at=`), so it is split here
-        // rather than asking every caller of the port to pass two pieces.
-        let (path, query) = match path.split_once('?') {
-            Some((path, query)) => (path, Some(query)),
-            None => (path, None),
-        };
-        let response = self
-            .request_full_as(&hyper::Method::POST, path, query, content_type, body)
+    ) -> Result<HttpResponse, TransportError> {
+        self.send(Method::POST, path, (content_type, body), Again::Never)
             .await
-            .map_err(|error| cloud_sync_http::TransportError::new(error.to_string()))?;
-        Ok(cloud_sync_http::HttpResponse {
-            status: response.status,
-            body: response.body,
-            headers: response.headers,
-        })
     }
 }
 
@@ -759,7 +561,7 @@ mod tests {
     use super::relay::{relay_ack_path, relay_pull_path};
     use super::{
         ARTIFACT_REQUEST_TIMEOUT, CloudHttpClient, ConfigPull, ConfigSyncWire, OtaHttpTransport,
-        RELAY_REQUEST_TIMEOUT, REQUEST_TIMEOUT, RelayHttpTransport, interpret, request_line,
+        RELAY_REQUEST_TIMEOUT, REQUEST_TIMEOUT, RelayHttpTransport, interpret, since,
     };
     use crate::relay_client::StoreOutcome;
 
@@ -782,25 +584,17 @@ mod tests {
 
     #[test]
     fn the_request_target_is_origin_rooted_with_the_query() {
-        // The config pull's path and held-version query become the origin-form request line, whatever
-        // path the base URL carried (the /sync routes live at the origin).
-        let based = CloudHttpClient::new(
-            &url::Url::parse("https://acme.pos.example/ignored/base/path").expect("parse"),
-            "pos_key",
-        )
-        .expect("builds");
-        let target = based.target("/sync/stores/01STORE/config", Some("held_version=01V"));
-        assert_eq!(target.host_str(), Some("acme.pos.example"));
+        // Whatever path the base URL carried: `tests/cloud_answers.rs` asks a cloud whose URL has one.
         assert_eq!(
-            request_line(&target),
+            since("/sync/stores/01STORE/config", Some("01V")),
             "/sync/stores/01STORE/config?held_version=01V",
         );
     }
 
     #[test]
     fn a_request_target_without_a_query_is_just_the_path() {
-        let target = client().target("/sync/stores/01STORE/heartbeat", None);
-        assert_eq!(request_line(&target), "/sync/stores/01STORE/heartbeat");
+        let path = "/sync/stores/01STORE/config";
+        assert_eq!(since(path, None), path);
     }
 
     #[test]

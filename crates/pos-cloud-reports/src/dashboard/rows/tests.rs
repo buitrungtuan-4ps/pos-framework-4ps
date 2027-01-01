@@ -17,6 +17,7 @@ use pos_proto::envelope::{EventEnvelope, RawPayload};
 use pos_proto::ids::{EventId, StoreId, TenantId};
 use pos_proto::ulid::Ulid;
 
+use super::counted::CountedIds;
 use super::pass::{PassSettings, project_rows};
 use super::store::{DayColumn, KeptRows, RollupStore, RowChanges, Select, WholeRollup};
 use super::{DayRow, RollupHead, RollupRows};
@@ -42,6 +43,9 @@ pub(crate) struct RowState {
     pub(crate) cursor: Option<LogPosition>,
     pub(crate) rows: RollupRows,
     pub(crate) conflicts: u32,
+    pub(crate) counted: CountedIds,
+    /// How many days' ids were looked up.
+    pub(crate) looked_up: usize,
     pub(crate) pruned: Vec<u32>,
     /// The next keyed day load returns nothing, as a day the batch failed to name would.
     pub(crate) miss_next_day_load: bool,
@@ -112,6 +116,20 @@ impl RollupStore for RowFake {
         }))
     }
 
+    async fn load_counted(
+        &self,
+        _: TenantId,
+        _: StoreId,
+        days: &BTreeSet<i32>,
+    ) -> Result<CountedIds, RollupError> {
+        Ok(self.state(|state| {
+            state.looked_up += days.len();
+            let mut counted = state.counted.clone();
+            counted.retain(|day, _| days.contains(day));
+            counted
+        }))
+    }
+
     async fn write_rows(
         &self,
         _: TenantId,
@@ -134,6 +152,9 @@ impl RollupStore for RowFake {
             changes.orders.apply_to(&mut state.rows.orders);
             state.rows.head = changes.head.clone();
             state.cursor = Some(changes.cursor);
+            for (day, ids) in &changes.counted {
+                state.counted.entry(*day).or_default().extend(ids);
+            }
             Ok(())
         })
     }

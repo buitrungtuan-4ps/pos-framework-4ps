@@ -1,8 +1,9 @@
 # ADR-0387 — A changed configuration travels whole and compressed, once
 
-**Status** Proposed · **Owner** @maintainers-architecture · **Date** 2026-12-31 · Amends
+**Status** Accepted 2026-12-31 (design review, delegated by the owner) · **Owner** @maintainers-architecture · **Date** 2026-12-31 · Amends
 [ADR-0033](0033-config-tree.md) and [ADR-0039](0039-config-delivery.md): the delta stays in the port's type
-and is no longer sent · Relies on
+and is no longer sent. Nothing needs the newest *K* + 1 versions of
+[ADR-0306](0306-config-history-lives-in-its-own-table-and-an-up-to-date-poll-reads-only-the-head.md) and [ADR-0368](0368-a-version-the-cloud-wrote-by-itself-does-not-push-out-one-hq-published.md) any more; what is kept stays as it is · Relies on
 [ADR-0386](0386-a-store-keeps-one-connection-to-the-cloud.md) for the compression
 
 ## Context
@@ -36,11 +37,17 @@ cloud's own code:
 
 1. The configuration route answers a store that is behind with the whole document, always.
 2. `ConfigUpdate::Delta` stays in the port and in the published answer's shape, unused: removing a published
-   form is not allowed, and C would use it. A store that is sent one still asks for the whole.
+   form is not allowed, and C would use it. A store that is sent one still asks for the whole and is
+   given it, and a test holds it to that.
 3. **C is worth a record of its own** when the figures say so: a store on a metered line, or more than about
-   fifty changes a day for one store (4 MB).
+   fifty changes a day for one store (4 MB), or a document of more than about 2 MB compressed.
 
 ## Consequences accepted
 
+- **A change to a whole chain reaches its stores over a few seconds, not within one.** ADR-0195's one-second
+  target holds for a change to one store. Measured, 1,000 stores asking for a document of 743 kB each: at the
+  same instant, 6 s of Caddy's processor time and a p95 of 3.8 s on 4 cores; over 5 s, 4.4 s of it and 53 ms.
+  Saving a publish takes 5.5 ms a store, one after another, so the wakes are already spread over about 5.5 s
+  and nothing more is needed. Whatever saves faster than that must spread the wakes itself.
 - The proxy compresses each store's document by itself, because no two stores' documents are the same.
 - The cloud no longer works out a difference, or reads the document of the version a store holds, to answer a pull.

@@ -4,8 +4,8 @@
 //! The alerts of the daily comparison
 //! ([ADR-0381](../../../../docs/adr/0381-a-store-compares-its-log-with-the-clouds-once-a-day.md)): events the
 //! cloud lost and the store can no longer send again (decision 6), which stands while a day is short that
-//! nobody has acknowledged, and events the store did send again (decision 5), which its reports may count
-//! twice.
+//! nobody has acknowledged, and events the store did send again (decision 5), which its reports count once
+//! ([ADR-0384](../../../../docs/adr/0384-a-report-counts-an-event-once-by-its-id.md)).
 
 use core::future::Future;
 use core::pin::Pin;
@@ -174,8 +174,8 @@ pub async fn resent_alerts<S: AlertStore + Sync>(
                 Some(tenant),
                 store_id,
                 format!(
-                    "the store sent {events} event(s) again that the cloud had lost; its reports may count \
-                     them twice until they are built again from the log"
+                    "the store sent {events} event(s) again that the cloud had lost; its reports count each \
+                     of them once"
                 ),
                 json!({ "store_id": store_id, "events": events, LAST_RAN: last }),
             )
