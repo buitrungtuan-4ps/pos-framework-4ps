@@ -868,6 +868,48 @@ async fn a_heartbeat_reports_the_stores_free_disk() {
     assert_eq!(beat(disk(70_000, 64_000)).await, StatusCode::BAD_REQUEST);
 }
 
+/// A heartbeat carries the store's country and those its release has rules for (ADR-0390); a beat that says
+/// nothing leaves them, and a country that is none is refused.
+#[tokio::test]
+async fn a_heartbeat_reports_which_countries_the_release_carries() {
+    let keys = FakeKeys::default();
+    let config_trees = FakeConfigTrees::default();
+    let router = http::router(app_all(
+        Cloud::new(FakeStore::new()),
+        FakeRollups::default(),
+        keys.clone(),
+        provisioned_admin(),
+        config_trees.clone(),
+        FakeWebhooks::default(),
+    ));
+    let uri = format!("/sync/stores/{}/heartbeat", store_id().as_ulid());
+    let token = issue_store_key(&keys, tenant(), store_id(), &[Scope::ReadConfig]);
+    for (body, expected) in [
+        (
+            serde_json::json!({ "country": { "published": "TH", "carried": ["JP", "VN"] } }),
+            StatusCode::NO_CONTENT,
+        ),
+        (
+            serde_json::json!({ "outbox_depth": 0 }),
+            StatusCode::NO_CONTENT,
+        ),
+        (
+            serde_json::json!({ "country": { "published": null, "carried": ["Vietnam"] } }),
+            StatusCode::BAD_REQUEST,
+        ),
+    ] {
+        let answer = router
+            .clone()
+            .oneshot(post_json_bearer(&uri, &body, &token))
+            .await
+            .expect("route the heartbeat");
+        assert_eq!(answer.status(), expected, "{body}");
+        let countries = config_trees.countries.lock().expect("lock");
+        let held = countries.get(&(tenant(), store_id())).expect("a report");
+        assert_eq!(held.not_carried(), Some("TH"));
+    }
+}
+
 /// A heartbeat carries how many paired devices last used HTTP and HTTPS (ADR-0281); a beat that
 /// says nothing leaves them, and a count no store could have is refused.
 #[tokio::test]
