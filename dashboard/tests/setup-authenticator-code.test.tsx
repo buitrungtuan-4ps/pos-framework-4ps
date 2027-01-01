@@ -10,7 +10,7 @@ vi.mock("../src/api/client", async (original) => ({
   api: { setup },
 }));
 
-import { modulePath } from "../src/screens/floor/QrSheet";
+import { modulePath } from "../src/components/qr-code";
 import { Setup } from "../src/screens/Setup";
 
 afterEach(cleanup);
