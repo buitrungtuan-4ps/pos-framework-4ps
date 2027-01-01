@@ -988,7 +988,10 @@ if [ "${POS_BOOTSTRAP_NO_UP:-0}" != "1" ] && command -v docker >/dev/null 2>&1; 
       if [ -z "$node_id" ]; then
         echo "warn   could not read the garage node id; [artifacts] not written"
       else
-        if garage_cli layout show | grep -q 'NO ROLE\|No nodes'; then
+        # Read whole before it is searched: `grep -q` stops at its match, which under `pipefail` made the
+        # command it read from fail now and then, and a new object store was then left without a layout.
+        layout="$(garage_cli layout show || true)"
+        if [[ "$layout" == *"NO ROLE"* || "$layout" == *"No nodes"* ]]; then
           garage_cli layout assign -z pos -c 10G "$node_id" >/dev/null || true
           garage_cli layout apply --version 1 >/dev/null || true
           echo "create garage layout (single node, zone pos)"
@@ -1005,7 +1008,7 @@ if [ "${POS_BOOTSTRAP_NO_UP:-0}" != "1" ] && command -v docker >/dev/null 2>&1; 
 
         # `key create` prints the id and secret once. They are captured here and written straight
         # into cloud.toml (mode 600) — the same place the database password lives, and never echoed.
-        key_out="$(garage_cli key create "$GARAGE_KEY_NAME")"
+        key_out="$(garage_cli key create "$GARAGE_KEY_NAME" || true)"
         key_id="$(printf '%s\n' "$key_out" | awk -F': *' '/Key ID/ { print $2; exit }')"
         key_secret="$(printf '%s\n' "$key_out" | awk -F': *' '/Secret key/ { print $2; exit }')"
 
