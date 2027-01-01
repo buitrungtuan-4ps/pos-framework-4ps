@@ -15,6 +15,7 @@
 
 use std::path::{Path, PathBuf};
 
+use tokio_rustls::rustls::RootCertStore;
 use tokio_rustls::rustls::pki_types::CertificateDer;
 use tokio_rustls::rustls::pki_types::pem::PemObject as _;
 

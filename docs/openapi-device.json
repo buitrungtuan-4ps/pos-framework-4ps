@@ -653,7 +653,7 @@
         "tags": [
           "configuration"
         ],
-        "summary": "Serves a store its own configuration update: nothing (up to date), a delta, or a full snapshot\npast *K* versions behind ([ADR-0039](../../../docs/adr/0039-config-delivery.md)).",
+        "summary": "Serves a store its own configuration update: nothing when it holds the current version, the\nwhole document otherwise ([ADR-0039](../../../docs/adr/0039-config-delivery.md),\n[ADR-0387](../../../docs/adr/0387-a-changed-configuration-travels-whole-and-compressed.md)).",
         "description": "Requires a valid API key with the `read_config` scope, and answers **only** for that key's tenant:\nthe tenant comes from the verified grant, never the path, so a store can pull a `store_id` only\nwithin its own tenant. A store outside the tenant, or one with nothing published, reads `404`.",
         "operationId": "edge_config_sync",
         "parameters": [
@@ -678,7 +678,7 @@
         ],
         "responses": {
           "200": {
-            "description": "`status`: `up_to_date`, or `update` with the snapshot or collapsed delta that brings the store to the current version (ADR-0039)",
+            "description": "`status`: `up_to_date`, or `update` with a snapshot, the whole current document (ADR-0387)",
             "content": {
               "application/json": {
                 "schema": {
@@ -967,7 +967,7 @@
           }
         ],
         "requestBody": {
-          "description": "`events`: the store's committed event envelopes, oldest first, at most 256 and 4 MiB, each naming this store (ADR-0143)",
+          "description": "`events`: the store's committed event envelopes, oldest first, at most 256 and 4 MiB, each naming this store (ADR-0143). May be sent with `Content-Encoding: gzip`; the limit counts the unpacked body (ADR-0386)",
           "content": {
             "application/json": {
               "schema": {
@@ -2462,7 +2462,7 @@
           },
           {
             "type": "object",
-            "description": "The store should apply this snapshot or delta.",
+            "description": "The store should apply this: the whole document (ADR-0387).",
             "required": [
               "update",
               "status"
@@ -2476,7 +2476,7 @@
               },
               "update": {
                 "$ref": "#/components/schemas/ConfigUpdate",
-                "description": "The snapshot or collapsed delta to apply ([ADR-0033](../../../docs/adr/0033-config-tree.md))."
+                "description": "The snapshot to apply ([ADR-0033](../../../docs/adr/0033-config-tree.md))."
               }
             }
           }
