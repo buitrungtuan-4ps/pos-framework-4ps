@@ -1,7 +1,8 @@
 // First-run enrolment (ADR-0034): exchange the one-time setup token (bootstrap.sh minted it into
 // cloud.toml) and a chosen password for the super-admin credential. The server returns the TOTP
 // enrolment once — the otpauth:// URI and the base32 secret — which the operator adds to an
-// authenticator app before signing in. We show it exactly once and never store it.
+// authenticator app before signing in, by scanning the code or typing the secret. We show it exactly once and
+// never store it; the code is drawn in the page from the same answer.
 
 import { createSignal, Show } from "solid-js";
 import { A } from "@solidjs/router";
@@ -9,6 +10,7 @@ import { A } from "@solidjs/router";
 import { api } from "../api/client";
 import { t } from "../i18n";
 import { usePageName } from "../lib/page-place";
+import { QrCode } from "../components/qr-code";
 import { Banner, Button, Card, TextField } from "../components/ui";
 import { apiMessage } from "../lib/errors";
 import type { Enrolment } from "../api/schemas";
@@ -68,6 +70,9 @@ export function Setup() {
         {(done) => (
           <Card title={t("auth.setup.enrolled")}>
             <p class="mb-4 text-sm text-ink-muted">{t("auth.setup.scanHint")}</p>
+            <div class="mb-4 flex justify-center">
+              <QrCode text={done().otpauth_uri} label={t("auth.setup.qrAlt")} />
+            </div>
             <div class="mb-3">
               <span class="mb-1 block text-sm font-medium text-ink">{t("auth.setup.otpauth")}</span>
               <code class="block break-all rounded-token border border-line bg-surface-raised p-2 text-xs text-ink">
