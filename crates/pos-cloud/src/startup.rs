@@ -119,16 +119,29 @@ pub(super) async fn open_store(
     })
 }
 
-/// One connection beside the pools, which asks whether a standby confirms commits (ADR-0389).
-pub(super) fn standby_watcher(
+/// `service`, which in a cell of two servers refuses a write at once while nothing would confirm it
+/// (ADR-0389), and the task that asks the database whether something would.
+pub(super) fn with_standby_watch(
+    service: axum::Router,
     config: &CloudConfig,
-) -> Result<PostgresStore, Box<dyn std::error::Error>> {
+) -> Result<(axum::Router, tokio::task::JoinHandle<()>), Box<dyn std::error::Error>> {
+    // On a connection of its own: the pool may be full of the commits that wait.
     let settings = store_postgres::PoolSettings {
         connections: 1,
         ..config.database.requests()
     };
-    PostgresStore::connect_with(&config.database_url, settings)
-        .map_err(|error| error.to_string().into())
+    let store = PostgresStore::connect_with(&config.database_url, settings)
+        .map_err(|error| error.to_string())?;
+    let confirmed = pos_cloud::standby::Confirmed::default();
+    let service = service.layer(axum::middleware::from_fn_with_state(
+        confirmed.clone(),
+        pos_cloud::standby::refuse_unconfirmed,
+    ));
+    let watch = tokio::spawn(confirmed.watch(move || {
+        let store = store.clone();
+        async move { store.commits_are_confirmed().await }
+    }));
+    Ok((service, watch))
 }
 
 /// The cloud's application layer over the store's one pool, with the store registry ingest stamps
