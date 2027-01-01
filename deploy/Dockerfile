@@ -46,7 +46,7 @@ RUN pnpm build
 # ---- builder (runs natively on the runner) --------------------------------------------
 # Pinned to $BUILDPLATFORM so cargo compiles on the runner's own CPU. The full rust image (not
 # -slim) carries gcc + make that `ring` — the pinned rustls provider behind the webhook TLS
-# sender and the NATS client (ADR-0031, ADR-0038) — compiles a little C and assembly with; the
+# sender (ADR-0038) — compiles a little C and assembly with; the
 # aarch64 cross toolchain adds the linker plus the arm64 libc and headers so `ring` cross-builds.
 # No OpenSSL is installed because the whole TLS stack is rustls; `aws-lc-rs` is kept out by
 # tokio-rustls's feature pinning, so nothing here needs a system crypto library. The tag matches
@@ -91,8 +91,7 @@ RUN case "$TARGETARCH" in \
 # numeric uid, so the target-arch image is assembled without ever executing target-arch code —
 # which is what removes QEMU from the build entirely.
 FROM debian:bookworm-slim AS runtime
-# The trust store any future outbound TLS verifies against (off-box rclone backups, an operator's
-# NATS-over-TLS); the webhook sender already carries its own compiled-in Mozilla roots
+# The trust store any future outbound TLS verifies against (off-box rclone backups); the webhook sender already carries its own compiled-in Mozilla roots
 # (webpki-roots), so it needs nothing here. `rustls-native-certs` (via openssl-probe) reads this
 # exact path on Debian. Copied rather than apt-installed to keep this stage command-free.
 COPY --from=builder /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt

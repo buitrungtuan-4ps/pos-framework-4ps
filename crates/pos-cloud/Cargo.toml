@@ -20,9 +20,7 @@ country-vn = ["dep:pos-country-vn"]
 country-jp = ["dep:pos-country-jp"]
 country-in = ["dep:pos-country-in"]
 
-# The end-to-end cursor test needs a live NATS server with JetStream, so it is gated off the PR
-# `test` job. The merge-to-`main` integration job and a developer with NATS_URL set enable it:
-# `cargo test -p pos-cloud --features integration`.
+# The tests that need a real PostgreSQL: `cargo test -p pos-cloud --features integration`.
 integration = []
 
 # Like pos-edge's `dev-ui`, this flips the embedded dashboard (ADR-0060) to read `dashboard/dist`
@@ -68,10 +66,6 @@ pos-cloud-devices = { path = "../pos-cloud-devices" }
 # The real cloud composes the PostgreSQL event store (ADR-0016); main.rs opens it. Tests compose
 # pos-fakes instead — the same ingest and rollup code runs against both (ADR-0026).
 store-postgres = { path = "../adapters/store-postgres" }
-# The production ingest feed: a durable NATS cursor over the event log (ADR-0031). The consume loop
-# (src/cursor.rs) drives Cloud::ingest; the ack policy is tested without a broker, and the loop is
-# proven against real JetStream by link-nats's own integration test.
-link-nats = { path = "../adapters/link-nats" }
 # OTA release artifacts live in Garage over the BlobStore port (ADR-0088). Adding it here was named
 # in that ADR's Correction 1: the earlier claim of "no new dependency" was too strong, because
 # `blob-garage` served backups and WAL shipping, never pos-cloud. It is deliberately thin — four
@@ -147,7 +141,7 @@ base64 = "0.23"
 
 # The webhook TLS sender (ADR-0038). Every crate here is already in the tree at these versions — the
 # HTTP/1.1 client (`hyper` + `hyper-util` + `http-body-util` + `bytes`) via `axum`, and the TLS stack
-# (`tokio-rustls` + `webpki-roots`, the `ring` provider) via `async-nats` (ADR-0031) — so the sender
+# (`tokio-rustls` + `webpki-roots`, the `ring` provider) via `blob-garage` (ADR-0031) — so the sender
 # adds direct-dependency lines, not a new subtree, and no new `cargo-deny` entry. `tokio-rustls`
 # carries `default-features = false` with only `ring`/`tls12`/`logging` so the `aws-lc-rs` provider
 # cannot enter through feature unification.
@@ -212,7 +206,7 @@ tower = { version = "0.5", features = ["util"] }
 # cargo-deny surface.
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 http-body-util = "0.1"
-tokio = { version = "1", features = ["rt-multi-thread", "macros"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "test-util"] }
 # The ingest and rollup code runs against the in-memory fakes in tests, exactly as it will against
 # store-postgres in the cloud; the fixtures build the event batches.
 pos-fakes = { path = "../pos-fakes" }

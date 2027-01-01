@@ -17,7 +17,7 @@ A narrow first scope is recommended: it can be certified in 9–12 months and wi
 | In scope | Out of scope in the first cycle | Note |
 |---|---|---|
 | The team that develops and operates POS; the repository, CI/CD and release signing | Restaurant operations (kitchen, service, stock) | A store uses the devices; it does not build the system |
-| POS Cloud infrastructure: PostgreSQL, NATS, S3-compatible storage, the network in front | The cloud provider's physical data centres | Inherited from the provider's own ISO/IEC 27001 certificate; keep a copy |
+| POS Cloud infrastructure: PostgreSQL, S3-compatible storage, the network in front | The cloud provider's physical data centres | Inherited from the provider's own ISO/IEC 27001 certificate; keep a copy |
 | POS Store Server machines at the software level: activation, updates, replacement | Each store's physical security | A minimum device rule applies: [topic policies](02-topic-policies.md) §7 |
 | Integration suppliers: e-invoice, delivery platforms, code hosting | Group accounting and HR systems | Assessed under A.5.19–A.5.23 (the supplier register, C5) |
 

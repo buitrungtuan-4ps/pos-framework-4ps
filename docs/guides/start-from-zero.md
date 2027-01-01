@@ -84,7 +84,7 @@ deployment.
 ### Running the cloud locally instead
 
 You usually do **not** run the cloud on your laptop — it is meant to be deployed. For development it
-needs one PostgreSQL and nothing else; NATS and object storage are optional, and the cloud's start-up
+needs one PostgreSQL and nothing else; object storage is optional, and the cloud's start-up
 log names each feature that is off without them:
 
 ```bash

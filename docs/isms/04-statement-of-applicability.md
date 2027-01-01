@@ -92,7 +92,7 @@ B1–B8, C1–C10) or the human gate (`docs/gate-register.md`) that closes it. R
 | A.8.17 | Clock synchronization | Y | Implemented | SNTP with drift measured | — |
 | A.8.18 | Use of privileged utility programs | Y | Partly | Admin CLI actions audited | Record who may run them |
 | A.8.19 | Installation of software on operational systems | Y | Implemented | Signed OTA only, canary rings, self-test and rollback | — |
-| A.8.20 | Networks security | Y | Partly | TLS to the cloud and suppliers | TLS for NATS (A4) and the store LAN (A7); firewall (H12) |
+| A.8.20 | Networks security | Y | Partly | TLS to the cloud and suppliers | TLS for the store LAN (A7) |
 | A.8.21 | Security of network services | Y | Partly | TLS posture chosen explicitly (TLS_MODE) | Minimum TLS version check (A2) |
 | A.8.22 | Segregation of networks | Y | Partly | Staff and guest Wi-Fi separated (store guide) | Store checklist |
 | A.8.23 | Web filtering | N | Excluded | Store servers call only POS Cloud; no browsing in scope | Reassess for office machines |

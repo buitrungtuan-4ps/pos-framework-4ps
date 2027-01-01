@@ -1,7 +1,7 @@
 # POS Cloud (pos_cloud) — one country cell, one VPS, Docker Compose (ADR-0044).
 #
-# Five containers: a Caddy TLS ingress in front of the four backends P7 targets —
-# pos_cloud, PostgreSQL, NATS (JetStream), Garage. Sized to ~1.4 GB across the four
+# Four containers: a Caddy TLS ingress in front of the three backends —
+# pos_cloud, PostgreSQL, Garage. Sized to ~1.1 GB across the three
 # backends unless a larger size is chosen (CELL_SIZE, ./sizes); Caddy adds a little on top. Only Caddy faces the
 # internet: the backend network is `internal`.
 #
@@ -11,7 +11,7 @@
 #
 #   secrets/pos.env      POSTGRES_USER / POSTGRES_PASSWORD / POSTGRES_DB
 #   secrets/cloud.toml   pos_cloud config: bind = "0.0.0.0:8080", database_url (with the
-#                        postgres password, host = "postgres"), optional [nats]. MUST be
+#                        postgres password, host = "postgres"). MUST be
 #                        chmod 600 AND chown 10001:10001 — the pos_cloud container runs as
 #                        uid 10001 and reads this file (root ignores the mode; the app
 #                        user needs it). bootstrap.sh sets both.
@@ -100,15 +100,13 @@ services:
     volumes:
       - ./secrets/cloud.toml:/etc/pos-cloud/cloud.toml:ro
     networks:
-      # On both networks: `backend` to reach postgres/nats/garage, `frontend` for the one
+      # On both networks: `backend` to reach postgres/garage, `frontend` for the one
       # outbound need — delivering webhooks (the backend network is internal, no egress).
       - frontend
       - backend
     depends_on:
       postgres:
         condition: service_healthy
-      nats:
-        condition: service_started
       garage:
         condition: service_started
 
@@ -168,44 +166,13 @@ services:
       retries: 5
       start_period: 30s
 
+  # Never started, and not a bus: `.github/workflows/deploy.yml` waits for the cloud with this service's name
+  # and its wget. It goes when the workflow names `caddy` there instead (ADR-0363).
   nats:
-    image: nats:2.10.20-alpine
-    restart: unless-stopped
-    logging: *default-logging
-    mem_limit: 256m
-    cpus: 0.5
-    pids_limit: 128
-    # Loads the generated config: JetStream on, a token enforced for client connections, TLS on the
-    # client port once a certificate exists, monitoring on :8222 for the healthcheck (internal, no
-    # token). The -alpine tag carries a shell + busybox wget the check needs.
-    command: ["-c", "/etc/nats/nats.conf"]
-    ports:
-      # The store→cloud event bus (ADR-0089). bootstrap.sh sets this to `0.0.0.0:4222` **only** when
-      # the deployer opted in with NATS_PUBLIC=1 (ADR-0310) and secrets/tls holds a certificate, and
-      # to loopback otherwise — the port never opens without
-      # TLS, because publishing it makes the broker internet-facing with nothing but its TLS and its
-      # token in front of it. The default here is the closed one, so a tree with no ./.env cannot
-      # accidentally expose it. Restrict it further at the host firewall where the stores' addresses
-      # are knowable; see docs/deploy-runbook.md.
-      - "${NATS_PUBLISH:-127.0.0.1:4222}:4222"
-    volumes:
-      - ./secrets/nats.conf:/etc/nats/nats.conf:ro
-      # The certificate path ADR-0090 established. Read-only, and the same files Caddy serves under
-      # TLS_MODE=byo-cert — one certificate, one place, refreshed by deploy/tls-export.sh.
-      - ./secrets/tls:/etc/nats/tls:ro
-      - natsdata:/data
+    image: ${CADDY_IMAGE:-pos-caddy:local}
+    profiles: ["workflow"]
     networks:
-      # Still `backend` only. A published port is host→container DNAT, which an `internal` network
-      # should not affect — but "should" is not verified and cannot be from a repository (ADR-0089).
-      # If a store cannot reach 4222 on a real box, the recorded fallback is to add `- frontend`
-      # here, at the cost of giving the broker egress it does not need. The runbook says how to check.
       - backend
-    healthcheck:
-      test: ["CMD-SHELL", "wget -q -O - http://127.0.0.1:8222/healthz >/dev/null 2>&1 || exit 1"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
-      start_period: 10s
 
   garage:
     image: dxflrs/garage:v1.0.1
@@ -225,7 +192,7 @@ services:
 
 networks:
   frontend: {}
-  # No route off the box: postgres, nats and garage never need egress, and pos_cloud's
+  # No route off the box: postgres and garage never need egress, and pos_cloud's
   # only outbound path is the frontend network.
   backend:
     internal: true
@@ -233,7 +200,6 @@ networks:
 volumes:
   pgdata: {}
   wal_archive: {}
-  natsdata: {}
   garage_meta: {}
   garage_data: {}
   caddy_data: {}

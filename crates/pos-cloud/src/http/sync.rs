@@ -472,7 +472,7 @@ struct PublishedEventsAccepted {
 /// Scope `publish_events`, which a box's device credential always carries, and the store in the
 /// path must be the credential's. **Every envelope must name that store**: a batch with any other
 /// store in it is refused whole, so no credential can write another shop's history. Ingest is the
-/// same idempotent, all-or-nothing [`Cloud::ingest`] the NATS cursor uses, so a batch published
+/// same idempotent, all-or-nothing [`Cloud::ingest`] the reconciliation re-push uses, so a batch published
 /// twice is stored once and the answer is the whole batch either way.
 pub(in crate::http) async fn edge_publish_events<S, R, K, C, A, T, W>(
     State(app): State<CloudApp<S, R, K, C, A, T, W>>,

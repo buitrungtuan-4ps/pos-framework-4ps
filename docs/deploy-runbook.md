@@ -442,71 +442,17 @@ Remove the volume that prints, start again, and enrol yourself as in section 4:
 docker volume rm <the volume printed> && docker compose up -d
 ```
 
-## 6. The store event bus
+## 6. How a store's events reach the cloud
 
-An activated store sends its committed events to the cloud over HTTPS with its device credential
-([ADR-0143](adr/0143-the-device-credential-syncs-and-events-travel-over-https.md)), and needs no
-broker port. **This whole section is only for a fleet that chose NATS JetStream** for its events
-(`POS_EDGE_NATS_URL` set on its stores, [ADR-0089](adr/0089-edge-event-bus-transport.md)); the
-cloud's rollups, revenue reports, X/Z aggregation and reconciliation read the same events either way.
-
-**The port is opt-in** ([ADR-0310](adr/0310-the-event-bus-port-opens-only-when-the-deployer-opts-in.md)).
-Run `bootstrap.sh` once on the box with `NATS_PUBLIC=1`; the value is recorded in
-`deploy/secrets/caddy.env` and kept by every later run, the deploy workflow's included, until a run
-with `NATS_PUBLIC=0` closes it again. Then `bootstrap.sh` decides the rest, not a runbook step:
-
-- **`NATS_PUBLIC=1` and a certificate in `deploy/secrets/tls/`** → `4222` published on `0.0.0.0`, TLS on.
-- **`NATS_PUBLIC=1` and no certificate** → `4222` bound to loopback, TLS off, and the bootstrap log says why.
-- **`NATS_PUBLIC=0`** (the default) → `4222` bound to loopback, TLS off, whatever certificate exists.
-
-A box that published the port before ADR-0310 keeps it published on its first run after the upgrade
-when `cloud.toml` arms the ingest cursor (an active `[nats]` table), and closes it when it does not;
-the bootstrap log says which. The cloud's own cursor uses `tls://:<token>@<your DOMAIN>:4222` while
-the port is published and `nats://:<token>@nats:4222` while it is not, and each run warns when
-`cloud.toml` has the other.
-
-With `NATS_PUBLIC=1` on the two ACME modes, a **first deploy leaves the bus closed** — Caddy has not
-issued yet when bootstrap runs. Add the `tls-export.sh` cron line above, then redeploy (or wait for cron and
-re-run the deploy): the second bootstrap finds the certificate and opens the port. Under
-`TLS_MODE=external` nothing on the box issues a certificate, so the bus needs one placed in
-`secrets/tls/` before it can open at all.
-
-**Verify reachability before you trust it.** `nats` sits on the `internal: true` Docker network. A
-published port is host→container DNAT, which *should* be unaffected by that flag, but this has not
-been proven on a real box (ADR-0089 records it as unverified). From a machine outside the VPS:
-
-```
-nc -zv <your DOMAIN> 4222
-```
-
-If that fails while the bootstrap log says the port is published, the recorded fallback is to add
-`- frontend` to the `nats` service's `networks` list in `deploy/compose.yml` and redeploy — at the
-cost of giving the broker egress it does not need. Report which one your deployment needed.
-
-**Restrict it at the host firewall** wherever the stores' addresses are knowable. Publishing `4222`
-makes the broker internet-facing: no proxy, no Cloudflare, nothing in front of it but its TLS and
-its token. Stores on residential or mobile connections have no stable address, so this is a
-per-deployment judgement rather than something the compose file can decide.
-
-**Then give each store its URL.** `POS_EDGE_NATS_URL` goes in the store's mode-0600 `env` file (the
-new-store wizard emits it as a commented line), and it carries the token from
-`deploy/secrets/nats.conf`:
-
-```
-POS_EDGE_NATS_URL=tls://:<the token from secrets/nats.conf>@<your DOMAIN>:4222
-```
-
-The `tls://` scheme is what makes the client require TLS — `nats://` would connect in plaintext and
-the broker would reject it. The token belongs in the userinfo exactly as shown; `link-nats` lifts it
-into the connect options, because the client library reads credentials only from there.
-
-Recover the token with `sudo sed -n 's/  token: //p' deploy/secrets/nats.conf`. It is **not**
-rotated by a redeploy: `bootstrap.sh` rewrites `nats.conf` on every run but carries the existing
-token across, and refuses the run outright if it cannot read it — a rotated token would silently
-break every store's publish and the cloud's own cursor at once.
+Over HTTPS, with the store's device credential
+([ADR-0143](adr/0143-the-device-credential-syncs-and-events-travel-over-https.md)). There is nothing to
+open, to configure or to rotate: a cell listens on 80 and 443 only and runs no message bus
+([ADR-0363](adr/0363-events-reach-the-cloud-over-https-only-and-a-cell-runs-no-bus.md)). Each store keeps one
+connection open to the cloud, so a firewall or a load balancer in between must let a connection live long
+([ADR-0386](adr/0386-a-store-keeps-one-connection-to-the-cloud.md)).
 
 ## Kubernetes (optional)
 
 Operators who already run a cluster can use the [`k8s/`](../k8s/README.md) lane instead of Compose. It
-mirrors the same four backends and the same secret model; it is not the path the P8 exit criterion
+mirrors the same three backends and the same secret model; it is not the path the P8 exit criterion
 measures, and the Compose lane above stays the default.

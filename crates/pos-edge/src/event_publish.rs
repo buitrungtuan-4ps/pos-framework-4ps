@@ -12,7 +12,7 @@
 //!
 //! # Why commit → publish → acknowledge, in that order
 //!
-//! There is no transaction spanning NATS and SQLite, and pretending otherwise would either lose
+//! There is no transaction spanning the cloud and SQLite, and pretending otherwise would either lose
 //! events on a crash or publish them twice ([`pos_ports::message_link`] is explicit about this). So
 //! delivery is **at-least-once**: an event is acknowledged only once the stream has it, a crash
 //! anywhere in the sequence replays the tail, and the cloud's ingest is idempotent by event id. The
@@ -160,7 +160,7 @@ fn acknowledge_through(
 ///
 /// Generic over the store `S` and the link `L` — static dispatch, no `dyn`
 /// ([ADR-0013](../../../docs/adr/0013-async-strategy.md)) — so the loop is driven in tests by the
-/// in-memory fakes and in the field by `store-sqlite` and `link-nats`.
+/// in-memory fakes and in the field by `store-sqlite` and `cloud-sync-http`.
 #[derive(Debug)]
 pub struct EventPublisher<S, L> {
     edge: Arc<Edge<S>>,

@@ -190,7 +190,6 @@ async fn a_store_where(adjust: impl FnOnce(EdgeSession) -> EdgeSession) -> Store
         cloud_url: None,
         cloud_ca_file: None,
         store_path: "unused-in-memory.sqlite".into(),
-        nats: None,
         // Not set, as on a store whose window is the console's to publish (ADR-0160 decision 6).
         sign_in_idle_timeout_minutes: None,
         // No fonts: printing is an effect this suite does not compose (ADR-0102).

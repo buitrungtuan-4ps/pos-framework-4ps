@@ -113,7 +113,6 @@
   "alerts.kind": "Kind",
   "alerts.kind.backupBehind": "POS Cloud backups behind",
   "alerts.kind.chainBroken": "Chain broken",
-  "alerts.kind.jetstreamCapacity": "JetStream capacity",
   "alerts.kind.printAgentStalled": "POS Print Agent stalled",
   "alerts.kind.projectorUnhealthy": "Projector unhealthy",
   "alerts.kind.relayBacklog": "Relay backlog",

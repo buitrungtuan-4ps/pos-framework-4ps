@@ -30,12 +30,12 @@ One store runs entirely on its own hardware. The cloud manages configuration, fl
    │  Kitchen KDS ──┘     • embedded web UI            • outbox (unsent events)    │
    │                      • ESC/POS printing                                       │
    └───────────────────────────────┬───────────────────────────────────────────────┘
-                                   │ outbound only (NATS JetStream over TLS)
+                                   │ outbound only (HTTPS)
                                    ▼
    ┌──────────────────────────── CLOUD (single VPS) ───────────────────────────────┐
-   │  pos_cloud (single binary)   PostgreSQL      NATS       Garage (S3)           │
-   │  • admin dashboard           • partitioned   • durable  • backups             │
-   │  • config tree + hot reload    by store        queue    • OTA artifacts       │
+   │  pos_cloud (single binary)   PostgreSQL      Garage (S3)                      │
+   │  • admin dashboard           • partitioned   • backups                        │
+   │  • config tree + hot reload    by store      • OTA artifacts                  │
    │  • fleet / OTA rings         • RLS per tenant                                 │
    │  • public API + webhooks     • rollup tables                                  │
    │  • QR ordering (guest web)                                                    │
@@ -58,7 +58,7 @@ pos-framework/
 │   ├── adapters/             Twelve today; the port list is docs/architecture.md §5
 │   │   ├── store-sqlite/      EventStore, ConfigStore, DeviceRegistry, IntakeLedger, SubjectStore (edge)
 │   │   ├── store-postgres/    EventStore + the cloud's own stores
-│   │   ├── link-nats/         MessageLink, StoreWake cloud-sync-http/ CloudSync
+│   │   ├── cloud-sync-http/   MessageLink, CloudSync
 │   │   ├── printer-escpos/    PrinterDriver        key-vault-keyring/ KeyVault
 │   │   ├── blob-garage/       BlobStore            updater-minisign/  Signer
 │   │   ├── metrics-vm/        MetricsSink          erp-sap/           ErpSink

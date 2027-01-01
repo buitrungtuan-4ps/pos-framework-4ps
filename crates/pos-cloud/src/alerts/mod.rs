@@ -3,8 +3,8 @@
 
 //! Operational alerting ([ADR-0073](../../../../docs/adr/0073-alerting.md), Track O2).
 //!
-//! The cloud watches the read models O1 built — fleet liveness, background-task health, JetStream
-//! capacity, webhook state — and raises an alert when a condition fires, storing it with an
+//! The cloud watches the read models O1 built — fleet liveness, background-task health,
+//! webhook state — and raises an alert when a condition fires, storing it with an
 //! open→resolved lifecycle and delivering newly-opened ones to the console and any configured
 //! channels. This module holds the domain model and the pure evaluator; the durable store, the
 //! background loop, delivery, and the `/admin` surface land in the following slices.
@@ -21,7 +21,6 @@ pub mod expired;
 pub mod late;
 pub mod missing;
 pub mod model;
-pub mod probe;
 pub mod store;
 pub mod unserved;
 

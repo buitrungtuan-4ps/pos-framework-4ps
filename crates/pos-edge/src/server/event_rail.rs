@@ -6,111 +6,24 @@
 use std::sync::Arc;
 
 use cloud_sync_http::{CloudConnection, HttpLink};
-use link_nats::{NatsConfig as StreamConfig, NatsLink};
 use pos_ports::key_vault::{KeyVault, SecretName};
 
-use super::{NATS_MAX_BYTES, NATS_MAX_MESSAGES, NATS_URL_ENV, vault_text, wait_for_shutdown};
+use super::{vault_text, wait_for_shutdown};
 use crate::app::Edge;
 use crate::cloud_http::CloudHttpClient;
-use crate::config::NatsConfig;
 use crate::event_publish::EventPublisher;
 use pos_edge_app::store::EdgeStore;
 
 /// Spawns the event-publish loop for an activated store
-/// ([ADR-0087](../../../../docs/adr/0087-edge-relay-and-event-publish.md),
-/// [ADR-0143](../../../../docs/adr/0143-the-device-credential-syncs-and-events-travel-over-https.md)).
+/// ([ADR-0087](../../../../docs/adr/0087-edge-relay-and-event-publish.md)), over HTTPS to the cloud's own
+/// `/sync/stores/{store_id}/events`
+/// ([ADR-0143](../../../../docs/adr/0143-the-device-credential-syncs-and-events-travel-over-https.md)).
 ///
-/// Two rails, chosen by configuration:
-///
-/// - **NATS**, when `config.toml` names a `[nats]` stream and subject *and* [`NATS_URL_ENV`] carries
-///   the server URL (the one field that would carry a credential, so it stays out of `config.toml`
-///   exactly as the sync key does, ADR-0086). This is how a deployment that runs a broker has always
-///   published.
-/// - **HTTPS**, otherwise: the cloud's own `/sync/stores/{store_id}/events`, presenting the box's
-///   device credential. Nothing to configure and no broker port open to the internet, and the cloud
-///   refuses a batch that names any store but this one.
-///
-/// The HTTPS rail presents the device credential even when a store key is set for the `/sync`
-/// loops, because only the device credential is certain to carry `publish_events`: a store key
-/// issued before that scope existed holds `read_config` and `relay_orders` alone.
-///
-/// Either way the store trades, and its outbox holds until the rail is up.
+/// It presents the box's device credential even when a store key is set for the `/sync` loops, because
+/// only the device credential is certain to carry `publish_events`: a store key issued before that scope
+/// existed holds `read_config` and `relay_orders` alone. The cloud refuses a batch that names any store
+/// but this one. The store trades either way, and its outbox holds until the cloud takes it.
 pub(super) async fn spawn_event_publish<S, V>(
-    edge: &Arc<Edge<S>>,
-    rail: Option<NatsRail>,
-    cloud: &CloudConnection,
-    vault: &V,
-    shutdown_rx: &tokio::sync::watch::Receiver<bool>,
-) -> Option<tokio::task::JoinHandle<()>>
-where
-    S: EdgeStore + Send + Sync + 'static,
-    V: KeyVault,
-{
-    if let Some(rail) = rail {
-        let handle = spawn_publisher(edge, rail.link, shutdown_rx);
-        tracing::info!(
-            stream = %rail.stream,
-            subject = %rail.subject,
-            "event publish enabled over NATS: the outbox is draining to the cloud"
-        );
-        return Some(handle);
-    }
-    spawn_https_publish(edge, cloud, vault, shutdown_rx).await
-}
-
-/// The store's broker connection: the link the event rail publishes on.
-pub(super) struct NatsRail {
-    link: NatsLink,
-    stream: String,
-    subject: String,
-}
-
-/// Connects the broker when `config.toml` names a `[nats]` stream and [`NATS_URL_ENV`] carries its
-/// address; `None`, said once, otherwise, and the store publishes over HTTPS.
-///
-/// A broker that is not reachable yet is not a failure here: the link connects in the background,
-/// and the publisher reports the store offline until it does. Only an address that cannot be used at
-/// all ends up in the error arm.
-pub(super) async fn connect_nats(nats: Option<&NatsConfig>) -> Option<NatsRail> {
-    let nats_url = std::env::var(NATS_URL_ENV)
-        .ok()
-        .filter(|url| !url.trim().is_empty());
-    let (nats, url) = match (nats, nats_url) {
-        (Some(nats), Some(url)) => (nats, url),
-        (Some(_), None) => {
-            tracing::info!(
-                "a [nats] stream is configured but {NATS_URL_ENV} is unset; publishing events over \
-                 HTTPS to the cloud instead"
-            );
-            return None;
-        }
-        (None, _) => return None,
-    };
-    let config = StreamConfig {
-        stream: nats.stream.clone(),
-        subject: nats.subject.clone(),
-        max_messages: NATS_MAX_MESSAGES,
-        max_bytes: NATS_MAX_BYTES,
-    };
-    match NatsLink::connect(url.trim(), config).await {
-        Ok(link) => Some(NatsRail {
-            link,
-            stream: nats.stream.clone(),
-            subject: nats.subject.clone(),
-        }),
-        Err(error) => {
-            tracing::warn!(
-                %error,
-                "the event-stream address in {NATS_URL_ENV} is unusable; falling back to publishing \
-                 events over HTTPS to the cloud"
-            );
-            None
-        }
-    }
-}
-
-/// The HTTPS rail, over the box's device credential.
-async fn spawn_https_publish<S, V>(
     edge: &Arc<Edge<S>>,
     cloud: &CloudConnection,
     vault: &V,

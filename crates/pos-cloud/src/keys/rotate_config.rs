@@ -146,7 +146,7 @@ mod tests {
     use super::*;
 
     const FILE: &str = "# my deployment\nbind = \"0.0.0.0:8080\"\ntable_token_secret = \"aaaa\"\n\
-        table_token_secret_previous = \"older\"\n\n[nats]\ntable_token_secret = \"not-top-level\"\n";
+        table_token_secret_previous = \"older\"\n\n[metrics]\ntable_token_secret = \"not-top-level\"\n";
 
     #[test]
     fn rotating_keeps_the_old_secret_as_previous_with_an_end() -> Result<(), RotateError> {
@@ -177,7 +177,7 @@ mod tests {
     fn comments_order_and_tables_are_left_alone() -> Result<(), RotateError> {
         let rotated = rotate_table_token(FILE, "bbbb", 0, 1)?;
         assert!(rotated.starts_with("# my deployment\nbind = \"0.0.0.0:8080\"\n"));
-        assert!(rotated.contains("[nats]\ntable_token_secret = \"not-top-level\"\n"));
+        assert!(rotated.contains("[metrics]\ntable_token_secret = \"not-top-level\"\n"));
         assert!(!rotated.contains("older"));
         Ok(())
     }

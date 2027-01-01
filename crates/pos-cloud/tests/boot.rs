@@ -191,8 +191,6 @@ mod full_boot {
     /// nor are the background loops' own stop lines, which race the exit.)
     const BOOT_ORDER: &[&str] = &[
         "no [artifacts] configured; the OTA artifact route is off and stores cannot fetch releases",
-        "no [nats] config; ingest cursor off (reconciliation re-push only), and the fleet \
-         stream's ceiling is left as the stores created it",
         "rollup projector started",
         "no retention_days configured; the PII-masking cron masks only records kept with their \
          own expiry",
@@ -414,7 +412,6 @@ mod full_boot {
 
     /// The lines that change when retention and guest QR ordering are configured, in order.
     const WITH_OPTIONS_ORDER: &[&str] = &[
-        "no [nats] config; ingest cursor off",
         "rollup projector started",
         "retention/PII-masking cron started",
         "webhook dispatcher started",

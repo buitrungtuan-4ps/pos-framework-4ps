@@ -7,7 +7,7 @@
 //!
 //!  * `/health` — liveness; `/ready` — whether the database answers.
 //!  * `/internal/*` — the ingest re-push target and the reconciliation diff the fleet uses
-//!    (`docs/roadmap.md` P7): `/internal/ingest` (the primary production path is the NATS cursor
+//!    (`docs/roadmap.md` P7): `/internal/ingest` (the primary production path is a store's own batch
 //!    feed) and `/internal/reconcile` ([ADR-0040](../../../docs/adr/0040-reconciliation.md), an edge
 //!    asking which ids the cloud is missing). Not part of the external contract, and not
 //!    authenticated — reachable only on the cloud's own private network. Built by [`reconcile_router`]

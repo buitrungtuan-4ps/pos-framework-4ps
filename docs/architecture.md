@@ -31,11 +31,11 @@ Runs as a Windows service or systemd unit on an ordinary PC or mini-PC.
 
 ## 3. Cloud tier (`pos_cloud`)
 
-Four containers on a single VPS: `pos_cloud`, PostgreSQL, NATS, Garage (S3-compatible). An optional `monitoring` profile adds VictoriaMetrics and Grafana.
+Three containers on a single VPS: `pos_cloud`, PostgreSQL, Garage (S3-compatible). An optional `monitoring` profile adds VictoriaMetrics and Grafana.
 
 | Concern | Implementation |
 |---|---|
-| Transport | Stores dial out only, which solves 4G and CGNAT without port forwarding or VPNs. Events travel over **HTTPS** to the cloud's `/sync` surface by default, authenticated by the box's own device credential and acknowledged only once ingested ([ADR-0143](adr/0143-the-device-credential-syncs-and-events-travel-over-https.md)); a deployment that runs **NATS JetStream** can publish there instead. |
+| Transport | Stores dial out only, which solves 4G and CGNAT without port forwarding or VPNs. Events travel over **HTTPS** to the cloud's `/sync` surface, authenticated by the box's own device credential and acknowledged only once ingested ([ADR-0143](adr/0143-the-device-credential-syncs-and-events-travel-over-https.md)). A store keeps one connection for everything it asks and sends, over HTTP/2 where the cloud's proxy offers it, and sends its events compressed; a connection that dies without a word is noticed within 10 s, and where the cloud's name has several addresses the store moves to the next ([ADR-0386](adr/0386-a-store-keeps-one-connection-to-the-cloud.md)). What a command wrote is sent about 200 ms after its commit. |
 | Database | **PostgreSQL**, partitioned by `store_id`, row-level security per tenant, JSONB for flexible payloads, and **rollup tables** so every dashboard query is a small aggregate read (<10 ms). |
 | Objects | **Garage** (or MinIO) for backups and OTA artifacts. |
 | TLS | Caddy obtains and renews Let's Encrypt certificates. Later this is absorbed into `pos_cloud` via `rustls-acme`, removing a process. |
@@ -119,7 +119,7 @@ The cloud **projects custom data** into one table, `custom_values`, keyed by ten
 ### 3.2 Synchronisation
 
 ```
-sale ──► SQLite txn + outbox ──► HTTPS /sync (or NATS JetStream) ──► cloud ingest (idempotent by ULID)
+sale ──► SQLite txn + outbox ──► HTTPS /sync ──► cloud ingest (idempotent by ULID)
                                                         │
                                                         ├─► store partition (raw events)
                                                         └─► rollup tables ──► dashboards
@@ -141,13 +141,13 @@ Identifiers are **ULIDs**: generated offline, sortable by time, collision-free w
 
 ## 5. Ports and adapters
 
-`pos-core` never calls NATS, PostgreSQL, S3, or a printer. It calls **ports** — traits owned by this project. Every external technology is one implementation of one port.
+`pos-core` never calls PostgreSQL, S3, or a printer. It calls **ports** — traits owned by this project. Every external technology is one implementation of one port.
 
 | Port | Responsibility | Current implementation |
 |---|---|---|
 | `EventStore` | Append and read events; the outbox at the edge only ([ADR-0307](adr/0307-the-cloud-keeps-no-outbox.md)) | SQLite / PostgreSQL |
 | `ConfigStore` | Config snapshots and deltas | SQLite (edge-local) — see note |
-| `MessageLink` | Durable store↔cloud channel | HTTPS to `/sync` (`cloud-sync-http`), or NATS JetStream |
+| `MessageLink` | Durable store↔cloud channel | HTTPS to `/sync` (`cloud-sync-http`) |
 | `BlobStore` | Large objects (backups, artifacts) | Garage / MinIO |
 | `MetricsSink` | Numeric telemetry | VictoriaMetrics |
 | `Signer` / `KeyVault` | Signature verification, key storage | minisign, OS keystore |
@@ -216,7 +216,7 @@ A store never calls the internet; an external call goes through the cloud ([ADR-
 
 **Latency is not the reason to split.** Because the cloud is off the sales path, a store in Tokyo served by a cloud in Vietnam performs identically to one next door: only dashboards feel the extra round trip.
 
-**Law is the reason to split.** Data-protection regimes constrain where residents' personal data lives. So each country gets a **cell**: an independent deployment (VPS, database, broker, storage, domain) with its own country module. Cells do not know about each other. One cell failing has no effect on another, and personal data never crosses a border.
+**Law is the reason to split.** Data-protection regimes constrain where residents' personal data lives. So each country gets a **cell**: an independent deployment (VPS, database, storage, domain) with its own country module. Cells do not know about each other. One cell failing has no effect on another, and personal data never crosses a border.
 
 Creating a cell is not new engineering — it is the existing fork-and-deploy flow pointed at a new environment: add a GitHub Environment, add a VPS, run the workflow.
 
@@ -228,7 +228,7 @@ Creating a cell is not new engineering — it is the existing fork-and-deploy fl
 
 ## 8. Operations
 
-**Health.** `/health` means the process is alive; `/ready` on the cloud means its database answers: a node binds its port only once its schema is up to date, and asks the database once a probe, for at most two seconds. NATS and the object store are left out, since a node without them still serves every route but a few. Kubernetes sends a pod requests by `/ready` and restarts it by `/health`; Compose runs one node, so Caddy and the deployment check `/health`, and a request during a database outage gets the cloud's own `503`.
+**Health.** `/health` means the process is alive; `/ready` on the cloud means its database answers: a node binds its port only once its schema is up to date, and asks the database once a probe, for at most two seconds. The object store is left out, since a node without it still serves every route but a few. Kubernetes sends a pod requests by `/ready` and restarts it by `/health`; Compose runs one node, so Caddy and the deployment check `/health`, and a request during a database outage gets the cloud's own `503`.
 
 **Resilience at the edge.** All calls to the cloud use retry with exponential backoff and jitter, and **never block a sale**. Unsent events wait in the outbox. This is why the cloud needs no automatic failover.
 
@@ -249,7 +249,6 @@ A weekly job restores a random store backup *and* the cloud database to a scratc
 
 | Risk | Control |
 |---|---|
-| JetStream growth while a store is offline | `max_age` and `max_bytes` per stream, alert at 80% |
 | Docker logs (unbounded by default) | `max-size` and `max-file` in compose |
 | Old images after each deploy | prune step in the deploy job |
 | Backup generations | retention policy |
@@ -286,7 +285,6 @@ Sizing formulas live in one place only — [capacity-and-reliability.md](capacit
 |---|---|---|---|
 | Rust | C-level performance, memory safety, single static binary, good FFI for terminal SDKs | Go (weaker FFI, larger binaries), Node/JVM (memory, packaging) | edge <1% CPU |
 | SQLite (WAL) | Embedded: nothing to install or patch per store; survives power loss | PostgreSQL per store (another service to run on every machine) | >10,000 writes/s vs 1–3/s needed |
-| NATS JetStream | Outbound-only solves CGNAT; durable, light | MQTT (weaker persistence), Kafka (JVM, oversized) | 1,000 long-lived connections ≈ a few hundred MB |
 | PostgreSQL | Partitioning, RLS, JSONB in one node; strong backup ecosystem | One database per store (operationally explosive) | 2,000–5,000 inserts/s vs ~222/s peak |
 | Rollup tables | Dashboards always read small aggregates | ClickHouse + CDC (two more systems) | <10 ms queries |
 | SolidJS | Fine-grained reactivity, no virtual DOM, small bundle — smooth on cheap tablets | React (heavier on weak devices), Leptos (younger ecosystem; decision recorded and closed) | ~7 KB runtime |
@@ -301,14 +299,13 @@ Sizing formulas live in one place only — [capacity-and-reliability.md](capacit
 
 | Rejected | Reason | Reconsider when |
 |---|---|---|
-| Valkey / Redis | All five of its jobs are already covered: caching → rollups plus page cache (queries already <10 ms); sessions → signed cookies; queues → JetStream; pub/sub → NATS and WebSocket; rate limiting → in-process counters. Its strength is read-heavy caching across many instances; this workload is *light and write-heavy* (~40 events/s peak). | Multiple cloud instances **and** PostgreSQL CPU-bound on reads |
+| Valkey / Redis | All five of its jobs are already covered: caching → rollups plus page cache (queries already <10 ms); sessions → signed cookies; queues → each store's outbox; pub/sub → the held order request and WebSocket; rate limiting → in-process counters. Its strength is read-heavy caching across many instances; this workload is *light and write-heavy* (~40 events/s peak). | Multiple cloud instances **and** PostgreSQL CPU-bound on reads |
 | HAProxy / Nginx | Only one backend exists; Caddy already provides automatic TLS and will be absorbed into `pos_cloud` | Load balancing several instances (Caddy also does this) |
-| Kubernetes / service mesh | Four containers on one host | Not at any foreseeable scale (GKE remains an optional lane) |
-| Kafka | JetStream is sufficient and far lighter | — |
+| Kubernetes / service mesh | Three containers on one host | Not at any foreseeable scale (GKE remains an optional lane) |
+| A message bus (Kafka, NATS) | Each store's outbox is the queue, and the cloud ingests a batch in one transaction before it answers ([ADR-0363](adr/0363-events-reach-the-cloud-over-https-only-and-a-cell-runs-no-bus.md)) | HTTPS ingest measured near its ceiling |
 | ELK / full log shipping | Errors and metrics are shipped; full logs stay at the store and are pulled on demand | — |
 | Patroni / auto-failover | The cloud being down for 30 minutes stops no sales | If the cloud ever enters the sales path |
 | ClickHouse | Rollups answer in <10 ms | Large ad-hoc analytics over years of raw events |
-| Replacing NATS with PostgreSQL queue + SSE | Feasible and saves one process, but requires 500–1,000 lines of hand-written ack, redelivery, deduplication and backpressure logic — exactly where "orders vanish for no reason" bugs live | Only behind the `MessageLink` port, with a fleet simulator to prove it |
 
 ## Appendix C — Dependency inventory and in-house strategy
 
@@ -319,6 +316,6 @@ About 25 named open-source components (200–400 transitive crates). The strateg
 3. **Small formats** — ULID, TOTP, minisign verification, SNTP, mDNS. 50–200 lines each; removes dozens of transitive crates. **Write the format, never the cryptographic primitive:** HMAC, SHA-2, Ed25519, Argon2 stay as vetted crates.
 4. **Serial port access** via native Win32/termios calls — removes the last weak-copyleft dependency and gives precise control over terminal timeouts.
 
-**Do not write:** NATS (we use under 1% of its capacity — there is no performance to reclaim), tokio and hyper (years of scheduler tuning), SolidJS (already among the fastest), rclone (zero cost as a cron job), and above all **SQLite, PostgreSQL, TLS, and cryptographic primitives** — a category where mistakes do not show up in tests. A wrong cipher still encrypts and decrypts; only the attacker notices the timing leak.
+**Do not write:** tokio and hyper (years of scheduler tuning), SolidJS (already among the fastest), rclone (zero cost as a cron job), and above all **SQLite, PostgreSQL, TLS, and cryptographic primitives** — a category where mistakes do not show up in tests. A wrong cipher still encrypts and decrypts; only the attacker notices the timing leak.
 
 **Counter-intuitive note:** do *not* replace VictoriaMetrics with plain PostgreSQL tables. At ~0.5–1 byte per sample versus 40–60 bytes per row, "simplifying" would burn hundreds of GB per month. Either keep it, or write a proper columnar store (delta-of-delta timestamps, XOR-compressed values, ~500 lines). At 50 stores or fewer, a third option works: sample sparsely (every 60–120 s, ~15 metrics) straight into PostgreSQL — roughly 20–40 MB/day — and skip the monitoring profile entirely.

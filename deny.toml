@@ -19,7 +19,7 @@ yanked = "deny"
 # Every entry needs an expiry date in a comment. An ignore with no end date is a
 # vulnerability with a note attached.
 ignore = [
-    # Expires 2027-03-31, or as soon as nkeys moves to an ed25519-dalek that pulls
+    # Expires 2027-03-31, or as soon as updater-minisign moves to an ed25519-dalek that pulls
     # curve25519-dalek >= 5.1.0. The advisory is the AVX-512 backend only. On the 4.1.3 this
     # lockfile pins, that backend exists only on a nightly compiler run on an avx512ifma CPU. We
     # build with the pinned stable toolchain (rust-toolchain.toml), and nothing in the repository
@@ -62,11 +62,11 @@ allow = [
 # AGPL-3.0, GPL-*, and SSPL-1.0 are absent from `allow`, so they are a hard
 # failure. Do not add them.
 #
-# `webpki-roots` is Mozilla's root-CA trust bundle — *data*, not code — pulled (not feature-gated)
-# by async-nats's `tokio-websockets` transport (P7, ADR-0031). It is licensed `CDLA-Permissive-2.0`,
+# `webpki-roots` is Mozilla's root-CA trust bundle — *data*, not code — which every outbound
+# TLS client here compiles in (ADR-0038). It is licensed `CDLA-Permissive-2.0`,
 # a permissive data-sharing licence with no copyleft or share-alike, so it imposes nothing on our
 # own source; it is kept as a scoped exception rather than added to `allow` so the permission is
-# reviewed per-crate rather than opening CDLA workspace-wide. Flagged in ADR-0031. If the cloud is
+# reviewed per-crate rather than opening CDLA workspace-wide. If they are
 # later configured to trust only the OS certificate store, this dependency drops and the exception
 # with it.
 exceptions = [
@@ -108,6 +108,19 @@ skip = [
     # one VPS, never on the thousand shop machines the ban is mostly written for. It disappears when
     # `png` follows flate2 onto 0.9. Checked against the lock 2026-12-29. review: 2027-03-31
     { crate = "miniz_oxide@0.8", reason = "png 0.18 pins the 0.8 line; flate2 1.1.10's default backend moved to 0.9 — cloud-only" },
+    # The five below were there before and were hidden: one skip of `async-nats`'s whole subtree covered
+    # them until the event bus went (ADR-0363). Each is now named by itself, so the next one shows.
+    #
+    # axum is on base64 0.22; rcgen's `pem` and the PostgreSQL client are on 0.23. Checked against the lock 2027-01-01. review: 2027-03-31
+    { crate = "base64@0.22", reason = "axum is on 0.22; pem and postgres-protocol are on 0.23" },
+    # `ring`, the one TLS provider, is on getrandom 0.2, and rand 0.9 is on 0.3. Checked against the lock 2027-01-01. review: 2027-03-31
+    { crate = "getrandom@0.2", reason = "ring 0.17 pins the 0.2 line; rand 0.9 is on 0.3" },
+    # Derive macros are moving from syn 2 to syn 3. It runs at build time and is in no binary. Checked against the lock 2027-01-01. review: 2027-03-31
+    { crate = "syn@2", reason = "derive macros mid-migration to syn 3; build time only" },
+    # tokio is on windows-link 0.101, the windows-sys line below it on 0.2. Declarations only. Checked against the lock 2027-01-01. review: 2027-03-31
+    { crate = "windows-link@0.2", reason = "windows-sys 0.61 is on 0.2; tokio 1.55 is on 0.101" },
+    # keyring is on windows-sys 0.60, the rest of the store's Windows stack on 0.61. Checked against the lock 2027-01-01. review: 2027-03-31
+    { crate = "windows-sys@0.60", reason = "keyring 3 pins the 0.60 line; the rest of the tree is on 0.61" },
 ]
 skip-tree = [
     # Two RustCrypto lines coexist during the 0.10 -> 0.11 migration: rust-embed
@@ -116,13 +129,6 @@ skip-tree = [
     # stable line (sha1 0.10 -> digest 0.10, ...). Skipping the 0.11 subtree leaves
     # the 0.10 line unique. Checked against the lock 2026-12-29. review: 2027-03-31
     { crate = "sha2@0.11", reason = "new RustCrypto line pulled by rust-embed; stable line still used by axum" },
-    # async-nats (P7 link-nats) is one large dependency that drags in its own rustls, rand, and
-    # error-handling stack at versions that straddle what axum and the RustCrypto crates already use
-    # (getrandom, rand, rand_chacha, rustls-webpki, rustls-native-certs, openssl-probe, thiserror,
-    # thiserror-impl). Skipping the async-nats subtree collapses all of those into one reviewed entry
-    # rather than a dozen; the cloud is where these land, and the JetStream client is worth the tree
-    # (ADR-0031). Checked against the lock 2026-12-29. review: 2027-03-31
-    { crate = "async-nats", reason = "the JetStream client's rustls/rand/thiserror stack straddles versions the rest of the tree uses" },
     # The rand 0.10 line (rand_core 0.10, getrandom 0.4, chacha20) arrives with the tokio-postgres
     # stack (P7): postgres-protocol uses it for the SCRAM authentication nonce. The edge's tungstenite
     # is still on rand 0.9. They are in different binaries — pos_cloud vs pos_edge — so no single

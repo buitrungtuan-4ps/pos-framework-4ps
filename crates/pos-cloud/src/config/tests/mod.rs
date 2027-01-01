@@ -191,7 +191,6 @@ fn parses_a_minimal_config() {
     .expect("valid config");
     assert_eq!(config.bind.port(), 8443);
     assert!(config.database_url.contains("dbname=poscloud"));
-    assert!(config.nats.is_none(), "no [nats] means the cursor is off");
     assert_eq!(
         config.projector_interval_secs, 30,
         "the projector interval defaults when unset"
@@ -310,30 +309,22 @@ fn parses_the_metrics_section_with_defaults() {
     );
 }
 
+/// Nothing that still names the bus is passed over in silence (ADR-0363 decision 5).
 #[test]
-fn parses_the_nats_cursor_section_with_defaults() {
-    let config = CloudConfig::from_toml(
-        "bind = \"127.0.0.1:8443\"\n\
-         database_url = \"host=localhost dbname=poscloud\"\n\
-         [nats]\n\
-         url = \"127.0.0.1:4222\"\n\
-         stream = \"POS_FLEET\"\n\
-         durable = \"cloud_ingest\"\n",
-    )
-    .expect("valid config");
-    let nats = config.nats.expect("a [nats] section");
-    assert_eq!(nats.stream, "POS_FLEET");
-    assert_eq!(nats.durable, "cloud_ingest");
-    assert!(
-        nats.filter_subject.is_empty(),
-        "no filter means all subjects"
-    );
-    assert_eq!(nats.batch, 256, "the batch default");
-    assert_eq!(nats.expires_secs, 5, "the expiry default");
-    assert_eq!(
-        nats.subject, "pos.fleet.events",
-        "the stream it creates, when none exists yet, captures the fleet's one subject"
-    );
+fn a_configuration_that_names_the_event_bus_is_refused_by_name() {
+    let base = "bind = \"127.0.0.1:8443\"\ndatabase_url = \"host=localhost dbname=poscloud\"\n";
+    for (line, key) in [
+        ("[nats]\nurl = \"127.0.0.1:4222\"\n", "nats"),
+        (
+            "alert_jetstream_capacity_percent = 90\n",
+            "alert_jetstream_capacity_percent",
+        ),
+    ] {
+        let refused = CloudConfig::from_toml(&format!("{base}{line}")).expect_err("refused");
+        let words = refused.to_string();
+        assert!(words.contains(key) && words.contains("ADR-0363"), "{words}");
+    }
+    assert!(CloudConfig::from_toml(base).is_ok());
 }
 
 // --- pinned before `CloudConfig::validate` is split (ADR-0170 decision 7) -----------------------

@@ -90,7 +90,7 @@ bash -n "$WORK/release.sh" || fail "the extracted step 2c does not parse"
 
 # Step 2d, the [cell] block (ADR-0179 C8), runs on the same helpers and is its own script.
 d_start="$(line_of '^# 2d\.')"
-d_end=$(( $(line_of '^# 3\. NATS') - 1 ))
+d_end=$(( $(line_of '^# 3\. The object store') - 1 ))
 [ -n "$d_start" ] && [ "$d_end" -gt "$d_start" ] || {
   echo "FAIL  could not locate step 2d ([cell]) in bootstrap.sh" >&2
   exit 1
@@ -554,7 +554,7 @@ first="$WORK/first-run"
 mkdir -p "$first/bin" "$first/deploy"
 cp -R "$HERE/../." "$first/deploy/"
 rm -rf "$first/deploy/secrets" "$first/deploy/.env"
-for word in stream pos_cloud nats subject filter_subject max_messages max_bytes get_or_create_stream; do
+for word in pos_cloud; do
   printf '#!/bin/sh\necho ran >> "%s/ran-%s"\necho\necho "OUTPUT OF %s"\n' "$first" "$word" "$word" > "$first/bin/$word"
   chmod +x "$first/bin/$word"
 done
@@ -582,10 +582,10 @@ else
   pass "$name"
 fi
 name="I3 the comments keep their words"
-if grep -q '^# `stream` must be the same name' "$first/deploy/secrets/cloud.toml" 2>/dev/null; then
+if grep -q '`pos_cloud` treats absence' "$first/deploy/secrets/cloud.toml" 2>/dev/null; then
   pass "$name"
 else
-  fail "$name"; grep -n -e 'must be the same name' -e 'as plaintext' "$first/deploy/secrets/cloud.toml" 2>&1 | head -5 | sed 's/^/      /' >&2
+  fail "$name"; grep -n -e 'treats absence' "$first/deploy/secrets/cloud.toml" 2>&1 | head -5 | sed 's/^/      /' >&2
 fi
 name="I4 every non-comment line of cloud.toml is TOML-shaped"
 stray="$(grep -v -e '^#' -e '^[[:space:]]*$' -e '^[a-z_]* = ' -e '^\[[a-z_]*\]$' "$first/deploy/secrets/cloud.toml" 2>/dev/null || true)"
@@ -635,61 +635,21 @@ name="A4 Garage listens on IPv4, which every host has"
 if grep -q '\[::\]' "$stack/secrets/garage.toml"; then fail "$name"; else pass "$name"; fi
 
 # --------------------------------------------------------------------------------------------------
-# The event bus's port is opt-in (ADR-0310). Whole runs on the box the first run above left behind,
-# with a certificate placed so that only NATS_PUBLIC decides: closed by default, opened by
-# NATS_PUBLIC=1, the choice kept by a later run with no NATS_PUBLIC (as the deploy workflow's are)
-# and by one that rewrites caddy.env from DOMAIN, closed again by NATS_PUBLIC=0, and an upgraded box
-# with nothing recorded keeping the posture it is observed to use.
+# The cell runs no event bus (ADR-0363): nothing of one is written, and the file the first run left is one
+# the cloud starts on. Then whole runs again on the box the first run left behind.
 # --------------------------------------------------------------------------------------------------
-bus_run() {   # $@ = extra environment; leaves the run's output in $out and its status in $rc
+run_again() {   # $@ = extra environment; leaves the run's output in $out and its status in $rc
   set +e
   out="$(cd "$first/deploy" && env PATH="$first/bin:$PATH" POS_BOOTSTRAP_NO_UP=1 "$@" bash ./bootstrap.sh 2>&1)"
   rc=$?
   set -e
 }
-bus_expect() {   # $1 = name, $2 = expected NATS_PUBLIC, $3 = expected NATS_PUBLISH
-  recorded="$(sed -n 's/^NATS_PUBLIC=//p' "$first/deploy/secrets/caddy.env" | tail -1)"
-  publish="$(sed -n 's/^NATS_PUBLISH=//p' "$first/deploy/.env")"
-  tls=no; grep -q '^tls {' "$first/deploy/secrets/nats.conf" && tls=yes
-  want_tls=no; [ "$3" = "0.0.0.0:4222" ] && want_tls=yes
-  if [ "$rc" = 0 ] && [ "$recorded" = "$2" ] && [ "$publish" = "$3" ] && [ "$tls" = "$want_tls" ] &&
-     [ "$(grep -c '^NATS_PUBLIC=' "$first/deploy/secrets/caddy.env")" = 1 ]; then
-    pass "$1"
-  else
-    fail "$1: rc=$rc NATS_PUBLIC=$recorded NATS_PUBLISH=$publish tls=$tls"
-    printf '%s\n' "$out" | grep -e NATS -e 'event bus' | sed 's/^/      /' >&2
-  fi
-}
-name="N0 the first run recorded the bus closed"
-bus_expect "$name" 0 127.0.0.1:4222
-mkdir -p "$first/deploy/secrets/tls"
-printf 'cert\n' > "$first/deploy/secrets/tls/fullchain.pem"
-printf 'key\n' > "$first/deploy/secrets/tls/privkey.pem"
-bus_run
-bus_expect "N1 with a certificate and no NATS_PUBLIC the bus stays closed" 0 127.0.0.1:4222
-case "$out" in *"not published (NATS_PUBLIC=0"*) pass "N1 it says why" ;; *) fail "N1 it says why" ;; esac
-bus_run NATS_PUBLIC=1
-bus_expect "N2 NATS_PUBLIC=1 publishes it with TLS" 1 0.0.0.0:4222
-bus_run
-bus_expect "N3 a run without NATS_PUBLIC keeps it published" 1 0.0.0.0:4222
-bus_run DOMAIN=203-0-113-9.sslip.io ACME_EMAIL=ops@example.com
-bus_expect "N4 a run that rewrites caddy.env from DOMAIN keeps it" 1 0.0.0.0:4222
-bus_run NATS_PUBLIC=yes
-name="N5 a NATS_PUBLIC that is not 0 or 1 is refused"
-if [ "$rc" != 0 ] && printf '%s' "$out" | grep -q "must be 1"; then pass "$name"; else fail "$name"; fi
-# An upgraded box: the bus is published, nothing is recorded, and cloud.toml arms no cursor.
-sed -i '/^NATS_PUBLIC=/d' "$first/deploy/secrets/caddy.env"
-bus_run
-bus_expect "N6 an upgraded box whose cloud does not read the bus closes it" 0 127.0.0.1:4222
-# The same box with the cursor armed, published again first so that it is observed published.
-bus_run NATS_PUBLIC=1
-sed -i '/^NATS_PUBLIC=/d' "$first/deploy/secrets/caddy.env"
-printf '\n[nats]\nurl = "tls://:t@203-0-113-9.sslip.io:4222"\n' >> "$first/deploy/secrets/cloud.toml"
-bus_run
-bus_expect "N7 an upgraded box whose cloud reads the bus keeps it published" 1 0.0.0.0:4222
-bus_run NATS_PUBLIC=0
-bus_expect "N8 NATS_PUBLIC=0 closes it again" 0 127.0.0.1:4222
-case "$out" in *"its tls:// url cannot connect"*) pass "N8 it warns that the cursor url no longer fits" ;; *) fail "N8 it warns that the cursor url no longer fits" ;; esac
+name="N1 a cell is given no event bus"
+if [ ! -e "$first/deploy/secrets/nats.conf" ] && ! grep -riq nats "$first/deploy/secrets" "$first/deploy/.env"; then
+  pass "$name"
+else
+  fail "$name"; grep -ril nats "$first/deploy/secrets" "$first/deploy/.env" >&2
+fi
 
 # --------------------------------------------------------------------------------------------------
 # The cell's size (sizes/<CELL_SIZE>.env): copied into .env, kept by a run that names none, and refused when
@@ -700,13 +660,13 @@ size_expect() {   # $1 = name, $2 = the size .env must record and carry whole
   got="$(grep -E '^(CELL_SIZE|POSTGRES_|POS_CLOUD_(MEMORY|CPUS))' "$first/deploy/.env" | sort)"
   if [ "$rc" = 0 ] && [ "$got" = "$want" ]; then pass "$1"; else fail "$1"; printf '%s\n' "$got" >&2; fi
 }
-bus_run
+run_again
 size_expect "Z1 a cell that names no size is small" small
-bus_run CELL_SIZE=b
+run_again CELL_SIZE=b
 size_expect "Z2 CELL_SIZE=b takes that size" b
-bus_run
+run_again
 size_expect "Z3 a run without CELL_SIZE keeps the size" b
-bus_run CELL_SIZE=../a
+run_again CELL_SIZE=../a
 name="Z4 a size there is no file for is refused, and .env stays"
 if [ "$rc" != 0 ] && grep -q '^CELL_SIZE=b$' "$first/deploy/.env"; then pass "$name"; else fail "$name"; fi
 name="Z5 compose.yml's defaults are the small size"

@@ -58,8 +58,6 @@ pub enum AlertKind {
     WebhookDisabled,
     /// The rollup projector loop is stale or reporting failures.
     ProjectorUnhealthy,
-    /// The store→cloud JetStream is near its configured capacity.
-    JetstreamCapacity,
     /// A store's print agent is holding a ticket nobody has printed
     /// ([ADR-0112](../../../../docs/adr/0112-print-agents.md)).
     PrintAgentStalled,
@@ -119,7 +117,6 @@ impl AlertKind {
         Self::RelayBacklog,
         Self::WebhookDisabled,
         Self::ProjectorUnhealthy,
-        Self::JetstreamCapacity,
         Self::PrintAgentStalled,
         Self::ChainBroken,
         Self::EInvoiceOverdue,
@@ -142,7 +139,6 @@ impl AlertKind {
             Self::RelayBacklog => "relay_backlog",
             Self::WebhookDisabled => "webhook_disabled",
             Self::ProjectorUnhealthy => "projector_unhealthy",
-            Self::JetstreamCapacity => "jetstream_capacity",
             Self::PrintAgentStalled => "print_agent_stalled",
             Self::ChainBroken => "chain_broken",
             Self::EInvoiceOverdue => "einvoice_overdue",
@@ -187,7 +183,6 @@ impl AlertKind {
             // A chain break is a store's books disagreeing with themselves: data integrity, by
             // definition. So are the cloud's books short of a day's events.
             Self::ProjectorUnhealthy
-            | Self::JetstreamCapacity
             | Self::PrintAgentStalled
             | Self::ChainBroken
             | Self::EInvoiceOverdue
@@ -202,10 +197,7 @@ impl AlertKind {
     /// tenant's store or endpoint.
     #[must_use]
     pub const fn is_server_wide(self) -> bool {
-        matches!(
-            self,
-            Self::ProjectorUnhealthy | Self::JetstreamCapacity | Self::BackupBehind
-        )
+        matches!(self, Self::ProjectorUnhealthy | Self::BackupBehind)
     }
 
     /// Whether the evaluator resolves an open alert of this kind once its condition stops firing.
@@ -314,7 +306,6 @@ mod tests {
     #[test]
     fn server_wide_kinds_are_exactly_the_infrastructure_ones() {
         assert!(AlertKind::ProjectorUnhealthy.is_server_wide());
-        assert!(AlertKind::JetstreamCapacity.is_server_wide());
         assert!(!AlertKind::StoreOffline.is_server_wide());
         assert!(!AlertKind::RelayBacklog.is_server_wide());
         assert!(!AlertKind::WebhookDisabled.is_server_wide());

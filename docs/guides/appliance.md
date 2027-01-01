@@ -88,8 +88,8 @@ takes over at Step 3: **activate** it at `http://<box>:8787/setup` with a code f
 **pair** the tills.
 
 Nothing asks for the store key. The script never takes a secret on its command line, where any
-process on the box could read it. If the store needs `POS_EDGE_SYNC_KEY` or `POS_EDGE_NATS_URL`, put
-them in `/etc/pos-edge/env`; its commented lines say what goes there.
+process on the box could read it. If the store needs `POS_EDGE_SYNC_KEY`, put it
+in `/etc/pos-edge/env`; its commented lines say what goes there.
 
 ### 2. Without one: the box claims itself
 

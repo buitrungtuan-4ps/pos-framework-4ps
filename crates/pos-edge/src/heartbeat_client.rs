@@ -20,7 +20,7 @@
 //! has anything else to say, so it is where the store reports how far behind its event publishing
 //! is ([`EventStore::outbox_depth`]). Without it the cloud can see how many orders it is holding
 //! *for* a store and nothing at all about how many sales the store is holding *from* it — a box
-//! whose NATS link has been down for a day looks identical to one that is perfectly current. The
+//! whose link to the cloud has been down for a day looks identical to one that is perfectly current. The
 //! depth is a count, never an event body, so it carries no personal data (`docs/pos-spec.md` §13).
 //!
 //! # …and the lease generation it holds

@@ -1,6 +1,6 @@
 # ADR-0363 — Events reach the cloud over HTTPS only, and a cell runs no bus
 
-**Status** Proposed · **Owner** @maintainers-architecture · **Date** 2026-12-29 · Would supersede
+**Status** Accepted 2026-12-31 (owner's decision) · **Owner** @maintainers-architecture · **Date** 2026-12-29 · Supersedes
 [ADR-0089](0089-edge-event-bus-transport.md),
 [ADR-0310](0310-the-event-bus-port-opens-only-when-the-deployer-opts-in.md) and the bus clause of
 [ADR-0276](0276-pos-cloud-encrypts-at-rest-its-backups-before-they-leave-and-its-bus-always.md) · Built
@@ -79,3 +79,12 @@ None added. `[nats]`, `POS_EDGE_NATS_URL` and `NATS_PUBLIC` are removed.
   pull requests that remove it.
 - The removal changes the workflows that start a broker for their tests. Those files are the owner's to
   change, so that part is a pull request of its own.
+
+## Amendment 1 — 2027-01-01: what stayed when the bus was removed
+
+- **One of the two `deny.toml` exceptions stays** (decision 3). RUSTSEC-2026-0620 reaches the tree through
+  `updater-minisign` as well, by the same `ed25519-dalek`. The other skipped the whole subtree of `async-nats`, and
+  hid five doubled crates that other dependencies bring too; each now has a skip of its own, with its reason.
+- **Three empty names stay until the workflows change**: the package `link-nats` in `tools/workflow-names`, the test
+  file `crates/pos-cloud/tests/cursor.rs`, and a compose service `nats` that is never started and is no broker. The
+  workflows still call them by name and would fail without them.

@@ -113,7 +113,6 @@
   "alerts.kind": "Loại",
   "alerts.kind.backupBehind": "Bản sao lưu của POS Cloud bị trễ",
   "alerts.kind.chainBroken": "Chuỗi nhật ký bị phá vỡ",
-  "alerts.kind.jetstreamCapacity": "Dung lượng JetStream",
   "alerts.kind.printAgentStalled": "Dịch vụ in bị kẹt",
   "alerts.kind.projectorUnhealthy": "Bộ chiếu không khỏe",
   "alerts.kind.relayBacklog": "Hàng đợi chuyển tiếp tồn đọng",

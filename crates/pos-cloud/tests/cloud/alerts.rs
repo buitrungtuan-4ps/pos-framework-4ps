@@ -226,10 +226,6 @@ async fn one_evaluator_tick_pushes_the_newly_opened_alerts_to_the_channel() {
         FakeTaskHealth::default(),
         FakeAlerts::default(),
         Some(channel.clone()),
-        // No stream probe: this exercises the delivery seam, and a deployment with no `[nats]`
-        // section passes `None` here exactly as it did before the probe existed (ADR-0087
-        // Amendment 2).
-        None::<pos_cloud::alerts::probe::CursorProbe>,
         clock(),
         pos_cloud::alerts::AlertThresholds {
             store_offline_secs: 300,
@@ -319,7 +315,6 @@ async fn an_evaluator_tick_without_a_channel_still_stores_the_alert() {
         FakeTaskHealth::default(),
         alerts.clone(),
         None::<SpyAlertChannel>,
-        None::<pos_cloud::alerts::probe::CursorProbe>,
         clock(),
         pos_cloud::alerts::AlertThresholds {
             store_offline_secs: 300,
@@ -389,7 +384,7 @@ fn alerts_app_with_audit(
 async fn alerts_list_active_and_recent_then_acknowledge_and_resolve() {
     let alerts = FakeAlerts::default();
     alerts.seed(vec![
-        alert_at("alert-jet", AlertKind::JetstreamCapacity, None, "", false),
+        alert_at("alert-jet", AlertKind::ProjectorUnhealthy, None, "", false),
         alert_at(
             "alert-store",
             AlertKind::StoreOffline,
@@ -421,7 +416,7 @@ async fn alerts_list_active_and_recent_then_acknowledge_and_resolve() {
     assert!(
         array
             .iter()
-            .any(|a| a["kind"] == "jetstream_capacity" && a["tenant_id"].is_null()),
+            .any(|a| a["kind"] == "projector_unhealthy" && a["tenant_id"].is_null()),
         "the server-wide alert carries a null tenant"
     );
 
@@ -473,7 +468,7 @@ async fn an_alert_names_the_chain_and_the_store_it_is_about() {
     let store = Ulid::from_u128(0xA1).to_string();
     let mut about_a_store = alert_at("a", AlertKind::StoreOffline, Some(tenant()), "a", false);
     about_a_store.detail = serde_json::json!({ "store_id": store.to_lowercase() });
-    let about_nothing = alert_at("b", AlertKind::JetstreamCapacity, None, "b", false);
+    let about_nothing = alert_at("b", AlertKind::ProjectorUnhealthy, None, "b", false);
     let unnamed = TenantId::new(Ulid::from_u128(0xFF));
     let mut unknown = alert_at("c", AlertKind::StoreOffline, Some(unnamed), "c", false);
     unknown.detail = serde_json::json!({ "store_id": "" });

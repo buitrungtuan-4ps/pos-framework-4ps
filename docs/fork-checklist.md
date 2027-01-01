@@ -107,8 +107,7 @@ every one of them, and in a fork it would travel with the repository.
 | Value | Where it actually lives | Why not GitHub |
 |---|---|---|
 | `POS_EDGE_SYNC_KEY` | the store box: OS keyring (`SecretName::SyncKey`), or `/etc/pos-edge/env` mode-0600 root-owned | It is one key **per store**. A hundred stores means a hundred different values; a repository secret is a single value |
-| `POS_EDGE_NATS_URL` | the same env file | Carries the broker token, and the endpoint differs per deployment. Shape: `tls://:<token>@<your DOMAIN>:4222` — the `tls://` scheme is what makes the client require TLS, and the token comes from `deploy/secrets/nats.conf` on the box ([ADR-0089](adr/0089-edge-event-bus-transport.md)) |
-| `table_token_secret`, `internal_shared_secret`, `alert_webhook_secret`, the NATS token, `retention_days`, the database password | `deploy/secrets/cloud.toml` on the box | The box mints or holds these; they never leave it. `bootstrap.sh` generates all but `alert_webhook_secret` and `retention_days`, both of which are deliberate opt-ins. `table_token_secret` is the one it **appends on a later run if a box predates it** — absence means QR ordering is silently off, so an upgrade turns it on rather than leaving the box as it found it; a value already present is never rewritten, because rotating it invalidates every table QR already printed. **`internal_shared_secret` is required** — `pos_cloud` refuses to start without it (ADR-0097), so an upgraded box needs the line added before it will boot. `alert_webhook_secret` is optional and pairs with `alert_webhook_url`: set **both** to push alerts off-console, or neither to stay console-only — half the pair is a boot refusal, because a URL without a secret delivers batches a receiver cannot tell from forgeries ([ADR-0073](adr/0073-alerting.md)). `[alert_email]` is optional too: your own SMTP server, account and recipients, which nothing generates and nothing ships with ([ADR-0282](adr/0282-alerts-can-be-emailed-and-operational-records-are-kept-for-a-configured-time.md)) |
+| `table_token_secret`, `internal_shared_secret`, `alert_webhook_secret`, `retention_days`, the database password | `deploy/secrets/cloud.toml` on the box | The box mints or holds these; they never leave it. `bootstrap.sh` generates all but `alert_webhook_secret` and `retention_days`, both of which are deliberate opt-ins. `table_token_secret` is the one it **appends on a later run if a box predates it** — absence means QR ordering is silently off, so an upgrade turns it on rather than leaving the box as it found it; a value already present is never rewritten, because rotating it invalidates every table QR already printed. **`internal_shared_secret` is required** — `pos_cloud` refuses to start without it (ADR-0097), so an upgraded box needs the line added before it will boot. `alert_webhook_secret` is optional and pairs with `alert_webhook_url`: set **both** to push alerts off-console, or neither to stay console-only — half the pair is a boot refusal, because a URL without a secret delivers batches a receiver cannot tell from forgeries ([ADR-0073](adr/0073-alerting.md)). `[alert_email]` is optional too: your own SMTP server, account and recipients, which nothing generates and nothing ships with ([ADR-0282](adr/0282-alerts-can-be-emailed-and-operational-records-are-kept-for-a-configured-time.md)) |
 | Garage S3 access keys | minted on the box by `bootstrap.sh`, into `cloud.toml`'s `[artifacts]` | Garage generates them at runtime, so they cannot be pre-created — but the capture is scripted (ADR-0088), not a step anyone performs |
 | `RCLONE_REMOTE` | `deploy/secrets/backup.env` on the box, read by `deploy/recovery/` and `deploy/backup.sh` | **No workflow reads it.** It was previously listed as a GitHub secret; setting it there does nothing and leaves off-box backups silently disabled |
 | The TLS certificate and key under `TLS_MODE=byo-cert` | `deploy/secrets/tls/{fullchain,privkey}.pem` on the box, root-owned, the key mode 0600 | A private key must not cross the repository boundary, and `TLS_MODE` is the only part of that posture GitHub needs to know ([ADR-0090](adr/0090-tls-postures.md)) |
@@ -121,16 +120,8 @@ The console's guided new-store wizard produces both files an operator carries to
 - **`config.toml`** — `store_id`, `cloud_url`, and an optional `bind` port. No secret. Without
   `cloud_url` the box boots LAN-only and its activation screen 404s, so the wizard always emits it.
 - **`env`** — optional since [ADR-0143](adr/0143-the-device-credential-syncs-and-events-travel-over-https.md):
-  `POS_EDGE_SYNC_KEY` only if you give the box a store key, and `POS_EDGE_NATS_URL` only if your cloud
-  runs the NATS stream for store events. A box with neither syncs and publishes with its device
-  credential. When present, install it as root, mode 0600, at `/etc/pos-edge/env`.
-
-**A store that is to use the bus gets a `[nats]` table by hand, and its values are fleet-wide** ([ADR-0087](adr/0087-edge-relay-and-event-publish.md)
-Amendment 1): `stream = "POS_FLEET"`, `subject = "pos.fleet.events"`, identical on every box and
-matching `cloud.toml`'s `[nats]` `stream` and `subject`. A fork that renames them must rename them on
-**both** sides at once — `pos_cloud` binds one durable consumer to one named stream, so a mismatch is
-a fleet that publishes into a stream nobody reads, with no error anywhere. Whichever starts first, the
-cloud or a store, creates the stream with that subject; the other binds it as it stands.
+  `POS_EDGE_SYNC_KEY` only if you give the box a store key. A box without one syncs and publishes with
+  its device credential. When present, install it as root, mode 0600, at `/etc/pos-edge/env`.
 
 **A store key, if you issue one, needs both `read_config` and `relay_orders`.** With only
 `read_config` a store looks healthy — configuration syncs, the dashboard shows it alive — while the
@@ -187,26 +178,9 @@ from the [deploy runbook](deploy-runbook.md) so a renewal reaches the exported c
 on a stale export yet — a flagged follow-up in ADR-0090 — so an exporter that quietly stops shows up
 only when the old certificate expires.
 
-## 5. The store event bus
+## 5. The store's events
 
-Stores publish their events to NATS, and everything the cloud reports is downstream of that
-([ADR-0089](adr/0089-edge-event-bus-transport.md)). Two things a fork needs to know:
-
-- **The port is opt-in, and opens only with a certificate.** Stores send their events over HTTPS
-  unless the fleet chooses NATS ([ADR-0143](adr/0143-the-device-credential-syncs-and-events-travel-over-https.md)),
-  so `bootstrap.sh` keeps `4222` on loopback until it is run once with `NATS_PUBLIC=1`
-  ([ADR-0310](adr/0310-the-event-bus-port-opens-only-when-the-deployer-opts-in.md)), which it then
-  remembers. With it, it publishes `4222` on `0.0.0.0` with TLS when `deploy/secrets/tls/` holds a
-  certificate, and binds it to loopback otherwise. On the ACME modes a
-  **first deploy leaves it closed** — Caddy has not issued yet — so add the `tls-export.sh` cron line
-  and redeploy. Under `TLS_MODE=external` nothing here issues a certificate, so one has to be
-  brought before the bus can open.
-- **Publishing it makes the broker internet-facing.** No proxy, no Cloudflare: its TLS and its token
-  are the only things in front of the fleet's event stream. Restrict `4222` at the host firewall
-  wherever the stores' addresses are knowable, and verify reachability from outside before trusting
-  it — the interaction between Docker's `internal` network flag and a published port is recorded in
-  ADR-0089 as **unverified**, with a one-line fallback in the runbook.
-
-The token is never rotated by a redeploy, and a bootstrap that cannot read the existing one refuses
-rather than minting a replacement — rotating it would break every store's publish and the cloud's
-ingest cursor in the same instant.
+Everything the cloud reports is downstream of the events stores send, over HTTPS with their device credential
+([ADR-0143](adr/0143-the-device-credential-syncs-and-events-travel-over-https.md)). A fork has nothing to
+open or to configure for it: a cell runs no message bus
+([ADR-0363](adr/0363-events-reach-the-cloud-over-https-only-and-a-cell-runs-no-bus.md)).

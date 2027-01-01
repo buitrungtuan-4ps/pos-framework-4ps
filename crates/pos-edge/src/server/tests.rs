@@ -228,7 +228,6 @@ async fn surface_over(
             delivery: None,
             store_lan_devices: Arc::default(),
         },
-        None,
         super::Lifecycle {
             shutdown_rx: &shutdown_rx,
             restart: None,

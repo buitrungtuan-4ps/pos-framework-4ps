@@ -21,7 +21,7 @@ fn upserts_refreshes_resolves_and_lists_alerts() {
         let (store, admin) = prepared().await.expect("prepare the database");
         let alerts = store.alerts();
 
-        // A tenant-scoped store-offline alert and a server-wide (NULL tenant) JetStream alert.
+        // A tenant-scoped store-offline alert and a server-wide (NULL tenant) projector alert.
         alerts
             .upsert(
                 "alert-1",
@@ -40,7 +40,7 @@ fn upserts_refreshes_resolves_and_lists_alerts() {
             .upsert(
                 "alert-2",
                 None,
-                "jetstream_capacity",
+                "projector_unhealthy",
                 "",
                 "critical",
                 "at 85%",
@@ -97,7 +97,7 @@ fn upserts_refreshes_resolves_and_lists_alerts() {
         assert_eq!(active.len(), 1, "the resolved alert leaves the active list");
         assert_eq!(
             active.first().expect("the remaining active alert").kind,
-            "jetstream_capacity"
+            "projector_unhealthy"
         );
         let recent = alerts.list_recent(10).await.expect("recent");
         assert_eq!(recent.len(), 2, "the resolved alert stays in history");

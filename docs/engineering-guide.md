@@ -96,7 +96,7 @@ Within those jobs, `test`, `lints` (clippy) and `build` work on the **affected c
 **On merge to main**
 
 ```
-+ integration tests against real PostgreSQL and NATS service containers
++ integration tests against real PostgreSQL and Garage service containers
 + publish to running: a package version pinned through the console's /admin calls, timed to the
   real pos-edge applying it on the wake its order request brings, under one second at p95 (dashboard/tests/publish-to-edge.mjs)
 + contract tests: every implementation of every port runs the same suite
@@ -178,7 +178,7 @@ CI enforces the mechanical part: a pull request that changes `crates/**`, `ui/**
 |---|---|---|---|
 | Unit — pure domain | every PR | seconds | All business rules with in-memory fakes: **no database, no network, no hardware** |
 | Port contract tests | every PR | tens of seconds | Every implementation of a port passes the same suite |
-| Integration | on main | minutes | Real PostgreSQL and NATS in containers |
+| Integration | on main | minutes | Real PostgreSQL and Garage in containers |
 | Fleet simulator | on main and nightly | long | Virtual stores: order load, network loss, OTA rings, the reconciliation diff |
 | Template-by-country matrix | a pull request touching a template or a country pack (its row or column), and nightly (all) | minutes | Each business-type template sold end to end in each country pack through an in-process edge (ADR-0200; `templates.yml`) |
 | Hardware | manual, by matrix | — | Printer models, payment terminals, sudden power loss |
@@ -289,9 +289,9 @@ GitHub Action:
   2. connects over SSH using the repository secrets
   3. runs bootstrap.sh (idempotent):
      • installs Docker if absent
-     • GENERATES operational secrets ON THE SERVER (database password, NATS seed, S3 keys)
+     • GENERATES operational secrets ON THE SERVER (database password, S3 keys)
        → stored in /opt/pos/secrets, never sent back to GitHub
-     • docker compose up: pos_cloud, PostgreSQL, NATS, Garage
+     • docker compose up: pos_cloud, PostgreSQL, Garage
        (optional "monitoring" profile: VictoriaMetrics, Grafana)
      • Caddy obtains and renews TLS certificates
   4. prints the URL and a ONE-TIME setup token (24-hour expiry)

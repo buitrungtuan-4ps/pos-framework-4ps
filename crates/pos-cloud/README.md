@@ -8,13 +8,13 @@ The cloud binary, `pos_cloud`, and its library. It ingests every store's events 
 
 ## Owns
 
-- Event ingest (a store's HTTPS `/sync/stores/{store_id}/events`, the NATS cursor, and `/internal/ingest`) and the rollup read model
+- Event ingest (a store's HTTPS `/sync/stores/{store_id}/events`, and `/internal/ingest`) and the rollup read model
 - The routes that compose and publish each store's configuration (store groups, releases, the config history); the tree itself is `pos-cloud-config`'s
 - Webhooks, retention and PII masking, OTA release hosting, exports
 
 ## Depends on / used by
 
-- **Depends on** (workspace crates): `blob-garage`, `erp-sap`, `link-nats`, `metrics-vm`, `pos-cloud-api`, `pos-cloud-catalog`, `pos-cloud-config`, `pos-cloud-devices`, `pos-cloud-floor`, `pos-cloud-inventory`, `pos-cloud-people`, `pos-cloud-reports`, `pos-core`, `pos-country`, `pos-country-in`, `pos-country-jp`, `pos-country-vn`, `pos-country-zz`, `pos-ports`, `pos-proto`, `pos-providers`, `pos-rules`, `shipping-ahamove`, `shipping-grabexpress`, `store-postgres`, `updater-minisign`; in tests, `pos-contract-tests`, `pos-fakes`.
+- **Depends on** (workspace crates): `blob-garage`, `erp-sap`, `metrics-vm`, `pos-cloud-api`, `pos-cloud-catalog`, `pos-cloud-config`, `pos-cloud-devices`, `pos-cloud-floor`, `pos-cloud-inventory`, `pos-cloud-people`, `pos-cloud-reports`, `pos-core`, `pos-country`, `pos-country-in`, `pos-country-jp`, `pos-country-vn`, `pos-country-zz`, `pos-ports`, `pos-proto`, `pos-providers`, `pos-rules`, `shipping-ahamove`, `shipping-grabexpress`, `store-postgres`, `updater-minisign`; in tests, `pos-contract-tests`, `pos-fakes`.
 - **Used by** (workspace crates): no workspace crate.
 
 ## Entry points
@@ -42,5 +42,5 @@ The cloud binary, `pos_cloud`, and its library. It ingests every store's events 
 ```bash
 cargo test -p pos-cloud
 POS_UPDATE_SNAPSHOTS=1 cargo test -p pos-cloud openapi    # after changing a documented route
-just run-cloud    # needs PostgreSQL, NATS and Garage from deploy/compose.yml
+just run-cloud    # needs PostgreSQL and Garage from deploy/compose.yml
 ```

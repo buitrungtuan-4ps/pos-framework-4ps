@@ -3,7 +3,7 @@
 
 //! The cloud's background loops ([ADR-0309](../../../../docs/adr/0309-the-clouds-background-jobs-run-on-one-node-under-a-postgresql-lease.md)).
 //!
-//! Most are **jobs that run on one node at a time**: the ingest cursor, the rollup projector, the
+//! Most are **jobs that run on one node at a time**: the rollup projector, the
 //! retention cron, the operational retention sweep, the queued-order expiry, the sweep that masks people
 //! who have left, the store-archive retention sweep, the event
 //! partition and archive job, the webhook
@@ -19,7 +19,6 @@ use core::time::Duration;
 use std::sync::Arc;
 
 use blob_garage::S3Blobs;
-use link_nats::NatsConsumer;
 use metrics_vm::VmMetrics;
 use pos_cloud::alerts::{self, AlertThresholds};
 use pos_cloud::archive_retention;
@@ -31,11 +30,11 @@ use pos_cloud::people_republish;
 use pos_cloud::retention::{self, RetentionPolicy};
 use pos_cloud::scheduling::Activator;
 use pos_cloud::webhook::{self, TlsWebhookSender};
-use pos_cloud::{Cloud, CloudConfig, cursor, dashboard, erasures};
+use pos_cloud::{CloudConfig, dashboard, erasures};
 use store_postgres::PostgresStore;
 use tokio::task::JoinHandle;
 
-use crate::{consumer_config, shutdown_signal};
+use crate::shutdown_signal;
 
 /// What the loops need beyond the configuration and the store.
 pub(crate) struct LoopInputs<'a> {
@@ -56,24 +55,23 @@ pub(crate) struct Loops {
 impl Loops {
     /// Registers the leased jobs, in the order they are listed in the module documentation, and
     /// starts their supervisor and this node's own loops.
-    pub(crate) async fn spawn(
+    pub(crate) fn spawn(
         config: &CloudConfig,
-        cloud: &Cloud<PostgresStore>,
         store: &PostgresStore,
         inputs: LoopInputs<'_>,
-    ) -> Result<Self, Box<dyn std::error::Error>> {
-        let (cursor, consumer) = ingest_cursor(config, cloud).await?;
-        let mut jobs: Vec<LeasedJob> = cursor.into_iter().collect();
-        jobs.push(rollup_projector(config, store));
-        jobs.push(report_check(config, store));
-        jobs.push(retention_cron(config, store));
+    ) -> Self {
+        let mut jobs: Vec<LeasedJob> = vec![
+            rollup_projector(config, store),
+            report_check(config, store),
+            retention_cron(config, store),
+        ];
         jobs.push(operational_retention(config, store));
         jobs.push(order_expiry(store, inputs.keys.clone()));
         jobs.push(people_retention(store));
         jobs.extend(archive_retention_sweep(config, store, inputs.artifacts));
         jobs.extend(event_archive(config, store, inputs.artifacts));
         jobs.push(webhook_dispatcher(config, store));
-        jobs.push(alert_evaluator(&Arc::new(config.clone()), store, consumer));
+        jobs.push(alert_evaluator(&Arc::new(config.clone()), store));
         jobs.push(scheduled_publish_activator(config, store, inputs.audit));
         jobs.push(people_republisher(store, inputs.audit));
         jobs.push(einvoice_submitter(config, store));
@@ -92,7 +90,7 @@ impl Loops {
             jobs,
             shutdown_signal(),
         ));
-        Ok(Self { leased, metrics })
+        Self { leased, metrics }
     }
 
     /// Winds the loops down once the server has stopped. Their own shutdown signals have already
@@ -159,50 +157,6 @@ pub(crate) fn einvoice_submitter(config: &CloudConfig, store: &PostgresStore) ->
             shutdown_signal(),
         )
     })
-}
-
-/// The production ingest cursor, if configured, and the NATS connection it opened, which the alert
-/// evaluator's stream probe shares.
-pub(crate) async fn ingest_cursor(
-    config: &CloudConfig,
-    cloud: &Cloud<PostgresStore>,
-) -> Result<(Option<LeasedJob>, Option<Arc<NatsConsumer>>), Box<dyn std::error::Error>> {
-    // The production ingest feed, if configured: a durable NATS cursor driving the same
-    // `Cloud::ingest` the HTTP re-push target uses. Absent config leaves the cursor off, so the
-    // cloud still serves and still ingests re-pushes — useful for a reconciliation-only deployment.
-    // The probe shares this connection: the fleet stream's ceiling is reconciled and its fill read
-    // on the alert tick (ADR-0087 Amendment 2), and opening a second connection to ask the same
-    // broker the same question would be a second thing to configure and to fail. The cursor is a
-    // leased job, so one node consumes, in the stream's order, as one node always did.
-    let Some(nats) = config.nats.clone() else {
-        tracing::info!(
-            "no [nats] config; ingest cursor off (reconciliation re-push only), and the fleet \
-             stream's ceiling is left as the stores created it"
-        );
-        return Ok((None, None));
-    };
-    let consumer = Arc::new(
-        NatsConsumer::connect(&nats.url, consumer_config(&nats))
-            .await
-            .map_err(|error| error.to_string())?,
-    );
-    tracing::info!(
-        stream = %nats.stream,
-        durable = %nats.durable,
-        max_messages = nats.max_messages,
-        max_bytes = nats.max_bytes,
-        "ingest cursor started"
-    );
-    let (shared, cloud) = (Arc::clone(&consumer), cloud.clone());
-    let cursor = job("ingest_cursor", move || {
-        let (consumer, cloud) = (Arc::clone(&shared), cloud.clone());
-        async move {
-            if let Err(error) = cursor::run(consumer, cloud, shutdown_signal()).await {
-                tracing::error!(%error, "the ingest cursor stopped");
-            }
-        }
-    });
-    Ok((Some(cursor), Some(consumer)))
 }
 
 /// The rollup projector, the single writer of the materialised rollup the `/v1` dashboard reads.
@@ -385,11 +339,7 @@ pub(crate) fn webhook_dispatcher(config: &CloudConfig, store: &PostgresStore) ->
 }
 
 /// The alert evaluator, with the off-console channel when one is configured.
-pub(crate) fn alert_evaluator(
-    config: &Arc<CloudConfig>,
-    store: &PostgresStore,
-    consumer: Option<Arc<NatsConsumer>>,
-) -> LeasedJob {
+pub(crate) fn alert_evaluator(config: &Arc<CloudConfig>, store: &PostgresStore) -> LeasedJob {
     // The alert evaluator (ADR-0073, Track O2): each tick it reads the fleet, task-health, and webhook
     // read models, decides which operational conditions are firing, and reconciles them against the
     // alert store (open/refresh/resolve). It always runs — with nothing wrong it is a cheap per-tick
@@ -401,17 +351,13 @@ pub(crate) fn alert_evaluator(
     );
     let (config, store) = (Arc::clone(config), store.clone());
     job("alert_evaluator", move || {
-        let (config, store, consumer) = (Arc::clone(&config), store.clone(), consumer.clone());
-        async move { evaluate_alerts(&config, &store, consumer).await }
+        let (config, store) = (Arc::clone(&config), store.clone());
+        async move { evaluate_alerts(&config, &store).await }
     })
 }
 
 /// One run of the alert evaluator, until shutdown: the channel is armed and vetted at each start.
-async fn evaluate_alerts(
-    config: &CloudConfig,
-    store: &PostgresStore,
-    consumer: Option<Arc<NatsConsumer>>,
-) {
+async fn evaluate_alerts(config: &CloudConfig, store: &PostgresStore) {
     // The dispatcher's delivery timeout, which the off-console channel shares.
     let webhook_timeout = Duration::from_secs(config.webhook_delivery_timeout_secs);
     let alert_interval = Duration::from_secs(config.alert_eval_interval_secs);
@@ -419,15 +365,11 @@ async fn evaluate_alerts(
         store_offline_secs: config.alert_store_offline_secs,
         relay_backlog_max: config.alert_relay_backlog_max,
         relay_oldest_secs: config.alert_relay_oldest_secs,
-        jetstream_capacity_percent: config.alert_jetstream_capacity_percent,
         projector_stale_slack_secs: config.alert_projector_stale_slack_secs,
         print_agent_stalled_secs: config.alert_print_agent_stalled_secs,
         store_disk_free_percent: config.alert_store_disk_free_percent,
         store_disk_free_mib: config.alert_store_disk_free_mib,
     };
-    let stream_probe = consumer.zip(config.nats.as_ref()).map(|(consumer, nats)| {
-        alerts::probe::CursorProbe::new(consumer, nats.max_messages, nats.max_bytes)
-    });
     let alert_channel = alert_channel(config, webhook_timeout).await;
     alerts::evaluator::run(
         alerts::ReadModels {
@@ -451,7 +393,6 @@ async fn evaluate_alerts(
         store.task_health(),
         store.alerts(),
         alert_channel,
-        stream_probe,
         SystemClock,
         alert_thresholds,
         alert_interval,

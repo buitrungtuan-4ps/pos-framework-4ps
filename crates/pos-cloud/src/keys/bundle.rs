@@ -2,7 +2,7 @@
 //! ([ADR-0280](../../../../docs/adr/0280-every-key-belongs-to-the-deployment-that-generated-it.md)
 //! rule 2).
 //!
-//! A bundle is a list of named files (the host's `secrets/cloud.toml`, `pos.env`, `nats.conf`, the
+//! A bundle is a list of named files (the host's `secrets/cloud.toml`, `pos.env`, the
 //! private CA key, the rclone configuration, …) sealed with XChaCha20-Poly1305 under a key that
 //! Argon2id derives from a **recovery passphrase**. The passphrase is generated here, shown once,
 //! and written by the deployer on the recovery sheet; it is never stored next to the bundle.
@@ -62,7 +62,7 @@ impl DerivationCost {
 /// One file in a bundle.
 #[derive(Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct BundleFile {
-    /// The file's name as it is restored, e.g. `cloud.toml` or `nats-ca/ca.key`.
+    /// The file's name as it is restored, e.g. `cloud.toml` or `tls/ca.key`.
     pub name: String,
     /// Its bytes. Never printed by `Debug`.
     #[serde(with = "b64")]
@@ -335,7 +335,7 @@ mod tests {
                     contents: b"table_token_secret = \"throwaway-test-value\"\n".to_vec(),
                 },
                 BundleFile {
-                    name: "nats-ca/ca.key".to_owned(),
+                    name: "tls/ca.key".to_owned(),
                     contents: vec![7; 121],
                 },
             ],

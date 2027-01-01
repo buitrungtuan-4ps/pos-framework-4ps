@@ -10,7 +10,7 @@ Each implements one or more ports from `pos-ports`. Each crate's `README.md` say
 - An adapter implements a port. It never changes one: a port change needs an ADR first.
 - Every adapter runs its port's shared suite from `pos-contract-tests`
   ([ADR-0026](../../docs/adr/0026-port-shapes.md)). A suite that needs a live server
-  (PostgreSQL, NATS, S3, an OS keyring) sits behind the crate's `integration` feature, so the
+  (PostgreSQL, S3, an OS keyring) sits behind the crate's `integration` feature, so the
   pull-request `test` job builds without it.
 - Put the socket behind a transport trait and keep the mapping pure (request bodies, status
   vocabularies, HTTP status to `PortError`), so the suite runs against a stub in the fast gate.

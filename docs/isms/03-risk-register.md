@@ -16,7 +16,7 @@ risk. Owners are roles until people are named.
 | R02 | Release key lost (holder leaves, hardware fails), no update can ship | 2 | 4 | 8 | Reduce: second holder, offline backup of the key, documented loss procedure | 8.24, 5.29 | A1, A8 | Release key holders |
 | R03 | POS Cloud database or object storage read from a stolen disk or snapshot | 2 | 5 | 10 | Reduce: encryption at rest, checked at start | 8.24, 7.10 | A2 | Technology lead |
 | R04 | Cloud backup read or lost off-site | 2 | 5 | 10 | Reduce: encrypt before it leaves, off-site at another provider in-country, nightly restore drill | 8.13, 8.24 | A3; gate H10 | Technology lead |
-| R05 | Traffic inside the cloud (NATS) read or forged on the host network | 2 | 4 | 8 | Reduce: TLS always on | 8.20, 8.24 | A4; review N1 | Technology lead |
+| R05 | Traffic inside the cloud (NATS) read or forged on the host network | 2 | 4 | 8 | Reduce: TLS always on | 8.20, 8.24 | A4; review N1 | Closed: the cell runs no message bus (ADR-0363) |
 | R06 | Store server stolen, its disk read (sales, staff and guest personal data) | 3 | 4 | 12 | Reduce: full-disk encryption + TPM, activation refused without it, 90-day deadline for existing stores | 7.9, 8.1, 8.24 | A5; gate L8, P2 | Store operations |
 | R07 | Personal fields in a store database read from a copied file | 2 | 4 | 8 | Reduce: field encryption sealed by TPM2/DPAPI | 8.11, 8.24, 5.34 | A6 | Technology lead |
 | R08 | Store LAN traffic between till and server sniffed (PINs, orders) | 3 | 3 | 9 | Reduce: HTTPS on the LAN, certificate issued at activation | 8.20, 8.24 | A7 | Technology lead |
@@ -31,7 +31,7 @@ risk. Owners are roles until people are named.
 | R17 | Webhook flooding or replay at a vendor connection | 2 | 2 | 4 | Reduce: limiter after signature, timestamp in the signature | 8.26 | B7; review V1, V2 | Technology lead |
 | R18 | A store server's disk fills and the till stops | 2 | 4 | 8 | Reduce: disk-space alert | 8.6 | B8 | Store operations |
 | R19 | No branch protection or code-owner review: one person changes a boundary alone | 3 | 4 | 12 | Reduce: branch protection and CODEOWNERS teams (people's action, AI reports only; `cargo xtask codeowners` checks CODEOWNERS and, with `--github`, reports the branch protection read-only) | 5.3, 8.4, 8.32 | B8; gate H5, H16 | Maintainers |
-| R20 | Message bus port reachable from the internet | 2 | 3 | 6 | Reduce: host firewall | 8.20, 8.22 | gate H12 | Technology lead |
+| R20 | Message bus port reachable from the internet | 2 | 3 | 6 | Reduce: host firewall | 8.20, 8.22 | gate H12 | Closed: the cell runs no message bus (ADR-0363) |
 | R21 | Personal data processed without a lawful basis or DPIA | 3 | 4 | 12 | Reduce: legal sign-off before the first live store | 5.31, 5.34 | gate L1, L2, L6 | Legal / DPO |
 | R22 | Delivery recipient's data crosses a border with the cell | 2 | 4 | 8 | Reduce: cell in-country or a transfer basis | 5.34, 5.14 | review V3; gate L3 | Legal / DPO |
 | R23 | A data-subject request is fulfilled wrongly or late | 2 | 3 | 6 | Reduce: escalation to the Data Protection contact | 5.34 | gate L4; ADR-0076 | Legal / DPO |

@@ -301,6 +301,7 @@ fn spawn_store_loops(edge: &Arc<Edge<SqliteStore>>, chain: SqliteStore, config: 
 /// the only process that owns the store (ADR-0055 Amendment 1).
 fn self_test(config_path: &std::path::Path) -> Result<(), EdgeError> {
     let config = EdgeConfig::load(config_path)?;
+    pos_edge::config::refuse_bus_address(std::env::var("POS_EDGE_NATS_URL").ok().as_deref())?;
     tracing::info!(
         version = pos_edge::VERSION,
         store_id = %config.store_id,
@@ -446,7 +447,7 @@ fn parse_ulid(text: &str) -> Option<pos_proto::ulid::Ulid> {
 /// ([ADR-0170](../../../docs/adr/0170-repository-layout-code-naming-and-size-rules.md), phase 7:
 /// tests first). It is the real composition — `SqliteStore` on a file in the directory, the real
 /// router on a loopback port — with nothing that leaves the machine: no `cloud_url`, so no cloud
-/// loops, no NATS, and the SNTP server pointed at loopback. The stop is a future the test resolves,
+/// loops, and the SNTP server pointed at loopback. The stop is a future the test resolves,
 /// standing in for the signal handler.
 #[cfg(test)]
 mod tests {

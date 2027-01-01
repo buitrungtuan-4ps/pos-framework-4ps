@@ -52,7 +52,6 @@ const KIND_LABEL: Record<string, MessageKey> = {
   relay_backlog: "alerts.kind.relayBacklog",
   webhook_disabled: "alerts.kind.webhookDisabled",
   projector_unhealthy: "alerts.kind.projectorUnhealthy",
-  jetstream_capacity: "alerts.kind.jetstreamCapacity",
   print_agent_stalled: "alerts.kind.printAgentStalled",
   chain_broken: "alerts.kind.chainBroken",
   einvoice_overdue: "alerts.kind.einvoiceOverdue",

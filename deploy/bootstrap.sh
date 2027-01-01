@@ -11,17 +11,13 @@
 #   pos.env         POSTGRES_USER / POSTGRES_PASSWORD / POSTGRES_DB
 #   cloud.toml      pos_cloud config (bind, database_url with the postgres password);
 #                   chowned to uid 10001 so the non-root app container can read it
-#   nats.conf       NATS JetStream + a token, plus TLS on the client port when the bus is
-#                   published: NATS_PUBLIC=1 and a certificate exists (ADR-0089, ADR-0310).
-#                   Rewritten each run with the existing token carried across — the TLS half is
-#                   derived, and a run that cannot read the token refuses.
 #   garage.toml     Garage single-node config with an rpc_secret. The S3 access keys the cloud
 #                   reads artifacts with are minted from the running server (step 7b) and
 #                   appended to cloud.toml as [artifacts]; Garage generates them, so they are
 #                   the one secret here that is captured rather than pre-generated.
 #   caddy.env       TLS_MODE / DOMAIN / ACME_EMAIL / CF_DNS_API_TOKEN / GUEST_DOMAIN — the only values that
 #                   come from OUTSIDE the box (GitHub secrets in the deploy workflow), plus
-#                   TLS_RELOAD_SERVICES and NATS_PUBLIC (ADR-0310), which a run without it keeps. Unlike the generated secrets above, these are SUPPLIED
+#                   TLS_RELOAD_SERVICES. Unlike the generated secrets above, these are SUPPLIED
 #                   configuration: when the environment provides DOMAIN the file is rewritten,
 #                   so changing a secret and redeploying actually takes effect.
 #   Caddyfile       the per-mode Caddyfile for the selected TLS_MODE, copied from
@@ -52,10 +48,6 @@
 #     CF_DNS_API_TOKEN=xxxx ./bootstrap.sh
 # With no purchased domain, use the sslip.io fallback (the default mode, no Cloudflare token):
 #   DOMAIN=203-0-113-9.sslip.io ACME_EMAIL=ops@example.com ./bootstrap.sh
-#
-# The event bus's port 4222 is opt-in (ADR-0310): stores send their events over HTTPS (ADR-0143)
-# unless the fleet chose NATS. To publish it, run once on the box with NATS_PUBLIC=1 (it is
-# recorded and kept by later runs, the deploy workflow's included); NATS_PUBLIC=0 closes it again.
 #
 # Set POS_BOOTSTRAP_NO_UP=1 to generate secrets without starting the stack.
 set -euo pipefail
@@ -230,14 +222,6 @@ tls_mode_is_valid() {
   esac
 }
 
-# NATS_PUBLIC as this box last recorded it (ADR-0310), read before caddy.env may be rewritten below,
-# so that the rewrite carries it across: the deploy workflow supplies DOMAIN on every run and never
-# NATS_PUBLIC. Step 3 decides the value; this only keeps it.
-RECORDED_NATS_PUBLIC=""
-if [ -e "$SECRETS/caddy.env" ]; then
-  RECORDED_NATS_PUBLIC="$(sed -n 's/^NATS_PUBLIC=//p' "$SECRETS/caddy.env" | tail -1)"
-fi
-
 if [ -n "${DOMAIN:-}" ]; then
   TLS_MODE="${TLS_MODE:-acme-http01}"
   tls_mode_is_valid "$TLS_MODE" ||
@@ -266,13 +250,9 @@ CF_DNS_API_TOKEN=$CF_DNS_API_TOKEN
 # The guest page's own host (ADR-0283 decision 1), or empty to keep it on DOMAIN. Optional.
 GUEST_DOMAIN=${GUEST_DOMAIN:-}
 # Compose services that tls-export.sh should SIGHUP after a certificate change (space-separated).
-# The event bus reads the exported certificate (ADR-0089) and re-reads it on SIGHUP, which is what
-# keeps it from serving a stale certificate until expiry and then going dark silently.
-TLS_RELOAD_SERVICES=${TLS_RELOAD_SERVICES:-nats}
+# None of this stack's own services reads the exported certificate.
+TLS_RELOAD_SERVICES=${TLS_RELOAD_SERVICES:-}
 EOF
-  if [ -n "$RECORDED_NATS_PUBLIC" ]; then
-    printf 'NATS_PUBLIC=%s\n' "$RECORDED_NATS_PUBLIC" >> "$SECRETS/caddy.env"
-  fi
   chmod 600 "$SECRETS/caddy.env"
   echo "write  caddy.env (TLS_MODE=$TLS_MODE, DOMAIN=$DOMAIN)"
 elif [ ! -e "$SECRETS/caddy.env" ]; then
@@ -310,13 +290,6 @@ if [ -z "$CADDY_TLS_MODE" ]; then
 fi
 tls_mode_is_valid "$CADDY_TLS_MODE" ||
   { echo "TLS_MODE='$CADDY_TLS_MODE' in $SECRETS/caddy.env is not a known posture" >&2; exit 1; }
-
-# A caddy.env written before the bus consumed the certificate has no reload list. Add it, so a
-# renewal actually reaches the broker instead of leaving it on a certificate that will expire.
-if ! grep -q '^TLS_RELOAD_SERVICES=' "$SECRETS/caddy.env"; then
-  printf 'TLS_RELOAD_SERVICES=nats\n' >> "$SECRETS/caddy.env"
-  echo "migrate caddy.env had no TLS_RELOAD_SERVICES; set it to 'nats' so a renewal reloads the bus"
-fi
 
 # How many proxies in front of pos_cloud are trusted to have appended to X-Forwarded-For. One is
 # the bundled Caddy. Under `external` the chain is client, upstream-terminator, caddy — so the real
@@ -399,47 +372,6 @@ integration_secret = "$INTEGRATION_SECRET"
 # terminates upstream. bootstrap.sh reconciles this line on every run, because getting it wrong
 # keys the /admin/login rate limit on the wrong address.
 trusted_proxy_hops = $TRUSTED_PROXY_HOPS
-
-# The ingest cursor is off until stores publish to JetStream (ADR-0031). To arm it,
-# uncomment and use the token from secrets/nats.conf. The token belongs in the URL's userinfo
-# exactly as written — link-nats lifts it into the connect options, because async-nats itself reads
-# credentials only from there and would otherwise drop it (ADR-0089's correction).
-#
-# The scheme and host are NOT free choices (production-readiness D2, ADR-0310). While the bus is not
-# published (NATS_PUBLIC=0, the default) its port stays on 127.0.0.1 with TLS off, and this container
-# uses the plaintext \`nats://:THE_NATS_TOKEN@nats:4222\`, which is safe only because the port is
-# then reachable from the Docker network alone. Once NATS_PUBLIC=1 and secrets/tls holds a
-# certificate this script puts TLS on the broker's client port for EVERY client, this container
-# included — so \`nats://\` is refused as plaintext, and \`tls://…@nats:4222\` fails hostname
-# verification, because the certificate is issued for DOMAIN and \`nats\` is a Docker network alias
-# that can never appear on it. Then use the public name the certificate actually carries:
-#
-#   url = "tls://:THE_NATS_TOKEN@YOUR_DOMAIN:4222"
-#
-# which means this container reaches its own host by its public address — an ordinary hairpin on a
-# VPS with a public IP. Each run of this script warns when the url does not match. Do not mix the two.
-#
-# \`stream\` must be the same name every store that uses the bus publishes into: POS_FLEET / pos.fleet.events, in a
-# [nats] table somebody adds to its config.toml, since no installer writes one (ADR-0363). One
-# stream, one subject, fleet-wide: this cursor binds ONE stream, so a fork that renames either must
-# rename it on both sides at once — otherwise the fleet publishes into a stream nobody reads, and
-# nothing anywhere reports an error. \`filter_subject\` is left unset, which means every subject the
-# stream captures. The cloud may start before any store: it then creates the stream itself, capturing
-# \`subject\` (default \`pos.fleet.events\`, the subject each of those stores names):
-#
-# \`max_messages\` and \`max_bytes\` are the **fleet's** ceiling, and this is the only place that can set
-# it (ADR-0087 Amendment 2). Every store publishes into one stream, so the fill rate is the whole
-# estate's — and the stores cannot size it: the edge creates the stream with a conservative default
-# and its \`get_or_create_stream\` never reconciles an existing one, so whatever the first box to
-# connect asked for stays in force until this cloud changes it. It is reconciled onto the stream on
-# each alert tick, and the 80% alert watches the same reading. Raise both when the estate grows;
-# \`-1\` is unlimited, which is a decision about the disk this broker sits on:
-# [nats]
-# url = "nats://:THE_NATS_TOKEN@nats:4222"
-# stream = "POS_FLEET"
-# durable = "cloud_ingest"
-# max_messages = 1000000
-# max_bytes = 1073741824
 
 # retention_days is a legal decision, never a code default (ADR-0035). Set it from the
 # country's configured retention period to arm the PII-masking cron; absent = cron off.
@@ -673,131 +605,7 @@ if [ -n "${CELL_ID:-}" ]; then
   fi
 fi
 
-# 3. NATS: JetStream, a token, and — when the deployer opts in and a certificate exists — TLS on a
-#    published client port (ADR-0089, ADR-0310). The monitoring port (8222) stays internal for the
-#    healthcheck, no token.
-#
-#    Unlike every other generated secret, this file is REWRITTEN each run, carrying the existing
-#    token across. It has to be: whether the client port is TLS-wrapped follows from the TLS posture
-#    and from whether secrets/tls holds a certificate yet, and both can change on a redeploy. The
-#    token is the only thing in here that must survive, so it is read back and reused — and if it
-#    cannot be read, the run REFUSES rather than minting a new one, because a rotated token silently
-#    breaks every store's publish and the cloud's own cursor.
-if [ -e "$SECRETS/nats.conf" ]; then
-  NATS_TOKEN="$(sed -n 's/^  token: "\(.*\)"$/\1/p' "$SECRETS/nats.conf")"
-  [ -n "$NATS_TOKEN" ] ||
-    { echo "could not read the existing NATS token from $SECRETS/nats.conf. Refusing to mint a new one: that would break every store's publish and the cloud's ingest cursor. Recover the token (sudo sed -n 's/  token: //p' secrets/nats.conf) or remove the file deliberately to start fresh." >&2; exit 1; }
-  NATS_TOKEN_STATE="carry"
-else
-  NATS_TOKEN="$(rand_hex 32)"
-  NATS_TOKEN_STATE="mint"
-fi
-
-# 3a. Whether the bus is published at all (ADR-0310). Since ADR-0143 a store sends its events over
-#     HTTPS and needs no broker port, so 4222 opens only for a fleet that chose NATS: NATS_PUBLIC=1.
-#     The environment's value wins and is recorded; a run without one keeps the recorded value. A box
-#     upgraded from before ADR-0310 has none recorded, and keeps the posture it is observed to use: a
-#     bus it already published stays published when cloud.toml arms the ingest cursor (the cloud reads
-#     the bus, so stores publish to it) and closes when it does not (nothing would read a store's
-#     events there). A cloud.toml that cannot be read keeps the port as it was, and says so.
-nats_public_is_valid() {
-  case "$1" in
-    0 | 1) return 0 ;;
-    *) return 1 ;;
-  esac
-}
-if [ -n "${NATS_PUBLIC:-}" ]; then
-  nats_public_is_valid "$NATS_PUBLIC" ||
-    { echo "NATS_PUBLIC='$NATS_PUBLIC' must be 1 (publish the event bus on 4222) or 0 (keep it closed)" >&2; exit 1; }
-  NATS_PUBLIC_WHY="set from the environment"
-elif [ -n "$RECORDED_NATS_PUBLIC" ]; then
-  NATS_PUBLIC="$RECORDED_NATS_PUBLIC"
-  nats_public_is_valid "$NATS_PUBLIC" ||
-    { echo "NATS_PUBLIC='$NATS_PUBLIC' in $SECRETS/caddy.env must be 0 or 1" >&2; exit 1; }
-  NATS_PUBLIC_WHY="kept"
-elif [ -e "$SECRETS/nats.conf" ] && grep -q '^tls {' "$SECRETS/nats.conf"; then
-  case "$(cloud_toml_state '^\[nats\]')" in
-    present) NATS_PUBLIC=1; NATS_PUBLIC_WHY="upgraded: the bus was published and cloud.toml arms the ingest cursor, so it stays published" ;;
-    absent) NATS_PUBLIC=0; NATS_PUBLIC_WHY="upgraded: the bus was published but cloud.toml does not arm the ingest cursor, so nothing read it; closed" ;;
-    *) NATS_PUBLIC=1; NATS_PUBLIC_WHY="upgraded: the bus was published and cloud.toml could not be read, so it stays published; check it and set NATS_PUBLIC" ;;
-  esac
-else
-  NATS_PUBLIC=0
-  NATS_PUBLIC_WHY="the default: stores send their events over HTTPS"
-fi
-if grep -q '^NATS_PUBLIC=' "$SECRETS/caddy.env"; then
-  sed -i "s/^NATS_PUBLIC=.*/NATS_PUBLIC=$NATS_PUBLIC/" "$SECRETS/caddy.env"
-else
-  printf 'NATS_PUBLIC=%s\n' "$NATS_PUBLIC" >> "$SECRETS/caddy.env"
-fi
-echo "set    caddy.env NATS_PUBLIC=$NATS_PUBLIC ($NATS_PUBLIC_WHY)"
-
-# 3b. ADR-0089's invariant, made mechanical: the client port never opens without TLS. Publishing 4222
-# makes the broker internet-facing — no proxy, no Cloudflare, no firewall in front of it by default
-# — so its TLS and its token are the only things protecting the fleet's event stream. The certificate
-# comes from secrets/tls (ADR-0090), and on the ACME modes tls-export.sh puts it there *after* the
-# first bring-up, so a first deploy legitimately has none: leave the port closed and say why. And it
-# opens only where the deployer opted in (3a).
-if [ "$NATS_PUBLIC" = 1 ] && [ -s "$SECRETS/tls/fullchain.pem" ] && [ -s "$SECRETS/tls/privkey.pem" ]; then
-  NATS_PUBLISH="0.0.0.0:4222"
-  NATS_TLS_BLOCK=$(cat <<'EOF'
-
-# TLS on the client port (ADR-0089). The files come from secrets/tls, which ADR-0090 made the one
-# certificate path; tls-export.sh refreshes them on renewal and SIGHUPs this server, which re-reads
-# its certificates on that signal. No client-certificate verification yet — there is no `verify`
-# directive here and the default is off, so a store authenticates with the token above. Per-store
-# client certificates are their own slice; when they land this block gains `verify_and_map: true`
-# and a `ca_file` pointing at a **private** client CA, never a public one (ADR-0089, debate D25:
-# a public CA there means anyone who can get a certificate from it can speak to the bus).
-tls {
-  cert_file: "/etc/nats/tls/fullchain.pem"
-  key_file:  "/etc/nats/tls/privkey.pem"
-  timeout:   5
-}
-EOF
-)
-else
-  NATS_PUBLISH="127.0.0.1:4222"
-  NATS_TLS_BLOCK=""
-fi
-
-cat > "$SECRETS/nats.conf" <<EOF
-# NATS server config (generated by bootstrap.sh on every run; the token is carried across). Never
-# commit. The client port is TLS-wrapped and published only when NATS_PUBLIC=1 (ADR-0310) and
-# secrets/tls holds a certificate.
-http_port: 8222
-jetstream {
-  store_dir: "/data"
-}
-authorization {
-  token: "$NATS_TOKEN"
-}$NATS_TLS_BLOCK
-EOF
-chmod 600 "$SECRETS/nats.conf"
-echo "write  nats.conf ($NATS_TOKEN_STATE token, client port $NATS_PUBLISH$([ -n "$NATS_TLS_BLOCK" ] && echo ", TLS on" || echo ", TLS off"))"
-if [ "$NATS_PUBLIC" = 0 ]; then
-  echo "note   the event bus is not published (NATS_PUBLIC=0, ADR-0310): stores send their events over HTTPS. A fleet on NATS runs this once with NATS_PUBLIC=1."
-elif [ -z "$NATS_TLS_BLOCK" ]; then
-  echo "note   the event bus stays closed to the internet: no certificate in $SECRETS/tls yet."
-  case "$CADDY_TLS_MODE" in
-    acme-http01 | acme-dns01)
-      echo "note   on the ACME modes tls-export.sh publishes it once Caddy has issued; the next bootstrap (a redeploy, or its cron run) opens the port. Expected on a first deploy."
-      ;;
-    byo-cert) echo "note   TLS_MODE=byo-cert: the certificate should be there. Check secrets/tls/." ;;
-    external) echo "note   TLS_MODE=external issues no certificate here, so the bus needs one brought to secrets/tls/ before it can open (ADR-0090)." ;;
-    *) ;;
-  esac
-fi
-# The cloud's own ingest cursor must use the shape that matches (ADR-0310 decision 4,
-# production-readiness D2): a TLS port refuses plaintext, and a closed port has no public name.
-if [ -n "$NATS_TLS_BLOCK" ]; then
-  if [ "$(cloud_toml_state '^url = "nats://')" = present ]; then
-    echo "warn   the bus speaks TLS on 4222 now, so cloud.toml's [nats] url must be tls://:TOKEN@$CADDY_DOMAIN:4222; its nats:// url is refused as plaintext"
-  fi
-elif [ "$(cloud_toml_state '^url = "tls://')" = present ]; then
-  echo "warn   the bus is not published, so cloud.toml's [nats] url must be nats://:TOKEN@nats:4222 over the compose network; its tls:// url cannot connect"
-fi
-
+# 3. The object store.
 # The bucket OTA release artifacts live in, and the name of the key that reaches it (ADR-0088).
 GARAGE_BUCKET="${GARAGE_BUCKET:-pos-artifacts}"
 GARAGE_KEY_NAME="${GARAGE_KEY_NAME:-pos-cloud}"
@@ -879,10 +687,6 @@ fi
   echo "# Compose reads this automatically, so a hand-typed \`docker compose up -d\` keeps this posture."
   echo "CADDY_HTTP_PUBLISH=$CADDY_HTTP_PUBLISH"
   echo "CADDY_HTTPS_PUBLISH=$CADDY_HTTPS_PUBLISH"
-  # The event bus's client port, decided in step 3: internet-facing only when NATS_PUBLIC=1 and TLS
-  # is on, loopback otherwise. compose.yml defaults to loopback, so a tree with no ./.env keeps the
-  # port closed.
-  echo "NATS_PUBLISH=$NATS_PUBLISH"
   # Pin the images the deploy just loaded, when it told us which. Without this a manual bring-up
   # falls back to `:local` tags that may not exist and Compose rebuilds from source on the box.
   # Written as `if`, not `[ … ] && echo`: as the last command in this group a false test would make

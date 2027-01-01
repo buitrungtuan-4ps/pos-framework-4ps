@@ -4,8 +4,8 @@
 
 The **default** way to run a country cell is Docker Compose on one VPS
 ([ADR-0044](../docs/adr/0044-fork-and-deploy.md), [`deploy/`](../deploy/README.md)). This directory is
-the **optional** lane for operators who already run a cluster: it mirrors the same four backends —
-`pos_cloud`, PostgreSQL, NATS (JetStream), Garage — and the same secret model. It is **not** the path
+the **optional** lane for operators who already run a cluster: it mirrors the same three backends —
+`pos_cloud`, PostgreSQL, Garage — and the same secret model. It is **not** the path
 the P8 exit criterion measures, and [`deploy/`](../deploy/README.md) stays the supported default.
 
 [`pos-cloud.yaml`](pos-cloud.yaml) is a **starting skeleton**, not a turnkey chart. Adapt the
@@ -30,8 +30,7 @@ kubectl -n pos-cloud create secret generic postgres-credentials \
   --from-literal=POSTGRES_PASSWORD="$(openssl rand -hex 24)" \
   --from-literal=POSTGRES_DB=poscloud
 
-# nats and garage server configs
-kubectl -n pos-cloud create secret generic nats-config   --from-file=nats.conf=./nats.conf
+# garage server config
 kubectl -n pos-cloud create secret generic garage-config --from-file=garage.toml=./garage.toml
 ```
 

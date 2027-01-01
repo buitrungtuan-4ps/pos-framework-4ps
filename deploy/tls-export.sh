@@ -100,8 +100,8 @@ trap - EXIT
 date -u '+%Y-%m-%dT%H:%M:%SZ' > "$TLS_DIR/exported-at"
 echo "tls-export: exported $DOMAIN to $TLS_DIR (from $crt_path)"
 
-# Signal the consumers, if any are configured. Empty until a slice adds one — ADR-0089's bus is the
-# first, and it sets TLS_RELOAD_SERVICES=nats.
+# Signal the consumers, if any are configured. Empty by default: nothing else in
+# this stack reads the certificate.
 for service in $RELOAD; do
   if docker compose -f "$COMPOSE" kill -s HUP "$service" >/dev/null 2>&1; then
     echo "tls-export: SIGHUP -> $service"

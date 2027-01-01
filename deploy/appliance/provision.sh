@@ -351,11 +351,10 @@ UMask=0077
 WorkingDirectory=/var/lib/pos-edge
 Environment=POS_EDGE_CONFIG=/var/lib/pos-edge/config.toml
 Environment=RUST_LOG=info
-# Two credentials the edge reads from the environment, never from config.toml (ADR-0085/0086/0087):
+# A credential the edge may read from the environment, never from config.toml (ADR-0085/0086):
 #   POS_EDGE_SYNC_KEY  the scoped read_config + relay_orders key, as a headless bring-up override.
 #                      Its durable home is the OS keyring (SecretName::SyncKey).
-#   POS_EDGE_NATS_URL  the event stream's server URL, which is where a NATS credential would live.
-# Both optional — the leading '-' means the file may be absent. If used: root-owned, mode 0600,
+# Optional — the leading '-' means the file may be absent. If used: root-owned, mode 0600,
 # never committed.
 EnvironmentFile=-/etc/pos-edge/env
 # The symlink, not a slot: the edge retargets it on a successful install, and systemd
