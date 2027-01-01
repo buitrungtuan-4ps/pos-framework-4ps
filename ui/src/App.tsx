@@ -30,7 +30,7 @@ import { StoreGate, StoreDataBanner } from "./components/StoreData";
 import { bootAnswered, bootFailed, prime, readAgain, storeLoaded } from "./state/engine";
 import { loadConfiguration, loadStore } from "./state/registry";
 import { SCREENS, SCREEN_IDS, type ScreenId } from "./state/screens";
-import { fold, setLink } from "./state/store";
+import { fold, setLink, state } from "./state/store";
 
 // The screens a till opens rarely, each its own chunk loaded when first opened (migration plan step
 // 6.2, `./components/LazyScreen.tsx`): what the boot measurement
@@ -107,6 +107,24 @@ function LeaseAhead() {
   );
 }
 
+// Shown on every screen while no country's rules act at this store (ADR-0390 decision 3): none is
+// published, and no bill opens, or this store server's release has none for the published one.
+function CountryNotice() {
+  const none = () => state.countryStanding === "COUNTRY_NONE";
+  return (
+    <Show when={none() || state.countryStanding === "COUNTRY_NOT_CARRIED"}>
+      <div
+        role="alert"
+        data-outcome="country-notice"
+        class="border-b border-line border-s-4 border-s-danger bg-surface-raised px-4 py-2"
+      >
+        <p class="text-sm font-semibold text-ink">{none() ? t("country.none_title") : t("country.not_carried_title")}</p>
+        <p class="text-sm text-ink-muted">{none() ? t("country.none_detail") : t("country.not_carried_detail")}</p>
+      </div>
+    </Show>
+  );
+}
+
 // The shell every screen sits inside: the bounded frame (`kit/AppFrame.tsx`, ADR-0321 decision 1),
 // the status bar and the banners pinned above the routed view. It is the Router's root so
 // navigation from the status bar works, while the live link runs above it for the app's lifetime.
@@ -130,6 +148,7 @@ function Shell(props: ParentProps) {
             <ScreenReactions />
             <Superseded />
             <LeaseAhead />
+            <CountryNotice />
             <VersionDrift />
             <LanguageNotice />
             <ReloadOffer quiet={() => quietAt(location.pathname)} />

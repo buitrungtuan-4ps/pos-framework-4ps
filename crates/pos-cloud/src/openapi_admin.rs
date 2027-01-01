@@ -161,6 +161,7 @@ pub(crate) use pos_cloud_api::error_schema::{ErrorBody, ErrorDetail, ErrorRespon
         pos_cloud_devices::routes::approve_device,
         pos_cloud_devices::routes::reject_device,
         pos_cloud_devices::routes::create_terminal,
+        pos_cloud_devices::routes::add_printer,
         pos_cloud_devices::routes::set_print_agent,
         pos_cloud_devices::routes::set_drawer_attached,
         pos_cloud_devices::routes::admin_publish_devices,

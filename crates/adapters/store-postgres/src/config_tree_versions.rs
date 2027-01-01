@@ -20,8 +20,7 @@ use serde_json::{Map, Value};
 use crate::config_trees::PostgresConfigTrees;
 use crate::store::{RowUpdate, pool_unavailable, unavailable};
 
-/// The row with a `history` holding the head, and the version named `$3` when it is within *K* of
-/// the head. `$3` null names none, which is what a write's load asks for.
+/// The row with a `history` holding the head alone.
 const LOAD_STATE: &str = "SELECT (t.state || jsonb_build_object('history', COALESCE(( \
          SELECT jsonb_agg(jsonb_build_object( \
                     'id', v.version_id, 'effective', v.effective, 'nodes', v.nodes, \
@@ -29,9 +28,7 @@ const LOAD_STATE: &str = "SELECT (t.state || jsonb_build_object('history', COALE
                 ORDER BY v.seq) \
            FROM config_tree_versions v \
           WHERE v.tenant_id = t.tenant_id AND v.store_id = t.store_id \
-            AND (v.seq = t.head_seq \
-                 OR (v.version_id = $3 \
-                     AND v.seq >= t.head_seq - COALESCE((t.state ->> 'k')::bigint, 0)))), \
+            AND v.seq = t.head_seq), \
          '[]'::jsonb)))::text, \
      t.xmin::text \
      FROM config_trees t WHERE t.tenant_id = $1 AND t.store_id = $2";
@@ -238,28 +235,9 @@ impl PostgresConfigTrees {
         tenant: TenantId,
         store_id: StoreId,
     ) -> Result<Option<(String, String)>, PortError> {
-        self.load_state_for_sync(tenant, store_id, None).await
-    }
-
-    /// [`Self::load_state`] for a store poll: the `history` also holds `held`, the version the
-    /// store holds, when the table still keeps it and it is within *K* of the head, so the delta is
-    /// computed from it; otherwise the store is sent a snapshot (ADR-0306 decision 4).
-    ///
-    /// # Errors
-    ///
-    /// [`PortError::unavailable`] if the database cannot be reached.
-    pub async fn load_state_for_sync(
-        &self,
-        tenant: TenantId,
-        store_id: StoreId,
-        held: Option<&str>,
-    ) -> Result<Option<(String, String)>, PortError> {
         let connection = self.pool.get().await.map_err(pool_unavailable)?;
         let row = connection
-            .query_opt(
-                LOAD_STATE,
-                &[&tenant.to_string(), &store_id.to_string(), &held],
-            )
+            .query_opt(LOAD_STATE, &[&tenant.to_string(), &store_id.to_string()])
             .await
             .map_err(unavailable)?;
         Ok(row.map(|row| (row.get(0), row.get(1))))
