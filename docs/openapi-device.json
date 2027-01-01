@@ -953,7 +953,7 @@
           "events"
         ],
         "summary": "`POST /sync/stores/{store_id}/events` — a store publishes its own events over HTTPS\n([ADR-0143](../../../docs/adr/0143-the-device-credential-syncs-and-events-travel-over-https.md)).",
-        "description": "Scope `publish_events`, which a box's device credential always carries, and the store in the\npath must be the credential's. **Every envelope must name that store**: a batch with any other\nstore in it is refused whole, so no credential can write another shop's history. Ingest is the\nsame idempotent, all-or-nothing [`Cloud::ingest`] the NATS cursor uses, so a batch published\ntwice is stored once and the answer is the whole batch either way.",
+        "description": "Scope `publish_events`, which a box's device credential always carries, and the store in the\npath must be the credential's. **Every envelope must name that store**: a batch with any other\nstore in it is refused whole, so no credential can write another shop's history. Ingest is the\nsame idempotent, all-or-nothing [`Cloud::ingest`] the reconciliation re-push uses, so a batch published\ntwice is stored once and the answer is the whole batch either way.",
         "operationId": "edge_publish_events",
         "parameters": [
           {
