@@ -166,7 +166,7 @@ pub fn derive_business_date(
 ) -> Result<BusinessDate, ClockError> {
     let jiff_instant = jiff::Timestamp::from_millisecond(instant.as_milliseconds_since_epoch())
         .map_err(|_| ClockError::OutOfRange)?;
-    let civil = jiff_instant.to_zoned(zone.0.clone()).datetime();
+    let civil = jiff_instant.to_zoned_datetime(zone.0.clone()).datetime();
     let shifted = civil
         .checked_sub(jiff::Span::new().hours(i64::from(cutoff.get())))
         .map_err(|_| ClockError::OutOfRange)?;
@@ -242,7 +242,7 @@ impl core::fmt::Display for LocalTime {
 pub fn local_time(instant: Timestamp, zone: &StoreTimeZone) -> Result<LocalTime, ClockError> {
     let jiff_instant = jiff::Timestamp::from_millisecond(instant.as_milliseconds_since_epoch())
         .map_err(|_| ClockError::OutOfRange)?;
-    let civil = jiff_instant.to_zoned(zone.0.clone()).datetime();
+    let civil = jiff_instant.to_zoned_datetime(zone.0.clone()).datetime();
     let part = |value: i8| u8::try_from(value).map_err(|_| ClockError::OutOfRange);
     Ok(LocalTime {
         year: civil.year(),
@@ -267,7 +267,7 @@ pub fn schedule_time(
     use crate::campaign::Weekday;
     let jiff_instant = jiff::Timestamp::from_millisecond(instant.as_milliseconds_since_epoch())
         .map_err(|_| ClockError::OutOfRange)?;
-    let civil = jiff_instant.to_zoned(zone.0.clone()).datetime();
+    let civil = jiff_instant.to_zoned_datetime(zone.0.clone()).datetime();
     let weekday = match civil.weekday() {
         jiff::civil::Weekday::Monday => Weekday::Monday,
         jiff::civil::Weekday::Tuesday => Weekday::Tuesday,
@@ -310,7 +310,7 @@ pub fn resolve_local_time(
         .map_err(|_| ClockError::OutOfRange)?;
     let zoned = zone
         .0
-        .to_ambiguous_zoned(civil)
+        .to_ambiguous_zoned_datetime(civil)
         .disambiguate(Disambiguation::Compatible)
         .map_err(|_| ClockError::OutOfRange)?;
     Timestamp::from_milliseconds_since_epoch(zoned.timestamp().as_millisecond())
