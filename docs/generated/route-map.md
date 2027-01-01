@@ -381,6 +381,7 @@ From [`docs/openapi-admin.json`](../openapi-admin.json).
 | GET | `/admin/recovery-codes` | `admin_recovery_codes_status` | `session_cookie` | `self` | [`crates/pos-cloud/src/http/admin/security.rs`](../../crates/pos-cloud/src/http/admin/security.rs) |
 | POST | `/admin/recovery-codes` | `admin_generate_recovery_codes` | `session_cookie` | `self` | [`crates/pos-cloud/src/http/admin/security.rs`](../../crates/pos-cloud/src/http/admin/security.rs) |
 | GET | `/admin/reports/coverage` | `admin_report_coverage` | `session_cookie` | `console.data.read` | [`crates/pos-cloud-reports/src/coverage.rs`](../../crates/pos-cloud-reports/src/coverage.rs) |
+| GET | `/admin/reports/live` | `admin_reports_live` | `session_cookie` | `console.data.read` | [`crates/pos-cloud/src/http/reports_live.rs`](../../crates/pos-cloud/src/http/reports_live.rs) |
 | GET | `/admin/reports/revenue-by-store` | `admin_revenue_by_store` | `session_cookie` | `console.reports.revenue` | [`crates/pos-cloud-reports/src/revenue.rs`](../../crates/pos-cloud-reports/src/revenue.rs) |
 | POST | `/admin/role-presets` | `admin_add_role_presets` | `session_cookie` | `console.people.manage` | [`crates/pos-cloud/src/http/registry/role_presets.rs`](../../crates/pos-cloud/src/http/registry/role_presets.rs) |
 | GET | `/admin/roles` | `admin_list_roles` | `session_cookie` | `console.data.read` | [`crates/pos-cloud-people/src/routes/roles.rs`](../../crates/pos-cloud-people/src/routes/roles.rs) |
