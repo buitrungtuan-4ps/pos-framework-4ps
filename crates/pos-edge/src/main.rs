@@ -161,7 +161,7 @@ where
         Edge::new(
             store,
             identity,
-            EdgeSession::bootstrap(),
+            EdgeSession::before_setup(),
             authorities.receipts,
         )
         .map_err(EdgeError::Entropy)?,
@@ -564,7 +564,7 @@ mod tests {
         let edge = Edge::new(
             store,
             StoreIdentity::for_store(store_id),
-            EdgeSession::bootstrap(),
+            EdgeSession::before_setup(),
             receipts,
         )
         .expect("an edge on the stopped store");

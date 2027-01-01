@@ -964,5 +964,9 @@
   "nav.signout_failed": "The store server did not sign you out, so this till may still be signed in as you. Sign out again before you leave it.",
   "kiosk.still_there": "Are you still there?",
   "kiosk.still_there_detail": "Tap below to keep your order. In {count, plural, one {# second} other {# seconds}} it will be cleared for the next guest.",
-  "kiosk.keep_ordering": "Keep my order"
+  "kiosk.keep_ordering": "Keep my order",
+  "country.none_title": "This store has no country yet",
+  "country.none_detail": "It opens no bill until HQ chooses the country in POS Console, under Settings, Store profile and language, and applies it.",
+  "country.not_carried_title": "This store server has no rules for the store's country",
+  "country.not_carried_detail": "Selling goes on, but the country's tax and invoice checks are not applied. Ask HQ to update the store server."
 }

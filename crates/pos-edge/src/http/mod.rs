@@ -627,6 +627,7 @@ pub(crate) fn error_reason(error: &AppError) -> &'static str {
         AppError::NotTheShiftHandedOver => "NOT_THE_SHIFT_HANDED_OVER",
         AppError::ModifierSelectionInvalid => "MODIFIER_SELECTION_INVALID",
         AppError::ChannelNotAccepted => "CHANNEL_NOT_ACCEPTED",
+        AppError::CountryNotPublished => "COUNTRY_NOT_PUBLISHED",
         AppError::EInvoiceSymbolMissing => "E_INVOICE_SYMBOL_MISSING",
         AppError::ItemNotSellable => "ITEM_NOT_SELLABLE",
         AppError::UnknownCode => "UNKNOWN_CODE",
@@ -765,6 +766,7 @@ pub(crate) fn error_response(error: &AppError) -> Response {
         | AppError::ModifierSelectionInvalid
         | AppError::ComponentVoidRefused
         | AppError::ChannelNotAccepted
+        | AppError::CountryNotPublished
         | AppError::EInvoiceSymbolMissing
         | AppError::ItemNotSellable
         | AppError::UnknownCode
