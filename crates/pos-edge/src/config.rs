@@ -498,6 +498,23 @@ mod tests {
         );
     }
 
+    /// The file the appliance writes, which the console's build holds to be the wizard's own word for
+    /// word: a new store names no bus (ADR-0363), so it sends its events over HTTPS.
+    #[test]
+    fn the_file_a_new_store_is_given_names_no_bus() {
+        let script = include_str!("../../../deploy/appliance/provision.sh");
+        let (_, template) = script
+            .split_once("cat <<'POS_EDGE_CONFIG'\n")
+            .expect("the template");
+        let (template, _) = template.split_once("\nPOS_EDGE_CONFIG\n").expect("its end");
+        let text = template
+            .replace("@STORE_ID@", "01JQ0000000000000000000001")
+            .replace("@CLOUD_URL@", "https://cloud.example.com");
+        let config = EdgeConfig::from_toml_str(&text).expect("the store reads it");
+        assert!(config.nats.is_none());
+        assert!(config.cloud_url.is_some());
+    }
+
     #[test]
     fn nats_defaults_to_none() {
         // No stream configured is a store that trades and keeps its events locally (ADR-0087); the

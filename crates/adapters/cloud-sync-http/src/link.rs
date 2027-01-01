@@ -170,7 +170,7 @@ impl<T: HttpTransport> MessageLink for HttpLink<T> {
         let (sent, body) = framed_prefix(events, self.outbox)?;
         let response = self
             .transport
-            .post_json(&events_path(self.store_id), body)
+            .post_events(&events_path(self.store_id), body)
             .await
             .map_err(|error| PortError::unavailable(PORT, error.to_string()))?;
         if response.status == 429 {

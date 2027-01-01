@@ -36,20 +36,14 @@ export function WizardFiles(props: {
   // field lives on the handoff step beside the file rather than on step 1 beside the store's name.
   const [bindPort, setBindPort] = createSignal("");
 
-  // The store server's bootstrap file (crates/pos-edge `EdgeConfig`): which store this box is, which
-  // cloud it dials, and which stream it publishes into. It still carries no credential — that comes
+  // The store server's bootstrap file (crates/pos-edge `EdgeConfig`): which store this box is, and which
+  // cloud it dials. It still carries no credential — that comes
   // from the environment file below or from the OS keyring — but it MUST carry `cloud_url`, because
   // `serve()` only composes the cloud surface `if let Some(cloud_url)`. A file without it produces a
   // box that boots LAN-only: no config-pull, no heartbeat, no relay, and `/api/activation` answering
   // 404 so the `/setup` screen cannot even be reached.
   //
-  // The `[nats]` table has the same character and was missing for the same reason (roadmap **E3**):
-  // `spawn_event_publish` returns early when the section is absent, logging that the outbox is not
-  // being published. Every store this wizard has ever provisioned therefore committed its sales
-  // locally and shipped none of them — the cloud's rollups, reports and reconciliation all read a
-  // stream nothing published to. Absent config is not a safe default here; it is silence.
-  //
-  // This generator used to omit it, on the belief — stated in this very comment — that
+  // This generator used to omit `cloud_url`, on the belief — stated in this very comment — that
   // `deny_unknown_fields` would reject a cloud URL here. That was true when the wizard was written and
   // stopped being true when E1 added the field; nobody revisited the comment, so the omission looked
   // deliberate for four merged slices. Anything asserted about the edge's schema in a comment here is
