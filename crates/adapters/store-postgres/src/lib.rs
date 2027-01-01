@@ -180,7 +180,7 @@ pub use rollup_checks::{
     CountedDay, DayToCheck, DifferenceRow, LogReplay, ReplayOrder, StoreDifferencesRow,
 };
 pub use rollup_rows::{
-    PostgresRollups, RollupDayColumn, RollupDayText, RollupKeptText, RollupRowsWrite,
+    HeadPosition, PostgresRollups, RollupDayColumn, RollupDayText, RollupKeptText, RollupRowsWrite,
     RollupWriteError, StoreRevenueRow,
 };
 pub use scheduling::{
