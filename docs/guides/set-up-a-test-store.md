@@ -204,9 +204,13 @@ expected: [start over](#starting-over).
 2. **Technical → OTA updates → Hosted releases** (Kỹ thuật → Cập nhật OTA → Tệp phát hành đang lưu): type `0.15.0`, without
    the `v`, and press **Fetch from the release**. **You should see** three files. For a private repository, or if the button
    says that no source is set, see the [release runbook](../release-runbook.md#cutting-a-release), step 5b.
-3. On the same screen, with the store chosen at the top, save the store's place, then publish a rollout to that version.
-4. The store takes it at a quiet moment, within a day. **You should see** the new version beside the store in **Fleet**. An
-   update that cannot start puts the old version back by itself.
+3. On the same screen, with the store chosen at the top, under **Rollout placement**: ring **Fleet**, bucket `0`, **Save
+   placement**. Once per store. **Without it the store never updates, and nothing says why.**
+4. Under **Publish a rollout**: target version `0.15.0`, minimum ring **Fleet**, 100 percent, and the **signing key id**: the 16
+   letters and digits at the end of the **first** line of your public key file. **Publish rollout**.
+5. The store asks every ten minutes, and waits until fifteen minutes have passed without a sale and no table is open. To have it
+   at once on a quiet store, restart the store server. It is away for a few seconds. **You should see** the new version beside
+   the store in **Fleet**. An update that cannot start puts the old version back by itself.
 
 ## Starting over
 
