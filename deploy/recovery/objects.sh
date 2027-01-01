@@ -53,7 +53,11 @@ case "$verb" in
     held="$(list "$there/objects")"
     gone="$(comm -23 <(echo "$held") <(list "$here") | grep -c . || true)"
     all="$(grep -c . <<<"$held" || true)"
-    if [ "$gone" -gt 10 ] && [ $((gone * 100)) -gt $((all * ${OBJECTS_GONE_PCT:-20})) ] && [ "${OBJECTS_GONE_ON_PURPOSE:-0}" != 1 ]; then
+    lost=0
+    if [ "$gone" -gt 10 ] && [ $((gone * 100)) -gt $((all * ${OBJECTS_GONE_PCT:-20})) ]; then lost=1; fi
+    # However few there were: a store with none of them is a store that lost its disk.
+    if [ "$gone" -gt 0 ] && [ "$gone" = "$all" ]; then lost=1; fi
+    if [ "$lost" = 1 ] && [ "${OBJECTS_GONE_ON_PURPOSE:-0}" != 1 ]; then
       echo "$gone" > "$STATE/objects.vanished"
       die "$gone of $all objects are gone from the object store. Nothing was changed in the copy. If they were deleted on purpose: OBJECTS_GONE_ON_PURPOSE=1 recovery/objects.sh send"
     fi
