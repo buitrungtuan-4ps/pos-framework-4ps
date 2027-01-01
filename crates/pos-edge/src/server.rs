@@ -31,7 +31,7 @@ use crate::app::{Edge, EdgeSession};
 use crate::auth::Sessions;
 use crate::clock::SystemClock;
 use crate::cloud_http::{CloudHttpClient, OtaHttpTransport};
-use crate::config::{EdgeConfig, NatsConfig, ValueSource};
+use crate::config::{EdgeConfig, ValueSource};
 use crate::config_client::{restore_device_revocations, restore_session_from_store};
 use crate::delivery_slips::Delivery;
 use crate::device_revocations::DeviceRevocations;
@@ -53,43 +53,6 @@ use pos_edge_app::store::EdgeStore;
 /// from a mode-0600 env file — never in `config.toml`, never committed. Absent (or empty) means the
 /// edge runs LAN-only and spawns no cloud loops, exactly as an unset `cloud_url` does.
 const SYNC_KEY_ENV: &str = "POS_EDGE_SYNC_KEY";
-
-/// The environment variable carrying the event stream's server URL
-/// ([ADR-0087](../../../docs/adr/0087-edge-relay-and-event-publish.md)). It lives here rather than in
-/// `config.toml` because it is where a credential would be embedded (`tls://:<token>@host:4222`), and
-/// a credential never goes in `config.toml` (ADR-0086) — the same mode-0600 env file carries it.
-/// Absent (or empty) means the outbox is not published; the store trades and keeps every event.
-///
-/// The console cannot fill this in: the broker token is one **fleet-wide** secret held on the cloud
-/// box, unlike the per-store sync key the new-store wizard does emit, so the generated `env` carries
-/// the line commented and the operator completes it (ADR-0087 Amendment 1).
-const NATS_URL_ENV: &str = "POS_EDGE_NATS_URL";
-
-/// The message limit a store asks for **when it is the one that creates the fleet's stream** — a
-/// first-boot floor, not the estate's ceiling
-/// ([ADR-0087](../../../docs/adr/0087-edge-relay-and-event-publish.md) Amendment 2).
-///
-/// # Editing this does not move an existing stream
-///
-/// `NatsLink::ensure_stream` is a **create-or-get**, which by design does not reconcile a stream that
-/// already exists (Amendment 1 leans on exactly that to make the call idempotent fleet-wide). So the
-/// limits actually in force are whatever the *first* box that ever connected asked for, and no
-/// release of this binary can change them. The estate's real ceiling is `cloud.toml`'s
-/// `[nats] max_messages` / `max_bytes`, which the cloud reconciles onto the stream on every alert
-/// tick — because how much stream a fleet needs is a property of the fleet, and only the cloud knows
-/// one.
-///
-/// What this value is still for: a fresh deployment, where some store has to create the stream before
-/// any cloud has reconciled it, and a deployment with no `[nats]` section at all — a LAN-only estate,
-/// or a fork mid-bring-up — which must not end up with an unbounded stream quietly filling a disk.
-/// A conservative default the cloud can raise is safe in both directions; an unlimited one is only
-/// safe in the managed case. It matches `cloud.toml`'s own default, so an operator who never edits
-/// either sees no change.
-const NATS_MAX_MESSAGES: i64 = 1_000_000;
-
-/// The byte floor for the same stream — 1 GiB, and a first-boot floor for the same reason as
-/// [`NATS_MAX_MESSAGES`].
-const NATS_MAX_BYTES: i64 = 1_073_741_824;
 
 /// How often the config-pull loop pulls when nothing is failing. The cloud answers immediately (no
 /// server-side long-poll yet, ADR-0039), so this paces the loop; a published change reaches the
@@ -690,7 +653,7 @@ pub struct Composed {
     /// has no cloud to fetch a release from.
     pub cloud: Option<CloudHttpClient>,
     /// The event-publish loop, when this store has a stream to publish to — `None` for a box with
-    /// no `[nats]` section, no server URL, or no reachable stream at boot.
+    /// no device credential could be read.
     ///
     /// Handed back for the same reason `cloud` is: what to do with it belongs to whoever owns the
     /// process. A stop asks this loop for one last bounded drain of the outbox, and only the caller
@@ -811,6 +774,7 @@ where
     let state_dir = crate::state_access::state_dir(&config.store_path);
     // Refuse a configuration that would misbehave rather than starting with it (ADR-0091).
     config.validate()?;
+    crate::config::refuse_bus_address(std::env::var("POS_EDGE_NATS_URL").ok().as_deref())?;
     let (https_bits, https) = (HttpsBits::of(&config), HttpsSide::default());
     // Refuse to start if the compiled-in country modules disagree, and log which countries this
     // build can serve (ADR-0027).
@@ -841,7 +805,6 @@ where
     // heartbeat that reports the generation this box holds (ADR-0108).
     let lease_authority = Arc::new(lease_authority);
     let lease_watch = lease_at_boot(&edge, Arc::clone(&lease_authority), store_id).await;
-    let nats = config.nats.clone();
     // The sign-in idle window, in the order it is chosen (ADR-0160 decision 6): the store's `session`
     // node, read live by `Sessions` below; else this file's deprecated value; else thirty minutes.
     // The last two are the fallback the sessions are built on.
@@ -1011,7 +974,6 @@ where
                 delivery: Some(Delivery::new(printers, answers, answer_queue)),
                 store_lan_devices: Arc::clone(&https.devices),
             },
-            nats.as_ref(),
             Lifecycle {
                 shutdown_rx,
                 restart,
@@ -1185,7 +1147,6 @@ struct CloudWiring<'a, S, Q, L, P> {
 async fn compose_cloud_surface<S, Q, L, P, V>(
     app: axum::Router,
     wiring: CloudWiring<'_, S, Q, L, P>,
-    nats: Option<&NatsConfig>,
     lifecycle: Lifecycle<'_, V>,
 ) -> CloudSurface
 where
@@ -1230,15 +1191,7 @@ where
     // logged and the box runs without cloud sync rather than refusing to start.
     match boot_standing(&*vault).await {
         Ok(ActivationStanding::Activated) => {
-            start_cloud_sync(
-                app,
-                wiring,
-                nats,
-                &*vault,
-                shutdown_rx,
-                (grid_file, &chain_dir),
-            )
-            .await
+            start_cloud_sync(app, wiring, &*vault, shutdown_rx, (grid_file, &chain_dir)).await
         }
         Ok(ActivationStanding::NeedsActivation) => {
             tracing::info!(
@@ -1274,7 +1227,6 @@ fn cloud_transport(url: &url::Url, roots: &[CertificateDer<'static>]) -> Option<
 async fn start_cloud_sync<S, Q, L, P, V>(
     app: axum::Router,
     wiring: CloudWiring<'_, S, Q, L, P>,
-    nats: Option<&NatsConfig>,
     vault: &V,
     shutdown_rx: &tokio::sync::watch::Receiver<bool>,
     (grid_file, state_dir): (std::path::PathBuf, &std::path::Path),
@@ -1302,7 +1254,6 @@ where
     let (drained_tx, drained_rx) = tokio::sync::oneshot::channel();
     let mut keyed_client = None;
     let mut farewell = None;
-    let rail = event_rail::connect_nats(nats).await;
     if let Some(loops) =
         spawn_cloud_loops(wiring, &cloud, sync_key, shutdown_rx, drained_rx, grid_file)
     {
@@ -1315,7 +1266,7 @@ where
     // The event rail is spawned beside the `/sync` loops rather than inside them: it has its
     // own endpoint and presents the device credential whatever key the loops use
     // (ADR-0087, ADR-0143).
-    let publisher = event_rail::spawn_event_publish(edge, rail, &cloud, vault, shutdown_rx).await;
+    let publisher = event_rail::spawn_event_publish(edge, &cloud, vault, shutdown_rx).await;
     // The till's lookups go out beside the loops, over the device credential (ADR-0214).
     let app = gateway_link::with_gateway(app, edge.store_id(), &cloud, vault).await;
     // The store server's intermediate, kept current over the device credential (ADR-0281).

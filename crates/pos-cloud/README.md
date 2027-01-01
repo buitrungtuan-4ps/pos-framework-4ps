@@ -8,7 +8,7 @@ The cloud binary, `pos_cloud`, and its library. It ingests every store's events 
 
 ## Owns
 
-- Event ingest (a store's HTTPS `/sync/stores/{store_id}/events`, the NATS cursor, and `/internal/ingest`) and the rollup read model
+- Event ingest (a store's HTTPS `/sync/stores/{store_id}/events`, and `/internal/ingest`) and the rollup read model
 - The routes that compose and publish each store's configuration (store groups, releases, the config history); the tree itself is `pos-cloud-config`'s
 - Webhooks, retention and PII masking, OTA release hosting, exports
 
@@ -42,5 +42,5 @@ The cloud binary, `pos_cloud`, and its library. It ingests every store's events 
 ```bash
 cargo test -p pos-cloud
 POS_UPDATE_SNAPSHOTS=1 cargo test -p pos-cloud openapi    # after changing a documented route
-just run-cloud    # needs PostgreSQL, NATS and Garage from deploy/compose.yml
+just run-cloud    # needs PostgreSQL and Garage from deploy/compose.yml
 ```

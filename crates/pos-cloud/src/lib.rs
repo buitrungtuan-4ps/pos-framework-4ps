@@ -8,10 +8,9 @@
 //! and answers dashboards from rollups derived from that log. The spine is [`Cloud::ingest`] and
 //! [`Cloud::daily_rollups`], generic over the [`EventStore`](pos_ports::event_store::EventStore) so
 //! the whole thing runs against the in-memory fake in tests and `store-postgres` in the cloud
-//! (ADR-0026). Events reach ingest three ways: a store's own `POST /sync/stores/{store_id}/events`
-//! over HTTPS, the default once a box is claimed
-//! ([ADR-0143](../../../docs/adr/0143-the-device-credential-syncs-and-events-travel-over-https.md));
-//! the **[`cursor`]**, a durable NATS consumer, for a deployment whose stores publish to NATS; and the
+//! (ADR-0026). Events reach ingest two ways: a store's own `POST /sync/stores/{store_id}/events`
+//! over HTTPS
+//! ([ADR-0143](../../../docs/adr/0143-the-device-credential-syncs-and-events-travel-over-https.md)) and the
 //! `/internal/ingest` route, for an event sent again from inside the cloud's own network.
 //! The public read surface is the generated **`/v1`** API and its OpenAPI document ([`http`]).
 //! [`webhook`] pushes the same log outward: a signed, SSRF-guarded cursor per subscribed endpoint.
@@ -90,7 +89,6 @@ pub mod config;
 pub mod connections;
 pub mod connectors;
 pub mod countries;
-pub mod cursor;
 pub mod dashboard;
 pub mod einvoice;
 pub mod erasures;
@@ -146,4 +144,4 @@ pub mod wake;
 pub mod webhook;
 
 pub use cloud::{Cloud, DailyRollup, IngestOutcome, StoreOwner, StoreOwners};
-pub use config::{CloudConfig, NatsIngestConfig, ReleaseToken};
+pub use config::{CloudConfig, ReleaseToken};

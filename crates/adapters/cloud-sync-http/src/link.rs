@@ -5,7 +5,7 @@
 //! `/sync` surface
 //! ([ADR-0143](../../../../docs/adr/0143-the-device-credential-syncs-and-events-travel-over-https.md)).
 //!
-//! The second way events leave a store, beside `link-nats`. It needs no broker port open to the
+//! The one way events leave a store. It needs no broker port open to the
 //! internet and no fleet-wide token: the transport carries the box's own credential, and the cloud
 //! refuses a batch naming any store but that one.
 //!

@@ -6,14 +6,11 @@
 //! Thin by design ([ADR-0013](../../../docs/adr/0013-async-strategy.md)) — the ingest and rollup
 //! logic lives in the library ([`pos_cloud`]) so it is tested against the fakes without a database.
 
-use core::time::Duration;
 use std::process::ExitCode;
 use std::sync::Arc;
 
 use tracing_subscriber::EnvFilter;
 
-use link_nats::ConsumerConfig;
-use pos_cloud::NatsIngestConfig;
 use pos_cloud::audit::{AuditRecorder, AuditSink};
 use pos_cloud::wake;
 
@@ -72,7 +69,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         artifacts: artifacts.as_ref(),
         keys: startup::keys::keys(&config, &store)?,
     };
-    let loops = startup::loops::Loops::spawn(&config, &cloud, &stores.jobs, inputs).await?;
+    let loops = startup::loops::Loops::spawn(&config, &stores.jobs, inputs).await?;
 
     let listener = tokio::net::TcpListener::bind(config.bind).await?;
     tracing::info!(bind = %config.bind, "pos_cloud listening");
@@ -133,20 +130,6 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         task.abort();
     }
     Ok(())
-}
-
-/// Maps the config's NATS section to `link-nats`'s consumer configuration.
-fn consumer_config(nats: &NatsIngestConfig) -> ConsumerConfig {
-    ConsumerConfig {
-        stream: nats.stream.clone(),
-        durable: nats.durable.clone(),
-        filter_subject: nats.filter_subject.clone(),
-        subject: nats.subject.clone(),
-        max_messages: nats.max_messages,
-        max_bytes: nats.max_bytes,
-        batch: nats.batch,
-        expires: Duration::from_secs(nats.expires_secs),
-    }
 }
 
 /// Resolves when the process is asked to stop (SIGINT / Ctrl-C), so both the HTTP server and the

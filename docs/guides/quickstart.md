@@ -76,7 +76,7 @@ the places people get stuck. Use fake data until [Go live](../go-live.md) says o
 10. **Shift → Open shift**, then **Counter → New order → Take away**, an item, **Take payment → Take
     cash**.
 11. **Reports** in the console show the sale within a minute. The store sends its events to the cloud
-    over HTTPS by itself; there is no broker to open
+    over HTTPS by itself; there is nothing to open
     ([ADR-0143](../adr/0143-the-device-credential-syncs-and-events-travel-over-https.md)).
 
 ## Where people get stuck

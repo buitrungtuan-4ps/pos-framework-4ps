@@ -145,25 +145,17 @@ function checkPowerShellBom(text, where) {
 
 /**
  * The checks a TOML file has to pass here. Not a parser — `cargo test` owns that — but enough to
- * catch the one mistake this generator can actually make: a key emitted *below* the `[nats]` header,
- * which the edge reads as `nats.<key>` and refuses under `deny_unknown_fields`.
+ * catch the mistakes this generator can make: a table, whose header would swallow every key after it, and
+ * no store id. The store refuses a file with a key it does not know.
  *
  * @param {string} toml
  * @param {string} where
  */
 function checkToml(toml, where) {
   const lines = toml.split("\n");
-  const table = lines.findIndex((line) => line.startsWith("["));
-  if (table === -1) {
-    throw new Error(`${where}: no [nats] table, so the store publishes nowhere`);
-  }
-  const stray = lines
-    .slice(table + 1)
-    .findIndex((line) => /^\s*(store_id|cloud_url|bind|advertised_ip|store_path)\s*=/u.test(line));
-  if (stray !== -1) {
-    throw new Error(
-      `${where}: top-level key on line ${table + stray + 2} sits below [${lines[table]}], so the edge reads it as nats.* and refuses the file`,
-    );
+  const table = lines.find((line) => line.startsWith("["));
+  if (table !== undefined) {
+    throw new Error(`${where}: a ${table} table, and the store's file has none`);
   }
   if (!lines.some((line) => line.startsWith("store_id = "))) {
     throw new Error(`${where}: no store_id, so the box does not know which store it is`);

@@ -214,7 +214,7 @@ impl<S: EventStore> Cloud<S> {
     ///
     /// Every event is stamped with the tenant and brand the store registry records for its `store_id`,
     /// overwriting what the envelope claimed ([ADR-0101](../../../docs/adr/0101-the-cloud-stamps-the-tenant.md)).
-    /// This is the single funnel both ingest paths pass through — the NATS cursor and
+    /// This is the single funnel both ingest paths pass through — a store's own batch and
     /// `POST /internal/ingest` — so it is the one place the stamp has to be. Idempotency is unaffected:
     /// the log's key is `(business_date, event_id)` and carries no tenant.
     ///

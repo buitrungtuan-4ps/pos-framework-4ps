@@ -4,12 +4,11 @@
 //! The pure alert evaluator ([ADR-0073](../../../../docs/adr/0073-alerting.md)).
 //!
 //! [`evaluate`] turns a read-model snapshot — per-tenant fleet rows and disabled webhook endpoints,
-//! the background-loop health rows, and an optional JetStream capacity reading — into the set of
+//! and the background-loop health rows — into the set of
 //! [`FiringAlert`]s. It does no I/O and reads no clock: the caller passes `now` and the thresholds, so
 //! every condition is exhaustively testable without a database. The loop (slice 3) gathers the
 //! snapshot and reconciles the result against the alert store.
 
-use pos_ports::message_link::LinkCapacity;
 use pos_proto::ids::TenantId;
 use pos_proto::time::Timestamp;
 use serde_json::{Value, json};
@@ -30,8 +29,6 @@ pub struct AlertThresholds {
     pub relay_backlog_max: u64,
     /// Seconds the oldest still-pending relayed order may sit before the queue is "stuck".
     pub relay_oldest_secs: u64,
-    /// Percent-of-capacity at or above which the JetStream is "near capacity".
-    pub jetstream_capacity_percent: u32,
     /// Extra seconds past a loop's own interval before its silence counts as "stale".
     pub projector_stale_slack_secs: u64,
     /// Seconds a print agent's oldest unacknowledged job may wait before the agent is "stalled"
@@ -54,7 +51,6 @@ impl Default for AlertThresholds {
             store_offline_secs: 300,
             relay_backlog_max: 100,
             relay_oldest_secs: 900,
-            jetstream_capacity_percent: 80,
             projector_stale_slack_secs: 60,
             print_agent_stalled_secs: 300,
             store_disk_free_percent: 10,
@@ -90,7 +86,6 @@ pub fn evaluate(
     thresholds: &AlertThresholds,
     tenants: &[TenantAlertInput],
     task_health: &[TaskHealth],
-    jetstream: Option<&LinkCapacity>,
 ) -> Vec<FiringAlert> {
     let now_ms = now.as_milliseconds_since_epoch();
     let mut firing = Vec::new();
@@ -109,9 +104,6 @@ pub fn evaluate(
         }
     }
     firing.extend(projector_unhealthy(task_health, now_ms, thresholds));
-    if let Some(capacity) = jetstream {
-        firing.extend(jetstream_capacity(capacity, thresholds));
-    }
     firing
 }
 
@@ -354,31 +346,6 @@ fn projector_unhealthy(
     ))
 }
 
-fn jetstream_capacity(
-    capacity: &LinkCapacity,
-    thresholds: &AlertThresholds,
-) -> Option<FiringAlert> {
-    if !capacity.is_at_least(thresholds.jetstream_capacity_percent) {
-        return None;
-    }
-    Some(FiringAlert::new(
-        AlertKind::JetstreamCapacity,
-        None,
-        String::new(),
-        format!(
-            "The store\u{2192}cloud stream is at or above {}% of capacity",
-            thresholds.jetstream_capacity_percent
-        ),
-        json!({
-            "messages": capacity.messages,
-            "message_limit": capacity.message_limit,
-            "bytes": capacity.bytes,
-            "byte_limit": capacity.byte_limit,
-            "threshold_percent": thresholds.jetstream_capacity_percent,
-        }),
-    ))
-}
-
 #[cfg(test)]
 mod tests {
     use super::{AlertThresholds, TenantAlertInput, WebhookRef, evaluate};
@@ -387,7 +354,6 @@ mod tests {
     use crate::health::{ROLLUP_PROJECTOR, TaskHealth};
     use crate::lease::StorePlacement;
     use crate::registry::EntityStatus;
-    use pos_ports::message_link::LinkCapacity;
     use pos_proto::enums::EdgePlacement;
     use pos_proto::ids::{StoreId, TenantId};
     use pos_proto::time::Timestamp;
@@ -453,7 +419,7 @@ mod tests {
             store_row(10, "Quiet", Some(10_000_000 - 400_000)), // 400s idle → fires
             store_row(11, "Fresh", Some(10_000_000 - 60_000)),  // 60s idle → quiet
         ];
-        let firing = evaluate(now, &thresholds, &one_tenant(fleet), &[], None);
+        let firing = evaluate(now, &thresholds, &one_tenant(fleet), &[]);
         assert_eq!(firing.len(), 1);
         assert_eq!(firing[0].kind, AlertKind::StoreOffline);
         assert_eq!(firing[0].dedup_key, store_id(10).to_string());
@@ -522,7 +488,7 @@ mod tests {
         let mut corrupt = store_row(23, "Phú Mỹ Hưng", Some(10_000_000 - 400_000));
         corrupt.edge_placement = StorePlacement::Unreadable;
 
-        let firing = evaluate(now, &thresholds, &one_tenant(vec![corrupt]), &[], None);
+        let firing = evaluate(now, &thresholds, &one_tenant(vec![corrupt]), &[]);
         assert_eq!(firing.len(), 1);
         assert_eq!(
             firing[0].severity,
@@ -588,7 +554,7 @@ mod tests {
                 url: "https://example.test/hook".to_owned(),
             }],
         }];
-        let firing = evaluate(now, &AlertThresholds::default(), &tenants, &[], None);
+        let firing = evaluate(now, &AlertThresholds::default(), &tenants, &[]);
         assert_eq!(firing.len(), 1);
         assert_eq!(firing[0].kind, AlertKind::WebhookDisabled);
         assert_eq!(firing[0].dedup_key, "hook-1");
@@ -603,14 +569,14 @@ mod tests {
             last_tick_at: ts(10_000_000 - 5_000), // 5s ago, within interval+slack
             detail: json!({ "ok": true, "interval_secs": 30, "failed": 0 }),
         };
-        assert!(evaluate(now, &thresholds, &[], &[healthy], None).is_empty());
+        assert!(evaluate(now, &thresholds, &[], &[healthy]).is_empty());
 
         let failing = TaskHealth {
             task: ROLLUP_PROJECTOR.to_owned(),
             last_tick_at: ts(10_000_000 - 5_000),
             detail: json!({ "ok": true, "interval_secs": 30, "failed": 2 }),
         };
-        let firing = evaluate(now, &thresholds, &[], &[failing], None);
+        let firing = evaluate(now, &thresholds, &[], &[failing]);
         assert_eq!(firing.len(), 1);
         assert_eq!(firing[0].kind, AlertKind::ProjectorUnhealthy);
         assert_eq!(firing[0].tenant_id, None);
@@ -621,31 +587,7 @@ mod tests {
             last_tick_at: ts(10_000_000 - 200_000), // 200s ago, past 30+60
             detail: json!({ "ok": true, "interval_secs": 30, "failed": 0 }),
         };
-        assert_eq!(evaluate(now, &thresholds, &[], &[stale], None).len(), 1);
-    }
-
-    #[test]
-    fn jetstream_fires_only_when_at_or_above_the_threshold() {
-        let now = ts(1);
-        let thresholds = AlertThresholds::default(); // 80%
-        let full = LinkCapacity {
-            messages: 90,
-            message_limit: Some(100),
-            bytes: 0,
-            byte_limit: None,
-        };
-        let roomy = LinkCapacity {
-            messages: 10,
-            message_limit: Some(100),
-            bytes: 0,
-            byte_limit: None,
-        };
-        assert_eq!(
-            evaluate(now, &thresholds, &[], &[], Some(&full)).len(),
-            1,
-            "90/100 crosses 80%"
-        );
-        assert!(evaluate(now, &thresholds, &[], &[], Some(&roomy)).is_empty());
+        assert_eq!(evaluate(now, &thresholds, &[], &[stale]).len(), 1);
     }
 
     fn agent(agent_id: &str, paired: &str, waited_secs: Option<u64>) -> PrintAgentStanding {
@@ -671,7 +613,7 @@ mod tests {
             agent("TILL-COUNTER", "PAIR-B", Some(120)), // two minutes → not yet
             agent("TILL-BAR", "PAIR-C", None),          // nothing waiting → healthy
         ]);
-        let firing = evaluate(now, &thresholds, &one_tenant(vec![row]), &[], None);
+        let firing = evaluate(now, &thresholds, &one_tenant(vec![row]), &[]);
         assert_eq!(
             firing.len(),
             1,
@@ -746,7 +688,7 @@ mod tests {
             row
         };
         let severity_of = |row| {
-            evaluate(now, &thresholds, &one_tenant(vec![row]), &[], None)
+            evaluate(now, &thresholds, &one_tenant(vec![row]), &[])
                 .into_iter()
                 .find(|alert| alert.kind == AlertKind::StoreDiskLow)
                 .map(|alert| alert.severity)

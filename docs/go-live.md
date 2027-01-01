@@ -54,7 +54,7 @@ Follow [`deploy-runbook.md`](deploy-runbook.md) start to finish. Three points in
    four SSH secrets, `VPS_KNOWN_HOSTS` included — without it the deploy is trust-on-first-use.
 
 7. **Run the deploy workflow.** No command is typed on the server. `bootstrap.sh` mints the
-   database password, the table-token secret, the internal shared secret and the broker token, and
+   database password, the table-token secret, the internal shared secret, and
    carries every existing one across on a re-run.
 
 8. ⛔ **GATE — enrol the first super-admin** ([H9](gate-register.md#3-human-decision--at-first-boot-and-after)).
@@ -71,30 +71,11 @@ Follow [`deploy-runbook.md`](deploy-runbook.md) start to finish. Three points in
    working one right up until a restore, and a stale certificate export surfaces weeks later, at
    expiry.
 
-## Phase 2 — Open the event bus, only for a fleet on NATS
+## Phase 2 — Nothing to open for the stores
 
-The store's events are what every rollup, revenue report, X/Z aggregation and reconciliation is
-downstream of. An activated store sends them over HTTPS
-([ADR-0143](adr/0143-the-device-credential-syncs-and-events-travel-over-https.md)), so **a fleet
-that does not use NATS skips this phase**: the bus stays closed and gates P1 and H12 do not apply.
-
-10. **Opt in, once.** The port is opt-in
-    ([ADR-0310](adr/0310-the-event-bus-port-opens-only-when-the-deployer-opts-in.md)): run
-    `NATS_PUBLIC=1 ./bootstrap.sh` on the box. It is recorded and kept by every later deploy.
-    `bootstrap.sh` then publishes `4222` with TLS when a certificate exists in
-    `deploy/secrets/tls/`, and binds it to loopback otherwise. On the ACME modes the **first deploy
-    leaves it closed** — Caddy has not issued yet. Add the export cron (step 9) and redeploy.
-
-11. ⛔ **GATE — prove reachability from outside** ([P1](gate-register.md#6-real-hardware--cannot-be-cleared-in-ci)).
-    `nc -zv <your DOMAIN> 4222`. The interaction between Docker's `internal: true` flag and a
-    published port is recorded as **unverified** in [ADR-0089](adr/0089-edge-event-bus-transport.md),
-    with a one-line fallback. This is the first thing in the sequence that genuinely needs a real
-    box, and it cannot be inferred from a green CI run.
-
-12. ⛔ **GATE — firewall it** ([H12](gate-register.md#3-human-decision--at-first-boot-and-after)).
-    Publishing `4222` makes the broker internet-facing with nothing in front of it but its TLS and
-    its token. Restrict it wherever the stores' addresses are knowable — a judgement no compose file
-    can make for you.
+A store sends its events over HTTPS with its device credential
+([ADR-0143](adr/0143-the-device-credential-syncs-and-events-travel-over-https.md)), to the address the
+console is served on. There is no port to open and no step here; steps 10 to 12 are not used.
 
 ## Phase 3 — Create the organisation
 
@@ -124,7 +105,7 @@ covers this in full.
     cloud-placed order gets a `403` and never reaches the kitchen.
 
 18. ⛔ **GATE — install the `env` file as root, mode 0600** ([H15](gate-register.md#4-human-decision--per-store)).
-    It carries the sync key and the broker token in cleartext.
+    It carries the sync key, where the store has one, in cleartext.
 
 19. **Start `pos_edge`, activate by code, name the devices.** The activation screen needs `cloud_url`
     to be present, which is why the wizard always emits it.
@@ -152,7 +133,7 @@ covers this in full.
     checking them in order tells you which one is broken:
     - the store appears **alive** in the fleet view → the heartbeat loop dials;
     - the published menu appears **on the till** → config-pull works;
-    - a sale on the till appears in **today's rollup** → the outbox reaches NATS and the projector ran;
+    - a sale on the till appears in **today's rollup** → the outbox reaches the cloud and the projector ran;
     - an order placed **in the cloud** reaches the kitchen → the relay has its scope (step 17).
 
 24. **Trade.** Open a shift, sell, settle, close. The store keeps selling with the internet down; that
@@ -168,7 +149,6 @@ is a gate-register entry — this is the order to attempt them in.
 
 | # | Do this | Clears | Why it cannot be done earlier |
 |---|---|---|---|
-| 1 | Where `NATS_PUBLIC=1`: `nc -zv <DOMAIN> 4222` from outside the VPS; record which network configuration was needed | [P1](gate-register.md#6-real-hardware--cannot-be-cleared-in-ci) | Docker networking behaviour on a real host, recorded as unverified |
 | 2 | Power-cycle the store box; confirm it comes back **without** re-activating | [P2](gate-register.md#6-real-hardware--cannot-be-cleared-in-ci) | Keyring durability is a property of the OS and the hardware, not of the code |
 | 3 | Pull the plug **mid-transaction**; confirm SQLite WAL recovery and that only the uncommitted transaction is lost | [P5](gate-register.md#6-real-hardware--cannot-be-cleared-in-ci) | The reliability matrix asserts this; nothing in CI performs it. The tool and the steps are in [`real-hardware-gates.md`](real-hardware-gates.md#how-to-run-p5-the-power-cut) |
 | 4 | Cut a release, publish it to a one-store ring, let it install, self-test and (deliberately) roll back | [P4](gate-register.md#6-real-hardware--cannot-be-cleared-in-ci) | The simulator proves the rollout *decision*. It cannot prove the swap |

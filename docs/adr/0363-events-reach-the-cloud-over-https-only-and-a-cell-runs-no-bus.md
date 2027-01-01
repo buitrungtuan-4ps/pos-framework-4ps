@@ -1,6 +1,6 @@
 # ADR-0363 — Events reach the cloud over HTTPS only, and a cell runs no bus
 
-**Status** Proposed · **Owner** @maintainers-architecture · **Date** 2026-12-29 · Would supersede
+**Status** Accepted 2026-12-31 (owner's decision) · **Owner** @maintainers-architecture · **Date** 2026-12-29 · Supersedes
 [ADR-0089](0089-edge-event-bus-transport.md),
 [ADR-0310](0310-the-event-bus-port-opens-only-when-the-deployer-opts-in.md) and the bus clause of
 [ADR-0276](0276-pos-cloud-encrypts-at-rest-its-backups-before-they-leave-and-its-bus-always.md) · Built

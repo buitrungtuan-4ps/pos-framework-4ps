@@ -113,7 +113,6 @@
   "alerts.kind": "種類",
   "alerts.kind.backupBehind": "POS Cloudのバックアップの遅れ",
   "alerts.kind.chainBroken": "チェーンの破損",
-  "alerts.kind.jetstreamCapacity": "JetStream の容量",
   "alerts.kind.printAgentStalled": "印刷サービスの停止",
   "alerts.kind.projectorUnhealthy": "プロジェクターの異常",
   "alerts.kind.relayBacklog": "リレーの滞留",

@@ -237,7 +237,7 @@ export async function startCloud({ extraConfig = [] } = {}) {
       // rather than fixed so a copied config cannot become a real one (ADR-0097).
       `internal_shared_secret = "${randomBytes(32).toString("hex")}"`,
       `table_token_secret = "${randomBytes(32).toString("hex")}"`,
-      // A caller's own sections, such as `[nats]`, after every top-level key so a table it opens
+      // A caller's own sections, such as `[metrics]`, after every top-level key so a table it opens
       // cannot swallow one of them.
       ...extraConfig,
       "",

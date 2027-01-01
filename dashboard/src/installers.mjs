@@ -178,26 +178,6 @@ export const VAULT_DROPIN = [
 ].join("\n");
 
 /**
- * The JetStream stream and subject every store publishes its committed events into
- * ([ADR-0087](../../docs/adr/0087-edge-relay-and-event-publish.md) Amendment 1). **Fleet-wide, and
- * identical on every box** — `pos_cloud` binds one durable consumer to one named stream, so a
- * per-store stream would be ingested one store deep, and a per-store subject inside a shared stream
- * would be captured for the first box to connect and refused for every one after it (the edge's
- * handshake is a create-or-get, which does not add a subject to a stream that already exists). They
- * must match `cloud.toml`'s `[nats] stream` and `filter_subject` on the cloud box, which
- * `bootstrap.sh` documents with these same two values.
- */
-export const FLEET_STREAM = "POS_FLEET";
-/** The subject half of the pair above. */
-export const FLEET_SUBJECT = "pos.fleet.events";
-
-/**
- * The client port the broker publishes under `TLS_MODE`'s certificate-bearing postures
- * ([ADR-0089](../../docs/adr/0089-edge-event-bus-transport.md)).
- */
-export const NATS_CLIENT_PORT = "4222";
-
-/**
  * Where a Windows box keeps its state, and the reason the Windows config carries an absolute
  * `store_path` where the Linux one does not.
  *
@@ -310,17 +290,6 @@ export function configToml(v) {
           '# store_path = "store.sqlite"',
         ]),
     "",
-    "# Where this store publishes its committed events. Both values are the whole fleet's, not this",
-    "# store's, and they must match the [nats] section of cloud.toml on the cloud box — which is why",
-    "# they are generated rather than typed. The server URL is NOT here: it carries the broker token,",
-    "# so it lives in the env file below.",
-    "#",
-    "# Keep this table LAST. Everything above it is a top-level key, and a commented line moved below",
-    "# this header would be read as part of [nats] and refused at load.",
-    "[nats]",
-    `stream = "${FLEET_STREAM}"`,
-    `subject = "${FLEET_SUBJECT}"`,
-    "",
   ].join("\n");
 }
 
@@ -358,21 +327,6 @@ export function envFile(v) {
           "# mints. To use a store key instead, uncomment this line and paste the key after the =.",
           "# POS_EDGE_SYNC_KEY=",
         ]),
-    "",
-    "# Optional. Without it the box publishes its events over HTTPS to the cloud with its device",
-    "# credential. Set it only if your cloud runs the NATS stream for store events: config.toml",
-    "# already names the stream and the subject, and this line carries the broker token.",
-    "#",
-    "# The console cannot fill it in. Unlike the store key above, the NATS token is ONE secret shared",
-    "# by the whole fleet, held on the cloud box, so putting it in a browser would spread it across",
-    "# every machine in the estate. Recover it on the cloud box and uncomment this line:",
-    "#",
-    "#   sudo sed -n 's/  token: //p' deploy/secrets/nats.conf",
-    "#",
-    `# POS_EDGE_NATS_URL=tls://:<that token>@${v.cloudHost}:${NATS_CLIENT_PORT}`,
-    "#",
-    "# The tls:// scheme is what makes the client require TLS; nats:// connects in plaintext and the",
-    "# broker refuses it. The token goes in the userinfo exactly as shown.",
     "",
   ].join("\n");
 }
@@ -733,14 +687,6 @@ function windowsBody({ configBlock, keyBlock, doneBlock, warningBlock, cloudHost
     ")",
     ...windowsState.windowsVaultEnvironment(),
     ...keyBlock,
-    "",
-    "# Without an event-bus URL the box publishes its events over HTTPS to the cloud with its device",
-    "# credential. Add one only if your cloud runs the NATS stream for store events. It is ONE secret",
-    "# shared by the whole fleet, held on the cloud box, so the console cannot fill it in without",
-    "# spreading it across every machine in the estate. Recover it on the cloud box, then add it here",
-    "# and restart:",
-    "#",
-    `#   $env = 'POS_EDGE_NATS_URL=tls://:<that token>@${cloudHost}:${NATS_CLIENT_PORT}'`,
     "",
     "New-ItemProperty -Path $key -Name 'Environment' -PropertyType MultiString -Value $environment -Force | Out-Null",
     "",

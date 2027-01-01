@@ -43,7 +43,7 @@ struct LinkState {
     negotiated: Option<u32>,
     severed: bool,
     published: Vec<EventEnvelope<RawPayload>>,
-    /// Set by the harness to simulate a full JetStream stream, independently of what was actually
+    /// Set by the harness to simulate a far side that is full, independently of what was actually
     /// published — a suite should not have to publish a thousand events to check back-pressure.
     forced_messages: Option<u64>,
 }

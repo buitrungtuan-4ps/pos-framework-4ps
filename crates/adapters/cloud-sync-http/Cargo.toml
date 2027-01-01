@@ -19,8 +19,7 @@ serde_json = { workspace = true }
 thiserror  = { workspace = true }
 
 # ADR-0054: the edge->cloud HTTP client reuses the exact rustls/hyper stack the cloud's webhook sender
-# pins (ADR-0038). Every crate here is already in the tree at these versions via pos-cloud and
-# async-nats, so this adds direct-dependency lines, not a new subtree, and no new cargo-deny entry.
+# pins (ADR-0038). Every crate here is already in the tree at these versions via pos-cloud, so this adds direct-dependency lines, not a new subtree, and no new cargo-deny entry.
 # `ring` is pinned so feature unification cannot pull aws-lc-rs; roots are the bundled webpki-roots
 # Mozilla set, hermetic for a fork-and-deploy edge. hyper's `http2` brings `h2`, by its own authors, the one
 # crate this adds to the lock (ADR-0386).

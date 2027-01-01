@@ -7,7 +7,7 @@
 //! [`project`] brings one store's rollup up to date; this is the loop
 //! around it. On each tick it asks a [`StoreCatalog`] for the whole fleet's `(tenant, store)` pairs
 //! and projects each, so the materialised rollup the `/v1` dashboard reads is never more than one
-//! interval stale. Ingest — the NATS cursor or the reconciliation re-push — only writes the event
+//! interval stale. Ingest — a store's batch or the reconciliation re-push — only writes the event
 //! log; this is the single writer of the rollup table, which is what keeps the fold in one place.
 //!
 //! Several stores at a time, at most [`FleetSettings::concurrency`]

@@ -315,9 +315,9 @@ $text = [System.IO.File]::ReadAllText($p, (New-Object System.Text.UTF8Encoding $
 Running it under `pwsh` instead also works and needs no edit, but a shop that has only Windows
 PowerShell is the case this exists for.
 
-### The two secrets Windows has no `env` file for
+### The secret Windows has no `env` file for
 
-The Linux unit reads `POS_EDGE_SYNC_KEY` and `POS_EDGE_NATS_URL` from `/etc/pos-edge/env`,
+The Linux unit reads `POS_EDGE_SYNC_KEY` from `/etc/pos-edge/env`,
 root-owned mode 0600. Windows has no such file and no `EnvironmentFile=`, and until now nothing here
 said what to do instead — so a Windows store could be configured right and still never sync or
 publish (production-readiness **D4**).
@@ -327,13 +327,13 @@ activation puts the device credential and where the edge looks first
 ([ADR-0086](../../docs/adr/0086-edge-keyvault-and-activation.md)). `POS_EDGE_SYNC_KEY` is a
 **headless bring-up override**, exactly as on Linux.
 
-When you do need the override, or the event-bus URL (which has no keyring slot), set them as
-**service-scoped** values rather than machine-wide ones — a machine environment variable is readable
+When you do need the override, set it as a
+**service-scoped** value rather than a machine-wide one — a machine environment variable is readable
 by every local administrator and shows up in process listings of unrelated services:
 
 ```
 reg add "HKLM\SYSTEM\CurrentControlSet\Services\pos-edge" /v Environment /t REG_MULTI_SZ ^
-  /d "POS_EDGE_CONFIG=C:\pos\config.toml\0POS_EDGE_SYNC_KEY=<the store's scoped key>\0POS_EDGE_NATS_URL=tls://:<token>@<your cloud host>:4222" /f
+  /d "POS_EDGE_CONFIG=C:\pos\config.toml\0POS_EDGE_SYNC_KEY=<the store's scoped key>" /f
 sc.exe stop pos-edge & sc.exe start pos-edge
 ```
 
@@ -496,25 +496,6 @@ is ignored. Without `cloud_url` the edge runs LAN-only, exactly as before.
 that names any other store (ADR-0143). The store trades either way, and its outbox holds every event
 until the cloud has acknowledged it, which is also what happens while the cloud is down.
 
-A deployment that runs NATS can publish there instead
-([ADR-0087](../../docs/adr/0087-edge-relay-and-event-publish.md)): a `[nats]` section in
-`config.toml` naming the `stream` and `subject` — which must match the cloud consumer's `stream` and
-`filter_subject` — and the server URL in `POS_EDGE_NATS_URL`, from the same mode-0600 env file. The
-URL is the field that would carry a credential, which is why it is not in `config.toml`. With both
-set the edge publishes to NATS; with either missing, or an unusable URL, it publishes over HTTPS.
-
-The console's new-store wizard generates the `[nats]` section, so on a provisioned box that uses NATS
-the section is already right and only the URL is left to fill in. Both of its values are the **fleet's**, identical
-on every store — `stream = "POS_FLEET"`, `subject = "pos.fleet.events"` ([ADR-0087](../../docs/adr/0087-edge-relay-and-event-publish.md)
-Amendment 1). Per-store streams look tidier and do not work: `pos_cloud` binds one durable consumer
-to one named stream, so it would ingest one store and ignore the rest.
-
-The URL's shape is `tls://:<token>@<your cloud host>:4222`. The `tls://` scheme is what makes the
-client require TLS — `nats://` connects in plaintext and a broker publishing `4222` refuses it — and
-the token belongs in the userinfo exactly as shown, recovered on the cloud box with
-`sudo sed -n 's/  token: //p' deploy/secrets/nats.conf`. It is one secret for the whole fleet, which
-is why the console does not put it in the file for you.
-
 **A store key, if you give the box one, needs two scopes**, `read_config` **and** `relay_orders`
 ([ADR-0087](../../docs/adr/0087-edge-relay-and-event-publish.md)): the first for config-pull and the
 heartbeat, the second for the order relay, which pulls the store's cloud-placed orders and acks each
@@ -542,7 +523,6 @@ every client that dials `cloud_url`: activation, config-pull, heartbeat, the ord
 publish, archives and over-the-air updates. Name the CA's root, not the cloud's own certificate. A
 box that is claimed rather than installed takes the same file as `pos-edge claim --cloud <url>
 --cloud-ca-file <path>`, trusts it for the claim, and writes it into the `config.toml` it creates.
-NATS, when configured, dials with its own client and does not read this key.
 
 A file that cannot be used does not stop the box: it trades, trusts the public roots only, and says
 why. The claim, which has nothing to trade, refuses to start instead.

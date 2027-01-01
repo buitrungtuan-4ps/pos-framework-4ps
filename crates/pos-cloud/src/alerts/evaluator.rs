@@ -8,13 +8,6 @@
 //! background-loop health), runs the pure [`evaluate`], and [`reconcile`]s the firing set against the
 //! [`AlertStore`] — opening new alerts, refreshing live ones, and resolving those that have cleared —
 //! then records its own `task_health` tick, so the watcher is itself watched.
-//!
-//! The store→cloud JetStream capacity is read — and the fleet stream's ceiling *reconciled* — by the
-//! optional [`StreamCapacityProbe`] ([ADR-0087](../../../../docs/adr/0087-edge-relay-and-event-publish.md)
-//! Amendment 2). A deployment with no `[nats]` section has no probe and passes `None`, exactly as
-//! every deployment did before the probe existed; a probe that cannot read the stream logs and passes
-//! `None` too, because one unreachable broker must not stop the store-offline and webhook conditions
-//! firing.
 
 use core::future::Future;
 use core::time::Duration;
@@ -26,11 +19,8 @@ use pos_proto::ulid::Ulid;
 
 use super::chain::chain_alerts;
 use super::channel::AlertChannel;
-use pos_ports::message_link::LinkCapacity;
-
 use super::eval::{AlertThresholds, TenantAlertInput, WebhookRef, evaluate};
 use super::model::FiringAlert;
-use super::probe::StreamCapacityProbe;
 use super::store::{AlertRecord, AlertStore, AlertStoreError};
 use crate::anchor::AnchorLedger;
 use crate::fleet::FleetStore;
@@ -220,12 +210,11 @@ where
 
 /// One full pass: gather, evaluate, reconcile. Split out so the loop body stays small and the errors
 /// collapse to one string for the tick's health detail.
-async fn pass<Rg, Fl, Wh, Th, Al, Ch, Pr>(
+async fn pass<Rg, Fl, Wh, Th, Al, Ch>(
     models: &ReadModels<Rg, Fl, Wh>,
     task_health: &Th,
     alerts: &Al,
     channel: Option<&Ch>,
-    probe: Option<&Pr>,
     now: Timestamp,
     thresholds: &AlertThresholds,
 ) -> Result<PassSummary, String>
@@ -236,12 +225,10 @@ where
     Th: TaskHealthStore + Sync,
     Al: AlertStore + Sync,
     Ch: AlertChannel + Sync,
-    Pr: StreamCapacityProbe + Sync,
 {
     let tenants = gather(models).await?;
     let health = task_health.list_health().await.map_err(|e| e.to_string())?;
-    let capacity = stream_capacity(probe).await;
-    let mut firing = evaluate(now, thresholds, &tenants, &health, capacity.as_ref());
+    let mut firing = evaluate(now, thresholds, &tenants, &health);
     let tenant_ids: Vec<_> = tenants.iter().map(|tenant| tenant.tenant_id).collect();
     firing.extend(
         chain_alerts(models.chain_findings.as_deref(), alerts, &tenant_ids)
@@ -297,30 +284,6 @@ where
     })
 }
 
-/// Reconciles the fleet stream's ceiling and reads its fill, or `None` when there is nothing to read
-/// ([ADR-0087](../../../../docs/adr/0087-edge-relay-and-event-publish.md) Amendment 2).
-///
-/// **A probe failure is not a pass failure**, for the same reason a delivery failure is not: the
-/// other conditions are computed from the read model and do not need the broker. A cloud whose NATS
-/// is down would otherwise stop reporting that its *stores* are offline — which is exactly when an
-/// operator most wants the fleet view. The commonest failure is also entirely ordinary: a deployment
-/// whose stores have never connected has no stream to read, because the edge creates it.
-async fn stream_capacity<Pr: StreamCapacityProbe + Sync>(
-    probe: Option<&Pr>,
-) -> Option<LinkCapacity> {
-    let probe = probe?;
-    match probe.reconcile().await {
-        Ok(capacity) => Some(capacity),
-        Err(error) => {
-            tracing::warn!(
-                %error,
-                "could not read the fleet stream; its capacity alert is not evaluated this pass"
-            );
-            None
-        }
-    }
-}
-
 /// Pushes the newly-opened alerts to `channel`, returning why it did not work — never an error.
 ///
 /// **The return type is the invariant.** `Option<String>` rather than `Result<(), _>` so there is no
@@ -351,16 +314,15 @@ async fn deliver_opened<Ch: AlertChannel + Sync>(
 /// the conditions, reconciles them against the store, and records its own health.
 #[expect(
     clippy::too_many_arguments,
-    reason = "the read models, the task-health and alert stores, the optional channel and stream \
-              probe, the clock, thresholds, interval and shutdown; bundling them further would just \
+    reason = "the read models, the task-health and alert stores, the optional channel, the \
+              clock, thresholds, interval and shutdown; bundling them further would just \
               be unpacked here, as the sibling loops' runs are"
 )]
-pub async fn run<Rg, Fl, Wh, Th, Al, Ch, Pr, C>(
+pub async fn run<Rg, Fl, Wh, Th, Al, Ch, C>(
     models: ReadModels<Rg, Fl, Wh>,
     task_health: Th,
     alerts: Al,
     channel: Option<Ch>,
-    probe: Option<Pr>,
     clock: C,
     thresholds: AlertThresholds,
     interval: Duration,
@@ -372,7 +334,6 @@ pub async fn run<Rg, Fl, Wh, Th, Al, Ch, Pr, C>(
     Th: TaskHealthStore + Sync,
     Al: AlertStore + Sync,
     Ch: AlertChannel + Sync,
-    Pr: StreamCapacityProbe + Sync,
     C: ClockSource,
 {
     tokio::pin!(shutdown);
@@ -383,7 +344,6 @@ pub async fn run<Rg, Fl, Wh, Th, Al, Ch, Pr, C>(
             &task_health,
             &alerts,
             channel.as_ref(),
-            probe.as_ref(),
             now,
             &thresholds,
         )

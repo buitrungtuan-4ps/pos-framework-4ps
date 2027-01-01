@@ -1,7 +1,7 @@
 # ADR-0310 — The event bus's port opens only when the deployer opts in
 
-**Status** Accepted 2026-12-25 under the owner's decision 13 of round 3 (port `4222` becomes
-opt-in) · **Owner** @maintainers-cloud · **Date** 2026-12-25 · Supersedes in part
+**Status** Superseded by
+[ADR-0363](0363-events-reach-the-cloud-over-https-only-and-a-cell-runs-no-bus.md) · **Owner** @maintainers-cloud · **Date** 2026-12-25 · Supersedes in part
 [ADR-0089](0089-edge-event-bus-transport.md) (its first decision: "the `nats` container publishes
 `4222`", which `bootstrap.sh` made automatic once a certificate exists) · Relates to
 [ADR-0143](0143-the-device-credential-syncs-and-events-travel-over-https.md),

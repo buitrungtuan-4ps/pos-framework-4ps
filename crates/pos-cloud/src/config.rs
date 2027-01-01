@@ -4,7 +4,7 @@
 //! Cloud configuration.
 //!
 //! The process's own boot configuration: where to bind, how to reach PostgreSQL, and — optionally —
-//! the NATS cursor that feeds ingest in production ([`crate::cursor`]). The four-level
+//! the background jobs. The four-level
 //! Tenant→Brand→Store→Device config tree the cloud *serves* (`docs/roadmap.md` P7) is a later slice;
 //! this is not that.
 
@@ -26,36 +26,6 @@ pub use einvoice::EInvoiceConfig;
 pub use guest_qr::{GuestQrConfig, TableLimit};
 pub use job_lease::JobLeaseConfig;
 pub use projector::ProjectorConfig;
-
-/// How many messages one cursor pull gathers, when the config does not say.
-const fn default_batch() -> usize {
-    256
-}
-
-/// How long one cursor pull waits for a full batch, in seconds, when the config does not say.
-const fn default_expires_secs() -> u64 {
-    5
-}
-
-/// The subject every store publishes to when the config does not say: the one the console's
-/// new-store wizard writes into each store's `config.toml`
-/// ([ADR-0087](../../../docs/adr/0087-edge-relay-and-event-publish.md) Amendment 1).
-fn default_fleet_subject() -> String {
-    "pos.fleet.events".to_owned()
-}
-
-/// The fleet stream's message ceiling when the config does not say — the same figure the edge
-/// creates a fresh stream with, so an operator who never edits it sees no change
-/// ([ADR-0087](../../../docs/adr/0087-edge-relay-and-event-publish.md) Amendment 2).
-const fn default_nats_max_messages() -> i64 {
-    1_000_000
-}
-
-/// The fleet stream's byte ceiling when the config does not say — 1 GiB, matching the edge's
-/// first-boot floor for the same reason.
-const fn default_nats_max_bytes() -> i64 {
-    1_073_741_824
-}
 
 /// How often the rollup projector sweeps the fleet, in seconds, when the config does not say.
 const fn default_projector_interval_secs() -> u64 {
@@ -224,12 +194,6 @@ const fn default_alert_store_disk_free_mib() -> u64 {
     2048
 }
 
-/// Percent-of-capacity at or above which the store→cloud stream alerts, when the config does not say —
-/// eighty (`docs/capacity-and-reliability.md`).
-const fn default_alert_jetstream_capacity_percent() -> u32 {
-    80
-}
-
 /// How many proxies in front of this process are trusted to have appended to `X-Forwarded-For`, when
 /// the config does not say — **one**, the TLS-terminating Caddy of ADR-0044, which is what every
 /// posture except `TLS_MODE=external` deploys.
@@ -248,10 +212,6 @@ pub struct CloudConfig {
     /// `[database]`: the connections a node keeps, and how long anything may wait on them.
     #[serde(default)]
     pub database: DatabaseConfig,
-    /// The NATS cursor that drives ingest. Absent means the cursor is off and events arrive only
-    /// through the `/internal/ingest` reconciliation re-push.
-    #[serde(default)]
-    pub nats: Option<NatsIngestConfig>,
     /// How often the rollup projector sweeps the fleet to keep dashboards current, in seconds.
     #[serde(default = "default_projector_interval_secs")]
     pub projector_interval_secs: u64,
@@ -513,10 +473,6 @@ pub struct CloudConfig {
     /// A store's free disk alerts below this many MiB, whatever the volume's size (ADR-0284).
     #[serde(default = "default_alert_store_disk_free_mib")]
     pub alert_store_disk_free_mib: u64,
-    /// Percent-of-capacity at or above which the store→cloud stream alerts (ADR-0073). The evaluator
-    /// applies it the day a cloud-side JetStream capacity probe is wired (a flagged follow-up).
-    #[serde(default = "default_alert_jetstream_capacity_percent")]
-    pub alert_jetstream_capacity_percent: u32,
     /// How many proxies in front of this process are trusted to have appended to `X-Forwarded-For`
     /// ([ADR-0090](../../../docs/adr/0090-tls-postures.md)).
     ///
@@ -634,56 +590,27 @@ pub struct MetricsConfig {
     pub sample_interval_secs: u64,
 }
 
-/// Where the ingest cursor reads, and how it batches.
-///
-/// Mirrors `link-nats`'s `ConsumerConfig`, kept as plain data here so config parsing needs no NATS
-/// types; `main.rs` maps it across.
-#[derive(Debug, Clone, Deserialize)]
-pub struct NatsIngestConfig {
-    /// The NATS server URL (e.g. `127.0.0.1:4222`).
-    pub url: String,
-    /// The JetStream stream to consume — the stream the fleet's stores publish to.
-    pub stream: String,
-    /// The durable consumer name. Stable across restarts, which is what makes the cursor durable.
-    pub durable: String,
-    /// Restrict the cursor to this subject, or empty for every subject the stream captures.
-    #[serde(default)]
-    pub filter_subject: String,
-    /// The subject every store publishes to, which the stream captures. Read only when the stream
-    /// does not exist yet, so a cloud started before any store creates it rather than refusing to
-    /// start. The fleet's one subject by default; a fork that renames it renames it here and in
-    /// every store's `config.toml` together (ADR-0087 Amendment 1).
-    #[serde(default = "default_fleet_subject")]
-    pub subject: String,
-    /// The most messages one pull gathers before returning.
-    #[serde(default = "default_batch")]
-    pub batch: usize,
-    /// How long one pull waits for a full batch before returning what it has, in seconds.
-    #[serde(default = "default_expires_secs")]
-    pub expires_secs: u64,
-    /// The fleet stream's message ceiling, or `-1` for unlimited
-    /// ([ADR-0087](../../../docs/adr/0087-edge-relay-and-event-publish.md) Amendment 2).
-    ///
-    /// **The ceiling belongs here rather than on the till** because it is a property of the estate —
-    /// how many stores, and how long an outage they must ride out — and only this box knows that.
-    /// The edge's constants create the stream on a fresh deployment and cannot move it afterwards:
-    /// its `ensure_stream` is a create-or-get, which by design does not reconcile a stream that
-    /// already exists. The cloud reconciles it on every alert tick.
-    #[serde(default = "default_nats_max_messages")]
-    pub max_messages: i64,
-    /// The fleet stream's byte ceiling, or `-1` for unlimited. Same ownership as
-    /// [`max_messages`](Self::max_messages).
-    #[serde(default = "default_nats_max_bytes")]
-    pub max_bytes: i64,
-}
-
 impl CloudConfig {
     /// Parses configuration from TOML text.
     ///
     /// # Errors
     ///
-    /// [`toml::de::Error`] if the text is not a valid configuration document.
+    /// [`toml::de::Error`] if the text is not a valid configuration document, or still names the event
+    /// bus.
     pub fn from_toml(text: &str) -> Result<Self, toml::de::Error> {
+        // Named and refused, where an unknown key is passed over: a cloud that left it unread would
+        // look as if it still took events from a bus.
+        if let Some(key) = ["nats", "alert_jetstream_capacity_percent"]
+            .into_iter()
+            .find(|key| {
+                toml::from_str::<toml::Table>(text).is_ok_and(|table| table.contains_key(*key))
+            })
+        {
+            return Err(serde::de::Error::custom(format!(
+                "`{key}` configures the event bus, which the cloud no longer has: remove it. Stores \
+                 send their events over HTTPS (ADR-0363)"
+            )));
+        }
         toml::from_str(text)
     }
 

@@ -20,7 +20,6 @@ pub mod expired;
 pub mod late;
 pub mod missing;
 pub mod model;
-pub mod probe;
 pub mod store;
 pub mod unserved;
 

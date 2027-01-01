@@ -14,7 +14,7 @@ Keys have their own register (A8); suppliers are in [05-supplier-register.md](05
 | Asset | Where it lives | Class | Owner (role) | Protection |
 |---|---|---|---|---|
 | Guests' and staff's personal data (names, phones, delivery addresses, tab labels) | Store databases (`subjects`, custom values), POS Cloud `subjects` | T1 | Legal / DPO | Outside events and logs; retention and masking; field encryption (A6); disk encryption (A5) |
-| Sales events (bills, payments, shifts) | Store outbox (SQLite), NATS JetStream, PostgreSQL | T2 | Technology lead | Hash-chained; TLS in transit; encryption at rest (A2) |
+| Sales events (bills, payments, shifts) | Store outbox (SQLite), PostgreSQL | T2 | Technology lead | Hash-chained; TLS in transit; encryption at rest (A2) |
 | Configuration (menu, prices, settings, roles) | PostgreSQL, pushed to stores | T2 | Technology lead | Per-route permissions; audit log |
 | Audit log | PostgreSQL (append-only by database grant) | T2 | ISMS lead | Append-only; backups |
 | Supplier credentials (e-invoice, delivery, ERP) | PostgreSQL, sealed per tenant (XChaCha20-Poly1305) | T2 | Technology lead | Write-only from the console; key register |

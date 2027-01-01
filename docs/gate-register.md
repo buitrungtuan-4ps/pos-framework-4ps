@@ -21,7 +21,7 @@ again by the next person.
 
 **The test a row must pass**, before it is added here: *is there a reason a script cannot do this?*
 `bootstrap.sh` runs on the box on every deploy, invoked over SSH by `.github/workflows/deploy.yml`,
-and already mints the database password, the broker token and the internal shared secret. So "someone
+and already mints the database password and the internal shared secret. So "someone
 runs a command on the server" is **not** a gate — it is a line nobody has written yet. A real gate
 needs one of: a secret a machine must not hold, a one-shot value only a person can take custody of, a
 judgement no configuration can make, physical hardware, or an outside body.
@@ -53,7 +53,7 @@ enforces it: `trusted_keys()` takes no arguments and the parser is private.
 | H5 | **Branch protection + `CODEOWNERS` review routing** | Nothing at runtime — it gates the repository, and it is the reason a boundary change lands on someone accountable | [`engineering-guide.md`](engineering-guide.md) · `CODEOWNERS` |
 | H16 | **Move the repository under a GitHub organisation, and create the `CODEOWNERS` teams.** A user-owned repository cannot have teams, and GitHub ignores a `CODEOWNERS` entry naming a team that does not exist, with no warning. So H5's routing does nothing today: not the owner review on `pos-core`, `pos-ports`, `pos-proto` and `.github/`, and not the routing of `tools/code-size-baseline.toml`. Deferred by the owner (2026-10-14) | Review routing and required owner review. Until then a size baseline grows only on a `size-baseline: grow` line that the ratchet checks and a reviewer reads | [`MAINTAINERS.md`](../MAINTAINERS.md) · `CODEOWNERS` · [`plans/standardisation.md`](plans/standardisation.md) |
 | H6 | **The four VPS access secrets** (`VPS_HOST`, `VPS_USER`, `VPS_SSH_KEY`, `VPS_KNOWN_HOSTS`) | The deploy. `VPS_KNOWN_HOSTS` in particular: without it the deploy is trust-on-first-use | [`fork-checklist.md`](fork-checklist.md) §1 |
-| H7 | **Choose the TLS posture** (`TLS_MODE`) — nothing is inferred from the hostname | Certificates, and transitively the event bus (§4). The wrong posture fails at bootstrap, by design, rather than silently downgrading | [ADR-0090](adr/0090-tls-postures.md) · [`fork-checklist.md`](fork-checklist.md) §4 |
+| H7 | **Choose the TLS posture** (`TLS_MODE`) — nothing is inferred from the hostname | Certificates. The wrong posture fails at bootstrap, by design, rather than silently downgrading | [ADR-0090](adr/0090-tls-postures.md) · [`fork-checklist.md`](fork-checklist.md) §4 |
 | H8 | **Choose a hostname you own, before the first real store** | Nothing immediately — an `*.sslip.io` name works and gets a real certificate. But it is **bound to the IP**: change the VPS address and every store's `cloud_url` must be re-issued | [`fork-checklist.md`](fork-checklist.md) §4 |
 
 ## 3. Human decision — at first boot, and after
@@ -62,14 +62,13 @@ enforces it: `trusted_keys()` takes no arguments and the parser is private.
 |---|---|---|---|
 | H9 | **Take custody of the first super-admin's TOTP secret.** The enrolment itself is one `curl`, and a script could make it; the `otpauth://` URI it returns is shown **once**, and a machine that keeps it has defeated the second factor | The console, and the break-glass path. The setup route then refuses further enrolments (`409`) — the token is spent, and recovery is `reset_admin` with a reviewer's approval | [`deploy-runbook.md`](deploy-runbook.md) §4 · [ADR-0045](adr/0045-first-boot-admin-enrolment.md) |
 | H10 | **Choose an off-box backup destination** — which provider, which bucket, whose credentials | Off-box durability. A backup that lives only on the database's own box is not a backup. Only the *choice* is a gate: delivering the value to the box is [A2](#8-manual-today-and-should-not-be) | [ADR-0046](adr/0046-backups-and-restore.md) |
-| H12 | **Where `NATS_PUBLIC=1`: restrict `4222` at the host firewall** wherever the stores' addresses are knowable. A cell that leaves the bus closed (the default, [ADR-0310](adr/0310-the-event-bus-port-opens-only-when-the-deployer-opts-in.md)) has nothing to restrict | Nothing functionally — which is the problem. Publishing the port makes the broker internet-facing with nothing in front of it but its TLS and its token. Stores on residential or mobile connections have no stable address, so no compose file can decide this | [ADR-0089](adr/0089-edge-event-bus-transport.md) · [`deploy-runbook.md`](deploy-runbook.md) §6 |
 
 ## 4. Human decision — per store
 
 | # | Gate | Blocks | Recorded in |
 |---|---|---|---|
 | H14 | **If a store key is issued, give it both `read_config` and `relay_orders`** | Orders. With only `read_config` the store looks **healthy** — configuration syncs, the fleet view shows it alive — while the relay answers `403` on every poll and cloud-placed orders never reach the kitchen. The wizard pre-selects both; a hand-issued key can still get it wrong. A box with no store key syncs with its device credential, which carries both ([ADR-0143](adr/0143-the-device-credential-syncs-and-events-travel-over-https.md)) | [`fork-checklist.md`](fork-checklist.md) §3 |
-| H15 | **Install the `env` file as root, mode 0600** at `/etc/pos-edge/env` | Nothing visibly. It carries the store's sync key and the broker token in cleartext | [`fork-checklist.md`](fork-checklist.md) §3 · [ADR-0086](adr/0086-edge-keyvault-and-activation.md) |
+| H15 | **Install the `env` file as root, mode 0600** at `/etc/pos-edge/env` | Nothing visibly. It carries the store's sync key, where it has one, in cleartext | [`fork-checklist.md`](fork-checklist.md) §3 · [ADR-0086](adr/0086-edge-keyvault-and-activation.md) |
 
 ## 5. Privacy and legal — before a real customer's data is processed
 
@@ -94,7 +93,6 @@ measure, and say so at the place they stop.
 
 | # | Gate | Blocks | Recorded in |
 |---|---|---|---|
-| P1 | **Where `NATS_PUBLIC=1`: prove `4222` is reachable from outside the VPS.** Not a gate for a cell whose stores send events over HTTPS ([ADR-0310](adr/0310-the-event-bus-port-opens-only-when-the-deployer-opts-in.md)). `nats` sits on an `internal: true` Docker network; a published port is host→container DNAT, which *should* be unaffected — **this is recorded as unverified** | Every store's event publish, and transitively rollups, revenue, X/Z and reconciliation. A one-line fallback is recorded; report which one your deployment needed | [ADR-0089](adr/0089-edge-event-bus-transport.md) · [`deploy-runbook.md`](deploy-runbook.md) §6 |
 | P2 | **Headless-Linux credential durability across a reboot, on real hardware.** Built ([ADR-0151](adr/0151-a-headless-linux-box-seals-its-secrets-with-systemd-creds.md)): a vault key sealed with `systemd-creds` (TPM2 when present, host key otherwise), unsealed by root at each start, and the edge's secrets sealed under it in `/var/lib/pos-edge/vault`. Proven in a container against a real `systemd-creds` and real files; what a gate cannot do is **power-cycle a box with and without a TPM2** and see it come back activated | A headless Linux box surviving a power cycle without re-activation, proven on the boxes the fleet buys | [ADR-0086](adr/0086-edge-keyvault-and-activation.md) · [ADR-0151](adr/0151-a-headless-linux-box-seals-its-secrets-with-systemd-creds.md) |
 | P3 | **The Service Control Manager's own behaviour, and the WAL-on-Windows spike.** Narrower than it was: the wrapper is **built** (roadmap E4, `crates/pos-edge/src/service.rs`) and the `windows-2022` CI job compiles it, so a rename or a signature change fails a pull request. What no gate here can check is SCM itself — that a registered service reaches `RUNNING`, that a stop drains rather than kills, that a machine shutdown is treated as a stop, and that the documented failure action restarts the box when an install exits `1`. That needs a Windows machine with the service installed on it | Windows as a supported store target, and the Windows half of the release matrix | [`deploy/edge/README.md`](../deploy/edge/README.md) · [`roadmap-v3.md`](roadmap-v3.md) E4 · [`capacity-and-reliability.md`](capacity-and-reliability.md) |
 | P4 | **OTA install → self-test → rollback on a real box.** Narrower than it was: the swap, the `.pre-update` copy, the boot marker, the attempt counter and the revert are ordinary filesystem operations and are now tested against a temporary directory (`crates/pos-edge/tests/ota_wiring.rs`). What a gate still cannot do is prove that **`systemd` restarts into the retargeted symlink and the store comes back trading**, and that the same holds for the 5–10 minute Windows swap | Trusting the rollout model on hardware. The simulator proves the *decision*, the wiring suite proves the *files*; neither can prove the restart | [ADR-0055](adr/0055-edge-ota-updater.md) Amendment 1 · `crates/pos-edge/src/installer.rs` |
@@ -181,8 +179,8 @@ by this page, and that is deliberate: a register that *adds* obligations becomes
 truth and drifts from the first. When a gate is cleared, record the answer where the *Recorded in*
 column points, and mark it here — this page tracks whether a gate is open, not what the answer was.
 
-When a gate stops needing a human, delete the row. **P1** disappears the day someone runs `nc -zv`
-against a real box and writes down the result. That has already happened twice: **H11** (add the
+When a gate stops needing a human, delete the row. **H12** and **P1**, the two gates of the
+message bus, went with it ([ADR-0363](adr/0363-events-reach-the-cloud-over-https-only-and-a-cell-runs-no-bus.md)). It happened twice before: **H11** (add the
 certificate-export cron line) and **H13** (mint the Garage S3 access keys on the box) were published
 here as human gates, moved to §8 when the owner asked why so much of a deploy is manual, and H13's
 successor **A1** then closed outright — `bootstrap.sh` creates the layout, the bucket and the key

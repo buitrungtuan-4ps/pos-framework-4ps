@@ -1,6 +1,7 @@
 # ADR-0276 — POS Cloud encrypts at rest, its backups before they leave, and its bus always
 
-**Status** Accepted 2026-12-16 under the owner's approval of Phase 7 (2026-12-16) · **Owner** @maintainers-cloud ·
+**Status** Accepted 2026-12-16 under the owner's approval of Phase 7 (2026-12-16); superseded in part by
+[ADR-0363](0363-events-reach-the-cloud-over-https-only-and-a-cell-runs-no-bus.md) (there is no bus to encrypt) · **Owner** @maintainers-cloud ·
 **Date** 2026-12-16 · Phase 7 (ISO plan A2, A3, A4; decision Q6) · Relates to [ADR-0044](0044-fork-and-deploy.md),
 [ADR-0046](0046-backups-and-restore.md), [ADR-0089](0089-edge-event-bus-transport.md), [ADR-0090](0090-tls-postures.md), ADR-0280
 

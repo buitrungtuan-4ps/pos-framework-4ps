@@ -100,7 +100,7 @@ export const TASKS = [
     steps: [{ nav: "alerts" }, { screen: "alerts", action: "acknowledge" }],
     outcome: { screen: "alerts", mark: "alert-acknowledged" },
     unreplayable:
-      "an alert has to be *firing*, and the evaluator raises one from a real fleet symptom — a store gone quiet, a background task stalled, a JetStream near its cap. Seeding one means either waiting for a threshold to trip or writing a row the console can act on, which is a fixture that asserts the alert table rather than the flow. Left to the static half until the evaluator can be driven directly.",
+      "an alert has to be *firing*, and the evaluator raises one from a real fleet symptom — a store gone quiet, a background task stalled. Seeding one means either waiting for a threshold to trip or writing a row the console can act on, which is a fixture that asserts the alert table rather than the flow. Left to the static half until the evaluator can be driven directly.",
   },
   {
     task: "Turn a capability off for a store and publish it",

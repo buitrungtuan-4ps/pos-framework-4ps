@@ -59,7 +59,7 @@ run-edge:
     POS_EDGE_RELEASE_VERSION={{dev_edge_release}} cargo run -p minimal-edge
 
 # Run pos_cloud locally, for a dev loop on the cloud tier. It needs one PostgreSQL and nothing
-# else (NATS and object storage are optional and their features say they are off), e.g.
+# else (object storage is optional and its features say they are off), e.g.
 #   docker run -d --name pos-dev-pg -p 127.0.0.1:5432:5432 -e POSTGRES_USER=pos \
 #     -e POSTGRES_PASSWORD=pos -e POSTGRES_DB=poscloud postgres:16.4-bookworm
 # With POS_CLOUD_CONFIG unset it writes a development config once, with fresh secrets, under the
@@ -125,13 +125,11 @@ test:
 # Needs the real backing services — not fakes — reachable and pointed at by env:
 #   DATABASE_URL   e.g. host=localhost port=5432 user=pos password=pos dbname=poscloud
 #   S3_ENDPOINT    e.g. http://localhost:9000  (+ S3_ACCESS_KEY / S3_SECRET_KEY)
-#   NATS_URL       e.g. 127.0.0.1:4222
 # Each adapter's tests are behind its `integration` Cargo feature. store-postgres shares one
 # database so it runs single-threaded. This mirrors the merge-to-`main` `integration` job.
 test-integration:
     cargo test -p store-postgres --features integration --locked -- --test-threads=1
     cargo test -p blob-garage --features integration --locked
-    cargo test -p link-nats --features integration --locked
 
 deny:
     cargo deny --all-features check advisories licenses bans sources

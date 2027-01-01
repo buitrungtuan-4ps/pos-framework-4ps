@@ -30,23 +30,20 @@ registrar's plain DNS.
 
 ## What runs
 
-Five containers, defined in [`compose.yml`](compose.yml):
+Four containers, defined in [`compose.yml`](compose.yml):
 
 | Service | Image | Role |
 |---|---|---|
 | `caddy` | the stock `caddy:2.8.4`, or built from [`caddy.Dockerfile`](caddy.Dockerfile) on `TLS_MODE=acme-dns01` | TLS ingress; terminates HTTPS and reverse-proxies to `pos_cloud` |
 | `pos_cloud` | built from [`Dockerfile`](Dockerfile) | the cloud binary — ingest → rollups, `/v1` API, `/admin`, webhooks |
 | `postgres` | `postgres:16.4-bookworm` | the event log, rollups, config tree, subjects ([ADR-0016](../docs/adr/0016-postgres-access.md)) |
-| `nats` | `nats:2.10.20-alpine` | JetStream ingest feed ([ADR-0031](../docs/adr/0031-cloud-adapter-transports.md)); publishes `4222` with TLS **only** when the deployer opted in with `NATS_PUBLIC=1` ([ADR-0310](../docs/adr/0310-the-event-bus-port-opens-only-when-the-deployer-opts-in.md)) and `secrets/tls/` holds a certificate ([ADR-0089](../docs/adr/0089-edge-event-bus-transport.md)) |
 | `garage` | `dxflrs/garage:v1.0.1` | object storage for menu images ([ADR-0031](../docs/adr/0031-cloud-adapter-transports.md)) |
 
 Caddy faces the internet on 80/443 (HTTP only, with `443` bound to loopback, under
-`TLS_MODE=external`), and `nats` faces it on `4222` only where the deployer opted in
-(`NATS_PUBLIC=1`) and a certificate exists — the store→cloud event bus for a fleet on NATS, whose
-port never opens without TLS. The four backends sit on an `internal`
+`TLS_MODE=external`), and nothing else does. The three backends sit on an `internal`
 Docker network with no egress except `pos_cloud`'s webhook deliveries. Each container caps
-its log size and its memory/CPU/pids so one runaway service cannot starve the box — the four
-backends fit ~1.4 GB, sized for a small VPS. A larger cell names its size: `CELL_SIZE=a` or `b` when
+its log size and its memory/CPU/pids so one runaway service cannot starve the box — the three
+backends fit ~1.1 GB, sized for a small VPS. A larger cell names its size: `CELL_SIZE=a` or `b` when
 `bootstrap.sh` runs takes the memory, CPU and PostgreSQL settings in [`sizes/`](sizes/), and a later run keeps
 them ([`capacity-and-reliability.md`](../docs/capacity-and-reliability.md) §2 says which size suits which fleet).
 
@@ -67,8 +64,7 @@ server** by `bootstrap.sh` (P8b), never checked in and never returned to GitHub:
 | File | Holds |
 |---|---|
 | `secrets/pos.env` | `POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB` |
-| `secrets/cloud.toml` | `pos_cloud` config: `bind = "0.0.0.0:8080"`, `database_url` (with the postgres password, `host = "postgres"`), the one-time `admin_setup_token` (ADR-0045), optional `[nats]` |
-| `secrets/nats.conf` | NATS JetStream + a token, plus TLS on the client port once `secrets/tls/` holds a certificate. Rewritten each run with the existing token carried across; a run that cannot read the token refuses rather than rotating it |
+| `secrets/cloud.toml` | `pos_cloud` config: `bind = "0.0.0.0:8080"`, `database_url` (with the postgres password, `host = "postgres"`), the one-time `admin_setup_token` (ADR-0045) |
 | `secrets/garage.toml` | Garage server config (`rpc_secret`, data/meta paths) |
 | `secrets/caddy.env` | `TLS_MODE` / `DOMAIN` / `ACME_EMAIL` / `CF_DNS_API_TOKEN` / `TLS_RELOAD_SERVICES` — the TLS posture and hostname ([ADR-0090](../docs/adr/0090-tls-postures.md)) |
 | `secrets/Caddyfile` | the generated Caddyfile for that posture, copied from [`Caddyfile.d/`](Caddyfile.d) |
@@ -139,8 +135,8 @@ keys() { docker compose run --rm --no-deps --user 0 -v "$PWD/secrets:/work" -w /
 - `keys status` lists the keys `cloud.toml` holds, by register number and fingerprint (never a
   value), with how each is kept and rotated, and names K21, the store-LAN root, which the database
   holds (its fingerprint is on the console's Keys and Devices screens).
-- `keys bundle --out key-bundle-<date>.pkb cloud.toml pos.env nats.conf caddy.env` (add
-  `nats-ca/ca.key` and your rclone configuration where they exist) seals those files into one
+- `keys bundle --out key-bundle-<date>.pkb cloud.toml pos.env caddy.env` (add
+  your rclone configuration where it exists) seals those files into one
   encrypted file in `secrets/` and writes a recovery sheet beside it. The **recovery passphrase is
   shown once** on the terminal and stored nowhere: write it on the sheet or keep it in your password
   manager, and copy the bundle off the host. Make a new bundle after every rotation.
@@ -240,7 +236,7 @@ not in the app, so no reset flag ever rides in the container's environment.
 
 A rollback is re-running the workflow at an older commit — its image tag names a specific
 build, and the app container is stateless; all durable state lives in the `postgres` /
-`garage` / `nats` volumes. Backups and the weekly restore drill (P8d) are the durability half.
+`garage` volumes. Backups and the weekly restore drill (P8d) are the durability half.
 
 ## Backups and restore
 

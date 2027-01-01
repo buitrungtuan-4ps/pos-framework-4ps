@@ -11,7 +11,7 @@ The mental model is four layers, and every file belongs to exactly one:
 ```
 pos-core     the rules        pure logic, no I/O, tests run in milliseconds
 pos-ports    the boundary     traits we own; the only way the core sees the world
-adapters/    the world        one crate per external system (SQLite, NATS, printer, vendor, country)
+adapters/    the world        one crate per external system (SQLite, printer, vendor, country)
 pos-edge     the wiring       binaries that plug adapters into the core
 pos-cloud
 ```
@@ -22,7 +22,7 @@ To answer "where does my change go?", use the table in [`AGENTS.md`](AGENTS.md) 
 
 ```bash
 just preflight           # format, lint, unit tests, licences, naming, snapshots — must be green
-just test-integration    # needs Docker: PostgreSQL + NATS
+just test-integration    # needs Docker: PostgreSQL + Garage
 just simulate            # synthetic fleet: sync, offline bursts, OTA rings
 just run-edge            # a store on your machine, UI at http://localhost:8080
 just run-cloud           # the control plane on your machine

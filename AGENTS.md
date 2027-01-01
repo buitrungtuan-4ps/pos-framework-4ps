@@ -9,7 +9,7 @@ Read this file before your first change. Everything below is enforced by CI wher
 ## 1. The system in ten lines
 
 1. A **store** runs `pos_edge`: one Rust binary, SQLite database, embedded web UI. It works with no internet.
-2. The **cloud** runs `pos_cloud`: one Rust binary plus PostgreSQL, NATS, and S3-compatible storage.
+2. The **cloud** runs `pos_cloud`: one Rust binary plus PostgreSQL and S3-compatible storage.
 3. Stores only make **outbound** connections. The cloud never dials into a store.
 4. Every sale produces **events**. Events go to a local outbox, then to the cloud. Events are the source of truth.
 5. **All configuration lives in the cloud** and is pushed down. A store never owns its own settings.
@@ -75,7 +75,7 @@ A change is complete when all of these are true:
 | Business rule, state machine, calculation | `crates/pos-core/` |
 | New boundary to the outside world | `crates/pos-ports/` (+ ADR) |
 | Wire type or event definition | `crates/pos-proto/` (+ check `PROTOCOL_VERSION`) |
-| Talking to a real database, broker, device, or vendor | `crates/adapters/<name>/` |
+| Talking to a real database, device, or vendor | `crates/adapters/<name>/` |
 | Country-specific legal behaviour | `countries/<cc>/` |
 | Screen or component | `ui/` (till) or `dashboard/` (console) |
 | Deployment, compose, bootstrap | `deploy/` |

@@ -105,7 +105,6 @@ At peak, latency does not change — every tier stays far below the point where 
 | A cloud node dies, where the cell runs two or more ([§10](#10-more-than-one-cloud-node)) | Its HTTP requests fail over at the load balancer; its background jobs pause | Task health; the log of the node that takes over | Other nodes serve | Another node takes each job over within about 25 s, or 65 s if the node died silently | None |
 | **Cloud VPS down** | Dashboards, QR, webhooks, ingest stop — **every store keeps selling** | External ping / user report | Stores are autonomous | One command on a new server ([runbook](deploy-runbook.md#after-the-server-is-lost)); a small database took 7 s to recover in the test, and getting the server takes longer | At most a few minutes with continuous backup set up ([ADR-0388](adr/0388-the-cloud-recovers-to-minutes-and-grows-by-adding-a-server.md)); without it everything since the last dump, up to a day |
 | PostgreSQL corruption | All cloud data | Integrity checks | Stores autonomous | Restore, **or replay from the edges** (the replay command is not built yet) | Recoverable within each store's retention, 90 days by default (ADR-0145) |
-| JetStream stream full | Sync halts; events wait in store outboxes | Queue-depth alert | — | Minutes | None |
 | Bad OTA release | At most one ring | Self-test + canary | Automatic rollback, kill switch | Minutes | None — the database is copied before migration |
 | Printer or display failure | One station | Print queue + red badge | Backup printer or the screen | Immediate | None |
 | Payment terminal offline | Card payments handled manually | Staff | Cash or QR; bill parked for reconciliation | Immediate | None |
@@ -176,7 +175,7 @@ A cell may run more than one `pos_cloud` node over its one PostgreSQL ([ADR-0309
 
 | Runs on one node at a time (leased) | Runs on every node |
 |---|---|
-| `ingest_cursor` (with `[nats]`), `rollup_projector`, `retention`, `operational_retention`, `order_expiry`, `people_retention`, `archive_retention` (with archives), `event_archive` (unless `[event_archive]` turns off both halves), `webhook_dispatcher`, `alert_evaluator`, `scheduled_publish`, `people_republish`, `einvoice_submitter`, `key_reseal` (with keys) | the package catch-up worker (this node's requests), the metrics heartbeat, the cell-directory reload |
+| `rollup_projector`, `retention`, `operational_retention`, `order_expiry`, `people_retention`, `archive_retention` (with archives), `event_archive` (unless `[event_archive]` turns off both halves), `webhook_dispatcher`, `alert_evaluator`, `scheduled_publish`, `people_republish`, `einvoice_submitter`, `key_reseal` (with keys) | the package catch-up worker (this node's requests), the metrics heartbeat, the cell-directory reload |
 
 A new periodic job goes in one of these two columns in the pull request that adds it.
 

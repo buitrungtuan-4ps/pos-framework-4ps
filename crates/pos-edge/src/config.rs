@@ -88,13 +88,6 @@ pub struct EdgeConfig {
     /// Relative to the working directory the service unit sets. Defaults to `store.sqlite`.
     #[serde(default = "default_store_path")]
     pub store_path: PathBuf,
-    /// Where this store publishes its committed events
-    /// ([ADR-0087](../../../docs/adr/0087-edge-relay-and-event-publish.md)). Absent means the edge
-    /// runs no event-publish loop: it still trades, and its outbox simply grows until a stream is
-    /// configured. The server **URL** is deliberately not here — it is the one field that would carry
-    /// a credential, so it comes from the environment (see [`NatsConfig`]).
-    #[serde(default)]
-    pub nats: Option<NatsConfig>,
     /// **Deprecated** ([ADR-0160](../../../docs/adr/0160-everything-a-store-runs-differently-is-published-configuration.md)
     /// decision 6): how many minutes a signed-in device may sit idle before its sign-in stops
     /// counting ([ADR-0091](../../../docs/adr/0091-durable-edge-auth-state.md)). The store's
@@ -205,28 +198,6 @@ fn default_font_directories() -> Vec<PathBuf> {
     }
 }
 
-/// The JetStream stream this store publishes into
-/// ([ADR-0087](../../../docs/adr/0087-edge-relay-and-event-publish.md)).
-///
-/// Both fields must match the cloud consumer's `stream` / `filter_subject`, or the events land
-/// somewhere nothing reads. Neither is a secret, which is why they live in `config.toml` while the
-/// server URL does not.
-///
-/// **Both are fleet-wide, and identical on every store** ([ADR-0087](../../../docs/adr/0087-edge-relay-and-event-publish.md)
-/// Amendment 1): the cloud binds one durable consumer to one named stream, so per-store streams
-/// would be ingested one store deep, and a per-store *subject* inside a shared stream would be
-/// refused for every box after the first — the handshake's create-or-get does not add a subject to a
-/// stream that already exists. The store the event came from is inside the event, not in the
-/// subject.
-#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
-pub struct NatsConfig {
-    /// The stream name — one for the fleet, `POS_FLEET`, matching `cloud.toml`'s `[nats] stream`.
-    pub stream: String,
-    /// The subject every event is published to — `pos.fleet.events`, the same on every store.
-    pub subject: String,
-}
-
 impl EdgeConfig {
     /// Builds a configuration directly, for tests and the on-fakes example.
     #[must_use]
@@ -240,7 +211,6 @@ impl EdgeConfig {
             cloud_url: None,
             cloud_ca_file: None,
             store_path: default_store_path(),
-            nats: None,
             sign_in_idle_timeout_minutes: None,
             font_directories: default_font_directories(),
             font_size_dots: None,
@@ -316,6 +286,12 @@ impl EdgeConfig {
     /// [`EdgeError::ConfigParse`] if the text is not valid configuration — an unknown key, a missing
     /// `store_id`, or a malformed address.
     pub fn from_toml_str(text: &str) -> Result<Self, EdgeError> {
+        // By name, where `deny_unknown_fields` would only call it unknown.
+        if toml::from_str::<toml::Table>(text).is_ok_and(|table| table.contains_key("nats")) {
+            return Err(EdgeError::Config(format!(
+                "remove the [nats] table: {NO_BUS}"
+            )));
+        }
         toml::from_str(text).map_err(EdgeError::ConfigParse)
     }
 
@@ -331,6 +307,25 @@ impl EdgeConfig {
             source,
         })?;
         Self::from_toml_str(&text)
+    }
+}
+
+/// Why whatever still names the event bus is refused.
+const NO_BUS: &str = "the store has no event bus any more and sends its events over HTTPS, with nothing to \
+                      configure (ADR-0363)";
+
+/// Refuses an event-stream address left in the environment file (`POS_EDGE_NATS_URL`): the store would
+/// look as if it used it.
+///
+/// # Errors
+///
+/// [`EdgeError::Config`] if it names one.
+pub(crate) fn refuse_bus_address(address: Option<&str>) -> Result<(), EdgeError> {
+    match address {
+        Some(address) if !address.trim().is_empty() => Err(EdgeError::Config(format!(
+            "remove POS_EDGE_NATS_URL from the environment file: {NO_BUS}"
+        ))),
+        _ => Ok(()),
     }
 }
 
@@ -499,66 +494,18 @@ mod tests {
     }
 
     #[test]
-    fn nats_defaults_to_none() {
-        // No stream configured is a store that trades and keeps its events locally (ADR-0087); the
-        // outbox grows rather than the box refusing to boot.
-        let config =
-            EdgeConfig::from_toml_str("store_id = \"01JQ0000000000000000000001\"").expect("parses");
-        assert!(config.nats.is_none());
-    }
-
-    #[test]
-    fn a_nats_section_parses_stream_and_subject() {
-        // The fleet shape the console generates, and the one `cloud.toml` is armed with: one stream,
-        // one subject, identical on every store (ADR-0087 Amendment 1).
+    fn a_configuration_that_names_the_event_bus_is_refused_by_name() {
         let text = "store_id = \"01JQ0000000000000000000001\"\n\
                     [nats]\n\
                     stream = \"POS_FLEET\"\n\
                     subject = \"pos.fleet.events\"";
-        let config = EdgeConfig::from_toml_str(text).expect("parses");
-        let nats = config.nats.expect("the section is present");
-        assert_eq!(nats.stream, "POS_FLEET");
-        assert_eq!(nats.subject, "pos.fleet.events");
-    }
-
-    #[test]
-    fn a_top_level_key_below_the_nats_table_is_refused_rather_than_misread() {
-        // Why the console's generator puts `[nats]` last and says so in a comment (E3): TOML reads
-        // every key after a table header as part of that table, so an operator who uncommented
-        // `store_path` below the header would be setting `nats.store_path`. `deny_unknown_fields`
-        // makes that a load-time refusal, which is the whole reason the warning can be trusted — the
-        // alternative would be a store quietly ignoring its own configuration.
-        let above = "store_id = \"01JQ0000000000000000000001\"\n\
-                     store_path = \"store.sqlite\"\n\
-                     [nats]\n\
-                     stream = \"POS_FLEET\"\n\
-                     subject = \"pos.fleet.events\"";
-        let below = "store_id = \"01JQ0000000000000000000001\"\n\
-                     [nats]\n\
-                     stream = \"POS_FLEET\"\n\
-                     subject = \"pos.fleet.events\"\n\
-                     store_path = \"store.sqlite\"";
-        // The same three lines in the order the generator emits them.
-        assert_eq!(
-            EdgeConfig::from_toml_str(above)
-                .expect("parses with the table last")
-                .store_path,
-            std::path::PathBuf::from("store.sqlite")
+        let refused = EdgeConfig::from_toml_str(text).expect_err("refused");
+        let words = refused.to_string();
+        assert!(
+            words.contains("[nats]") && words.contains("ADR-0363"),
+            "{words}"
         );
-        // And the same three lines with only the position changed.
-        assert!(EdgeConfig::from_toml_str(below).is_err());
-    }
-
-    #[test]
-    fn a_nats_url_in_config_is_rejected() {
-        // The server URL is the one field that would carry a credential, so it comes from the
-        // environment and `deny_unknown_fields` makes putting it here a load-time error rather than a
-        // secret quietly committed to `config.toml` (ADR-0086, ADR-0087).
-        let text = "store_id = \"01JQ0000000000000000000001\"\n\
-                    [nats]\n\
-                    stream = \"S\"\n\
-                    subject = \"s\"\n\
-                    url = \"nats://user:secret@cloud.example:4222\"";
-        assert!(EdgeConfig::from_toml_str(text).is_err());
+        assert!(refuse_bus_address(Some("tls://cloud.example:4222")).is_err());
+        assert!(refuse_bus_address(Some(" ")).is_ok() && refuse_bus_address(None).is_ok());
     }
 }
