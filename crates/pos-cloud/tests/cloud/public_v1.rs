@@ -15,6 +15,7 @@ use pos_proto::ids::TenantId;
 use pos_proto::ulid::Ulid;
 use tower::ServiceExt as _;
 
+use crate::fake_rollups::REPORTED_UNTIL_MS;
 use crate::{FakeKeys, FakeRollups, app, dated, get, internal_secret, issue_key, store_id, tenant};
 
 #[tokio::test]
@@ -92,6 +93,10 @@ async fn the_v1_rollups_endpoint_answers_from_the_materialised_store_for_an_auth
         .await
         .expect("route the request");
     assert_eq!(response.status(), StatusCode::OK);
+    // The answer says how complete it is beside its days (ADR-0385 decision 6).
+    let until = REPORTED_UNTIL_MS.to_string();
+    assert_eq!(response.headers()["reported-until-ms"], until.as_str());
+    assert!(response.headers().contains_key("report-complete"));
     let bytes = response
         .into_body()
         .collect()

@@ -429,7 +429,15 @@ impl Drop for Slot {
 }
 
 /// A server-sent-events body fed by a bounded channel: it ends when the writer does.
-struct EventBody(mpsc::Receiver<Bytes>);
+#[derive(Debug)]
+pub(crate) struct EventBody(mpsc::Receiver<Bytes>);
+
+impl EventBody {
+    /// A body of what `events` receives.
+    pub(crate) const fn new(events: mpsc::Receiver<Bytes>) -> Self {
+        Self(events)
+    }
+}
 
 impl hyper::body::Body for EventBody {
     type Data = Bytes;
@@ -496,7 +504,7 @@ where
     let (sender, receiver) = mpsc::channel(STREAM_BUFFER);
     let idle = Duration::from_secs(u64::from(qr.status_stream_idle_secs()));
     tokio::spawn(feed(follow, first, sender, slot, idle));
-    let mut response = Response::new(Body::new(EventBody(receiver)));
+    let mut response = Response::new(Body::new(EventBody::new(receiver)));
     let headers = response.headers_mut();
     headers.insert(
         header::CONTENT_TYPE,
