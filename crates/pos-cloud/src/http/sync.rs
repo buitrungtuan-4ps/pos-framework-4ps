@@ -4,7 +4,7 @@
 //! The store-facing configuration surface (`/sync`): config sync, the heartbeat, and the events a
 //! store publishes.
 
-use axum::extract::{Path, Query, State};
+use axum::extract::{FromRequest as _, Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use pos_cloud_api::response::{api_error, api_error_with_details, parse_ulid_fields};
@@ -444,7 +444,8 @@ struct PublishedEventsAccepted {
     ),
     request_body(
         content = PublishedEvents, description = "`events`: the store's committed event envelopes, oldest first, at most 256 and 4 MiB, \
-                       each naming this store (ADR-0143)",
+                       each naming this store (ADR-0143). May be sent with `Content-Encoding: gzip`; the \
+                       limit counts the unpacked body (ADR-0386)",
         content_type = "application/json",
     ),
     responses(
@@ -477,7 +478,7 @@ pub(in crate::http) async fn edge_publish_events<S, R, K, C, A, T, W>(
     State(app): State<CloudApp<S, R, K, C, A, T, W>>,
     headers: HeaderMap,
     Path(store_id): Path<String>,
-    body: axum::body::Bytes,
+    request: axum::extract::Request,
 ) -> Response
 where
     S: EventStore + Clone + Send + Sync + 'static,
@@ -492,6 +493,11 @@ where
     let (tenant, store_id) = match publishing_store(&app, &headers, &store_id).await {
         Ok(key) => key,
         Err(refusal) => return refusal,
+    };
+    // Read and unpacked only for a store that may publish, up to the route's own limit.
+    let body = match axum::body::Bytes::from_request(request, &()).await {
+        Ok(body) => body,
+        Err(refusal) => return refusal.into_response(),
     };
     let batch = match serde_json::from_slice::<PublishedEvents>(&body) {
         Ok(batch) => batch,
