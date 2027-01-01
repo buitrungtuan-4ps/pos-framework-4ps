@@ -67,6 +67,7 @@ pub mod origins;
 pub mod ota;
 pub mod ota_client;
 pub mod ota_state;
+pub mod outbox_report;
 pub mod pairing;
 pub mod relay_client;
 pub mod retention;

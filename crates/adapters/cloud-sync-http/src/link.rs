@@ -26,6 +26,7 @@
 
 use core::num::NonZeroU32;
 use core::sync::atomic::{AtomicBool, Ordering};
+use core::time::Duration;
 
 use pos_ports::message_link::{LinkCapacity, MessageLink, PublishOutcome};
 use pos_ports::{PortError, PortName};
@@ -49,11 +50,32 @@ pub const MAX_BATCH: NonZeroU32 = match NonZeroU32::new(256) {
 /// that fits, and the rest goes next time.
 pub const MAX_BODY_BYTES: usize = 4 * 1024 * 1024;
 
+/// How long a request to the cloud may take, end to end. What a store says of an instant is at most this
+/// much older when the cloud reads it.
+pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
+
 /// What the body opens with, before the first envelope.
 const OPEN: &[u8] = br#"{"events":["#;
 
 /// What the body closes with, after the last.
 const CLOSE: &[u8] = b"]}";
+
+/// What it closes with where the batch is all the store had left to send, read at most this long ago when
+/// the cloud reads it: the events before it are acknowledged, so the cloud then holds everything the store
+/// had committed
+/// ([ADR-0385](../../../../docs/adr/0385-a-report-is-live-says-up-to-when-it-is-complete-and-is-checked-against-the-log.md)
+/// decision 4).
+fn close(all: bool) -> Vec<u8> {
+    if all {
+        format!(
+            r#"],"all_sent":{{"age_ms":{}}}}}"#,
+            REQUEST_TIMEOUT.as_millis()
+        )
+        .into_bytes()
+    } else {
+        CLOSE.to_vec()
+    }
+}
 
 /// The route a batch is published to.
 fn events_path(store_id: StoreId) -> String {
@@ -76,6 +98,9 @@ struct Accepted {
 pub struct HttpLink<T> {
     transport: T,
     store_id: StoreId,
+    /// Whether what it is given is the store's outbox, read from its start: only then is a short batch the
+    /// end of it. Events a comparison sends again are not.
+    outbox: bool,
     /// Whether a handshake has been accepted: the contract refuses a publish before one.
     handshook: AtomicBool,
     /// Whether the cloud's last word on a publish was back-pressure. See the module docs.
@@ -89,9 +114,18 @@ impl<T: HttpTransport> HttpLink<T> {
         Self {
             transport,
             store_id,
+            outbox: false,
             handshook: AtomicBool::new(false),
             pushed_back: AtomicBool::new(false),
         }
+    }
+
+    /// The link the outbox is sent through, each batch read from the outbox's start: a batch that is all it
+    /// held says so (ADR-0385 decision 4).
+    #[must_use]
+    pub const fn for_the_outbox(mut self) -> Self {
+        self.outbox = true;
+        self
     }
 }
 
@@ -133,7 +167,7 @@ impl<T: HttpTransport> MessageLink for HttpLink<T> {
         if events.is_empty() {
             return Ok(PublishOutcome::all(0));
         }
-        let (sent, body) = framed_prefix(events)?;
+        let (sent, body) = framed_prefix(events, self.outbox)?;
         let response = self
             .transport
             .post_json(&events_path(self.store_id), body)
@@ -173,16 +207,21 @@ impl<T: HttpTransport> MessageLink for HttpLink<T> {
 }
 
 /// The longest prefix of `events` that fits one publish, as the JSON body `{"events":[…]}` and how
-/// many envelopes it carries.
+/// many envelopes it carries. Fewer events than [`MAX_BATCH`] from the `outbox` are all it held, and a body
+/// that carries every one of them says so.
 ///
 /// # Errors
 ///
 /// [`PortError::internal`] if an envelope will not encode, and [`PortError::invalid_argument`] if the
 /// first envelope alone is larger than the cloud reads: sending it could never succeed, and saying so
 /// is better than a retry loop that cannot end.
-fn framed_prefix(events: &[EventEnvelope<RawPayload>]) -> Result<(u32, Vec<u8>), PortError> {
+fn framed_prefix(
+    events: &[EventEnvelope<RawPayload>],
+    outbox: bool,
+) -> Result<(u32, Vec<u8>), PortError> {
     let mut body = OPEN.to_vec();
     let mut sent: u32 = 0;
+    let longest_close = close(true).len();
     for event in events {
         if sent >= MAX_BATCH.get() {
             break;
@@ -191,7 +230,7 @@ fn framed_prefix(events: &[EventEnvelope<RawPayload>]) -> Result<(u32, Vec<u8>),
             PortError::internal(PORT, format!("an event could not be encoded: {error}"))
         })?;
         let separator = usize::from(sent > 0);
-        if body.len() + separator + encoded.len() + CLOSE.len() > MAX_BODY_BYTES {
+        if body.len() + separator + encoded.len() + longest_close > MAX_BODY_BYTES {
             if sent == 0 {
                 return Err(PortError::invalid_argument(
                     PORT,
@@ -206,7 +245,10 @@ fn framed_prefix(events: &[EventEnvelope<RawPayload>]) -> Result<(u32, Vec<u8>),
         body.extend_from_slice(&encoded);
         sent += 1;
     }
-    body.extend_from_slice(CLOSE);
+    let whole = usize::try_from(sent).is_ok_and(|sent| sent == events.len());
+    body.extend_from_slice(&close(
+        outbox && whole && (1..MAX_BATCH.get()).contains(&sent),
+    ));
     Ok((sent, body))
 }
 
@@ -237,15 +279,40 @@ fn refusal(response: &HttpResponse, what: &str) -> PortError {
 
 #[cfg(test)]
 mod tests {
-    use super::{CLOSE, MAX_BODY_BYTES, OPEN, framed_prefix};
+    use pos_contract_tests::fixtures;
+    use pos_proto::ids::StoreId;
+    use pos_proto::ulid::Ulid;
+
+    use super::{CLOSE, MAX_BATCH, MAX_BODY_BYTES, OPEN, framed_prefix};
 
     /// An empty slice frames as an empty batch, which is exactly the open and the close.
     #[test]
     fn no_events_frame_as_an_empty_batch() {
-        let (sent, body) = framed_prefix(&[]).expect("frames");
+        let (sent, body) = framed_prefix(&[], true).expect("frames");
         assert_eq!(sent, 0);
         assert_eq!(body, br#"{"events":[]}"#);
         assert_eq!(OPEN.len() + CLOSE.len(), body.len());
         assert!(MAX_BODY_BYTES > body.len());
+    }
+
+    /// A batch says it is all there was only when it is short: a full one may have more behind it.
+    #[test]
+    fn a_short_batch_says_that_nothing_else_waits() {
+        let store = StoreId::new(Ulid::from_u128(1));
+        let said = |count, outbox| {
+            let events = fixtures::activations(store, 1, count);
+            let (_, body) = framed_prefix(&events, outbox).expect("frames");
+            let body: serde_json::Value = serde_json::from_slice(&body).expect("JSON");
+            body.pointer("/all_sent/age_ms")
+                .and_then(serde_json::Value::as_u64)
+        };
+        assert_eq!(said(MAX_BATCH.get() - 1, true), Some(15_000));
+        assert_eq!(said(MAX_BATCH.get(), true), None);
+        assert_eq!(said(MAX_BATCH.get() + 1, true), None);
+        assert_eq!(
+            said(1, false),
+            None,
+            "events sent again say nothing of the outbox"
+        );
     }
 }
