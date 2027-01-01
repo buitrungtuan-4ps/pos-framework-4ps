@@ -4,7 +4,8 @@
 //! The submitter, fed from the event log and kept in a table
 //! ([ADR-0241](../../../../docs/adr/0241-the-cloud-submits-each-issued-invoice-from-the-log-and-keeps-its-state.md)).
 //!
-//! Each tick reads every active store's log after the cursor it keeps, records each
+//! Each tick reads every active store's log after the cursor it keeps, and an archived store's until it is
+//! read to its end, records each
 //! `fiscal.invoice.issued` once as `PENDING`, corrects the invoice of each `billing.bill.voided` bill
 //! that has one ([`super::corrections`], ADR-0245) and queues each correction request for HQ
 //! ([`super::requests`], ADR-0250), then submits the due invoices ([`super::due`]) through
@@ -15,7 +16,7 @@ use core::future::Future;
 use core::num::{NonZeroU32, NonZeroUsize};
 use core::pin::Pin;
 use core::time::Duration;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::sync::{Arc, Mutex};
 
 use pos_ports::event_store::{EventStore, LogPosition};
@@ -651,7 +652,7 @@ impl Feed<'_> {
     }
 }
 
-/// One pass: feeds every active store, then submits what is due. A store that fails is logged, counted
+/// One pass: feeds every active store, and every other with something to read, then submits what is due. A store that fails is logged, counted
 /// and skipped.
 ///
 /// # Errors
@@ -670,7 +671,10 @@ where
     K: StoreCatalog,
     F: Fiscalization,
 {
-    let stores = catalog.active_stores().await.map_err(text)?;
+    let mut stores = catalog.active_stores().await.map_err(text)?;
+    let active: HashSet<_> = stores.iter().copied().collect();
+    let others = catalog.stores_to_invoice().await.map_err(text)?;
+    stores.extend(others.into_iter().filter(|store| !active.contains(store)));
     let mut stores_failed = 0_u32;
     for (tenant, store) in stores {
         if let Err(error) = feed_store(events, submissions, corrector, tenant, store, now_ms).await

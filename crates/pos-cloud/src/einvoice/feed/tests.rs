@@ -318,6 +318,35 @@ impl StoreCatalog for Catalog {
     }
 }
 
+/// An archived store is no longer in the fleet, and the invoices it sent last still reach the provider.
+#[tokio::test]
+async fn an_archived_stores_last_invoices_reach_the_provider() {
+    struct Archived;
+    impl StoreCatalog for Archived {
+        async fn active_stores(&self) -> Result<Vec<(TenantId, StoreId)>, PortError> {
+            Ok(Vec::new())
+        }
+        async fn stores_to_invoice(&self) -> Result<Vec<(TenantId, StoreId)>, PortError> {
+            Ok(vec![(tenant(), store())])
+        }
+    }
+    let events = FakeStore::new();
+    append(&events, &log(0, &[1, 2])).await;
+    let submissions = InMemorySubmissions::default();
+    let provider = SandboxEInvoice::new();
+    let corrector = corrector("").await;
+    let passed = pass(
+        &events,
+        &Archived,
+        &submissions,
+        &corrector,
+        (&provider, ONE),
+        1_000,
+    )
+    .await;
+    assert_eq!(passed.map(|report| report.submitted), Ok(2));
+}
+
 #[tokio::test]
 async fn each_issued_invoice_is_recorded_once_and_the_cursor_moves_past_the_rest() {
     let events = FakeStore::new();
