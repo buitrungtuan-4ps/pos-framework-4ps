@@ -93,8 +93,10 @@ until_seen() { for _ in $(seq "$3"); do if [ -n "$(after "$1" "$2")" ]; then ret
 # sold TIME — seconds from TIME until the first sale confirmed after it.
 sold() { for _ in $(seq 60); do if awk -v from="$1" '$2 > from { print $2 - from; found = 1; exit } END { exit !found }' "$WORK/confirmed"; then return; fi; sleep 1; done; echo none; }
 none_lost() { # SERVER
+  # The list first: a sale confirmed while the server is asked would look lost.
+  cut -d' ' -f1 "$WORK/confirmed" | sort > "$WORK/promised"
   sql "$1" 'SELECT id FROM sales ORDER BY 1' | sort > "$WORK/held"
-  expect "every confirmed sale is on $1" "$(cut -d' ' -f1 "$WORK/confirmed" | sort | comm -23 - "$WORK/held" | wc -l)" 0
+  expect "every confirmed sale is on $1" "$(comm -23 "$WORK/promised" "$WORK/held" | wc -l)" 0
 }
 
 echo "== one server"
