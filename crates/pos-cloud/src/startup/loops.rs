@@ -62,6 +62,7 @@ impl Loops {
     ) -> Result<Self, Box<dyn std::error::Error>> {
         let mut jobs: Vec<LeasedJob> = vec![
             rollup_projector(config, store),
+            report_check(config, store),
             retention_cron(config, store),
         ];
         jobs.push(operational_retention(config, store));
@@ -195,6 +196,20 @@ pub(crate) fn rollup_projector(config: &CloudConfig, store: &PostgresStore) -> L
             SystemClock,
             store.task_health(),
             settings,
+            shutdown_signal(),
+        )
+    })
+}
+
+/// The job that holds each closed day's figures against the log (ADR-0385 decision 7). It always runs.
+pub(crate) fn report_check(config: &CloudConfig, store: &PostgresStore) -> LeasedJob {
+    let (store, kept_days) = (store.clone(), config.projector.kept_days);
+    job("report_check", move || {
+        dashboard::checker::run(
+            store.rollups(),
+            kept_days,
+            SystemClock,
+            store.task_health(),
             shutdown_signal(),
         )
     })
@@ -372,6 +387,7 @@ async fn evaluate_alerts(config: &CloudConfig, store: &PostgresStore) {
             unserved_orders: Some(Arc::new(store.order_queue())),
             expired_orders: Some(Arc::new(store.order_queue())),
             missing_events: Some(Arc::new(store.clone())),
+            differing_reports: Some(Arc::new(store.rollups())),
             copies_its_database: config.alert_backup_behind,
         },
         store.task_health(),

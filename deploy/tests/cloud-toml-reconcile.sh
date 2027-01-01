@@ -611,6 +611,8 @@ grep -q '^\[artifacts\]' "$here/secrets/cloud.toml" 2>/dev/null && had=with || h
 echo "$* ($had artifacts)" >> "$here/docker.log"
 case "$*" in
   *"garage status") echo '0123456789abcdef  garage  172.18.0.2:3901  NO ROLE ASSIGNED' ;;
+  # Says "No nodes" first and goes on: a reader that leaves at the match breaks the pipe on it.
+  *"layout show") echo 'No nodes currently have a role in the cluster.'; sleep 1; echo 'Current cluster layout version: 0' || exit 141 ;;
   *"key create"*) printf 'Key ID: GKfake\nSecret key: fake\n' ;;
 esac
 SHIM
@@ -622,6 +624,8 @@ name="A1 pos_cloud is started again once [artifacts] is written"
 if grep -q 'up -d.*(without artifacts)' "$stack/docker.log" && [ "$(restarts)" = 1 ]; then pass "$name"; else
   fail "$name"; sed 's/^/      /' "$stack/docker.log" >&2
 fi
+name="A5 a new Garage is given its layout, however fast its answer is read"
+if grep -q 'layout assign' "$stack/docker.log" && grep -q 'layout apply' "$stack/docker.log"; then pass "$name"; else fail "$name"; fi
 name="A2 the run ends with where the setup token is"
 if printf '%s\n' "$out" | tail -1 | grep -q '^next .*/setup .*admin_setup_token'; then pass "$name"; else fail "$name"; fi
 name="A3 a second run restarts nothing and repeats no token line"

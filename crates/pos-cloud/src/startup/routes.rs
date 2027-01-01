@@ -525,9 +525,14 @@ fn fleet_routes(deps: &RouteDeps<'_>) -> Router {
         // Operational alerts (ADR-0073, Track O2): the console reads the fleet-wide alert list the
         // evaluator loop maintains, and acknowledges/resolves alerts. Reads are behind the session
         // guard; acknowledge/resolve need console.alerts.manage and are audited.
+        .merge(http::reports_live_router(
+            http::ReportsLive::new(store.rollups()),
+            store.admin(),
+            SystemClock,
+        ))
         .merge(http::alerts_router(
             store.alerts(),
-            Arc::new(store.clone()),
+            (Arc::new(store.clone()), Arc::new(store.rollups())),
             store.admin(),
             SystemClock,
             Arc::clone(audit),

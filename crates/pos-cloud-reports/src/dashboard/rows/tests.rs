@@ -201,6 +201,15 @@ impl RollupStore for RowFake {
         Ok(pos_cloud_api::paging::Page::new(Vec::new(), 0))
     }
 
+    async fn reported(
+        &self,
+        _: TenantId,
+        _: Option<StoreId>,
+        _: &RollupWindow,
+    ) -> Result<Vec<store_postgres::StoreReportedRow>, RollupError> {
+        Ok(Vec::new())
+    }
+
     async fn prune_kept(
         &self,
         _: TenantId,
