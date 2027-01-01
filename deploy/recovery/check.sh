@@ -21,6 +21,8 @@ case "$(cat "$STATE/problem" 2>/dev/null || true)" in
   superseded) reasons+=(another_server_took_over) ;;
   differs) reasons+=(copy_differs) ;;
 esac
+if [ -n "$(objects_waiting)" ]; then reasons+=(objects_not_restored)
+elif [ "$(since objects)" -gt 3600 ]; then reasons+=(objects_not_copied); fi
 drilled="$(since drilled)"
 if [ ! -e "$STATE/drilled" ]; then drilled="$(since installed)"; fi
 [ "$drilled" -le $((${DRILL_BEHIND_DAYS:-8} * 86400)) ] || reasons+=(drill_old)

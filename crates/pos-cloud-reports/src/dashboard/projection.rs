@@ -25,7 +25,7 @@ use serde::{Deserialize, Serialize};
 use pos_ports::PortError;
 use pos_ports::event_store::{EventStore, LogPosition};
 use pos_proto::envelope::{EventEnvelope, RawPayload};
-use pos_proto::ids::{StoreId, TenantId};
+use pos_proto::ids::{EventId, StoreId, TenantId};
 
 use crate::types::{AdmittedDevice, DailyCash, DailyRevenue, DailyRollup, XzReport};
 
@@ -43,6 +43,7 @@ use super::voids::{KeptBills, fold_voids};
 use super::rollup::{
     RollupWindow, fold_cash, fold_devices, fold_event, fold_revenue, render_devices,
 };
+use super::rows::counted::CountedIds;
 use super::rows::pass::{PassSettings, project_rows};
 use super::rows::store::{DayColumn, Select};
 
@@ -104,7 +105,12 @@ pub struct StoredRollups {
     pub sold: KeptSold,
     /// The voids that arrived before their bill's settle; see [`super::held_voids`].
     pub held_voids: HeldVoids,
-    /// How many of them this pass let go of, for its report.
+    /// The highest id of the events folded: one above it was never counted (ADR-0384 decision 2).
+    pub highest_event_id: Option<EventId>,
+    /// The ids counted, where a test keeps the rollup whole. The tables keep them in rows of their own.
+    #[serde(skip)]
+    pub counted: CountedIds,
+    /// How many kept voids this pass let go of, for its report.
     #[serde(skip)]
     pub voids_dropped: u64,
 }
@@ -144,6 +150,8 @@ impl RollupError {
 pub struct ProjectReport {
     /// How many new events were folded into the materialised rollup this pass.
     pub folded: u64,
+    /// How many events it left out because their ids were counted before (ADR-0384).
+    pub repeated: u64,
     /// How many voids kept for a settle that never came were let go of (ADR-0358 decision 3).
     pub voids_dropped: u64,
 }
@@ -202,6 +210,7 @@ pub fn fold_all(state: &mut StoredRollups, event: &EventEnvelope<RawPayload>) {
         held_voids::hold(state, event);
     }
     held_voids::fold_again(state, event);
+    state.highest_event_id = state.highest_event_id.max(Some(event.event_id));
 }
 
 /// Answers a store's dashboard from the materialised rollup — oldest trading day first, and with no

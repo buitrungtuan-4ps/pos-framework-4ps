@@ -30,9 +30,11 @@ A citation is `ADR-NNNN`, or a link to `adr/NNNN-…`, in a tracked file under `
 - [ADR-0311](../adr/0311-a-staff-phone-keeps-a-short-lived-token-in-the-os-key-store-and-is-issued-through-mdm.md) A staff phone keeps a short-lived token in the OS key store, and is issued through MDM
 - [ADR-0363](../adr/0363-events-reach-the-cloud-over-https-only-and-a-cell-runs-no-bus.md) Events reach the cloud over HTTPS only, and a cell runs no bus
 - [ADR-0379](../adr/0379-a-guests-network-address-has-a-budget-held-only-in-memory.md) A guest's network address has a budget beside the table's, and is held only in memory
-- [ADR-0384](../adr/0384-a-report-counts-an-event-once-by-its-id.md) A report counts an event once, by its id
 - [ADR-0385](../adr/0385-a-report-is-live-says-up-to-when-it-is-complete-and-is-checked-against-the-log.md) A report is live, says up to when it is complete, and is checked against the log
+- [ADR-0386](../adr/0386-a-store-keeps-one-connection-to-the-cloud.md) A store keeps one connection to the cloud, over HTTP/2, and compresses what it sends
+- [ADR-0387](../adr/0387-a-changed-configuration-travels-whole-and-compressed.md) A changed configuration travels whole and compressed, once
 - [ADR-0389](../adr/0389-a-server-joins-a-cell-with-one-command.md) A server joins a cell with one command, and a person moves the master
+- [ADR-0390](../adr/0390-a-store-server-carries-every-country-and-its-store-says-which-acts.md) A store server carries every country, and the country published for its store says which one acts
 
 ## Citations of ADRs that do not exist
 
