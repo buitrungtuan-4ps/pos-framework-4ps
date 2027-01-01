@@ -73,6 +73,9 @@ pub(crate) struct FakeConfigTrees {
     pub(crate) all_sent: Arc<Mutex<HashMap<(TenantId, StoreId), SentUntil>>>,
     /// The disk reading a heartbeat last reported (ADR-0284).
     pub(crate) disks: Arc<Mutex<HashMap<(TenantId, StoreId), pos_cloud::config_tree::DiskBeat>>>,
+    /// The country report a heartbeat last made (ADR-0390).
+    pub(crate) countries:
+        Arc<Mutex<HashMap<(TenantId, StoreId), pos_cloud::config_tree::CountryBeat>>>,
     /// The store-LAN device counts a heartbeat last reported (ADR-0281).
     pub(crate) store_lan:
         Arc<Mutex<HashMap<(TenantId, StoreId), pos_cloud::config_tree::StoreLanBeat>>>,
@@ -533,6 +536,25 @@ impl ConfigTreeStore for FakeConfigTrees {
         beat: &pos_cloud::config_tree::DiskBeat,
     ) -> Result<(), ConfigStoreError> {
         sync::record_beat(&self.disks, (tenant, store), beat)
+    }
+
+    async fn record_country_beat(
+        &self,
+        tenant: TenantId,
+        store: StoreId,
+        _seen_at: Timestamp,
+        beat: &pos_cloud::config_tree::CountryBeat,
+    ) -> Result<(), ConfigStoreError> {
+        sync::record_beat(&self.countries, (tenant, store), beat)
+    }
+
+    async fn country_beat(
+        &self,
+        tenant: TenantId,
+        store: StoreId,
+    ) -> Result<Option<pos_cloud::config_tree::CountryBeat>, ConfigStoreError> {
+        let countries = self.countries.lock().expect("lock");
+        Ok(countries.get(&(tenant, store)).cloned())
     }
 
     async fn record_store_lan_beat(

@@ -321,6 +321,33 @@ impl ConfigTreeStore for PostgresConfigTrees {
             .map_err(|error| ConfigStoreError::new(error.to_string()))
     }
 
+    async fn record_country_beat(
+        &self,
+        tenant: TenantId,
+        store: StoreId,
+        seen_at: Timestamp,
+        beat: &crate::config_tree::CountryBeat,
+    ) -> Result<(), ConfigStoreError> {
+        let json = serde_json::to_string(beat)
+            .map_err(|error| ConfigStoreError::new(error.to_string()))?;
+        let seen_at_ms = seen_at.as_milliseconds_since_epoch();
+        PostgresConfigTrees::record_country_beat(self, (tenant, store), seen_at_ms, &json)
+            .await
+            .map_err(|error| ConfigStoreError::new(error.to_string()))
+    }
+
+    async fn country_beat(
+        &self,
+        tenant: TenantId,
+        store: StoreId,
+    ) -> Result<Option<crate::config_tree::CountryBeat>, ConfigStoreError> {
+        let json = PostgresConfigTrees::country_report(self, (tenant, store))
+            .await
+            .map_err(|error| ConfigStoreError::new(error.to_string()))?;
+        // A report that no longer parses is one nobody made: it says nothing.
+        Ok(json.and_then(|json| serde_json::from_str(&json).ok()))
+    }
+
     async fn record_disk_beat(
         &self,
         tenant: TenantId,
