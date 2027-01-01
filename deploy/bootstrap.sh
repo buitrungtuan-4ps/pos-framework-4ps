@@ -992,6 +992,8 @@ if [ "${POS_BOOTSTRAP_NO_UP:-0}" != "1" ] && command -v docker >/dev/null 2>&1; 
       if [ -z "$node_id" ]; then
         echo "warn   could not read the garage node id; [artifacts] not written"
       else
+        layout="$(garage_cli layout show || true)"
+        if [[ "$layout" == *"NO ROLE"* || "$layout" == *"No nodes"* ]]; then
           garage_cli layout assign -z pos -c 10G "$node_id" >/dev/null || true
           garage_cli layout apply --version 1 >/dev/null || true
           echo "create garage layout (single node, zone pos)"
