@@ -10151,7 +10151,7 @@
             }
           },
           "422": {
-            "description": "The store's configuration would not validate with the node",
+            "description": "The store last said that its release has no rules for a new `country_code` (`COUNTRY_NOT_CARRIED`, ADR-0390), or its configuration would not validate with the node",
             "content": {
               "application/json": {
                 "schema": {
