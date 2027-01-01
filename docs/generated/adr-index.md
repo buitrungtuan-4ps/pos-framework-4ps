@@ -33,7 +33,6 @@ A citation is `ADR-NNNN`, or a link to `adr/NNNN-…`, in a tracked file under `
 - [ADR-0386](../adr/0386-a-store-keeps-one-connection-to-the-cloud.md) A store keeps one connection to the cloud, over HTTP/2, and compresses what it sends
 - [ADR-0387](../adr/0387-a-changed-configuration-travels-whole-and-compressed.md) A changed configuration travels whole and compressed, once
 - [ADR-0389](../adr/0389-a-server-joins-a-cell-with-one-command.md) A server joins a cell with one command, and a person moves the master
-- [ADR-0391](../adr/0391-an-invoice-is-dated-by-the-stores-clock-and-the-new-years-symbol-is-there-before-the-year.md) An invoice is dated by the store's own clock, and the new year's symbol reaches the store before the year does
 
 ## Citations of ADRs that do not exist
 
