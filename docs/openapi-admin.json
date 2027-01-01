@@ -610,7 +610,7 @@
           }
         ],
         "requestBody": {
-          "description": "Needed for `events_missing` alone: the `reason`",
+          "description": "Needed for `events_missing` and `reports_differ` alone: the `reason`",
           "content": {
             "application/json": {
               "schema": {
@@ -622,10 +622,10 @@
         },
         "responses": {
           "204": {
-            "description": "Acknowledged, and audited. Idempotent. An alert whose kind does not clear by itself (`chain_broken`, `events_resent`) is resolved by the same acknowledgement, and so is `events_missing`, whose days then raise it no more; the audit entry says so"
+            "description": "Acknowledged, and audited. Idempotent. An alert whose kind does not clear by itself (`chain_broken`, `events_resent`) is resolved by the same acknowledgement, and so is `events_missing` and `reports_differ`, whose days then raise it no more; the audit entry says so"
           },
           "400": {
-            "description": "An `events_missing` alert without a reason, or one longer than 280 characters",
+            "description": "An `events_missing` or `reports_differ` alert without a reason, or one longer than 280 characters",
             "content": {
               "application/json": {
                 "schema": {
@@ -28703,6 +28703,111 @@
         "x-permission": "console.stores.manage"
       }
     },
+    "/admin/stores/{store_id}/reports/check": {
+      "post": {
+        "tags": [
+          "reports"
+        ],
+        "summary": "Asks that a store's closed days be held against its events now, not at the next hourly check\n([ADR-0385](../../../docs/adr/0385-a-report-is-live-says-up-to-when-it-is-complete-and-is-checked-against-the-log.md)\ndecision 9).",
+        "operationId": "admin_reports_check",
+        "parameters": [
+          {
+            "name": "store_id",
+            "in": "path",
+            "description": "The store (a 26-character ULID)",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "tenant_id",
+            "in": "query",
+            "description": "The tenant that store belongs to (a 26-character ULID)",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "description": "The first trading day, `YYYY-MM-DD`, inclusive",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "description": "The last trading day, `YYYY-MM-DD`, inclusive",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Asked. Each closed day in range is worked out again from the events within a few minutes; one that is not equal raises `reports_differ` (ADR-0385). A day not yet over is checked once it is",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CheckAsked"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "tenant_id or store_id is absent or not a ULID, a date is not `YYYY-MM-DD`, or `from` is after `to`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The role lacks console.config.publish",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The rollup store is unreachable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "session_cookie": []
+          }
+        ],
+        "x-permission": "console.config.publish"
+      }
+    },
     "/admin/stores/{store_id}/reports/xz": {
       "get": {
         "tags": [
@@ -31337,7 +31442,7 @@
         "properties": {
           "reason": {
             "type": "string",
-            "description": "Why the days an `events_missing` alert names stay as they are: one sentence, at most 280 characters."
+            "description": "Why the days an `events_missing` or `reports_differ` alert names stay as they are: one sentence, at most 280 characters."
           }
         }
       },
@@ -33209,6 +33314,21 @@
           "vendor_id": {
             "type": "string",
             "description": "The delivery app's connection id, for `SALE_SOURCE_APP`; absent otherwise."
+          }
+        }
+      },
+      "CheckAsked": {
+        "type": "object",
+        "description": "How many days a check was asked for.",
+        "required": [
+          "days"
+        ],
+        "properties": {
+          "days": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The days with figures in the window.",
+            "minimum": 0
           }
         }
       },

@@ -219,6 +219,18 @@ impl RollupStore for PostgresRollups {
         }
     }
 
+    async fn ask_check(
+        &self,
+        tenant: TenantId,
+        store_id: StoreId,
+        window: &RollupWindow,
+    ) -> Result<u64, RollupError> {
+        let (from, to, _) = window.bounds();
+        PostgresRollups::ask_check(self, tenant, store_id, (from, to))
+            .await
+            .map_err(store_error)
+    }
+
     async fn prune_kept(
         &self,
         tenant: TenantId,
@@ -240,7 +252,7 @@ const ORDER: &str = "ORDER";
     clippy::needless_pass_by_value,
     reason = "used as a `map_err` function"
 )]
-fn store_error(error: pos_ports::PortError) -> RollupError {
+pub(crate) fn store_error(error: pos_ports::PortError) -> RollupError {
     RollupError::store(error.to_string())
 }
 
@@ -268,7 +280,7 @@ const fn day_column(column: DayColumn) -> RollupDayColumn {
     }
 }
 
-fn day_row(row: &RollupDayText) -> Result<DayRow, RollupError> {
+pub(crate) fn day_row(row: &RollupDayText) -> Result<DayRow, RollupError> {
     Ok(DayRow {
         activity: row.activity.as_deref().map(decode).transpose()?,
         revenue: row.revenue.as_deref().map(decode).transpose()?,

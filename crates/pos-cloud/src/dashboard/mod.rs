@@ -18,12 +18,15 @@
 //!    ([`StoreCatalog`]) and projects every store, so the materialised rollup stays current. The one
 //!    writer of the rollup table.
 //!
+//!  * [`checker`] — the job that holds each closed day's figures against the log (ADR-0385).
+//!
 //! Pure and I/O-free behind the [`RollupStore`] and [`StoreCatalog`] seams; `store-postgres` provides
 //! the rollup table and the fleet listing, and [`crate::http`] points `/v1` at [`dashboard`].
 
 // The fold and the projection moved to pos-cloud-reports (ADR-0170 decision 4); re-exported so
 // `crate::dashboard::rollup` and the rest still name them. The projector loop stays here.
 pub use pos_cloud_reports::dashboard::{from_log, projection, rollup};
+pub mod checker;
 pub mod projector;
 
 pub use projection::{

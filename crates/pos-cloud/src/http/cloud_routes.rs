@@ -17,7 +17,7 @@ use super::{
     admin_export_revenue_fees, admin_export_revenue_tax, admin_export_rollups,
     admin_generate_recovery_codes, admin_invite_admin, admin_list_admins, admin_list_api_keys,
     admin_list_invites, admin_list_sessions, admin_list_webhooks, admin_login, admin_logout,
-    admin_recovery_codes_status, admin_reenrol_totp, admin_register_webhook,
+    admin_recovery_codes_status, admin_reenrol_totp, admin_register_webhook, admin_reports_check,
     admin_revenue_by_store, admin_revenue_daily, admin_revoke_api_key, admin_revoke_invite,
     admin_revoke_other_sessions, admin_revoke_session, admin_rollups_reset, admin_rotate_api_key,
     admin_session, admin_set_admin_role, admin_set_admin_status, admin_setup, admin_whoami,
@@ -255,6 +255,10 @@ where
         .route(
             "/admin/stores/{store_id}/rollups/reset",
             post(admin_rollups_reset::<R, K, C, A, PublishedTillNames<T>>),
+        )
+        .route(
+            "/admin/stores/{store_id}/reports/check",
+            post(admin_reports_check::<R, K, C, A, PublishedTillNames<T>>),
         )
         .route(
             "/admin/stores/{store_id}/rollups/daily",
