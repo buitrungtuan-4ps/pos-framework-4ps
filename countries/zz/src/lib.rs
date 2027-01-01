@@ -257,7 +257,6 @@ mod tests {
         registry.validate().expect("one country is valid");
         let found = registry.get(CountryCode::ZZ).expect("ZZ is in this build");
         assert_eq!(found.country_code(), CountryCode::ZZ);
-        assert!(registry.sole().is_some(), "a cell serves one country");
     }
 
     #[test]

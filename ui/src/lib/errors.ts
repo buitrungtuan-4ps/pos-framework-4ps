@@ -147,6 +147,7 @@ const REASONS: Readonly<Record<string, MessageKey>> = {
   // A correction request for a bill that needs none (ADR-0250): no invoice, already approved, or one
   // the till may void itself.
   CORRECTION_NOT_NEEDED: "error.correction_not_needed",
+  COUNTRY_NOT_PUBLISHED: "country.none_detail",
   E_INVOICE_SYMBOL_MISSING: "error.e_invoice_symbol_missing",
   TRANSITION_REFUSED: "error.transition_refused",
   EMPTY: "error.empty",

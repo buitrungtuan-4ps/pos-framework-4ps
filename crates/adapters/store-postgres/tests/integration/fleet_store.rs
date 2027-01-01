@@ -4,7 +4,9 @@
 //! The fleet read model: identity + liveness + config drift + relay backlog (ADR-0068 slice 3).
 
 use super::{block_on, prepared};
-use pos_proto::{StoreId, TenantId, Ulid};
+use pos_ports::event_store::EventStore as _;
+use pos_ports::{Transactional as _, TxContext as _};
+use pos_proto::{EventId, StoreId, TenantId, Ulid};
 
 /// The placement the bump wrote comes back out of the fleet read
 /// ([ADR-0110](../../../../../docs/adr/0110-edge-placement-is-a-deployment-axis.md)).
@@ -673,6 +675,71 @@ fn the_releases_read_is_the_stores_that_reported_one() {
             .expect("seed");
         let releases = store.fleet().reported_releases("t1").await.expect("read");
         assert_eq!(releases, [("s1".to_owned(), "0.14.1".to_owned())]);
+    });
+}
+
+/// A store is taken at its word only when the log holds the event it names, and never back in time (ADR-0385
+/// decision 4).
+#[test]
+fn a_store_has_sent_everything_only_if_its_last_event_is_held() {
+    block_on(async {
+        let (store, admin) = prepared().await.expect("prepare the database");
+        let trees = store.config_trees();
+        let shop = StoreId::new(Ulid::from_u128(0x570D));
+        let first = pos_contract_tests::fixtures::activation(shop, 1);
+        let second = pos_contract_tests::fixtures::activation(shop, 2);
+        let tenant = first.tenant_id;
+        trees
+            .record_seen(tenant, shop, None, 1000)
+            .await
+            .expect("a liveness row");
+        let say = async |until: i64, last: Option<EventId>| {
+            trees
+                .record_all_sent((tenant, shop), until, last)
+                .await
+                .expect("record");
+            let row = admin
+                .query_one(
+                    "SELECT all_sent_until, all_sent_position FROM store_liveness",
+                    &[],
+                )
+                .await
+                .expect("read");
+            (
+                row.get::<_, Option<i64>>(0),
+                row.get::<_, Option<i64>>(1).unwrap_or(0) > 0,
+            )
+        };
+        let none = (Some(5), false);
+        assert_eq!(
+            say(5, None).await,
+            none,
+            "it has committed nothing, nor has the log"
+        );
+        assert_eq!(
+            say(10, Some(first.event_id)).await,
+            none,
+            "an event the cloud lacks"
+        );
+        let mut tx = store.begin().await.expect("begin");
+        store
+            .append(&mut tx, core::slice::from_ref(&first))
+            .await
+            .expect("append");
+        tx.commit().await.expect("commit");
+        assert_eq!(say(10, Some(first.event_id)).await, (Some(10), true));
+        assert_eq!(say(20, Some(second.event_id)).await, (Some(10), true));
+        assert_eq!(
+            say(20, None).await,
+            (Some(10), true),
+            "it holds events of the store"
+        );
+        assert_eq!(say(9, Some(first.event_id)).await, (Some(10), true));
+        admin
+            .batch_execute("DELETE FROM events")
+            .await
+            .expect("archived since");
+        assert_eq!(say(30, Some(first.event_id)).await, (Some(30), true));
     });
 }
 

@@ -41,6 +41,7 @@ mod authority;
 mod bills;
 mod composition;
 mod config_wake;
+pub mod country;
 mod custom_data;
 mod device_reads;
 mod erasures;
@@ -382,9 +383,6 @@ pub struct Edge<S> {
     requests: requests::Requests,
     /// Whose turn it is to write: one command at a time (ADR-0346).
     turns: turn::Turns,
-    /// The latest this binary's country lets an e-invoice be issued after its sale (ADR-0229
-    /// decision 2), which every schedule is clamped to. `None` until [`Edge::limit_invoice_issue`].
-    issue_limit: RwLock<Option<pos_proto::einvoice::IssueLimit>>,
     /// The scale beside the till (ADR-0223), read for a weighed line. One that never answers
     /// until a composition gives the edge one with [`Edge::with_scale`].
     scale: Arc<dyn orders::DynScale>,
@@ -392,15 +390,6 @@ pub struct Edge<S> {
     /// ([ADR-0230](../../../../docs/adr/0230-a-card-is-taken-through-the-terminal-port-and-an-unknown-result-parks-the-bill.md)),
     /// or none, where a card is recorded by hand. Given by [`Edge::with_card_terminal`].
     card_terminal: Option<bills::CardTerminal>,
-    /// Whether this binary's country pack forbids a weight typed by hand (ADR-0223 decision 3):
-    /// the law, which holds whatever the store's `weighing.manual_entry` says, even a value set
-    /// before the store's country was known. Set once at start by [`Edge::forbid_manual_weight`].
-    manual_weight_forbidden: std::sync::atomic::AtomicBool,
-    /// Whether this binary's country requires a receipt's modifier rows, and if so whether it also
-    /// forbids `RECEIPT_MODIFIER_ROWS_OPTIONAL` ([ADR-0298](../../../../docs/adr/0298-the-receipts-modifier-rows-and-the-e-invoices-combo-rows-are-settings-until-legal-answers.md)
-    /// decision 1): `None` where it does not require them. Set once at start by
-    /// [`Edge::require_modifier_rows`].
-    modifier_rows_law: RwLock<Option<bool>>,
 }
 
 /// What [`Edge::open_inbound_order`] opened, and the one acceptance fact the caller must not work
