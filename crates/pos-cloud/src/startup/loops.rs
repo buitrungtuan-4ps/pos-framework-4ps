@@ -55,11 +55,11 @@ pub(crate) struct Loops {
 impl Loops {
     /// Registers the leased jobs, in the order they are listed in the module documentation, and
     /// starts their supervisor and this node's own loops.
-    pub(crate) async fn spawn(
+    pub(crate) fn spawn(
         config: &CloudConfig,
         store: &PostgresStore,
         inputs: LoopInputs<'_>,
-    ) -> Result<Self, Box<dyn std::error::Error>> {
+    ) -> Self {
         let mut jobs: Vec<LeasedJob> = vec![
             rollup_projector(config, store),
             report_check(config, store),
@@ -90,7 +90,7 @@ impl Loops {
             jobs,
             shutdown_signal(),
         ));
-        Ok(Self { leased, metrics })
+        Self { leased, metrics }
     }
 
     /// Winds the loops down once the server has stopped. Their own shutdown signals have already
