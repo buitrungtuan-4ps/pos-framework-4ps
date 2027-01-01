@@ -113,6 +113,10 @@ pub(super) fn fleet_row(row: FleetStoreRow) -> Result<FleetRow, FleetStoreError>
         config_wake: crate::fleet::ReportedConfigWake::from_row(&row),
         devices: crate::fleet::ReportedDevices::from_row(&row),
         disk: crate::fleet::ReportedDisk::from_row(&row),
+        country: row
+            .country_report_json
+            .as_deref()
+            .and_then(|json| serde_json::from_str(json).ok()),
         store_id: parse_registry_store(&row.store_id)
             .map_err(|error| FleetStoreError::new(error.to_string()))?,
         name: row.name,

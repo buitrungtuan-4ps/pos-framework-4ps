@@ -247,6 +247,13 @@ where
     for _ in 0..CONDITIONAL_WRITE_ATTEMPTS {
         let loaded = load_tree_for_write(config_trees, tenant_id, store_id).await?;
         let nodes = compose(loaded.state.as_ref())?;
+        country_carried(
+            config_trees,
+            (tenant_id, store_id),
+            loaded.state.as_ref(),
+            &nodes,
+        )
+        .await?;
         let (mut tree, id) = candidate(clock, store_id, level, check, loaded.state, nodes)?;
         if automatic {
             tree.mark_automatic();
@@ -269,6 +276,48 @@ where
         );
     }
     Err(version_mismatch())
+}
+
+/// Refuses a publish that gives the store a country its release has no rules for
+/// ([ADR-0390](../../../docs/adr/0390-a-store-server-carries-every-country-and-its-store-says-which-acts.md)
+/// decision 3): the store would sell under no country's rules. Asked only where the country changes, so a
+/// store whose release went back still takes every other setting; and only of a store that has said what it
+/// carries, which one not yet installed has not.
+///
+/// # Errors
+///
+/// The `422` naming the country, or a `503` when the store's report cannot be read.
+async fn country_carried<Cfg: ConfigTreeStore>(
+    config_trees: &Cfg,
+    (tenant_id, store_id): (TenantId, StoreId),
+    state: Option<&ConfigTreeState>,
+    nodes: &[(String, serde_json::Value)],
+) -> Result<(), Response> {
+    let country = nodes
+        .iter()
+        .filter(|(key, _)| key == "locale")
+        .find_map(|(_, locale)| locale.get("country_code")?.as_str());
+    let Some(country) = country else {
+        return Ok(());
+    };
+    let held = state.and_then(ConfigTreeState::published_country);
+    if held.is_some_and(|held| held.as_str() == country) {
+        return Ok(());
+    }
+    let beat = config_trees
+        .country_beat(tenant_id, store_id)
+        .await
+        .map_err(|error| config_store_error_response(&error))?;
+    match beat {
+        Some(beat) if !beat.carries(country) => Err(api_error_with_details(
+            ErrorStatus::Unprocessable,
+            format!(
+                "the store runs a release without the rules of {country}: update the store server first"
+            ),
+            &[("country_code", "COUNTRY_NOT_CARRIED")],
+        )),
+        _ => Ok(()),
+    }
 }
 
 /// The tree a publish of `nodes` at `level` would save, with the version it would mint: aligned,
@@ -358,6 +407,13 @@ where
     C: ClockSource,
 {
     let loaded = load_tree_for_write(config_trees, tenant_id, store_id).await?;
+    country_carried(
+        config_trees,
+        (tenant_id, store_id),
+        loaded.state.as_ref(),
+        &nodes,
+    )
+    .await?;
     candidate(
         clock,
         store_id,

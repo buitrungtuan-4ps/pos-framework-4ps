@@ -1832,6 +1832,8 @@ CREATE TABLE store_liveness (
     lan_http_devices integer,
     lan_https_devices integer,
     lan_devices_reported_at bigint,
+    country_report jsonb,
+    country_reported_at bigint,
     CONSTRAINT store_liveness_pkey PRIMARY KEY (tenant_id, store_id)
 );
 ALTER TABLE store_liveness ENABLE ROW LEVEL SECURITY;
