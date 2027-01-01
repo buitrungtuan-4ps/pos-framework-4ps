@@ -595,10 +595,9 @@ fn date_format_of(locale: &PublishedLocale) -> DateFormat {
         .unwrap_or_default()
 }
 
-/// The `locale` node and its settings (ADR-0074, ADR-0160).
-pub(super) fn apply_locale(session: &mut EdgeSession, document: &serde_json::Value) {
-    // The country chooses which law acts (ADR-0390), and how tax rounds is that law, not a setting
-    // (ADR-0226). A node that names none leaves the store's country as it is.
+/// The store's country, which chooses the law that acts (ADR-0390); how tax rounds is that law, not a setting
+/// (ADR-0226). A node that names none leaves the store's country as it is.
+fn apply_country(session: &mut EdgeSession, document: &serde_json::Value) {
     if let Some(code) = document
         .pointer("/locale/country_code")
         .and_then(serde_json::Value::as_str)
@@ -607,6 +606,11 @@ pub(super) fn apply_locale(session: &mut EdgeSession, document: &serde_json::Val
         session.country = Some(crate::countries::store_country(code));
         session.tax_rounding_scope = crate::countries::tax_rounding_scope(code);
     }
+}
+
+/// The `locale` node and its settings (ADR-0074, ADR-0160).
+pub(super) fn apply_locale(session: &mut EdgeSession, document: &serde_json::Value) {
+    apply_country(session, document);
     // The `locale` node the locale publish writes (ADR-0074, Track M4): the store's currency, timezone,
     // and business-date cutoff. Until M4 these were hardcoded to VND/UTC/04:00 in the edge bootstrap.
     // Each field applies only if it parses, so a malformed timezone leaves the running clock alone
