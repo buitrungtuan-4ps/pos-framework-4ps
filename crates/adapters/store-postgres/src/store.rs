@@ -511,14 +511,30 @@ impl PostgresStore {
             )
             .await
             .map_err(unavailable)?;
-        Ok(rows
-            .iter()
-            .filter_map(|row| {
-                let tenant: String = row.get(0);
-                let store: String = row.get(1);
-                Some((tenant.parse().ok()?, store.parse().ok()?))
-            })
-            .collect())
+        Ok(stores_of(&rows))
+    }
+
+    /// The stores the e-invoice feed has something to do for, whatever their state in the registry: their log
+    /// goes on past the feed's own cursor, or a void waits for its invoice's number. The reports' cursor says
+    /// nothing of this: a store can be counted and its invoices still unread.
+    ///
+    /// # Errors
+    ///
+    /// [`PortError::unavailable`] if the database cannot be reached.
+    pub async fn list_stores_to_invoice(&self) -> Result<Vec<(TenantId, StoreId)>, PortError> {
+        let connection = self.connection().await?;
+        let rows = connection
+            .query(
+                "SELECT h.tenant_id, h.store_id FROM store_log_heads h \
+                     LEFT JOIN einvoice_feed_cursors c \
+                     ON c.tenant_id = h.tenant_id AND c.store_id = h.store_id \
+                 WHERE h.last_position > COALESCE(c.position, 0) \
+                 UNION SELECT tenant_id, store_id FROM einvoice_held_voids WHERE waits_for_number",
+                &[],
+            )
+            .await
+            .map_err(unavailable)?;
+        Ok(stores_of(&rows))
     }
 
     /// The fleet the rollup projector maintains: every **Active** store in the registry
@@ -595,6 +611,17 @@ impl PostgresStore {
     async fn connection(&self) -> Result<Object, PortError> {
         self.pool.get().await.map_err(pool_unavailable)
     }
+}
+
+/// The tenant and store each row names. One whose ids are not ULIDs, which no row this adapter writes has, is
+/// skipped.
+fn stores_of(rows: &[tokio_postgres::Row]) -> Vec<(TenantId, StoreId)> {
+    rows.iter()
+        .filter_map(|row| {
+            let (tenant, store): (&str, &str) = (row.get(0), row.get(1));
+            Some((tenant.parse().ok()?, store.parse().ok()?))
+        })
+        .collect()
 }
 
 /// Stores one store's events: `arriving` at the next positions, or restored at position 0.

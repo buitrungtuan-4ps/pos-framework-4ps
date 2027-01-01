@@ -92,6 +92,14 @@ pub trait StoreCatalog {
     ) -> impl Future<Output = Result<Vec<(TenantId, StoreId)>, PortError>> + Send {
         async { Ok(Vec::new()) }
     }
+
+    /// Every store the e-invoice feed has something to read or correct for, whatever its state in the
+    /// registry: the last invoices of an archived store are owed to the tax authority like any other.
+    fn stores_to_invoice(
+        &self,
+    ) -> impl Future<Output = Result<Vec<(TenantId, StoreId)>, PortError>> + Send {
+        async { Ok(Vec::new()) }
+    }
 }
 
 /// Takes the subjects a store has confirmed masking off its `erasures` node

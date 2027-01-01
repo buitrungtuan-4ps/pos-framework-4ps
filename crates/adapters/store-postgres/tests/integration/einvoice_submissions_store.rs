@@ -7,7 +7,7 @@ use super::{TENANT_A, TENANT_B, block_on, prepared};
 
 use pos_ports::event_store::LogPosition;
 use pos_proto::Ulid;
-use pos_proto::ids::EventId;
+use pos_proto::ids::{EventId, StoreId, TenantId};
 use store_postgres::{HeldVoidRow, OverdueStore, RecordOutcome, SubmissionRow};
 
 const STORE: &str = "01J0000000000000000000STR1";
@@ -421,5 +421,52 @@ fn a_pending_invoice_takes_the_vendors_number_when_it_is_settled() {
                 .map(|read| read.invoice_number),
             Some("1C26MAA/00000077".to_owned())
         );
+    });
+}
+
+/// A store is listed while the feed has not read its log to the end, or while a void of it waits for a number,
+/// though it is archived in the registry and its reports have counted everything.
+#[test]
+fn an_archived_store_is_listed_until_its_invoices_are_read() {
+    block_on(async {
+        let (store, admin) = prepared().await.expect("prepare the database");
+        let (tenant, of) = (
+            TenantId::new(Ulid::from_u128(1)),
+            StoreId::new(Ulid::from_u128(2)),
+        );
+        admin
+            .batch_execute(&format!(
+                "INSERT INTO stores (store_id, tenant_id, name, status) \
+                     VALUES ('{of}', '{tenant}', 'Closed', 'archived'); \
+                 INSERT INTO store_log_heads (store_id, tenant_id, last_position) \
+                     VALUES ('{of}', '{tenant}', 7); \
+                 INSERT INTO rollup_heads (tenant_id, store_id, cursor_position, cursor_event_id, head) \
+                     VALUES ('{tenant}', '{of}', 7, '', '{{}}')"
+            ))
+            .await
+            .expect("an archived store whose events are counted");
+        let listed = async || store.list_stores_to_invoice().await.expect("list");
+        assert!(store.list_active_stores().await.expect("list").is_empty());
+        assert!(store.list_stores_to_count().await.expect("list").is_empty());
+        assert_eq!(listed().await, [(tenant, of)]);
+        let last = LogPosition {
+            position: 7,
+            event_id: EventId::new(Ulid::from_u128(9)),
+        };
+        store
+            .einvoice_submissions()
+            .advance(&tenant.to_string(), &of.to_string(), last)
+            .await
+            .expect("read to the end");
+        assert!(listed().await.is_empty());
+        admin
+            .batch_execute(&format!(
+                "INSERT INTO einvoice_held_voids \
+                     (tenant_id, store_id, bill_id, void_event_id, held_at_ms, waits_for_number) \
+                 VALUES ('{tenant}', '{of}', 'b', 'e', 1, true)"
+            ))
+            .await
+            .expect("a void that waits");
+        assert_eq!(listed().await, [(tenant, of)]);
     });
 }
