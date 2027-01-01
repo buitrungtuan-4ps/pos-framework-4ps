@@ -184,9 +184,6 @@ impl CloudHttpClient {
         self
     }
 
-    /// The absolute request URL for an origin-rooted `path` (e.g. `/sync/stores/…/config`) and an
-    /// optional raw `query` (e.g. `held_version=…`). The base is treated as an origin — its own path,
-    /// if any, is replaced — because the cloud's `/sync` routes are rooted at the origin.
     /// The same client reading compressed answers of up to `bytes` unpacked: each route that needs more
     /// than [`ANSWER_LIMIT`] says so (ADR-0386 decision 6).
     const fn with_answer_limit(mut self, bytes: usize) -> Self {
@@ -194,6 +191,9 @@ impl CloudHttpClient {
         self
     }
 
+    /// The absolute request URL for an origin-rooted `path` (e.g. `/sync/stores/…/config`) and an
+    /// optional raw `query` (e.g. `held_version=…`). The base is treated as an origin — its own path,
+    /// if any, is replaced — because the cloud's `/sync` routes are rooted at the origin.
     fn target(&self, path: &str, query: Option<&str>) -> url::Url {
         let mut target = self.base.clone();
         target.set_path(path);
