@@ -27,8 +27,8 @@ matters which is which:
 
 | Artefact | What it is | Where it lives | Secret? |
 |---|---|---|---|
-| **`config.toml`** | Names *which store* this machine is (`store_id`), *which cloud* it dials (`cloud_url`), and *which event stream* it publishes into (`[nats]`) | On the store machine, on disk | No — a store id, a cloud URL and a stream name are all public facts ([ADR-0004](../adr/0004-cloud-owned-configuration.md)) |
-| **`env`** | The store's scoped sync key, and the event-bus URL when there is one | `/etc/pos-edge/env`, root-owned, mode 0600 | **Yes** — this is the file that holds a credential |
+| **`config.toml`** | Names *which store* this machine is (`store_id`) and *which cloud* it dials (`cloud_url`) | On the store machine, on disk | No — a store id and a cloud URL are public facts ([ADR-0004](../adr/0004-cloud-owned-configuration.md)) |
+| **`env`** | The store's scoped sync key, when it has one | `/etc/pos-edge/env`, root-owned, mode 0600 | **Yes** — this is the file that holds a credential |
 | **Activation code** | A one-time `XXXX-XXXX-XXXX` the **store server** trades for its cloud credential — one per box, not one per till | Typed once at `/setup`, then spent | Treat as one — it *is* the credential until spent ([ADR-0050](../adr/0050-activation-code-exchange.md)) |
 | **API key** (optional) | A token for the public `/v1` API | Your integration's secret store | Yes — shown once, never recoverable ([ADR-0037](../adr/0037-api-keys.md)) |
 
@@ -95,19 +95,9 @@ wizard links at its end for the store it created (UX Phase 2). In order:
 3. **Handoff** (on *For the technician*) — the page produces the two files the box needs, and an installer that contains
    both. Set the listen port here if this machine cannot use the default `8787`, then download what
    the next step calls for:
-   - **`config.toml`** — `store_id`, `cloud_url`, `bind` if you changed the port, and the `[nats]`
-     stream and subject the store publishes its committed events into. Those last two are the
-     **fleet's**, not this store's, and they match the `[nats]` section of `cloud.toml` on the cloud
-     box — one stream, one subject, the same on every store ([ADR-0087](../adr/0087-edge-relay-and-event-publish.md)
-     Amendment 1). Leave them alone unless you have changed the cloud's side too.
-   - **`env`** — the sync key, plus a commented `POS_EDGE_NATS_URL`. Fill that line in only if the fleet
-     uses NATS and the cloud's event bus is open (`NATS_PUBLIC=1`,
-     [ADR-0310](../adr/0310-the-event-bus-port-opens-only-when-the-deployer-opts-in.md)); otherwise the
-     store sends its events over HTTPS and the line stays commented: `tls://:<token>@<your cloud host>:4222`, with the token from
-     `deploy/secrets/nats.conf` on the VPS ([ADR-0089](../adr/0089-edge-event-bus-transport.md), and
-     the *store event bus* section of the [deploy runbook](../deploy-runbook.md)). Without it the
-     store still sells and still keeps every event durably in its outbox — but the cloud receives
-     nothing, so rollups and reports read empty.
+   - **`config.toml`** — `store_id`, `cloud_url`, and `bind` if you changed the port.
+   - **`env`** — the sync key, if you issued one. The store sends its events to the cloud over HTTPS with its
+     device credential and needs nothing here for it.
    - **`install-pos-edge.sh`** — a Linux installer for *this* store, carrying both files above
      inside it. Prefer it; Step 2 says why. It therefore **contains the store's key**: treat it as a
      password and delete it once the box is up.
@@ -217,7 +207,7 @@ is up, for Step 3. Or, from an administrator prompt with any file name:
 **The activation code is the only secret you handle.** The credential it mints authenticates the
 box's config sync, heartbeat, order relay and event publishing, for this store only
 ([ADR-0143](../adr/0143-the-device-credential-syncs-and-events-travel-over-https.md)), so there is no
-store key to paste and no broker token to copy. A store key still works if you give the box one
+store key to paste. A store key still works if you give the box one
 (`-SyncKey`, or the script's `-AskSyncKey` prompt when you run it yourself), and then the `/sync`
 loops use it instead. The console will not offer the file when it was opened over plain http, because
 the file tells the store to dial the cloud over `https`, the only way a store dials it. Windows
@@ -261,8 +251,8 @@ sudo install -o root -g root -m 0600 env /etc/pos-edge/env
 The service unit reads it through `EnvironmentFile=-/etc/pos-edge/env` — the leading `-` means a
 missing file is not an error, so a LAN-only demo box needs no env file at all. Then start the service.
 
-**On Windows there is no `env` file** and the command above is POSIX-only. The two values it carries
-— `POS_EDGE_SYNC_KEY` and `POS_EDGE_NATS_URL` — go on the service's own registry key instead (which
+**On Windows there is no `env` file** and the command above is POSIX-only. The value it carries,
+`POS_EDGE_SYNC_KEY`, goes on the service's own registry key instead (which
 is what the installer above does for you);
 [`deploy/edge/README.md`](../../deploy/edge/README.md) has the exact `reg add` line and why
 service-scoped beats machine-wide. The sync key's proper home on either OS is the credential store,
