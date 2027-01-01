@@ -67,8 +67,7 @@ stack in the store's binary, and a fallback to HTTP/2 that would still have to b
    row of 502, 503 or 504 also give the connection up, and the next address is tried. Only answers without
    the cloud's own error body count: where the cloud itself refuses, another server is no better. This
    applies only while the name has more than one address, and never twice within a pause that starts at 5 s
-   and doubles to 1 minute, with a random part so that a fleet does not move in step; an answer from the
-   cloud sets it back. The pause holds back the next move, never a request.
+   and doubles to 5 minutes; an answer from the cloud sets it back.
 5. **What may be sent again.** A request that never left is sent on a new connection, whatever it is. One that
    broke on a kept connection is sent once more only where the table below says so. **An event batch with no
    answer after 3 s is also sent on a new connection, once**, and the first answer counts. No other request
@@ -117,3 +116,9 @@ tower-http's gzip are in the lock file already.
 - One lost packet delays every request on the connection by one retransmission.
 - An operator who counts connections sees stores as few and long, not many and short.
 - Where no proxy compresses in front of the cloud, answers travel as they are; requests are compressed.
+
+## Amendment 1 — 2027-01-01: the pause between two moves ends at one minute
+
+Decision 4's pause doubles to 1 minute, not 5, and has a random part, so a fleet does not move in step. It holds
+back the next move, never a request. After five minutes a store could still be on a dead server although the
+other had long been back, and one move a minute from each store costs next to nothing.
