@@ -17,19 +17,22 @@ class FakeStream {
   readyState = 1;
   onopen: (() => void) | null = null;
   onerror: (() => void) | null = null;
-  private heard: ((event: MessageEvent<string>) => void) | null = null;
+  private heard = new Map<string, (event: MessageEvent<string>) => void>();
   constructor(readonly url: string) {
     FakeStream.open.push(this);
   }
-  addEventListener(_: string, heard: (event: MessageEvent<string>) => void) {
-    this.heard = heard;
+  addEventListener(name: string, heard: (event: MessageEvent<string>) => void) {
+    this.heard.set(name, heard);
   }
   close() {
     this.readyState = FakeStream.CLOSED;
     FakeStream.open = FakeStream.open.filter((open) => open !== this);
   }
   says(...stores: string[]) {
-    this.heard?.({ data: JSON.stringify({ store_ids: stores }) } as MessageEvent<string>);
+    this.tell("changed", stores);
+  }
+  tell(name: string, stores: string[]) {
+    this.heard.get(name)?.({ data: JSON.stringify({ store_ids: stores }) } as MessageEvent<string>);
   }
 }
 
@@ -39,10 +42,10 @@ const setHidden = (hidden: boolean) => {
   document.dispatchEvent(new Event("visibilitychange"));
 };
 
-function follow(of: "store" | "chain") {
+function follow(of: "store" | "chain", options?: { alsoTime?: boolean }) {
   const read = vi.fn(() => Promise.resolve());
   render(() => {
-    followReports(of, read);
+    followReports(of, read, options);
     return null;
   });
   return read;
@@ -81,6 +84,14 @@ describe("following the reports", () => {
     expect([store.mock.calls.length, chain.mock.calls.length]).toEqual([0, 1]);
     stream().says();
     expect(store).toHaveBeenCalledTimes(1);
+  });
+
+  it("reads figures for figures, and what shows the time for the time too", () => {
+    const [figures, coverage] = [follow("chain"), follow("chain", { alsoTime: true })];
+    stream().tell("reported", [STORE]);
+    expect([figures.mock.calls.length, coverage.mock.calls.length]).toEqual([0, 1]);
+    stream().says(STORE);
+    expect(figures).toHaveBeenCalledTimes(1);
   });
 
   it("holds no stream while hidden, and one again when seen", () => {

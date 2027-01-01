@@ -17,8 +17,14 @@ export const CHAIN_GAP_MS = 5_000;
 /** How often everything is read while there is no connection, and how often one is tried. */
 export const WITHOUT_STREAM_MS = 30_000;
 
+/**
+ * What changed: the stores' figures, or only the time up to which they have reported, which every store in
+ * contact moves once a minute.
+ */
+export type ReportChange = "figures" | "time";
+
 /** The stores that changed, by id in upper case; none named means that any may have. */
-type Changed = (stores: readonly string[]) => void;
+type Changed = (stores: readonly string[], what: ReportChange) => void;
 
 type Stream = { readonly followers: Set<Changed>; close: () => void };
 
@@ -26,7 +32,8 @@ const streams = new Map<string, Stream>();
 
 function openStream(tenant: string): Stream {
   const followers = new Set<Changed>();
-  const say = (stores: readonly string[]) => followers.forEach((follower) => follower(stores));
+  const say = (stores: readonly string[], what: ReportChange) =>
+    followers.forEach((follower) => follower(stores, what));
   let source: EventSource | null = null;
   let timer: ReturnType<typeof setInterval> | undefined;
 
@@ -34,7 +41,7 @@ function openStream(tenant: string): Stream {
     clearInterval(timer);
     timer = on
       ? setInterval(() => {
-          say([]);
+          say([], "figures");
           if (source === null) connect();
         }, WITHOUT_STREAM_MS)
       : undefined;
@@ -43,7 +50,10 @@ function openStream(tenant: string): Stream {
     if (typeof EventSource === "undefined") return withoutStream(true);
     source = new EventSource(`/admin/reports/live?tenant_id=${encodeURIComponent(tenant)}`);
     source.onopen = () => withoutStream(false);
-    source.addEventListener("changed", (event) => say(storesOf((event as MessageEvent<string>).data)));
+    const hear = (name: string, what: ReportChange) =>
+      source?.addEventListener(name, (event) => say(storesOf((event as MessageEvent<string>).data), what));
+    hear("changed", "figures");
+    hear("reported", "time");
     source.onerror = () => {
       // The browser opens an ended stream again by itself. A refused one it gives up on, and so it is
       // tried again with the next read.
@@ -117,14 +127,19 @@ export function atMostEvery(gapMs: number, read: () => Promise<unknown>): { ask:
 
 /**
  * Reads again when the reports of the store in context change, or of any of the chain's: `read` is what the
- * screen would call by hand.
+ * screen would call by hand. What shows only figures is not read again for the time alone.
  */
-export function followReports(of: "store" | "chain", read: () => Promise<unknown>): void {
+export function followReports(
+  of: "store" | "chain",
+  read: () => Promise<unknown>,
+  { alsoTime = false }: { alsoTime?: boolean } = {},
+): void {
   createEffect(() => {
     const [tenant, store] = [tenantId(), storeId()];
     if (!tenant || (of === "store" && !store)) return;
     const { ask, stop } = atMostEvery(of === "store" ? STORE_GAP_MS : CHAIN_GAP_MS, read);
-    const leave = follow(tenant, (stores) => {
+    const leave = follow(tenant, (stores, what) => {
+      if (what === "time" && !alsoTime) return;
       if (of === "chain" || stores.length === 0 || stores.includes(store.toUpperCase())) ask();
     });
     onCleanup(() => {

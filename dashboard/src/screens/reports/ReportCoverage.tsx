@@ -44,7 +44,7 @@ export function ReportCoverage(props: {
     (tenant, store) => reportCoverage(tenant, props.of === "store" ? store : undefined, props.window?.() ?? {}),
     { scope: props.of === "store" ? "store" : "tenant", intervalMs: READ_AGAIN_MS },
   );
-  followReports(props.of, read.refetch);
+  followReports(props.of, read.refetch, { alsoTime: true });
   const unread = () => read.state().state === "failed" || read.notRefreshed() !== null;
   return (
     <div role="status" class="text-sm" data-testid="report-coverage">
