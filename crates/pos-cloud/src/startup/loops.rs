@@ -3,7 +3,7 @@
 
 //! The cloud's background loops ([ADR-0309](../../../../docs/adr/0309-the-clouds-background-jobs-run-on-one-node-under-a-postgresql-lease.md)).
 //!
-//! Most are **jobs that run on one node at a time**: the ingest cursor, the rollup projector, the
+//! Most are **jobs that run on one node at a time**: the rollup projector, the
 //! retention cron, the operational retention sweep, the queued-order expiry, the sweep that masks people
 //! who have left, the store-archive retention sweep, the event
 //! partition and archive job, the webhook
