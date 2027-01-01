@@ -15,7 +15,6 @@
     "max-lines-per-function": 190
   },
   "src/installers.mjs": {
-    "max-lines": 1178,
     "max-lines-per-function": 427
   },
   "src/screens/Activation.tsx": {

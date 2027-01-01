@@ -118,18 +118,14 @@ every one of them, and in a fork it would travel with the repository.
 
 The console's guided new-store wizard produces both files an operator carries to a box:
 
-- **`config.toml`** — `store_id`, `cloud_url`, an optional `bind` port, and a `[nats]` table naming
-  the stream and subject the store publishes into. No secret. Without `cloud_url` the box boots
-  LAN-only and its activation screen 404s; without `[nats]` it trades and publishes nothing, and its
-  outbox grows for as long as it runs. The wizard now always emits both — it emitted neither at
-  first, and each omission was invisible from the console, because a store missing them looks exactly
-  like a store the cloud has not heard from yet.
+- **`config.toml`** — `store_id`, `cloud_url`, and an optional `bind` port. No secret. Without
+  `cloud_url` the box boots LAN-only and its activation screen 404s, so the wizard always emits it.
 - **`env`** — optional since [ADR-0143](adr/0143-the-device-credential-syncs-and-events-travel-over-https.md):
   `POS_EDGE_SYNC_KEY` only if you give the box a store key, and `POS_EDGE_NATS_URL` only if your cloud
   runs the NATS stream for store events. A box with neither syncs and publishes with its device
   credential. When present, install it as root, mode 0600, at `/etc/pos-edge/env`.
 
-**The `[nats]` values are fleet-wide, not per store** ([ADR-0087](adr/0087-edge-relay-and-event-publish.md)
+**A store that is to use the bus gets a `[nats]` table by hand, and its values are fleet-wide** ([ADR-0087](adr/0087-edge-relay-and-event-publish.md)
 Amendment 1): `stream = "POS_FLEET"`, `subject = "pos.fleet.events"`, identical on every box and
 matching `cloud.toml`'s `[nats]` `stream` and `subject`. A fork that renames them must rename them on
 **both** sides at once — `pos_cloud` binds one durable consumer to one named stream, so a mismatch is

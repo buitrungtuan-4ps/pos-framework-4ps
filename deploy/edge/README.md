@@ -503,8 +503,8 @@ A deployment that runs NATS can publish there instead
 URL is the field that would carry a credential, which is why it is not in `config.toml`. With both
 set the edge publishes to NATS; with either missing, or an unusable URL, it publishes over HTTPS.
 
-The console's new-store wizard generates the `[nats]` section, so on a provisioned box that uses NATS
-the section is already right and only the URL is left to fill in. Both of its values are the **fleet's**, identical
+No installer writes the `[nats]` section: a store that is to use the bus gets it by hand
+([ADR-0363](../../docs/adr/0363-events-reach-the-cloud-over-https-only-and-a-cell-runs-no-bus.md)). Both of its values are the **fleet's**, identical
 on every store — `stream = "POS_FLEET"`, `subject = "pos.fleet.events"` ([ADR-0087](../../docs/adr/0087-edge-relay-and-event-publish.md)
 Amendment 1). Per-store streams look tidier and do not work: `pos_cloud` binds one durable consumer
 to one named stream, so it would ingest one store and ignore the rest.
