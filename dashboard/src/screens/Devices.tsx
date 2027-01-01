@@ -68,6 +68,7 @@ import { createAdminResource, failureOf } from "../lib/resource";
 import type { DeviceProposalSummary, Station, Store } from "../api/schemas";
 import { tokenLabel } from "../lib/tokens";
 import { createDeviceForm, type Device, type DeviceList } from "./devices/device-form";
+import { createAddPrinter } from "./devices/add-printer";
 import { createTerminalClass } from "./devices/terminal-class";
 import { technicalColumn } from "../components/technical-column";
 import { HiddenNotices } from "../components/hidden-notices";
@@ -217,7 +218,6 @@ export function Devices() {
       setRows(proposals);
     } catch (caught) {
       setError(apiMessage(caught));
-    } finally {
     }
   };
 
@@ -425,6 +425,11 @@ export function Devices() {
     }
   };
 
+  // A printer just added opens its approval: what is still to say about it is asked there.
+  const added = createAddPrinter(async (id) => {
+    await load();
+    for (const row of rows() ?? []) if (row.id === id) void startApprove(row);
+  });
   const approve = () => {
     const proposal = approval.subject();
     if (!proposal) {
@@ -435,7 +440,7 @@ export function Devices() {
       .then((approved) => {
         if (approved) {
           toast.ok(t("devices.approved"));
-          void load();
+          void Promise.all([load(), loadFleet()]);
         }
       });
   };
@@ -609,9 +614,7 @@ export function Devices() {
         <div class="mb-6">
           <StoreLanCard />
         </div>
-        <Card
-          title={t("devices.pending")}
-        >
+        <Card title={t("devices.pending")} actions={<added.Action />}>
           <Show when={error()}>{(message) => <Banner tone="danger" message={message()} />}</Show>
           <Show when={failureOf(devices)}>{(message) => <Banner tone="danger" message={message()} />}</Show>
           <Show when={rows()} fallback={<Skeleton label={t("common.loading")} rows={4} />}>
@@ -939,6 +942,7 @@ export function Devices() {
         </FormPanel>
 
         <tillClass.Panel />
+        <added.Panel />
 
         <ConfirmDialog
           open={rejection.mode() === "confirming"}
