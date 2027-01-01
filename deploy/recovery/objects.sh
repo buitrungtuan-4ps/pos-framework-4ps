@@ -6,7 +6,8 @@
 #   objects.sh restore   once, on a recovered server after bootstrap.sh: everything comes back
 #
 # An object deleted here is kept in the second place for BASE_KEEP days more, and then goes there too, so
-# that what a retention rule removed does not live on in a copy.
+# that what a retention rule removed does not live on in a copy. More than OBJECTS_GONE_PCT (20) percent
+# gone at once is taken for a loss, and waits for a person.
 set -euo pipefail
 . "$(cd "$(dirname "$0")" && pwd)/lib.sh"
 keep="${BASE_KEEP:-7}"
@@ -45,10 +46,21 @@ case "$verb" in
     database="$(remote_root)/$(database_id)"
     require_newest_place "$database" "$mine"
     there="$database/$mine"
-    # An empty store beside a full copy is a store that lost its disk, not one that was emptied.
-    if [ -z "$(rclone lsf --max-depth 1 "$here")" ] && [ -n "$(rclone lsf --max-depth 1 "$there/objects" 2>/dev/null || true)" ]; then
-      die "the object store is empty and its copy is not. Nothing was changed there"
+    # A store that lost objects looks like one that somebody emptied, and a week later the copy would be as
+    # poor as the store. So a run that would take away more than a share of the copy waits for a person.
+    list() { rclone lsf -R --files-only "$1" 2>/dev/null | sort || true; }
+    held="$(list "$there/objects")"
+    gone="$(comm -23 <(echo "$held") <(list "$here") | grep -c . || true)"
+    all="$(grep -c . <<<"$held" || true)"
+    lost=0
+    if [ "$gone" -gt 10 ] && [ $((gone * 100)) -gt $((all * ${OBJECTS_GONE_PCT:-20})) ]; then lost=1; fi
+    # However few there were: a store with none of them is a store that lost its disk.
+    if [ "$gone" -gt 0 ] && [ "$gone" = "$all" ]; then lost=1; fi
+    if [ "$lost" = 1 ] && [ "${OBJECTS_GONE_ON_PURPOSE:-0}" != 1 ]; then
+      echo "$gone" > "$STATE/objects.vanished"
+      die "$gone of $all objects are gone from the object store. Nothing was changed in the copy. If they were deleted on purpose: OBJECTS_GONE_ON_PURPOSE=1 recovery/objects.sh send"
     fi
+    rm -f "$STATE/objects.vanished"
     rclone sync --use-server-modtime --backup-dir "$there/removed/$(date -u +%Y%m%d)" "$here" "$there/objects"
     oldest="$(date -u -d "$keep days ago" +%Y%m%d)"
     while read -r day; do

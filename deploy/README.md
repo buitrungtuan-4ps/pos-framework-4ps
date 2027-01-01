@@ -133,7 +133,7 @@ directory mounted (as root, so it can read every file; ownership is kept):
 
 ```bash
 keys() { docker compose run --rm --no-deps --user 0 -v "$PWD/secrets:/work" -w /work \
-  -e POS_CLOUD_CONFIG=/work/cloud.toml pos_cloud pos-cloud keys "$@"; }
+  -e POS_CLOUD_CONFIG=/work/cloud.toml pos_cloud keys "$@"; }
 ```
 
 - `keys status` lists the keys `cloud.toml` holds, by register number and fingerprint (never a
