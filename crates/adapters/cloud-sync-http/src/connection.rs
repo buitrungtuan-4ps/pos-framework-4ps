@@ -298,9 +298,10 @@ impl CloudConnection {
         let used = Mutex::new(None);
         let answer = async {
             if request.again == Again::AfterSilence {
-                self.send_batch(request, &used).await
+                // On the heap: a TLS handshake under way is some 16 kB, which every caller would carry.
+                Box::pin(self.send_batch(request, &used)).await
             } else {
-                self.send_once(request, &used).await
+                Box::pin(self.send_once(request, &used)).await
             }
         };
         if let Ok(answer) = tokio::time::timeout(timeout, answer).await {
@@ -629,8 +630,10 @@ async fn start(tls: TlsStream<TcpStream>, address: SocketAddr) -> Result<Link, T
 
 /// Whether an answer carries the cloud's own error body: `{"error":{"status":"UNAVAILABLE",…}}`.
 fn is_the_clouds_own(body: &[u8]) -> bool {
-    serde_json::from_slice::<serde_json::Value>(body)
-        .is_ok_and(|body| body["error"]["status"].is_string())
+    serde_json::from_slice::<serde_json::Value>(body).is_ok_and(|body| {
+        body.pointer("/error/status")
+            .is_some_and(serde_json::Value::is_string)
+    })
 }
 
 /// A random time from nothing to `most`; nothing when the OS gives no entropy.
