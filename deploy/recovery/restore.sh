@@ -131,6 +131,6 @@ Next, in this order:
   3. ./recovery/objects.sh restore   pictures, archives and old months of events come back
   4. docker compose exec pos_cloud pos-cloud einvoice held
      compare the numbers it prints with the provider's, then: pos-cloud einvoice release
-  5. docs/deploy-runbook.md, "After a recovery": what did not come back, and who does it again
+  5. docs/deploy-runbook.md, "After the server is lost": what did not come back, and who does it again
 NEXT
 fi

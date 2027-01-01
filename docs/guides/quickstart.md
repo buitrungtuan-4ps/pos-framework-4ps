@@ -6,6 +6,8 @@ The whole path on one page, for the person who sets up a deployment: **eleven st
 and **two values** you type yourself (`DOMAIN` and `ACME_EMAIL`). Every other secret is generated on
 the machine that uses it. Each step links to the page that explains it; this page is the order and
 the places people get stuck. Use fake data until [Go live](../go-live.md) says otherwise.
+For a test store with what to buy, what you should see at each step and how to start over, follow
+[Set up one test store](set-up-a-test-store.md).
 
 > **Tóm tắt (tiếng Việt).** 11 bước, khoảng một giờ: (1) chạy `doctor.sh` trên VPS; (2) triển khai
 > cloud; (3) mở `https://<DOMAIN>/setup`, dán mã một lần, đặt mật khẩu, thêm mã vào ứng dụng xác thực;
