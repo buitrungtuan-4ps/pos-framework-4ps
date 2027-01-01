@@ -2,7 +2,7 @@
 // owns the subject. Moved out of `StoreHub.tsx` so a card with its own read can live in its own file
 // (UX Phase 4: the integrations card) without the hub growing past its size baseline.
 
-import { Show, type JSXElement } from "solid-js";
+import { createMemo, Show, type JSXElement } from "solid-js";
 
 import { Card, Skeleton } from "../../components/ui";
 import { KpiTile } from "../../components/kit";
@@ -53,7 +53,8 @@ export function HubCard<T>(props: {
         }
       >
         {(ready) => {
-          const rendered = props.children(ready().value);
+          // A figure read again is drawn again, in place.
+          const rendered = createMemo(() => props.children(ready().value));
           // The kit's tile rather than this card's own paragraph pair (V16): the hub had the only
           // figure-first rendering in the console, written here, so every other screen that wanted
           // one either did without or invented a second. `KpiTile` is that rendering, moved where
@@ -63,9 +64,9 @@ export function HubCard<T>(props: {
             <div data-outcome={props["data-outcome"]}>
               <KpiTile
                 label={props.title}
-                value={rendered.headline}
-                support={rendered.support}
-                tone={rendered.tone ?? "plain"}
+                value={rendered().headline}
+                support={rendered().support}
+                tone={rendered().tone ?? "plain"}
                 action={props.action?.(ready().value)}
               />
             </div>

@@ -50,10 +50,12 @@ import { formatAmount } from "../state/money";
 import { actingAdmin, storeId, tenantId } from "../state/session";
 import { CellCountryCard } from "../components/CellCountryCard";
 import { GetStarted } from "../components/GetStarted";
+import { createStoreDay } from "./hub/store-day";
 import { HubCard } from "./hub/HubCard";
+import { ReportCoverage } from "./reports/ReportCoverage";
 import { IntegrationsCard } from "./hub/IntegrationsCard";
 import { Button, Card, PageHeader, TextArea } from "../components/ui";
-import type { Alert, DailyRevenue, DailyRollup, FleetStore } from "../api/schemas";
+import type { Alert, DailyRollup, FleetStore } from "../api/schemas";
 
 /** Owner/Admin see money (revenue is T2); the server re-checks, so this only hides what would 403. */
 function canReadRevenue(): boolean {
@@ -75,8 +77,7 @@ function counted(day: DailyRollup | undefined, type: string): number {
 
 export function StoreHub() {
   const [fleet, setFleet] = createSignal<Panel<FleetStore>>(LOADING);
-  const [activity, setActivity] = createSignal<Panel<DailyRollup[]>>(LOADING);
-  const [revenue, setRevenue] = createSignal<Panel<DailyRevenue[]>>(LOADING);
+  const { activity, revenue } = createStoreDay(ACTIVITY_WINDOW_DAYS, canReadRevenue);
   const [alerts, setAlerts] = createSignal<Panel<Alert[]>>(LOADING);
   // Which nodes the cloud has published, so the Configuration card can name what a store is waiting
   // for rather than printing two version ULIDs at it (F4).
@@ -89,13 +90,9 @@ export function StoreHub() {
   // activity read covers `ACTIVITY_WINDOW_DAYS` for the stock card's sake.
   onScopedContext("store", (tenant, store) => {
     // Every card shows its skeleton again until the new store's answer arrives.
-    setFleet(LOADING); setActivity(LOADING); setRevenue(LOADING); setAlerts(LOADING);
+    setFleet(LOADING); setAlerts(LOADING);
     void panelOf(api.fleetStore(tenant, store), setFleet);
-    void panelOf(api.dailyRollups(tenant, store, { limit: ACTIVITY_WINDOW_DAYS }), setActivity);
     void panelOf(api.listAlerts(), setAlerts);
-    if (canReadRevenue()) {
-      void panelOf(api.dailyRevenue(tenant, store, { limit: 1 }), setRevenue);
-    }
   });
 
   // Whether this store has a region to show at all (ADR-0114). Narrowed on the panel's own state
@@ -173,6 +170,9 @@ export function StoreHub() {
         <GetStarted />
       </Show>
       <RequireContext need="store">
+        <div class="mb-3">
+          <ReportCoverage of="store" />
+        </div>
         <div class="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
           <HubCard
             title={t("hub.online.title")}

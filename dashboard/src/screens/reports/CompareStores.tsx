@@ -10,9 +10,11 @@ import { revenueByStore, type RevenueWindow } from "../../api/store-revenue";
 import { type Column, DataTable } from "../../components/kit";
 import { Banner, Button, Card } from "../../components/ui";
 import { t } from "../../i18n";
+import { followReports } from "../../lib/follow-reports";
 import { failureOf } from "../../lib/resource";
 import { createServerTable } from "../../lib/server-table";
 import { formatAmount } from "../../state/money";
+import { ReportCoverage } from "./ReportCoverage";
 
 const columns = (): Column<StoreRevenue>[] => [
   { key: "store", header: t("reports.crossStoreStore"), cell: (row) => row.name },
@@ -25,8 +27,10 @@ const columns = (): Column<StoreRevenue>[] => [
 
 function Comparison(props: { window: RevenueWindow }) {
   const table = createServerTable<StoreRevenue>((tenant, page) => revenueByStore(tenant, props.window, page));
+  followReports("chain", table.resource.refetch);
   return (
     <>
+      <ReportCoverage of="chain" window={() => props.window} />
       <Show when={failureOf(table.resource)}>{(message) => <Banner tone="danger" message={message()} />}</Show>
       <Show when={table.resource.value()}>
         {(loaded) => (

@@ -1195,3 +1195,60 @@ test("the flows this harness skips are exactly the ones that say so", () => {
   expect(skipped.map((declared) => declared.task)).toEqual(["Acknowledge a firing alert"]);
   expect(replayed.length).toBe(TASKS.length - skipped.length);
 });
+
+// A sale reaches the open store page by itself (ADR-0385): the batch is posted as a store posts it, the
+// projector counts it, the stream says so and the page reads the figure again. Nothing reloads the page.
+test("a sale shows on the open store page without a reload, and the page says how complete it is", async ({
+  browser,
+}) => {
+  const { tenant, store } = fixtures;
+  const { token } = await cloud.call("POST", "/admin/api-keys", {
+    tenant_id: tenant.tenant_id,
+    store_id: store.store_id,
+    scopes: ["publish_events", "read_config"],
+    label: "Replay",
+  });
+  const send = async (route, body) => {
+    const answer = await fetch(`${cloud.baseURL}/sync/stores/${store.store_id}/${route}`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    expect(answer.ok, `${route}: ${answer.status}`).toBe(true);
+  };
+  const money = (amount_minor) => ({ currency_code: "VND", amount_minor });
+  const sale = (n) => ({
+    event_id: `01KDQ0000000000000000000${n}0`,
+    event_type: "billing.bill.settled",
+    event_time: "2026-12-31T05:00:00Z",
+    business_date: "2026-12-31",
+    schema_version: 1,
+    tenant_id: tenant.tenant_id,
+    brand_id: "01KDQ000000000000000000001",
+    store_id: store.store_id,
+    device_id: "01KDQ000000000000000000002",
+    data: {
+      bill_id: `01KDQ0000000000000000000${n}1`,
+      receipt_number: n,
+      subtotal: money(731_000),
+      reduction_total: money(0),
+      service_charge: money(0),
+      tax_total: money(0),
+      rounding_adjustment: money(0),
+      total_due: money(731_000),
+      fee_lines: [],
+      tax_lines: [],
+    },
+  });
+  await send("heartbeat", {});
+  const { context, page } = await openConsole(browser);
+  await expect(page.getByTestId("report-coverage")).toContainText("Not complete");
+  await page.evaluate(() => (window.stillTheSamePage = true));
+  await send("events", { events: [sale(1)], all_sent: { age_ms: 15_000 } });
+  await expect(page.getByText(/731,000/)).toBeVisible();
+  await expect(page.getByTestId("report-coverage")).toContainText("Complete up to");
+  await send("events", { events: [sale(2)] });
+  await expect(page.getByText(/1,462,000/)).toBeVisible();
+  expect(await page.evaluate(() => window.stillTheSamePage)).toBe(true);
+  await context.close();
+});

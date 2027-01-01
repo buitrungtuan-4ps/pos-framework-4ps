@@ -125,6 +125,9 @@ async function tlsFront(directory, target) {
         },
       );
       upstream.on("error", () => outgoing.writeHead(502).end());
+      // A browser that leaves ends the request behind it, as a real front does: the cloud counts the streams
+      // a session holds open (ADR-0385).
+      outgoing.on("close", () => upstream.destroy());
       incoming.pipe(upstream);
     },
   );

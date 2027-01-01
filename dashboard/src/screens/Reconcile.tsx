@@ -9,6 +9,7 @@
 import { createSignal, Show } from "solid-js";
 
 import { api } from "../api/client";
+import { CheckFigures } from "./reports/CheckFigures";
 import { t } from "../i18n";
 import { formatCount, formatRelativeAge } from "../lib/format";
 import { ageAt } from "../lib/clock";
@@ -154,6 +155,7 @@ export function Reconcile() {
               }
             >
               <div class="flex flex-col gap-3">
+                <CheckFigures storeName={storeName()} />
                 <p class="text-sm text-ink-muted">
                   {t("reconcile.rebuildHint", { store: storeName() })}
                 </p>
