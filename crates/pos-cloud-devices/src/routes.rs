@@ -18,7 +18,7 @@ use pos_cloud_api::response::api_error;
 use pos_proto::ErrorStatus;
 use pos_proto::determinism::ClockSource;
 use pos_proto::ids::TenantId;
-use printers::{admin_set_printer_paper, set_drawer_attached, set_print_agent};
+use printers::{add_printer, admin_set_printer_paper, set_drawer_attached, set_print_agent};
 use proposals::{
     approve_device, list_pending_devices, list_store_devices, propose_device, reject_device,
 };
@@ -56,7 +56,8 @@ pub use revoke::device_revoke_router;
 pub use activation::{__path_admin_issue_activation_code, __path_admin_revoke_activation_codes};
 pub use claims::__path_admin_bind_claim;
 pub use printers::{
-    __path_admin_set_printer_paper, __path_set_drawer_attached, __path_set_print_agent,
+    __path_add_printer, __path_admin_set_printer_paper, __path_set_drawer_attached,
+    __path_set_print_agent,
 };
 pub use proposals::{__path_approve_device, __path_list_pending_devices, __path_reject_device};
 pub use publish::__path_admin_publish_devices;
@@ -125,6 +126,7 @@ where
             "/admin/devices/terminals",
             post(create_terminal::<D, A, K, C>),
         )
+        .route("/admin/devices/printers", post(add_printer::<D, A, K, C>))
         .route(
             "/admin/devices/proposals/{id}/agent",
             post(set_print_agent::<D, A, K, C>),

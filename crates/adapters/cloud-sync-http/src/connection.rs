@@ -538,9 +538,12 @@ impl CloudConnection {
         let stream = TcpStream::connect(address)
             .await
             .map_err(|error| TransportError::new(format!("{CONNECT_FAILED}: {error}")))?;
-        // Small requests share the connection; none should wait for another's acknowledgement.
+        // Small requests share the connection; none should wait for another's acknowledgement. And when a
+        // dead one is closed, what it still held is thrown away: otherwise the system goes on trying to
+        // deliver it, and a batch that says "this is all there was" could arrive minutes late.
         stream
             .set_nodelay(true)
+            .and_then(|()| stream.set_zero_linger())
             .map_err(|error| TransportError::new(format!("{CONNECT_FAILED}: {error}")))?;
         // SNI and certificate verification bind to the hostname, not the dialled address.
         let server_name = ServerName::try_from(self.host.to_string()).map_err(|_ignored| {

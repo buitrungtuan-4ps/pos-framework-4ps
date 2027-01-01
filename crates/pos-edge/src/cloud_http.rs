@@ -42,7 +42,7 @@ use crate::heartbeat_client::{HeartbeatError, HeartbeatReport, HeartbeatTranspor
 /// How long any one request may take, end to end (resolve → connect → handshake → send → read). A
 /// black-hole cloud must never wedge a loop; a timeout is an ordinary transport failure the loop
 /// backs off from, and the store keeps trading locally meanwhile (ADR-0001).
-const REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
+const REQUEST_TIMEOUT: Duration = cloud_sync_http::REQUEST_TIMEOUT;
 
 /// How long a relay pull may take. The cloud **parks** a pull with nothing to give for up to 20
 /// seconds ([ADR-0061](../../../docs/adr/0061-order-relay.md)) before answering with an empty batch,

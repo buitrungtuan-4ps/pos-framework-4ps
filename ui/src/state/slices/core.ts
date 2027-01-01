@@ -226,6 +226,10 @@ export interface StoreShape {
   // (ADR-0218): `false` until it lands, and from an edge older than the setting, whose own settle
   // still refuses.
   checkBeforePayment: boolean;
+  // How the store stands with its country (ADR-0390): the till warns while it is not `COUNTRY_ACTING`.
+  countryStanding: string;
+  // Whether a manager may ask HQ to correct a paid bill with an e-invoice (`einvoice.invoiced_correction`).
+  mayAskHqCorrection: boolean;
   // Which ways the store takes a discount, from the same read (ADR-0314 decision 5): a
   // `DISCOUNT_ENTRY_*` token. An amount only until the read lands, and from an edge older than the
   // setting, which takes nothing else.
@@ -350,6 +354,8 @@ const [state, setState] = createStore<StoreShape>({
   splitWaysMax: null,
   walkInChannel: null,
   checkBeforePayment: false,
+  countryStanding: "COUNTRY_ACTING",
+  mayAskHqCorrection: false,
   discountEntry: "DISCOUNT_ENTRY_AMOUNT",
   partPayments: false,
   walkInChannels: {},

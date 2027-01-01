@@ -173,7 +173,7 @@
   "error.drawer_changed": "That drawer changed on another device. Look at the list again and try again.",
   "error.drawer_day_ended": "This drawer's shift began on an earlier business day. Count and close it on the Shift screen before it takes more cash. Cards still work.",
   "error.drawer_not_a_till": "That till is no longer one of the store's. Look at the list again.",
-  "error.e_invoice_issued": "A legal invoice was issued for this bill, so it cannot be voided here. HQ corrects it, or a manager asks HQ below where the store allows it.",
+  "error.e_invoice_issued": "A legal invoice was issued for this bill, so it cannot be voided here. HQ corrects it in POS Console, on the E-invoices screen.",
   "error.correction_not_needed": "HQ does not need to correct this bill: it has no e-invoice, HQ already approved it, or the store may void it here.",
   "error.order_type_not_offered": "This store no longer offers that order type. Pick another one.",
   "error.sale_source_not_offered": "This store no longer lists that order source. Pick another one.",
@@ -964,5 +964,9 @@
   "nav.signout_failed": "The store server did not sign you out, so this till may still be signed in as you. Sign out again before you leave it.",
   "kiosk.still_there": "Are you still there?",
   "kiosk.still_there_detail": "Tap below to keep your order. In {count, plural, one {# second} other {# seconds}} it will be cleared for the next guest.",
-  "kiosk.keep_ordering": "Keep my order"
+  "kiosk.keep_ordering": "Keep my order",
+  "country.none_title": "This store has no country yet",
+  "country.none_detail": "It opens no bill until HQ chooses the country in POS Console, under Settings, Store profile and language, and applies it.",
+  "country.not_carried_title": "This store server has no rules for the store's country",
+  "country.not_carried_detail": "Selling goes on, but the country's tax and invoice checks are not applied. Ask HQ to update the store server."
 }

@@ -537,29 +537,30 @@ fn a_copy_reads_its_buyer_back_until_the_record_is_scrubbed() {
 #[test]
 fn modifier_rows_are_kept_where_the_country_requires_them_and_the_store_has_not_made_them_optional()
 {
+    use crate::app::country::{CountryLaw, StoreCountry};
     use pos_proto::receipt::{PublishedReceipt, ReceiptModifierRows};
     use pos_proto::wire_enum::Open;
 
-    let store = |rows: ReceiptModifierRows| {
+    let required = |rows: ReceiptModifierRows, law: Option<bool>| {
         let edge = edge();
         let mut session = (*edge.session()).clone();
         session.receipt = PublishedReceipt {
             modifier_rows: Open::from_known(rows),
             ..PublishedReceipt::default()
         };
+        session.country = Some(StoreCountry {
+            code: pos_proto::locale::CountryCode::VN,
+            law: Some(CountryLaw {
+                modifier_rows: law,
+                ..CountryLaw::default()
+            }),
+        });
         edge.apply_session(session);
-        edge
+        edge.modifier_rows_required()
     };
-    let unspecified = store(ReceiptModifierRows::Unspecified);
-    let optional = store(ReceiptModifierRows::Optional);
-    assert!(!unspecified.modifier_rows_required());
-    assert!(!optional.modifier_rows_required());
-
-    unspecified.require_modifier_rows(false);
-    optional.require_modifier_rows(false);
-    assert!(unspecified.modifier_rows_required());
-    assert!(!optional.modifier_rows_required());
-
-    optional.require_modifier_rows(true);
-    assert!(optional.modifier_rows_required());
+    assert!(!required(ReceiptModifierRows::Unspecified, None));
+    assert!(!required(ReceiptModifierRows::Optional, None));
+    assert!(required(ReceiptModifierRows::Unspecified, Some(false)));
+    assert!(!required(ReceiptModifierRows::Optional, Some(false)));
+    assert!(required(ReceiptModifierRows::Optional, Some(true)));
 }

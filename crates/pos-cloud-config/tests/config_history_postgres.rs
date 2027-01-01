@@ -222,11 +222,15 @@ async fn a_superseded_version_keeps_ids_alone_and_a_store_behind_gets_the_whole_
         { "id": "01J0000000000000000000EMP1" }, { "id": "01J0000000000000000000EMP2" },
     ]);
     for held in published {
-        let VersionLookup::Found(kept) = trees.version(tenant, store, held).await.expect("read")
-        else {
-            panic!("the version is kept");
-        };
-        assert_eq!(kept.effective["permissions"]["staff"], ids_alone, "{held}");
+        // The console reads no version the cloud published by itself (ADR-0368); `store-postgres` holds
+        // that one to the same rule in the table.
+        if held != automatic {
+            let kept = trees.version(tenant, store, held).await.expect("read");
+            let VersionLookup::Found(kept) = kept else {
+                panic!("the version is kept");
+            };
+            assert_eq!(kept.effective["permissions"]["staff"], ids_alone, "{held}");
+        }
         let state: ConfigTreeState = trees
             .load(tenant, store)
             .await

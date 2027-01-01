@@ -175,7 +175,8 @@ curl -X POST https://<your DOMAIN>/admin/setup \
   rotate the password:** change it at your mail provider, put the new one in `cloud.toml`, restart
   `pos_cloud`. Stores keep selling through the restart.
 - **How the rollup projector runs** ([ADR-0305](adr/0305-the-rollup-is-kept-in-rows-by-day-and-by-bill-and-projected-concurrently.md)).
-  `projector_interval_secs` (default 30) sets how often a pass starts. `[projector]` in
+  Events are counted within about a quarter of a second of arriving (ADR-0385); `projector_interval_secs`
+  (default 30) sets how often every store is swept besides, which catches a store whose pass failed. `[projector]` in
   `secrets/cloud.toml` sets `concurrency`, how many stores a pass projects at once (default 8, from
   1 to 64), and `kept_days`, how many business days each store's settled bills and orders are kept
   so a later void can take them back (default 7, from 1 to 366, counted back from the store's newest

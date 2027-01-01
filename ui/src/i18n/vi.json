@@ -173,7 +173,7 @@
   "error.drawer_changed": "Két này vừa thay đổi trên máy khác. Hãy xem lại danh sách rồi thử lại.",
   "error.drawer_day_ended": "Ca của ngăn kéo tiền này bắt đầu từ ngày kinh doanh trước. Hãy kiểm đếm và đóng ca ở màn hình Ca trước khi nhận thêm tiền mặt. Vẫn thanh toán bằng thẻ được.",
   "error.drawer_not_a_till": "Quầy thu ngân đó không còn thuộc cửa hàng. Hãy xem lại danh sách.",
-  "error.e_invoice_issued": "Hóa đơn này đã được xuất hóa đơn điện tử, nên không thể hủy tại đây. HQ sẽ điều chỉnh, hoặc quản lý gửi HQ bên dưới nếu cửa hàng cho phép.",
+  "error.e_invoice_issued": "Hóa đơn này đã được xuất hóa đơn điện tử nên không thể hủy tại đây. HQ điều chỉnh trên POS Console, mục Hóa đơn điện tử.",
   "error.correction_not_needed": "HQ không cần điều chỉnh hóa đơn này: hóa đơn chưa có hóa đơn điện tử, HQ đã duyệt, hoặc cửa hàng được hủy tại đây.",
   "error.order_type_not_offered": "Cửa hàng không còn loại đơn này. Hãy chọn loại khác.",
   "error.sale_source_not_offered": "Cửa hàng không còn nguồn đơn này. Hãy chọn nguồn khác.",
@@ -964,5 +964,9 @@
   "nav.signout_failed": "Máy chủ cửa hàng chưa đăng xuất cho bạn, nên máy này có thể vẫn đang đăng nhập bằng tên bạn. Hãy đăng xuất lại trước khi rời máy.",
   "kiosk.still_there": "Quý khách còn ở đây không?",
   "kiosk.still_there_detail": "Chạm vào nút bên dưới để giữ món đã gọi. Sau {count} giây, đơn sẽ được xóa để phục vụ khách tiếp theo.",
-  "kiosk.keep_ordering": "Giữ đơn của tôi"
+  "kiosk.keep_ordering": "Giữ đơn của tôi",
+  "country.none_title": "Cửa hàng này chưa có quốc gia",
+  "country.none_detail": "Chưa mở được hóa đơn cho đến khi HQ chọn quốc gia trên POS Console, mục Cài đặt, Hồ sơ cửa hàng và ngôn ngữ, rồi áp dụng.",
+  "country.not_carried_title": "Máy chủ cửa hàng chưa có quy định của quốc gia này",
+  "country.not_carried_detail": "Vẫn bán hàng bình thường, nhưng chưa áp dụng các kiểm tra về thuế và hóa đơn của quốc gia. Hãy nhờ HQ cập nhật máy chủ cửa hàng."
 }

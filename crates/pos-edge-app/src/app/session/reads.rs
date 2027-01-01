@@ -5,6 +5,7 @@
 //! capabilities, the tenders, the floor and the station a line is routed to, and the builders that
 //! put each in place.
 
+use crate::app::country::{CountryLaw, StoreCountry};
 use std::collections::BTreeMap;
 
 use pos_core::business_date::{CutoffHour, StoreTimeZone, local_time};
@@ -108,6 +109,12 @@ impl EdgeSession {
             granted: Permission::ALL.iter().copied().collect(),
             capabilities: CapabilityContext::full_service(),
             published_flags: BTreeMap::new(),
+            // The country whose money this is, with a law that states nothing. A store server starts on
+            // [`Self::before_setup`] instead, which has none.
+            country: Some(StoreCountry {
+                code: pos_proto::locale::CountryCode::VN,
+                law: Some(CountryLaw::default()),
+            }),
             currency: CurrencyCode::VND,
             // Zero, because the bootstrap currency is the đồng and the đồng has no subunit. A
             // *named* fallback for a named currency, not a default standing in for an unknown one:
