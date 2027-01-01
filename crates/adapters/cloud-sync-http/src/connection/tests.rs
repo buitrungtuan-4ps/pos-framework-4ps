@@ -383,6 +383,23 @@ async fn a_merely_slow_cloud_gets_one_batch_more_and_not_every_batch_twice() {
     );
 }
 
+/// What a batch says of the outbox counts on this: its second try ends with the request, not later
+/// (ADR-0385 decision 4).
+#[tokio::test]
+async fn a_second_try_lives_no_longer_than_the_request() {
+    let identity = Identity::new();
+    let silent = StandIn::start(&identity, BOTH, |_path| Box::pin(core::future::pending())).await;
+    let connection = identity.connection_to(&[silent.address]);
+    let started = Instant::now();
+    let limit = Duration::from_secs(5);
+    let answer = connection
+        .send(&asking("/events", Again::AfterSilence), limit)
+        .await;
+    assert!(answer.is_err());
+    assert!(started.elapsed() < limit + Duration::from_secs(1));
+    assert_eq!(silent.asked().len(), 2, "the second try was made");
+}
+
 #[tokio::test]
 async fn a_request_that_broke_is_sent_again_only_where_it_may_be() {
     let identity = Identity::new();
