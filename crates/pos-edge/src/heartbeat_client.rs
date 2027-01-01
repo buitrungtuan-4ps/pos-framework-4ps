@@ -60,6 +60,7 @@ use pos_proto::ids::DeviceId;
 use crate::app::{ConfigWakeReport, DeviceRead, Edge, RefusedPackage};
 use crate::clock::SystemClock;
 use crate::lease_state::LeaseAuthority;
+use crate::outbox_report::{AllSent, all_sent, outbox_depth};
 use crate::print_agent::{AgentBacklog, PrintAgents};
 
 /// A failure of the heartbeat transport itself — the cloud is unreachable or refused the ping.
@@ -122,6 +123,8 @@ pub struct HeartbeatReport {
     pub disk: Option<crate::disk::DiskSpace>,
     /// How many paired devices last used HTTP and HTTPS (ADR-0281), or `None` if not looked at.
     pub store_lan_devices: Option<(u32, u32)>,
+    /// When the store found nothing waiting to be sent, or `None` if something was or it did not look.
+    pub all_sent: Option<AllSent>,
 }
 
 /// Adds a report's `config_wake` and `devices` fields to a heartbeat body, each only when the
@@ -139,6 +142,9 @@ pub fn insert_delivery_fields(
     if let Some((http, https)) = report.store_lan_devices {
         let counts = serde_json::json!({ "http": http, "https": https });
         fields.insert("store_lan_devices".to_owned(), counts);
+    }
+    if let Some(all_sent) = report.all_sent {
+        fields.insert("all_sent".to_owned(), all_sent.to_json());
     }
     if let Some(disk) = report.disk {
         fields.insert(
@@ -300,6 +306,7 @@ where
             devices: Some(self.device_reads().snapshot()),
             disk: None,
             store_lan_devices: None,
+            all_sent: all_sent(self).await,
         }
     }
 }
@@ -390,6 +397,7 @@ where
                 .flatten(),
             None => None,
         };
+        let all_sent = all_sent(&self.edge).await;
         HeartbeatReport {
             outbox_depth: outbox_depth(&self.edge).await,
             lease_generation,
@@ -402,6 +410,7 @@ where
                 .store_lan_devices
                 .as_ref()
                 .map(|seen| seen.counts(now_ms)),
+            all_sent,
         }
     }
 }
@@ -428,28 +437,6 @@ fn standings(backlogs: &[AgentBacklog], now_ms: i64) -> Vec<PrintAgentStanding> 
             }),
         })
         .collect()
-}
-
-/// How far behind the store's event publishing is, or `None` if its log could not be read.
-///
-/// Deliberately not "0 on failure": zero is the *good* answer, so reporting it for a store whose log
-/// is unreadable would report the healthiest possible state for the least healthy one.
-async fn outbox_depth<S>(edge: &Arc<Edge<S>>) -> Option<u64>
-where
-    S: EdgeStore + Send + Sync,
-{
-    match edge.store().outbox_depth(edge.store_id()).await {
-        Ok(depth) => {
-            // The same depth the status bar grades (ADR-0137): recording it here is what logs a
-            // threshold crossing on a box nobody is looking at.
-            edge.sync().record_depth(depth, tokio::time::Instant::now());
-            Some(depth)
-        }
-        Err(error) => {
-            tracing::warn!(%error, "could not read the outbox depth; the heartbeat reports none");
-            None
-        }
-    }
 }
 
 /// The heartbeat client: a transport to the cloud, where to read the report, and the interval
@@ -724,6 +711,7 @@ mod tests {
                 devices: None,
                 disk: None,
                 store_lan_devices: None,
+                all_sent: None,
             }
         }
     }
@@ -742,6 +730,7 @@ mod tests {
                 devices: None,
                 disk: None,
                 store_lan_devices: None,
+                all_sent: None,
             }
         }
     }
@@ -856,6 +845,7 @@ mod tests {
                 devices: None,
                 disk: None,
                 store_lan_devices: None,
+                all_sent: None,
             }),
             "the last beat carries the drained zero and the generation this box held — the two \
              facts the cloud's clear is keyed on"
@@ -885,6 +875,7 @@ mod tests {
                 devices: None,
                 disk: None,
                 store_lan_devices: None,
+                all_sent: None,
             }),
             "the depth the source read is the depth the transport sent"
         );

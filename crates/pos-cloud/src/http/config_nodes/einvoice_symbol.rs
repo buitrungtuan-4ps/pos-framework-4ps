@@ -21,20 +21,18 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{post, put};
 use pos_cloud_api::console::require_permission;
 use pos_cloud_api::response::{api_error_with_details, parse_ulid_fields, service_unavailable};
-use pos_country::CountryModule;
 use pos_proto::ErrorStatus;
 use pos_proto::determinism::ClockSource;
 use pos_proto::einvoice::{InvoiceSymbol, PublishedEInvoice};
 use pos_proto::ids::{StoreId, TenantId};
-use pos_proto::time::Timestamp;
 use serde::{Deserialize, Serialize};
 
 use crate::audit::AuditRecorder;
 use crate::auth::admin::{AdminContext, AdminStore};
 use crate::auth::console_rbac::ConsolePermission;
 use crate::config_tree::{ConfigLevel, ConfigTreeStore};
+use crate::einvoice::store_date::{StorePlace, local_date, store_place};
 use crate::einvoice::symbols::{AllocateError, SymbolLedger, SymbolRecord, SymbolSource, allocate};
-use crate::http::locale_node::published_country;
 use crate::http::{Json, PublishedConfig};
 use crate::lease::LeaseStore;
 
@@ -151,7 +149,8 @@ where
         admitted(&state, &headers, &request.tenant_id, &request.store_id).await?;
     let symbol = InvoiceSymbol::parse(&request.symbol).ok_or_else(not_a_symbol)?;
     let countries = crate::countries::registry();
-    let module = store_country(&state, &countries, tenant_id, store_id).await?;
+    let place = placed(&state, tenant_id, store_id).await?;
+    let module = place.country.and_then(|code| countries.get(code));
     if module.is_some_and(|module| !module.is_valid_invoice_symbol(symbol.as_str())) {
         return Err(not_a_symbol());
     }
@@ -208,7 +207,8 @@ where
         (status = 412, description = "Every attempt to write the store's configuration lost a race \
                                       with another publish: try again", body = crate::openapi_admin::ErrorResponse),
         (status = 422, description = "The store's country has no allocation rule, or the store has published no country: \
-                                      type the symbol by hand (`E_INVOICE_SYMBOL_NO_RULE` on `symbol`)", body = crate::openapi_admin::ErrorResponse),
+                                      type the symbol by hand (`E_INVOICE_SYMBOL_NO_RULE` on `symbol`), or it has published no \
+                                      timezone, which the year is read in (`TIMEZONE_NOT_PUBLISHED`)", body = crate::openapi_admin::ErrorResponse),
         (status = 503, description = "The configuration store or the ledger is unreachable", body = crate::openapi_admin::ErrorResponse),
     ),
     tag = "config nodes",
@@ -227,8 +227,21 @@ where
     let (context, tenant_id, store_id) =
         admitted(&state, &headers, &request.tenant_id, &request.store_id).await?;
     let countries = crate::countries::registry();
-    let module = store_country(&state, &countries, tenant_id, store_id).await?;
+    let place = placed(&state, tenant_id, store_id).await?;
+    let module = place.country.and_then(|code| countries.get(code));
     let now = state.clock.now();
+    // The year on the store's own calendar (ADR-0391 decision 2).
+    let date = place
+        .zone
+        .as_ref()
+        .and_then(|zone| local_date(now, zone))
+        .ok_or_else(|| {
+            api_error_with_details(
+                ErrorStatus::Unprocessable,
+                "the store has no timezone published, so the year of its symbol cannot be told: publish its profile and language first",
+                &[("store_id", "TIMEZONE_NOT_PUBLISHED")],
+            )
+        })?;
     let generation = current_generation(&state, tenant_id, store_id).await;
     let record = allocate(
         state.ledger.as_ref(),
@@ -236,7 +249,7 @@ where
         tenant_id,
         Some(store_id),
         generation,
-        utc_year(now),
+        date.year(),
         now,
     )
     .await
@@ -287,13 +300,12 @@ where
     Ok((context, TenantId::new(tenant_id), StoreId::new(store_id)))
 }
 
-/// The store's published country's module, or `None` where it has published none.
-async fn store_country<'r, Cfg, A, C>(
+/// Where the store is published to be: nowhere for one that has published nothing.
+async fn placed<Cfg, A, C>(
     state: &EInvoiceSymbolState<Cfg, A, C>,
-    countries: &'r pos_country::CountryRegistry,
     tenant_id: TenantId,
     store_id: StoreId,
-) -> Result<Option<&'r dyn CountryModule>, Response>
+) -> Result<StorePlace, Response>
 where
     Cfg: ConfigTreeStore,
 {
@@ -304,8 +316,8 @@ where
         .map_err(|_| service_unavailable("configuration"))?;
     Ok(tree
         .as_ref()
-        .and_then(|tree| published_country(&tree.record))
-        .and_then(|code| countries.get(code)))
+        .map(|tree| store_place(&tree.record))
+        .unwrap_or_default())
 }
 
 /// The store's lease generation, where it has one and it can be read; the ledger records it as a
@@ -391,21 +403,6 @@ fn symbol_field_node(
     (PublishedEInvoice::NODE.to_owned(), node)
 }
 
-/// The calendar year of `now` in UTC: the year a symbol is allocated for (ADR-0240 decision 3).
-pub(crate) fn utc_year(now: Timestamp) -> i16 {
-    let days = now.as_milliseconds_since_epoch().div_euclid(86_400_000);
-    // Civil-from-days (the proleptic Gregorian calendar), as the submitter's day count inverts.
-    let shifted = days + 719_468;
-    let era = shifted.div_euclid(146_097);
-    let day_of_era = shifted - era * 146_097;
-    let year_of_era =
-        (day_of_era - day_of_era / 1_460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
-    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
-    let month_from_march = (5 * day_of_year + 2) / 153;
-    let year = year_of_era + era * 400 + i64::from(month_from_march >= 10);
-    i16::try_from(year).unwrap_or(i16::MAX)
-}
-
 fn allocate_refusal(error: &AllocateError) -> Response {
     match error {
         AllocateError::NoRule => api_error_with_details(
@@ -436,25 +433,4 @@ fn not_a_symbol() -> Response {
         "the symbol is not one the store's country writes",
         &[("symbol", "INVALID_FORMAT")],
     )
-}
-
-#[cfg(test)]
-mod tests {
-    use pos_proto::time::Timestamp;
-
-    use super::utc_year;
-
-    #[test]
-    fn the_year_of_an_instant_is_its_utc_year() {
-        for (millis, year) in [
-            (0, 1970),
-            (1_767_225_599_999, 2025),
-            (1_767_225_600_000, 2026),
-            (1_798_761_599_999, 2026),
-            (1_798_761_600_000, 2027),
-        ] {
-            let now = Timestamp::from_milliseconds_since_epoch(millis).expect("an instant");
-            assert_eq!(utc_year(now), year, "{millis}");
-        }
-    }
 }

@@ -142,17 +142,20 @@ way.
 
 ### The installer (Linux, recommended)
 
-Copy the `pos_edge` binary, the unit file from
-[`deploy/edge/pos-edge.service`](../../deploy/edge/pos-edge.service), and the downloaded
+On **Ubuntu 24.04** or newer. Copy the `pos-edge` binary of the release and the downloaded
 `install-pos-edge.sh` onto the machine, then:
 
 ```
-sudo sh install-pos-edge.sh ./pos-edge ./pos-edge.service
+sudo sh install-pos-edge.sh ./pos-edge
 ```
+
+On an older system, Debian 12 included, the released binary does not start (it needs glibc 2.39), and the
+installer says so and changes nothing.
 
 It creates the `pos` service account, lays out the update slots, writes both files with the right
 owners and modes, installs and enables the unit, and prints the status. Read it first if you like —
-every line is plain `sh` and nothing in it reaches the network. Running it again is safe: it
+every line is plain `sh`, and the only thing it fetches is the font that Vietnamese receipts need, where the
+machine has none. Running it again is safe: it
 refreshes the config, the unit and the rescue copy, and deliberately **leaves an already-installed
 binary alone** so a box that has updated itself over the air is not quietly rolled back to whatever
 binary you happened to be holding.

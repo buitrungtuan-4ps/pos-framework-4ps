@@ -41,7 +41,11 @@ where
         return None;
     };
     let client = CloudHttpClient::over(cloud, credential);
-    let handle = spawn_publisher(edge, HttpLink::new(client, edge.store_id()), shutdown_rx);
+    let handle = spawn_publisher(
+        edge,
+        HttpLink::new(client, edge.store_id()).for_the_outbox(),
+        shutdown_rx,
+    );
     tracing::info!("event publish enabled over HTTPS: the outbox is draining to the cloud");
     Some(handle)
 }

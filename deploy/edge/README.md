@@ -21,7 +21,7 @@ Use [`pos-edge.service`](pos-edge.service). The install steps are in its header 
 systemd sends `SIGTERM`; the edge drains in-flight requests before exiting, so a committed sale is
 durable and an interrupted one was never acknowledged.
 
-To turn a stock Debian 12 or Ubuntu 24.04 machine into a dedicated store box in one step, with an
+To turn a stock Ubuntu 24.04 machine into a dedicated store box in one step, with an
 optional full-screen till and a first boot that claims itself from the console, use
 [`deploy/appliance/provision.sh`](../appliance/provision.sh); the
 [appliance guide](../../docs/guides/appliance.md) walks through it. It lays out exactly this unit.

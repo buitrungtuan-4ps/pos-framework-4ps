@@ -38,7 +38,7 @@ the places people get stuck. Use fake data until [Go live](../go-live.md) says o
    workflow** ([Start from zero, Part 2](start-from-zero.md#part-2--deploy-the-cloud-to-a-vps-15-minutes)).
    Or on the VPS itself, from a clone of your fork, with the same two values:
    `cd deploy && DOMAIN=… ACME_EMAIL=… ./bootstrap.sh` ([`deploy/README.md`](../../deploy/README.md)).
-   Building on the VPS takes far more memory than running; the workflow builds in CI.
+   Building on the VPS needs 4 GB of memory, where running needs 2; the workflow builds in CI.
 3. **Enrol yourself.** The log prints a one-time setup token and the address to use it at. Open
    `https://<DOMAIN>/setup`, paste the token, choose a passphrase of 12 or more characters, and add the
    code the page shows to your authenticator app. It is shown once. Sign in at `https://<DOMAIN>/login`.
@@ -84,7 +84,7 @@ the places people get stuck. Use fake data until [Go live](../go-live.md) says o
 | Symptom | Cause and fix |
 |---|---|
 | The certificate never issues; the browser warns | `:80`/`:443` closed in the provider's firewall or security group, or `DOMAIN` does not point at the VPS. `doctor.sh` checks both from the box; the provider's firewall it cannot see |
-| The setup token scrolled away | It is printed on the first run only. On the VPS: `sudo grep '^admin_setup_token' ~/pos-cloud/deploy/secrets/cloud.toml` (or your clone's `deploy/secrets/`) |
+| The setup token scrolled away | It is printed on the first run only, and the run ends with the command that shows it again. On the VPS: `sudo grep '^admin_setup_token' ~/pos-cloud/deploy/secrets/cloud.toml` (or your clone's `deploy/secrets/`) |
 | The authenticator was lost | Re-run the deploy workflow with `reset_admin=true`; the reviewer approves it ([deploy runbook](../deploy-runbook.md), day-two) |
 | The wizard offers no setup file | The console was opened over `http`. Open it at `https://<DOMAIN>` |
 | The store PC's `/setup` says the cloud cannot be reached, or its certificate is not trusted | The PC's internet, or something intercepting HTTPS on the shop's network; a company-CA certificate needs `cloud_ca_file` ([Bring a store online, step 3](bring-a-store-online.md#step-3--activate-the-store)) |

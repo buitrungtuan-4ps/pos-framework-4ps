@@ -96,6 +96,92 @@ async fn approved_devices_compile_into_the_published_config_node() {
     );
 }
 
+/// A printer is added in the console by its address: nothing finds one on the network, so without this
+/// only a store's API key could name one. It waits for approval as a store's own proposal does, and
+/// reaches the store once approved and published.
+#[tokio::test]
+async fn a_printer_added_by_its_address_is_approved_and_published() {
+    let router = device_publish_app(&FakeKeys::default(), FakeConfigTrees::default());
+    let cookie = admin_cookie(&router).await;
+    let store_ulid = store_id().as_ulid().to_string();
+    let tenant_ulid = tenant().as_ulid().to_string();
+    let add = |name: &str, address: &str| {
+        router.clone().oneshot(post_with_cookie(
+            "/admin/devices/printers",
+            &serde_json::json!({
+                "tenant_id": tenant_ulid, "store_id": store_ulid, "name": name, "address": address,
+            }),
+            &cookie,
+        ))
+    };
+
+    for (name, address, field, reason) in [
+        ("", "192.168.1.50", "name", "REQUIRED"),
+        ("Counter", " ", "address", "REQUIRED"),
+        (
+            "Counter",
+            "http://192.168.1.50",
+            "address",
+            "INVALID_FORMAT",
+        ),
+        ("Counter", "192.168.1.50 9100", "address", "INVALID_FORMAT"),
+    ] {
+        let refused = add(name, address).await.expect("route the printer");
+        assert_eq!(
+            refused.status(),
+            StatusCode::BAD_REQUEST,
+            "{name:?} {address:?}"
+        );
+        let body = json_body(refused).await.to_string();
+        assert!(body.contains(field) && body.contains(reason), "{body}");
+    }
+
+    let created = add("Counter", " 192.168.1.50:9100 ")
+        .await
+        .expect("route the printer");
+    assert_eq!(created.status(), StatusCode::CREATED);
+    let body = json_body(created).await;
+    assert_eq!(
+        body["status"], "pending",
+        "approving it is still an act of its own"
+    );
+    let id = body["id"].as_str().expect("an id").to_owned();
+
+    let approved = router
+        .clone()
+        .oneshot(post_with_cookie(
+            &format!(
+                "/admin/devices/proposals/{id}/approve?tenant_id={tenant_ulid}&connection=network"
+            ),
+            &serde_json::json!({}),
+            &cookie,
+        ))
+        .await
+        .expect("route the approval");
+    assert!(approved.status().is_success());
+    let published = router
+        .clone()
+        .oneshot(post_with_cookie(
+            "/admin/devices/publish",
+            &serde_json::json!({ "tenant_id": tenant_ulid, "store_id": store_ulid }),
+            &cookie,
+        ))
+        .await
+        .expect("route the publish");
+    assert_eq!(json_body(published).await["device_count"], 1);
+    let effective = router
+        .oneshot(get_with_cookie(
+            &format!("/admin/stores/{store_ulid}/config?tenant_id={tenant_ulid}"),
+            &cookie,
+        ))
+        .await
+        .expect("route the config read");
+    let document = json_body(effective).await;
+    let device = &document["devices"]["devices"][0];
+    assert_eq!(device["address"], "192.168.1.50:9100");
+    assert_eq!(device["kind"], "DEVICE_KIND_PRINTER");
+}
+
 /// A terminal is created in the console, and the publish carries it rather than skipping it
 /// (**ADR-0112**).
 ///

@@ -228,6 +228,10 @@ preflight() {
     die "no systemctl here: the store runs as a systemd service, and this box does not use systemd"
   if [ -n "$BINARY" ]; then
     [ -f "$BINARY" ] || die "no such file: $BINARY"
+    local missing
+    missing=$(ldd "$BINARY" 2>&1 | grep "not found" || true)
+    [ -z "$missing" ] || die "this Linux is too old for this pos-edge: use Ubuntu 24.04 (nothing was changed)
+$missing"
   elif [ ! -e "$BIN/current" ]; then
     die "no pos-edge is installed here yet: pass --binary <path to the pos-edge release binary>"
   fi

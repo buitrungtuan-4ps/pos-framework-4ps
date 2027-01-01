@@ -1,6 +1,6 @@
 // A manager asks HQ to correct a paid bill whose e-invoice was issued (ADR-0245 route b, ADR-0250).
-// Offered where the bill's void was refused because of its invoice: the store's route may send it
-// to HQ (`einvoice.invoiced_correction`), and the edge decides whether it does. Nothing is voided and
+// Offered where the bill's void was refused because of its invoice and the store's route lets a
+// manager ask (`einvoice.invoiced_correction`, never under HQ only); the edge still decides. Nothing is voided and
 // no money moves; once HQ approves, the manager voids the bill on the same panel, once. The reason
 // and the manager's code and PIN are the ones the void was tried with.
 
