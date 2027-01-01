@@ -279,6 +279,16 @@ where
             get(admin_delivery_reconciliation::<S, R, K, C, A, T, W>),
         )
         .route(
+            "/admin/reports/coverage",
+            get(pos_cloud_reports::coverage::admin_report_coverage::<
+                R,
+                K,
+                C,
+                A,
+                PublishedTillNames<T>,
+            >),
+        )
+        .route(
             "/admin/reports/revenue-by-store",
             get(admin_revenue_by_store::<R, K, C, A, PublishedTillNames<T>>),
         )

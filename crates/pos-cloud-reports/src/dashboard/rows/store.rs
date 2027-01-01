@@ -13,6 +13,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use pos_cloud_api::paging::{Page, PageRequest};
 use pos_ports::event_store::LogPosition;
 use pos_proto::ids::{StoreId, TenantId};
+use store_postgres::StoreReportedRow;
 
 use super::counted::CountedIds;
 use super::{BillRow, Changes, DayRow, OrderRow, RollupHead, RollupRows};
@@ -190,6 +191,14 @@ pub trait RollupStore: Sync {
         _keep_days: u32,
     ) -> impl Future<Output = Result<u64, RollupError>> + Send;
 
+    /// How far one store has reported, or each of the tenant's active ones (ADR-0385 decision 5).
+    fn reported(
+        &self,
+        tenant: TenantId,
+        store_id: Option<StoreId>,
+        window: &RollupWindow,
+    ) -> impl Future<Output = Result<Vec<StoreReportedRow>, RollupError>> + Send;
+
     /// Makes the store's days in `window` due for a check against the log at once, and says how many
     /// (ADR-0385 decision 9). None, for a store that keeps no checks.
     fn ask_check(
@@ -233,6 +242,11 @@ pub trait WholeRollup: Sync {
 
     /// What each store took, for a test of the read that compares them. No store, unless it says.
     fn stores_revenue(&self, _tenant: TenantId) -> Vec<StoreRevenue> {
+        Vec::new()
+    }
+
+    /// How far each store has reported, for a test of what says so. No store, unless it says.
+    fn stores_reported(&self, _tenant: TenantId) -> Vec<StoreReportedRow> {
         Vec::new()
     }
 }
@@ -379,6 +393,19 @@ impl<R: WholeRollup> RollupStore for R {
         let at = |count: u32| usize::try_from(count).unwrap_or(usize::MAX);
         let rows = stores.into_iter().skip(at(page.offset()));
         Ok(Page::new(rows.take(at(page.limit())).collect(), total))
+    }
+
+    async fn reported(
+        &self,
+        tenant: TenantId,
+        store_id: Option<StoreId>,
+        _window: &RollupWindow,
+    ) -> Result<Vec<StoreReportedRow>, RollupError> {
+        let mut stores = self.stores_reported(tenant);
+        if let Some(asked) = store_id {
+            stores.retain(|row| row.store_id == asked.to_string());
+        }
+        Ok(stores)
     }
 
     async fn prune_kept(
