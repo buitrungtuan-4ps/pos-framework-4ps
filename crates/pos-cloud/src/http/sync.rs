@@ -20,8 +20,8 @@ use serde::{Deserialize, Serialize};
 use crate::auth::apikey::{ApiKeyStore, Scope};
 use crate::auth::bearer::{authenticate, require_scope, require_store};
 use crate::config_tree::{
-    CapabilityValidator, ConfigStoreError, ConfigTree, ConfigTreeStore, DeviceReadBeat, DiskBeat,
-    StoreLanBeat, SyncOutcome,
+    AllSentBeat, CapabilityValidator, ConfigStoreError, ConfigTree, ConfigTreeStore,
+    DeviceReadBeat, DiskBeat, StoreLanBeat, SyncOutcome,
 };
 use crate::fleet::PrintAgentStanding;
 use crate::http::config_publish::strip_tree_version;
@@ -280,17 +280,36 @@ where
         }
         (outcome, _) => outcome,
     };
-    let (at, beats) = (
-        (grant.tenant(), store_id, now),
-        (&report.disk, &report.store_lan_devices),
-    );
+    let at = (grant.tenant(), store_id, now);
+    let beats = (&report.disk, &report.store_lan_devices);
     let recorded = match recorded {
         Ok(()) => record_machine_beats(&app.config_trees, at, beats).await,
         outcome => outcome,
     };
     match recorded {
-        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Ok(()) => {
+            record_all_sent(&app.config_trees, at, report.all_sent).await;
+            StatusCode::NO_CONTENT.into_response()
+        }
         Err(error) => config_store_error_response(&error),
+    }
+}
+
+/// Records up to when the store has sent everything, by the cloud's clock. A failure is logged and not
+/// answered: the events are stored, and the next statement says the same of a later instant.
+async fn record_all_sent<T: ConfigTreeStore>(
+    config_trees: &T,
+    (tenant, store_id, now): (TenantId, StoreId, Timestamp),
+    beat: Option<AllSentBeat>,
+) {
+    let Some((beat, until)) = beat.and_then(|beat| Some((beat, beat.sent_until(now)?))) else {
+        return;
+    };
+    if let Err(error) = config_trees
+        .record_all_sent(tenant, store_id, until, beat.last_event_id)
+        .await
+    {
+        tracing::warn!(%store_id, %error, "recording up to when a store has sent everything failed");
     }
 }
 
@@ -382,6 +401,10 @@ pub const MAX_PUBLISHED_EVENTS_BYTES: usize = 4 * 1024 * 1024;
 #[derive(Debug, Deserialize, utoipa::ToSchema)]
 struct PublishedEvents {
     events: Vec<EventEnvelope<RawPayload>>,
+    /// That these events were all the store had left to send, and how long ago (ADR-0385 decision 4).
+    /// Absent when there is more behind them. Its `last_event_id` is not read: it is the batch's last.
+    #[serde(default)]
+    all_sent: Option<AllSentBeat>,
 }
 
 /// What a publish came to: how many envelopes, counted from the first, the cloud holds. Always the
@@ -442,11 +465,11 @@ where
     K: ApiKeyStore + Clone + Send + Sync + 'static,
     C: ClockSource + Clone + Send + Sync + 'static,
     A: Clone + Send + Sync + 'static,
-    T: Clone + Send + Sync + 'static,
+    T: ConfigTreeStore + Clone + Send + Sync + 'static,
     W: Clone + Send + Sync + 'static,
 {
-    let store_id = match publishing_store(&app, &headers, &store_id).await {
-        Ok(store_id) => store_id,
+    let (tenant, store_id) = match publishing_store(&app, &headers, &store_id).await {
+        Ok(key) => key,
         Err(refusal) => return refusal,
     };
     let batch = match serde_json::from_slice::<PublishedEvents>(&body) {
@@ -472,14 +495,25 @@ where
             "every event in a batch must belong to the store it is published for",
         );
     }
+    // Read before the batch is stored: what the store says is an age, and storing takes time too.
+    let now = app.clock.now();
     match app.cloud.ingest(&batch.events).await {
-        Ok(_outcome) => (
-            StatusCode::OK,
-            Json(PublishedEventsAccepted {
-                accepted: batch.events.len(),
-            }),
-        )
-            .into_response(),
+        Ok(_outcome) => {
+            let last_event_id = batch.events.last().map(|event| event.event_id);
+            let beat = batch.all_sent.filter(|_| last_event_id.is_some());
+            let beat = beat.map(|beat| AllSentBeat {
+                last_event_id,
+                ..beat
+            });
+            record_all_sent(&app.config_trees, (tenant, store_id, now), beat).await;
+            (
+                StatusCode::OK,
+                Json(PublishedEventsAccepted {
+                    accepted: batch.events.len(),
+                }),
+            )
+                .into_response()
+        }
         Err(error) => error_response(&error),
     }
 }
@@ -529,8 +563,8 @@ where
     T: Clone + Send + Sync + 'static,
     W: Clone + Send + Sync + 'static,
 {
-    let store_id = match publishing_store(&app, &headers, &store_id).await {
-        Ok(store_id) => store_id,
+    let (_, store_id) = match publishing_store(&app, &headers, &store_id).await {
+        Ok(key) => key,
         Err(refusal) => return refusal,
     };
     let hello = match serde_json::from_slice::<pos_proto::protocol::Hello>(&body) {
@@ -562,7 +596,7 @@ async fn publishing_store<S, R, K, C, A, T, W>(
     app: &CloudApp<S, R, K, C, A, T, W>,
     headers: &HeaderMap,
     store_id: &str,
-) -> Result<StoreId, Response>
+) -> Result<(TenantId, StoreId), Response>
 where
     K: ApiKeyStore + Send + Sync,
     C: ClockSource + Send + Sync,
@@ -576,7 +610,7 @@ where
         Err(refusal) => return Err(refusal),
     };
     require_store(&grant, store_id).map_err(IntoResponse::into_response)?;
-    Ok(store_id)
+    Ok((grant.tenant(), store_id))
 }
 
 /// What a heartbeat may carry beyond "I am here" ([ADR-0068](../../../docs/adr/0068-fleet-liveness.md)).
@@ -634,6 +668,11 @@ struct HeartbeatBody {
     /// or `None` when the store said nothing about them, which leaves what was recorded alone.
     #[serde(default)]
     store_lan_devices: Option<StoreLanBeat>,
+    /// That the store had nothing left to send, and when
+    /// ([ADR-0385](../../../docs/adr/0385-a-report-is-live-says-up-to-when-it-is-complete-and-is-checked-against-the-log.md)
+    /// decision 4), or `None` when something waited or the store did not say.
+    #[serde(default)]
+    all_sent: Option<AllSentBeat>,
 }
 
 /// Reads a heartbeat's optional body. An empty body is the older edge and yields the default —
