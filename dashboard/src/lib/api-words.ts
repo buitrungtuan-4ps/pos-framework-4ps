@@ -53,6 +53,7 @@ export const REASON_WORDS: Readonly<Record<string, MessageKey>> = {
   NOT_FOUND: "errors.reason.NOT_FOUND",
   NOT_PUBLISHED: "errors.reason.NOT_PUBLISHED",
   NOT_ON_MENU: "errors.reason.NOT_ON_MENU",
+  COUNTRY_NOT_CARRIED: "errors.reason.COUNTRY_NOT_CARRIED",
   NOT_AVAILABLE: "errors.reason.NOT_AVAILABLE",
   TAX_RATE_NOT_CONFIGURED: "errors.reason.TAX_RATE_NOT_CONFIGURED",
   CURRENCY_MISMATCH: "errors.reason.CURRENCY_MISMATCH",

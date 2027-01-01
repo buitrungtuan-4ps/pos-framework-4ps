@@ -90,3 +90,67 @@ pub fn is_valid_tax_code(country: Option<StoreCountry>, tax_code: &str) -> bool 
         .and_then(|country| registry.get(country.code))
         .is_none_or(|module| module.is_valid_tax_code(tax_code))
 }
+
+/// What a heartbeat says of the store's country (ADR-0390 decision 3), so that HQ is told of a store whose
+/// release lacks its rules.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CountryReport {
+    /// The published country, or `None` where the store holds none.
+    pub published: Option<CountryCode>,
+    /// The countries this release has rules for.
+    pub carried: Vec<CountryCode>,
+}
+
+impl CountryReport {
+    /// The report of a store whose published country is `country`.
+    #[must_use]
+    pub fn of(country: Option<StoreCountry>) -> Self {
+        Self {
+            published: country.map(|country| country.code),
+            carried: registry().country_codes(),
+        }
+    }
+
+    /// The heartbeat body's `country` field: `{published, carried}`, `published` `null` where the store
+    /// holds none.
+    #[must_use]
+    pub fn to_json(&self) -> serde_json::Value {
+        let carried: Vec<&str> = self.carried.iter().map(CountryCode::as_str).collect();
+        serde_json::json!({
+            "published": self.published.as_ref().map(CountryCode::as_str),
+            "carried": carried,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{CountryCode, CountryReport};
+    use crate::heartbeat_client::{HeartbeatReport, insert_delivery_fields};
+
+    /// The body says the published country and those carried, `null` for none, and nothing when the source
+    /// did not look (ADR-0390).
+    #[test]
+    fn the_heartbeat_body_carries_the_country_or_nothing() {
+        let code = |text| CountryCode::parse(text).expect("a country");
+        let mut report = HeartbeatReport::default();
+        let mut fields = serde_json::Map::new();
+        insert_delivery_fields(&mut fields, &report);
+        assert!(!fields.contains_key("country"));
+        report.country = Some(CountryReport {
+            published: Some(code("TH")),
+            carried: vec![code("JP"), code("VN")],
+        });
+        insert_delivery_fields(&mut fields, &report);
+        assert_eq!(
+            fields["country"],
+            serde_json::json!({ "published": "TH", "carried": ["JP", "VN"] })
+        );
+        report.country = Some(CountryReport {
+            published: None,
+            carried: vec![],
+        });
+        insert_delivery_fields(&mut fields, &report);
+        assert!(fields["country"]["published"].is_null());
+    }
+}

@@ -59,6 +59,7 @@ use pos_proto::ids::DeviceId;
 
 use crate::app::{ConfigWakeReport, DeviceRead, Edge, RefusedPackage};
 use crate::clock::SystemClock;
+use crate::countries::CountryReport;
 use crate::lease_state::LeaseAuthority;
 use crate::outbox_report::{AllSent, all_sent, outbox_depth};
 use crate::print_agent::{AgentBacklog, PrintAgents};
@@ -125,6 +126,10 @@ pub struct HeartbeatReport {
     pub store_lan_devices: Option<(u32, u32)>,
     /// When the store found nothing waiting to be sent, or `None` if something was or it did not look.
     pub all_sent: Option<AllSent>,
+    /// The country published for the store and those this release carries
+    /// ([ADR-0390](../../../docs/adr/0390-a-store-server-carries-every-country-and-its-store-says-which-acts.md)),
+    /// or `None` if this source did not look.
+    pub country: Option<CountryReport>,
 }
 
 /// Adds a report's `config_wake` and `devices` fields to a heartbeat body, each only when the
@@ -142,6 +147,9 @@ pub fn insert_delivery_fields(
     if let Some((http, https)) = report.store_lan_devices {
         let counts = serde_json::json!({ "http": http, "https": https });
         fields.insert("store_lan_devices".to_owned(), counts);
+    }
+    if let Some(country) = &report.country {
+        fields.insert("country".to_owned(), country.to_json());
     }
     if let Some(all_sent) = report.all_sent {
         fields.insert("all_sent".to_owned(), all_sent.to_json());
@@ -306,6 +314,7 @@ where
             devices: Some(self.device_reads().snapshot()),
             disk: None,
             store_lan_devices: None,
+            country: None,
             all_sent: all_sent(self).await,
         }
     }
@@ -410,6 +419,7 @@ where
                 .store_lan_devices
                 .as_ref()
                 .map(|seen| seen.counts(now_ms)),
+            country: Some(CountryReport::of(self.edge.session().country)),
             all_sent,
         }
     }
@@ -705,13 +715,7 @@ mod tests {
             HeartbeatReport {
                 outbox_depth: Some(self.0.load(Ordering::SeqCst)),
                 lease_generation: Some(4),
-                print_agents: None,
-                package: None,
-                config_wake: None,
-                devices: None,
-                disk: None,
-                store_lan_devices: None,
-                all_sent: None,
+                ..HeartbeatReport::default()
             }
         }
     }
@@ -724,13 +728,7 @@ mod tests {
             HeartbeatReport {
                 outbox_depth: self.0,
                 lease_generation: None,
-                print_agents: None,
-                package: None,
-                config_wake: None,
-                devices: None,
-                disk: None,
-                store_lan_devices: None,
-                all_sent: None,
+                ..HeartbeatReport::default()
             }
         }
     }
@@ -839,13 +837,7 @@ mod tests {
             Some(HeartbeatReport {
                 outbox_depth: Some(0),
                 lease_generation: Some(4),
-                print_agents: None,
-                package: None,
-                config_wake: None,
-                devices: None,
-                disk: None,
-                store_lan_devices: None,
-                all_sent: None,
+                ..HeartbeatReport::default()
             }),
             "the last beat carries the drained zero and the generation this box held — the two \
              facts the cloud's clear is keyed on"
@@ -869,13 +861,7 @@ mod tests {
             Some(HeartbeatReport {
                 outbox_depth: Some(42),
                 lease_generation: None,
-                print_agents: None,
-                package: None,
-                config_wake: None,
-                devices: None,
-                disk: None,
-                store_lan_devices: None,
-                all_sent: None,
+                ..HeartbeatReport::default()
             }),
             "the depth the source read is the depth the transport sent"
         );
