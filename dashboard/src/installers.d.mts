@@ -29,9 +29,6 @@ export interface InstallerValues {
 }
 
 export declare const DEFAULT_BIND_PORT: string;
-export declare const FLEET_STREAM: string;
-export declare const FLEET_SUBJECT: string;
-export declare const NATS_CLIENT_PORT: string;
 export declare const WINDOWS_ROOT: string;
 
 export declare function configToml(v: InstallerValues): string;
