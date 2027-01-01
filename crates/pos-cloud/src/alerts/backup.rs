@@ -41,6 +41,9 @@ fn words(reason: &str) -> &str {
         "objects_not_restored" => {
             "pictures and archives have not been brought back: run recovery/objects.sh restore"
         }
+        "objects_vanished" => {
+            "many pictures and archives are gone from this server at once; their copy was left as it is"
+        }
         "drill_old" => "no drill has recovered the copies lately",
         "disk_filling" => "the database's disk is filling up",
         "archiving_fails" => "PostgreSQL cannot keep its log",

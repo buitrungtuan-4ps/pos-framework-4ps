@@ -22,6 +22,7 @@ case "$(cat "$STATE/problem" 2>/dev/null || true)" in
   differs) reasons+=(copy_differs) ;;
 esac
 if [ -n "$(objects_waiting)" ]; then reasons+=(objects_not_restored)
+elif [ -e "$STATE/objects.vanished" ]; then reasons+=(objects_vanished)
 elif [ "$(since objects)" -gt 3600 ]; then reasons+=(objects_not_copied); fi
 drilled="$(since drilled)"
 if [ ! -e "$STATE/drilled" ]; then drilled="$(since installed)"; fi
