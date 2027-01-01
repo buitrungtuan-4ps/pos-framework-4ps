@@ -60,19 +60,12 @@ async fn a_store_one_version_behind_is_sent_the_whole_document_at_once() {
             .await
             .expect("route the publish");
         assert_eq!(published.status(), StatusCode::OK);
-        etag = published
-            .headers()
-            .get(axum::http::header::ETAG)
-            .and_then(|tag| tag.to_str().ok())
-            .expect("the write's version")
-            .to_owned();
         let body = json_body(published).await;
-        versions.push(
-            body["config_version_id"]
-                .as_str()
-                .expect("an id")
-                .to_owned(),
-        );
+        etag = body["config_version_id"]
+            .as_str()
+            .expect("an id")
+            .to_owned();
+        versions.push(etag.clone());
     }
     let token = issue_store_key(&keys, tenant(), store_id(), &[Scope::ReadConfig]);
 
