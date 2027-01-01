@@ -146,22 +146,19 @@ pub struct StoreRevenueRow {
 }
 
 /// `totals`: each active store's bills and takings per currency, over the newest `$4` of its days
-/// between `$2` and `$3`.
-const STORE_REVENUE: &str = "WITH dated AS ( \
-         SELECT store_id, revenue, \
-                row_number() OVER (PARTITION BY store_id ORDER BY business_date DESC) AS newest \
-         FROM rollup_days \
-         WHERE tenant_id = $1 AND revenue IS NOT NULL \
-           AND ($2::text IS NULL OR business_date >= $2::text::date) \
-           AND ($3::text IS NULL OR business_date <= $3::text::date) \
-     ), days AS ( \
-         SELECT store_id, day.currency_code, day.bills, day.net \
-         FROM dated, jsonb_to_record(revenue) AS day(currency_code text, bills bigint, net bigint) \
-         WHERE newest <= $4 AND day.currency_code <> '' \
-     ), totals AS ( \
+/// between `$2` and `$3`. A day's three figures are columns beside its key in the table's index, so a chain of
+/// a thousand stores is compared without opening a day's product mix, which is most of its row.
+const STORE_REVENUE: &str = "WITH totals AS ( \
          SELECT s.store_id, s.name, COALESCE(d.currency_code, '') AS currency_code, \
                 COALESCE(sum(d.bills), 0)::bigint AS bills, COALESCE(sum(d.net), 0)::bigint AS net \
-         FROM stores s LEFT JOIN days d ON d.store_id = s.store_id \
+         FROM stores s LEFT JOIN LATERAL ( \
+             SELECT day.currency_code, day.bills, day.net FROM rollup_days day \
+             WHERE day.tenant_id = s.tenant_id AND day.store_id = s.store_id \
+               AND day.net IS NOT NULL \
+               AND ($2::text IS NULL OR day.business_date >= $2::text::date) \
+               AND ($3::text IS NULL OR day.business_date <= $3::text::date) \
+             ORDER BY day.business_date DESC LIMIT $4 \
+         ) d ON d.currency_code <> '' \
          WHERE s.tenant_id = $1 AND s.status = 'active' \
          GROUP BY s.store_id, s.name, d.currency_code \
      )";

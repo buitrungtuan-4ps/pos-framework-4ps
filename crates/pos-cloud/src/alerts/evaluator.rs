@@ -320,12 +320,6 @@ async fn deliver_opened<Ch: AlertChannel + Sync>(
 
 /// Runs the alert evaluator until `shutdown` resolves. Each tick gathers the read models, evaluates
 /// the conditions, reconciles them against the store, and records its own health.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "the read models, the task-health and alert stores, the optional channel, the \
-              clock, thresholds, interval and shutdown; bundling them further would just \
-              be unpacked here, as the sibling loops' runs are"
-)]
 pub async fn run<Rg, Fl, Wh, Th, Al, Ch, C>(
     models: ReadModels<Rg, Fl, Wh>,
     task_health: Th,

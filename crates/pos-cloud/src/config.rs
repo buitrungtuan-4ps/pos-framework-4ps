@@ -607,7 +607,8 @@ impl CloudConfig {
             })
         {
             return Err(serde::de::Error::custom(format!(
-                "`{key}` configures the event bus, which the cloud no longer has: remove it. Stores \
+                "`{key}` configures the event bus, which the cloud no longer has: delete it from \
+                 cloud.toml, with the lines below it if it is a table, and start the cloud again. Stores \
                  send their events over HTTPS (ADR-0363)"
             )));
         }

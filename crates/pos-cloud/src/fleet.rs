@@ -158,6 +158,9 @@ pub struct FleetRow {
     /// The room left on the store's database volume, and when the heartbeat said so (ADR-0284), or
     /// `None` if no heartbeat ever has: an older edge, or one whose reading failed.
     pub disk: Option<ReportedDisk>,
+    /// The country published for the store as its server holds it, and those its release carries (ADR-0390), or
+    /// `None` if no heartbeat ever said so: an older edge.
+    pub country: Option<crate::config_tree::CountryBeat>,
 }
 
 /// The room left on a store's database volume as its heartbeat reported it (ADR-0284).

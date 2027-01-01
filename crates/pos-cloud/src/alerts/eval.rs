@@ -98,6 +98,7 @@ pub fn evaluate(
             firing.extend(relay_backlog(tenant.tenant_id, row, now_ms, thresholds));
             firing.extend(print_agent_stalled(tenant.tenant_id, row, thresholds));
             firing.extend(store_disk_low(tenant.tenant_id, row, thresholds));
+            firing.extend(country_not_carried(tenant.tenant_id, row));
         }
         for hook in &tenant.disabled_webhooks {
             firing.push(webhook_disabled(tenant.tenant_id, hook));
@@ -289,6 +290,26 @@ fn store_disk_low(
     })
 }
 
+/// A store whose release has no rules for the country published for it (ADR-0390 decision 3): it sells, and
+/// no country's rules act. Silent for a store that never reported its country.
+fn country_not_carried(tenant: TenantId, row: &FleetRow) -> Option<FiringAlert> {
+    let country = row.country.as_ref()?.not_carried()?;
+    Some(FiringAlert::new(
+        AlertKind::CountryNotCarried,
+        Some(tenant),
+        row.store_id.to_string(),
+        format!(
+            "\u{201c}{}\u{201d} runs a release without the rules of its country ({country})",
+            row.name
+        ),
+        json!({
+            "store_id": row.store_id.to_string(),
+            "country": country,
+            "installed_version": row.installed_version,
+        }),
+    ))
+}
+
 fn webhook_disabled(tenant: TenantId, hook: &WebhookRef) -> FiringAlert {
     FiringAlert::new(
         AlertKind::WebhookDisabled,
@@ -400,6 +421,7 @@ mod tests {
             config_wake: None,
             devices: None,
             disk: None,
+            country: None,
         }
     }
 
@@ -656,6 +678,37 @@ mod tests {
             firing.is_empty(),
             "neither a store that said nothing nor one that said it has none raises an alert: {firing:?}"
         );
+    }
+
+    /// ADR-0390 decision 3: a store alerts while its release has no rules for its own country, and only then.
+    #[test]
+    fn a_store_whose_release_lacks_its_country_raises_country_not_carried() {
+        use crate::config_tree::CountryBeat;
+        let now = ts(10_000_000);
+        let fires = |country: Option<CountryBeat>| {
+            let mut row = store_row(1, "Store", Some(10_000_000));
+            row.country = country;
+            evaluate(
+                now,
+                &AlertThresholds::default(),
+                &one_tenant(vec![row]),
+                &[],
+                None,
+            )
+            .into_iter()
+            .any(|alert| alert.kind == AlertKind::CountryNotCarried)
+        };
+        let beat = |published: Option<&str>, carried: &[&str]| {
+            Some(CountryBeat {
+                published: published.map(str::to_owned),
+                carried: carried.iter().map(|&code| code.to_owned()).collect(),
+            })
+        };
+        assert!(fires(beat(Some("TH"), &["JP", "VN"])));
+        assert!(fires(beat(Some("VN"), &[])), "a release without any");
+        assert!(!fires(beat(Some("VN"), &["JP", "VN"])));
+        assert!(!fires(beat(None, &["JP", "VN"])), "none is published");
+        assert!(!fires(None), "an older edge says nothing");
     }
 
     /// ADR-0284: a store's disk alerts below 10% or below 2 GiB, critical below half of either, and a

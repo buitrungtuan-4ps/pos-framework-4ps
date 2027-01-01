@@ -169,6 +169,20 @@ A whole fleet, measured the same way: 1,000 stores, each with 30 day rows and on
 
 Both fit inside the 30 s interval. The one-blob projector, from the single-store figures above, would have taken about 390 s for the idle pass and about 1,000 s for the busy one at day 30, and both grew with every trading day. Concurrency overlaps database round trips on one task; above about 8 the folds' own CPU, on that one task, is what remains, and the database pool (16 connections) caps it.
 
+### What a live, checked report costs
+
+Measured on the same shared machine ([ADR-0385](adr/0385-a-report-is-live-says-up-to-when-it-is-complete-and-is-checked-against-the-log.md)), PostgreSQL 16, 1,000 stores with 90 trading days each and 80 dishes a day:
+
+| What | How often | Time of one |
+|---|---|---|
+| Asking which stores have events to count | 4 a second a cell | 0.5 ms |
+| Reading every store's cursor for the open consoles | 4 a second a node, while one is open | 0.2 ms |
+| How complete a chain's report is | At most once in 5 s an open chain screen | 1 ms |
+| The chain's stores compared, newest 90 days | At most once in 5 s an open chain screen, when a figure moved | 40 ms (713 ms before the day's three figures were kept in its index) |
+| A closed day worked out again from its events and compared, 4,000 events a day | Once a day a store | 0.18 s in a release build |
+
+So 20 open chain screens cost the database about 0.17 of one core while the chain sells, and next to nothing while it does not: a store in contact moves only the time it has reported up to, and no figure is read again for that. The checks of 1,000 stores take about 3 minutes of one core a day.
+
 ## 10. More than one cloud node
 
 A cell may run more than one `pos_cloud` node over its one PostgreSQL ([ADR-0309](adr/0309-the-clouds-background-jobs-run-on-one-node-under-a-postgresql-lease.md)). Every node serves HTTP. The background jobs that must not run twice each run on **one node at a time**, the one that holds the job's lease: a PostgreSQL session advisory lock (`pos_cloud.job/<name>`) on a connection each node keeps outside its pool.

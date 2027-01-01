@@ -301,6 +301,7 @@ fn spawn_store_loops(edge: &Arc<Edge<SqliteStore>>, chain: SqliteStore, config: 
 /// the only process that owns the store (ADR-0055 Amendment 1).
 fn self_test(config_path: &std::path::Path) -> Result<(), EdgeError> {
     let config = EdgeConfig::load(config_path)?;
+    pos_edge::config::refuse_bus_address(std::env::var("POS_EDGE_NATS_URL").ok().as_deref())?;
     tracing::info!(
         version = pos_edge::VERSION,
         store_id = %config.store_id,

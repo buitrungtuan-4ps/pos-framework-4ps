@@ -10151,7 +10151,7 @@
             }
           },
           "422": {
-            "description": "The store's configuration would not validate with the node",
+            "description": "The store last said that its release has no rules for a new `country_code` (`COUNTRY_NOT_CARRIED`, ADR-0390), or its configuration would not validate with the node",
             "content": {
               "application/json": {
                 "schema": {
@@ -23367,7 +23367,7 @@
         ],
         "responses": {
           "200": {
-            "description": "A stream of `changed` events, the first at once, each `{\"store_ids\": [...]}` with the stores whose reports changed, or none where more than 50 did: read the figures again. It ends after five minutes, and the next one asks for the session and its role again (ADR-0385). No figure",
+            "description": "A stream of `changed` events, the first at once, each `{\"store_ids\": [...]}` with the stores whose figures changed, or none where more than 50 did: read the figures again. `reported` is the same for stores of which only the time they have reported up to moved. It ends after five minutes, and the next one asks for the session and its role again (ADR-0385). No figure",
             "content": {
               "text/event-stream": {
                 "schema": {

@@ -75,6 +75,10 @@ pub enum AlertKind {
     /// ([ADR-0284](../../../../docs/adr/0284-a-store-reports-its-free-disk-and-the-cloud-alerts-before-it-fills.md)).
     /// A warning, critical below half of either threshold; clears once space is back.
     StoreDiskLow,
+    /// A store runs a release without the rules of its own country, so it sells under none
+    /// ([ADR-0390](../../../../docs/adr/0390-a-store-server-carries-every-country-and-its-store-says-which-acts.md)
+    /// decision 3). Clears once it runs one that has them.
+    CountryNotCarried,
     /// Events of a store arrived after ones with higher ids
     /// ([ADR-0349](../../../../docs/adr/0349-a-reader-of-the-log-pages-by-where-the-event-was-stored.md)
     /// decision 6). Clears 24 hours after the last one.
@@ -117,6 +121,7 @@ impl AlertKind {
         Self::ChainBroken,
         Self::EInvoiceOverdue,
         Self::StoreDiskLow,
+        Self::CountryNotCarried,
         Self::EventsArrivedLate,
         Self::OrdersUnserved,
         Self::OrdersExpired,
@@ -138,6 +143,7 @@ impl AlertKind {
             Self::ChainBroken => "chain_broken",
             Self::EInvoiceOverdue => "einvoice_overdue",
             Self::StoreDiskLow => "store_disk_low",
+            Self::CountryNotCarried => "country_not_carried",
             Self::EventsArrivedLate => "events_arrived_late",
             Self::OrdersUnserved => "orders_unserved",
             Self::OrdersExpired => "orders_expired",
@@ -181,6 +187,7 @@ impl AlertKind {
             | Self::ChainBroken
             | Self::EInvoiceOverdue
             | Self::EventsMissing
+            | Self::CountryNotCarried
             | Self::ReportsDiffer
             | Self::BackupBehind => AlertSeverity::Critical,
         }

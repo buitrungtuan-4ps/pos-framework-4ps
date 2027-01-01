@@ -1550,7 +1550,10 @@ CREATE TABLE rollup_days (
     written_position bigint DEFAULT 0 NOT NULL,
     to_check boolean DEFAULT true NOT NULL,
     check_asked boolean DEFAULT false NOT NULL,
-    CONSTRAINT rollup_days_pkey PRIMARY KEY (tenant_id, store_id, business_date)
+    currency_code text GENERATED ALWAYS AS (revenue ->> 'currency_code'::text) STORED,
+    bills bigint GENERATED ALWAYS AS ((revenue ->> 'bills'::text)::bigint) STORED,
+    net bigint GENERATED ALWAYS AS ((revenue ->> 'net'::text)::bigint) STORED,
+    CONSTRAINT rollup_days_pkey PRIMARY KEY (tenant_id, store_id, business_date) INCLUDE (currency_code, bills, net)
 );
 CREATE INDEX rollup_days_to_check ON rollup_days USING btree (tenant_id, store_id, business_date) WHERE to_check;
 ALTER TABLE rollup_days ENABLE ROW LEVEL SECURITY;
@@ -1832,6 +1835,8 @@ CREATE TABLE store_liveness (
     lan_http_devices integer,
     lan_https_devices integer,
     lan_devices_reported_at bigint,
+    country_report jsonb,
+    country_reported_at bigint,
     CONSTRAINT store_liveness_pkey PRIMARY KEY (tenant_id, store_id)
 );
 ALTER TABLE store_liveness ENABLE ROW LEVEL SECURITY;

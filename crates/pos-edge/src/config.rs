@@ -289,7 +289,8 @@ impl EdgeConfig {
         // By name, where `deny_unknown_fields` would only call it unknown.
         if toml::from_str::<toml::Table>(text).is_ok_and(|table| table.contains_key("nats")) {
             return Err(EdgeError::Config(format!(
-                "remove the [nats] table: {NO_BUS}"
+                "delete the [nats] table from config.toml, its header and the `stream` and `subject` \
+                 lines below it, and start the store again: {NO_BUS}"
             )));
         }
         toml::from_str(text).map_err(EdgeError::ConfigParse)
@@ -320,10 +321,11 @@ const NO_BUS: &str = "the store has no event bus any more and sends its events o
 /// # Errors
 ///
 /// [`EdgeError::Config`] if it names one.
-pub(crate) fn refuse_bus_address(address: Option<&str>) -> Result<(), EdgeError> {
+pub fn refuse_bus_address(address: Option<&str>) -> Result<(), EdgeError> {
     match address {
         Some(address) if !address.trim().is_empty() => Err(EdgeError::Config(format!(
-            "remove POS_EDGE_NATS_URL from the environment file: {NO_BUS}"
+            "delete the POS_EDGE_NATS_URL line from the environment file and start the store again: \
+             {NO_BUS}"
         ))),
         _ => Ok(()),
     }
@@ -491,6 +493,22 @@ mod tests {
             config.cloud_ca_file.as_deref(),
             Some(Path::new("/etc/pos-edge/cloud-ca.pem")),
         );
+    }
+
+    /// The file the appliance writes, which the console's build holds to be the wizard's own word for
+    /// word: a new store names no bus (ADR-0363), so it sends its events over HTTPS.
+    #[test]
+    fn the_file_a_new_store_is_given_names_no_bus() {
+        let script = include_str!("../../../deploy/appliance/provision.sh");
+        let (_, template) = script
+            .split_once("cat <<'POS_EDGE_CONFIG'\n")
+            .expect("the template");
+        let (template, _) = template.split_once("\nPOS_EDGE_CONFIG\n").expect("its end");
+        let text = template
+            .replace("@STORE_ID@", "01JQ0000000000000000000001")
+            .replace("@CLOUD_URL@", "https://cloud.example.com");
+        let config = EdgeConfig::from_toml_str(&text).expect("a file that named one is refused");
+        assert!(config.cloud_url.is_some());
     }
 
     #[test]
