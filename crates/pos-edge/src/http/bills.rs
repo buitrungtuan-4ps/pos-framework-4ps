@@ -370,14 +370,14 @@ where
         return bad_request("this store does not accept one of those payment methods as tender");
     }
     // The buyer, when this is a B2B sale (ADR-0107). Its registration number is checked for
-    // *shape* by the compiled-in country module and never for existence: existence is a call to the
+    // *shape* by the module of the store's country and never for existence: existence is a call to the
     // authority, and a cashier has to be able to take a corporate customer's number with the line
     // down. A country this build does not carry stores the number unchecked, which is the same
     // posture the cloud takes for a store profile it cannot validate.
     let buyer = request.buyer.and_then(BuyerRequest::into_details);
     if let Some(buyer) = buyer.as_ref()
         && let Some(tax_code) = buyer.tax_code.as_ref()
-        && !tax_code_is_well_formed(tax_code)
+        && !crate::countries::is_valid_tax_code(session.country, tax_code)
     {
         return bad_request("that is not a well-formed tax code for this country");
     }
@@ -517,17 +517,6 @@ where
         receipt_print: printed.as_wire(),
     })
     .into_response()
-}
-
-/// Whether a buyer's registration number is well formed for the country this binary carries.
-///
-/// A build with no `country-*` feature carries an empty registry and accepts anything: refusing
-/// every corporate invoice because nobody compiled a country in would make the store *less* able to
-/// trade than before the field existed. A build that does carry one applies it — format only.
-fn tax_code_is_well_formed(tax_code: &str) -> bool {
-    crate::countries::registry()
-        .modules()
-        .all(|module| module.is_valid_tax_code(tax_code))
 }
 
 /// Maps a bill command outcome to a response.

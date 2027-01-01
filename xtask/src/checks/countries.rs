@@ -19,7 +19,10 @@
 //! 1. the directory name is a lower-case ISO 3166-1 alpha-2 code;
 //! 2. it holds a `Cargo.toml` whose package is named `pos-country-<cc>`;
 //! 3. it is listed in the workspace `members`;
-//! 4. at least one binary crate declares a `country-<cc>` feature enabling it.
+//! 4. at least one binary crate declares a `country-<cc>` feature enabling it;
+//! 5. `pos-edge` enables it by default, but for the reference module `zz`
+//!    ([ADR-0390](../../../docs/adr/0390-a-store-server-carries-every-country-and-its-store-says-which-acts.md)
+//!    decision 6): the release builds the default, and a country left out is a law no store applies.
 //!
 //! Rule 4 has nothing to check until `pos_edge` and `pos_cloud` exist (`docs/roadmap.md` P5 and P7).
 //! Rather than pass silently and start enforcing by surprise, the check *reports* that it found no
@@ -126,13 +129,42 @@ fn country_findings(tree: &Tree, name: &str, manifest: Option<&str>) -> Vec<Find
     let mut findings = Vec::new();
     findings.extend(misnamed_package(&rel, manifest, &expected_package));
     findings.extend(not_a_member(&rel, &tree.members));
-    findings.extend(not_selectable(
-        &rel,
-        name,
-        &expected_package,
-        &tree.binaries,
-    ));
+    // One missing feature is one finding: a country no binary can select is in no default either.
+    findings.extend(
+        not_selectable(&rel, name, &expected_package, &tree.binaries)
+            .or_else(|| not_in_the_store_server(name, &tree.binaries)),
+    );
     findings
+}
+
+/// The binary every store runs, and the reference module it leaves out.
+const STORE_SERVER: &str = "crates/pos-edge/Cargo.toml";
+const REFERENCE_MODULE: &str = "zz";
+
+/// Rule 5: the store server enables the country by default.
+fn not_in_the_store_server(name: &str, binaries: &[(String, String)]) -> Option<Finding> {
+    let (path, manifest) = binaries.iter().find(|(path, _)| path == STORE_SERVER)?;
+    let feature = format!("country-{name}");
+    let parsed: toml::Value = toml::from_str(manifest).ok()?;
+    let enabled = parsed
+        .get("features")
+        .and_then(|features| features.get("default"))
+        .and_then(toml::Value::as_array)
+        .is_some_and(|default| default.iter().any(|entry| entry.as_str() == Some(&feature)));
+    if enabled || name == REFERENCE_MODULE {
+        return None;
+    }
+    Some(
+        Finding::new(
+            path.clone(),
+            RULE,
+            format!(
+                "`{feature}` is not in the store server's default features, so no released store \
+                 server applies this country's law (ADR-0390)"
+            ),
+        )
+        .with_hint(format!("add \"{feature}\" to `default` in {STORE_SERVER}")),
+    )
 }
 
 /// Rule 1: the directory name is a country code.
@@ -340,6 +372,7 @@ mod tests {
     use super::{Tree, check, declares_feature, is_country_code, package_name, workspace_members};
 
     const WIRED_BINARY: &str = "[package]\nname = \"pos_edge\"\n[features]\n\
+                                default = [\"country-vn\"]\n\
                                 country-vn = [\"dep:pos-country-vn\"]\n";
 
     /// A tree whose `members` are `members`, with one binary manifest when `binary` is given.
@@ -453,6 +486,37 @@ mod tests {
 
         let no_binary = tree(&["countries/vn"], None, &[("vn", Some(vn.as_str()))]);
         assert!(check(&no_binary).is_empty());
+    }
+
+    #[test]
+    fn a_country_the_store_server_leaves_out_of_its_default_is_reported() {
+        let binary = WIRED_BINARY.replace("default = [\"country-vn\"]", "default = []");
+        let vn = manifest("pos-country-vn");
+        let left_out = tree(
+            &["countries/vn"],
+            Some(&binary),
+            &[("vn", Some(vn.as_str()))],
+        );
+        assert_eq!(
+            reported(&left_out),
+            [
+                "crates/pos-edge/Cargo.toml: `country-vn` is not in the store server's default \
+                 features, so no released store server applies this country's law (ADR-0390)"
+            ]
+        );
+        // The reference module is no market, and stays out.
+        let zz = manifest("pos-country-zz");
+        let binary = format!("{WIRED_BINARY}country-zz = [\"dep:pos-country-zz\"]\n");
+        let reference = tree(
+            &["countries/zz"],
+            Some(&binary),
+            &[("zz", Some(zz.as_str()))],
+        );
+        assert!(
+            reported(&reference).is_empty(),
+            "{:?}",
+            reported(&reference)
+        );
     }
 
     #[test]

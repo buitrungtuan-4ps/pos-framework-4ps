@@ -964,5 +964,9 @@
   "nav.signout_failed": "Máy chủ cửa hàng chưa đăng xuất cho bạn, nên máy này có thể vẫn đang đăng nhập bằng tên bạn. Hãy đăng xuất lại trước khi rời máy.",
   "kiosk.still_there": "Quý khách còn ở đây không?",
   "kiosk.still_there_detail": "Chạm vào nút bên dưới để giữ món đã gọi. Sau {count} giây, đơn sẽ được xóa để phục vụ khách tiếp theo.",
-  "kiosk.keep_ordering": "Giữ đơn của tôi"
+  "kiosk.keep_ordering": "Giữ đơn của tôi",
+  "country.none_title": "Cửa hàng này chưa có quốc gia",
+  "country.none_detail": "Chưa mở được hóa đơn cho đến khi HQ chọn quốc gia trên POS Console, mục Cài đặt, Hồ sơ cửa hàng và ngôn ngữ, rồi áp dụng.",
+  "country.not_carried_title": "Máy chủ cửa hàng chưa có quy định của quốc gia này",
+  "country.not_carried_detail": "Vẫn bán hàng bình thường, nhưng chưa áp dụng các kiểm tra về thuế và hóa đơn của quốc gia. Hãy nhờ HQ cập nhật máy chủ cửa hàng."
 }
