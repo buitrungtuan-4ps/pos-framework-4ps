@@ -69,7 +69,7 @@ async fn run() -> Result<(), Box<dyn std::error::Error>> {
         artifacts: artifacts.as_ref(),
         keys: startup::keys::keys(&config, &store)?,
     };
-    let loops = startup::loops::Loops::spawn(&config, &stores.jobs, inputs).await?;
+    let loops = startup::loops::Loops::spawn(&config, &stores.jobs, inputs);
 
     let listener = tokio::net::TcpListener::bind(config.bind).await?;
     tracing::info!(bind = %config.bind, "pos_cloud listening");
